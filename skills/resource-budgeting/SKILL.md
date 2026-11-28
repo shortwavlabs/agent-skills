@@ -44,7 +44,7 @@ Do **not** use it for a command that takes seconds and costs nothing, for deleti
 B=skills/resource-budgeting/scripts/budget.py      # or this skill's installed scripts/ folder
 python3 $B declare --limit cpu_hours=4 --limit api_usd=3 --hard wall_hours=6
 python3 $B check --estimate cpu_hours=1:2 --basis "a 5-minute pilot of 1/20 of the sweep"
-python3 $B run --estimate cpu_hours=1:2 --basis "pilot" --watch out/ --op sweep-a -- python3 tools/sweep.py
+python3 $B run --estimate cpu_hours=1:2 --basis "pilot" --watch out/ --op <run id> -- python3 tools/sweep.py
 python3 $B record --op inference --what "session inference" --set api_usd=1.84 --label REPORTED \
           --basis "provider usage page, 2026-11-28"
 python3 $B ci --run 46182693483                    # GitHub Actions spending of one run, estimated
@@ -78,7 +78,8 @@ The budget file is the owner's `ops/budget.json` (format `budget`); the ledger i
 ## Composition
 
 - **`research-provenance`**: a run manifest records the run's own cost; `ingest` adds it to the ledger once, keyed by
-  the run ID, keeping values `run` measured.
+  the run ID, keeping values `run` measured. When a run has a manifest, pass its run ID as `--op`, or the run is
+  counted twice.
 - **`agent-handoff`**: `verify-auth` verifies standing cost-only entries; `status --handoff` fills the Budget section;
   running jobs in the ledger carry process identities.
 - **`development-coordination`**: shared checkouts and long-lived jobs follow its claims.

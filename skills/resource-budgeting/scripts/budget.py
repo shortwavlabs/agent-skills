@@ -220,7 +220,7 @@ def evaluate(data: dict, budget: dict | None, planned: dict | None = None) -> tu
         new = (planned or {}).get(dim, {}).get("high", 0)
         limit, hard = data["limits"].get(dim), data["hard"].get(dim)
         verdict, why = "within", []
-        if hard is not None and known >= hard:
+        if hard is not None and known > 0 and known >= hard:
             verdict, why = "hard-stop", [f"{dim}: {known:g} already reaches the hard limit {hard:g}"]
         elif hard is not None and known + pending + new > hard:
             verdict, why = "needs-authorization", [f"{dim}: {known:g} + planned {pending + new:g} would pass the hard "
@@ -232,7 +232,7 @@ def evaluate(data: dict, budget: dict | None, planned: dict | None = None) -> tu
             threshold = thresholds.get(dim) if thresholds is not None else None
             if thresholds is None:
                 verdict, why = "unknown", [f"{dim}: no budget file, so the per-operation threshold is unknown"]
-            elif threshold is not None and new >= threshold:
+            elif threshold is not None and new > 0 and new >= threshold:
                 verdict, why = "needs-authorization", [f"{dim}: the estimate's high value {new:g} reaches the "
                                                        f"per-operation threshold {threshold:g} (R2)"]
         late = [o["id"] for o in data["operations"] if o["status"] in FINISHED and o["actual"].get(dim) is not None
@@ -261,15 +261,23 @@ def declare(led: Ledger, limits: dict, hard: dict, reference: dict | None) -> li
     with led.locked():
         data = led.load()
         needs = []
-        for dim, value in {**limits, **hard}.items():
-            if value is None:
-                raise SystemExit(f"error: a limit cannot be unknown ({dim})")
-            previous = max(data["limits"].get(dim, 0), data["hard"].get(dim, 0))
-            if value <= previous:
-                continue
-            threshold = budget["per_operation"].get(dim) if budget else None
-            if budget is None or (threshold is not None and value >= threshold):
-                needs.append(dim)
+        for kind, values in (("limits", limits), ("hard", hard)):
+            for dim, value in values.items():
+                if value is None:
+                    raise SystemExit(f"error: a limit cannot be unknown ({dim})")
+                previous = data[kind].get(dim)
+                if previous is not None:
+                    if value > previous:                           # any raise of a declared value needs the owner
+                        needs.append(f"{dim} ({kind})")
+                    continue
+                threshold = budget["per_operation"].get(dim) if budget else None
+                if value > 0 and (budget is None or (threshold is not None and value >= threshold)):
+                    needs.append(f"{dim} ({kind})")
+        merged_limits, merged_hard = {**data["limits"], **limits}, {**data["hard"], **hard}
+        for dim in set(merged_limits) & set(merged_hard):
+            if merged_limits[dim] > merged_hard[dim]:
+                raise SystemExit(f"error: the task budget for {dim} ({merged_limits[dim]:g}) cannot exceed its hard limit "
+                                 f"({merged_hard[dim]:g})")
         if needs and reference is None:
             raise SystemExit(f"needs-authorization: raising {', '.join(needs)} needs the owner's approval "
                              "(--owner-quote with --by, or --standing with --by); for a standing cost-only entry, verify "
@@ -348,10 +356,14 @@ def run(led: Ledger, command: list[str], op_id: str | None = None, what: str | N
         child, code = None, 127
         out(f"error: cannot start {command[0]}: {e}")
     if child is not None:
-        here = pi.here()
-        _update(led, op_id, job={"agent": op["agent"], "host": here["host"], "pid": child.pid,
-                                  "process_start": pi.process_start(child.pid), **({"boot": here["boot"]} if here["boot"] else {})})
         try:
+            try:                                                   # bookkeeping never leaves the child unwaited
+                here, start = pi.here(), pi.process_start(child.pid)
+                _update(led, op_id, job={"agent": op["agent"], "host": here["host"],
+                                         "pid": child.pid if start else None, "process_start": start,
+                                         **({"boot": here["boot"]} if here["boot"] else {})})
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                out(f"  note: the job's identity was not recorded ({e})")
             code = child.wait(timeout=wall_left)
         except subprocess.TimeoutExpired:
             stopped = True
@@ -361,6 +373,11 @@ def run(led: Ledger, command: list[str], op_id: str | None = None, what: str | N
             stopped = True
             _stop(child)
             code = 130
+        finally:
+            if child.poll() is None:
+                stopped = True
+                _stop(child)
+                code = 130
     elapsed = time.monotonic() - t0
     cpu = _children_cpu()
     actual = {"wall_hours": elapsed / 3600}
@@ -750,6 +767,22 @@ def self_test() -> list[str]:
         bad_ref = dict(ref, level="R3")
         refused("malformed authorization", lambda: declare(led, {"cpu_hours": 9}, {}, bad_ref), "not one of")
         expect("lowering needs nothing", declare(led, {"cpu_hours": 3}, {}, None) == [])
+        refused("any raise of a declared value", lambda: declare(led, {"cpu_hours": 4}, {}, None), "needs-authorization")
+        refused("soft and hard checked separately", lambda: declare(led, {"api_usd": 4}, {"api_usd": 4.5}, None),
+                "api_usd (limits)")
+        refused("budget above its hard limit", lambda: declare(led, {"api_usd": 0.5}, {"api_usd": 0.1}, None),
+                "cannot exceed its hard limit")
+        ledger_z = Ledger(root, "feature/zero", budget=budget_file)
+        data = json.loads(budget_file.read_text())
+        data["per_operation"]["paid_gpu_usd"] = 0
+        budget_file.write_text(json.dumps(data))
+        expect("a zero hard limit needs nothing", declare(ledger_z, {}, {"paid_gpu_usd": 0}, None) == [])
+        expect("a zero hard limit is not a hard stop", evaluate(ledger_z.load(), ledger_z.budget())[0] == "within",
+               evaluate(ledger_z.load(), ledger_z.budget()))
+        verdict, _, reasons = evaluate(ledger_z.load(), ledger_z.budget(), {"paid_gpu_usd": {"low": 0, "high": 0}})
+        expect("a zero estimate does not reach a zero threshold", verdict == "within", (verdict, reasons))
+        record(ledger_z, "gpu-1", "rented GPU", {"paid_gpu_usd": 0.5}, "REPORTED", "invoice")
+        expect("any spend passes a zero hard limit", evaluate(ledger_z.load(), ledger_z.budget())[0] == "hard-stop")
         ledger_a = Ledger(root, "feature/authorized", budget=budget_file)
         declare(ledger_a, {"cpu_hours": 10}, {}, ref)
         expect("lowering above a threshold needs nothing", declare(ledger_a, {"cpu_hours": 9}, {}, None) == [])
@@ -820,6 +853,14 @@ def self_test() -> list[str]:
         code = run(led, [py, "-c", "pass"], op_id="op-after", out=quiet.append)
         expect("refused after hard stop", code == 4 and find_op(led.load(), "op-after") is None, code)
         expect("missing command", run(Ledger(root, "other", budget=budget_file), ["/no/such/binary"], out=quiet.append) == 127)
+        real_start = module("process_identity").process_start
+        module("process_identity").process_start = lambda pid: None      # an unreadable start time
+        try:
+            code = run(Ledger(root, "unreadable", budget=budget_file), [py, "-c", "pass"], op_id="op-u", out=quiet.append)
+        finally:
+            module("process_identity").process_start = real_start
+        op = find_op(Ledger(root, "unreadable", budget=budget_file).load(), "op-u")
+        expect("unreadable start time: pid and start null together", code == 0 and op["job"]["pid"] is None, op)
 
         # Overrun: actual above 1.25 x the high estimate means reassess.
         led2 = Ledger(root, "feature/y", budget=budget_file)

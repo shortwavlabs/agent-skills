@@ -80,8 +80,9 @@ Earlier runs keep their original criteria and verdicts; a re-evaluation is a new
 ## Cost and budgets
 
 The manifest records the run's own consumption. `resource-budgeting` decides whether the run may start (its
-estimate against the task budget and thresholds), can execute and measure it with `budget.py run`, and ingests the
-finished manifest into the task ledger once, keyed by the run ID, so it is never counted twice.
+estimate against the task budget and thresholds), can execute and measure it with `budget.py run --op <run id>`, and
+ingests the finished manifest into the task ledger once, keyed by the run ID. Use the run ID as the operation ID, or
+the run is counted twice.
 
 ## Lineage
 

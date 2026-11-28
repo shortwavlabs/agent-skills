@@ -34,7 +34,8 @@ no branch. An invalid budget file or ledger is reported and never trusted or rew
 
 ## Operations
 
-Each operation has an ID (`--op`, or `op-N`; a run manifest's ID when ingested; `ci-<run>` for CI), what it is, its
+Each operation has an ID (`--op`, or `op-N`; a run manifest's ID when ingested, so pass that ID to `run --op` for a
+run with a manifest; `ci-<run>` for CI), what it is, its
 status (planned, running, completed, failed, stopped), its estimate (low and high per dimension, with the basis), its
 actuals, and an evidence label per actual value: VERIFIED when `run` measured it, OBSERVED when it was seen but may
 be partial (a stopped process group), REPORTED when taken from a provider or a manifest, INFERRED when computed
@@ -65,8 +66,9 @@ Computed per dimension, then the worst wins:
 
 ## Declaring and raising a budget
 
-`declare --limit DIM=N` sets the soft task budget, `--hard DIM=N` the hard limit. Raising either to a value at or
-above the per-operation threshold (or when there is no budget file) needs an authorization reference:
+`declare --limit DIM=N` sets the soft task budget, `--hard DIM=N` the hard limit; a budget never exceeds its hard
+limit. An authorization reference is needed to raise any value already declared, and to declare a new positive value
+at or above the per-operation threshold (or any positive value when there is no budget file):
 
 - `--owner-quote "yes, up to 8 CPU hours" --by github:<owner>`: the owner's words in this session (an
   `owner-session` reference; another agent later reads it as unknown, per the core);
