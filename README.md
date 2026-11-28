@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 8): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28).
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 8): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 (in review): `research-provenance` and `resource-budgeting`.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and the Hexblade pilot; not designed.
 
 ## Skills
@@ -663,6 +663,42 @@ skills/research-provenance/
 ```
 
 Behavioral scenarios and activation triggers: [`evals/research-provenance/`](evals/research-provenance/).
+
+### resource-budgeting
+
+Keep compute, storage, network, CI and inference spending visible and inside agreed budgets. The sixth Operational
+Skills skill ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 2b).
+- **Task budgets:** soft and hard limits per dimension, declared once; raising one at or above the owner's
+  per-operation threshold needs the owner's approval, recorded as an authorization reference.
+- **A cumulative ledger** per task (by default, per branch), shared across operations and agent sessions, private and
+  written atomically under a lock.
+- **Measured and reported actuals:** elapsed and CPU time and disk growth of commands it runs (stopped at the hard
+  wall-time limit); GitHub Actions spending estimated from job durations and a dated price list; inference spending as
+  reported. Unknown stays unknown: the known sum is a lower bound.
+- **Verdicts:** within, unknown, reassess (past 1.25 x the high estimate), needs-authorization, hard-stop.
+
+**Triggers on:** long, paid or repeated compute, CI changes, paid API batches, large transfers, persistent storage
+growth, jobs past their estimate, questions about what a task has cost.
+
+#### Structure
+
+```
+skills/resource-budgeting/
+├── SKILL.md                      Principles, the tool, verdicts, rules, composition
+├── agents/openai.yaml
+├── scripts/
+│   ├── budget.py                 declare, check, run, record, ingest, ci, status; self-test
+│   ├── operational_records.py    Generated copy of scripts/operational_records.py (do not edit)
+│   └── process_identity.py       Generated copy of operational/process_identity.py (do not edit)
+└── references/
+    ├── operational-core.md       Generated copy of operational/core.md (do not edit)
+    ├── formats.json              Generated copy of operational/formats.json (do not edit)
+    ├── authorization-runtime.json  Generated copy of the runtime fixtures (do not edit)
+    ├── ledger.md                 Files, dimensions, operations, verdicts, unknowns, declaring budgets, sessions
+    └── measuring.md              Local commands, hard stops, GitHub Actions, inference, storage, jobs, estimates
+```
+
+Behavioral scenarios and activation triggers: [`evals/resource-budgeting/`](evals/resource-budgeting/).
 
 ### workspace-housekeeping
 

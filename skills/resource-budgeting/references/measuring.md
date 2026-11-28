@@ -1,0 +1,83 @@
+# Measuring consumption
+
+## Contents
+- [Local commands](#local-commands)
+- [Hard stops](#hard-stops)
+- [GitHub Actions](#github-actions)
+- [Hosted inference](#hosted-inference)
+- [Network transfer and storage](#network-transfer-and-storage)
+- [Long-running jobs](#long-running-jobs)
+- [Estimates](#estimates)
+- [CI hygiene](#ci-hygiene)
+
+## Local commands
+
+`budget.py run [--op ID] [--estimate ...] [--watch PATH]... -- COMMAND` records the operation as running (with the
+process identity), runs the command in its own process group, and records:
+- `wall_hours`: monotonic elapsed time (VERIFIED);
+- `cpu_hours`: user and system time of the child processes the command reaped (VERIFIED; OBSERVED, a lower bound,
+  when the group was stopped). Processes that detach and are never reaped are not counted;
+- `storage_gib`: growth of the allocated size of the watched paths, when given.
+
+The command's exit status is returned; the operation is completed (0), failed (other) or stopped (124 at a wall-time
+limit, 130 when interrupted).
+
+## Hard stops
+
+`run` stops the command's process group (SIGTERM, then SIGKILL after 5 s) when the remaining hard `wall_hours` (hard
+limit minus the known wall time already used), or `--max-wall-hours`, runs out. It refuses to start at all when the
+verdict is needs-authorization or hard-stop. Other dimensions are checked before and after, not during: a CPU or
+spending limit is not enforced mid-run.
+
+## GitHub Actions
+
+`budget.py ci --run ID [--repo OWNER/NAME]` reads the run's jobs (`gh api .../actions/runs/ID/jobs`) and the
+repository's visibility, then:
+- rounds each job's duration up to the minute, by runner type (standard `ubuntu-*`, `windows-*`, `macos-*` labels);
+- prices billed minutes from the budget file's dated `prices`, or 0 for a public repository when the price list says
+  standard runners are free there;
+- reports unknown for unfinished jobs, larger or unlabelled runners, a missing price list or runner price, more than
+  100 jobs, or an unreachable host;
+- counts self-hosted minutes separately, as not billed by GitHub (the machine's own cost is not counted).
+
+The result is INFERRED: an estimate from durations and a price list, not a bill. GitHub's "Get workflow run usage"
+endpoint is closing down and is not used. macOS minutes cost about ten times Linux minutes: estimate a workflow change
+before making it.
+
+## Hosted inference
+
+No portable API reports an agent session's inference cost. Record it from the provider's usage report or console
+(`record --set api_usd=1.84 --label REPORTED --basis "<where it was read, when>"`). If nobody can read it, record
+`unknown`: the task then reports a lower bound.
+
+## Network transfer and storage
+
+Network transfer is recorded when known: a download's size, an upload's size, a provider's report. Persistent storage
+growth is measured with `--watch` for the directories a command writes, or recorded. Retention and cleanup of that
+storage belong to `workspace-housekeeping`.
+
+## Long-running jobs
+
+A running operation carries the process identity of its command. `status` lists planned and running operations with
+their liveness (live, dead, or unknown, for example on another host). If `budget.py` itself was interrupted, the
+operation stays running in the ledger with an identity whose process has ended: report it, record what is known, and
+do not restart it unasked.
+
+## Estimates
+
+Give each estimate a low and a high value and its basis:
+- a pilot (a small slice of the real work, measured with `run`);
+- a measured rate scaled by a stated factor;
+- a previous identical run (`research-provenance` manifests are a good source).
+
+Decisions use the high value. When the actual passes the overrun factor times the high value, `status` says
+reassess: re-estimate the rest before continuing.
+
+## CI hygiene
+
+Before adding or changing CI:
+- concurrency groups that cancel superseded runs;
+- path filters, so documentation changes do not run builds;
+- caching of dependencies and toolchains;
+- the smallest matrix that answers the question; macOS and Windows jobs only where the platform matters;
+- `workflow_dispatch` for expensive or signed jobs, rather than every push.
