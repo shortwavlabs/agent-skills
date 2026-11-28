@@ -39,8 +39,7 @@ mechanism.
 
 Implementation evidence, as named by the owner:
 - **Yellow Punch**, the existing working reference:
-  - its macOS signed release workflow and its Windows release workflow. Both are dispatched manually from `main`,
-    and both last succeeded in a signed run on 2026-11-17 (checked read-only on 2026-11-28);
+  - its macOS signed release workflow and its Windows release workflow, which the owner reports as successful;
   - its macOS signing, notarization and GitHub Actions runbook;
   - its licensing architecture: Gumroad licensing research, license activation design and plan.
 - **The `juce-plugin` references:**
