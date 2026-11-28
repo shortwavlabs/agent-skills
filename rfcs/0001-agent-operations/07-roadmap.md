@@ -65,6 +65,11 @@ The design is in the [RFC](README.md#phase-2-owner-instructions-and-design-revis
 **Exit:** as Phase 1, plus one real experiment run under both skills, with its manifest and estimate-versus-actual
 reviewed by the owner.
 
+**Status (2026-11-28):** both skills implemented in one draft PR, with Tier 0 and Tier 1 passing and targeted
+mutation testing. The exit run is done: a real SPICE simulation of a private product's deck, read-only, run from a
+scratch repository under both skills. Its records (register, manifest, ledger, estimate versus actual) went to the
+owner privately, not into this repository. The owner reviews them and declares the exit.
+
 ### Phase 2 plan (minimal, 2026-11-28)
 
 Useful operational skills, not a governance platform. Standard library, deterministic tests, mutation checks, no paid
