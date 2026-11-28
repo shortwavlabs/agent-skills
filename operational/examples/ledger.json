@@ -1,0 +1,65 @@
+{
+  "kind": "ledger",
+  "version": 1,
+  "task": "feature/band-model",
+  "limits": {
+    "cpu_hours": 2,
+    "wall_hours": 4,
+    "ci_usd": 1,
+    "api_usd": 3
+  },
+  "hard": {
+    "cpu_hours": 4,
+    "ci_usd": 2
+  },
+  "authorizations": [],
+  "operations": [
+    {
+      "id": "20261128T120000Z-band-sweep",
+      "what": "AC sweep of the 1 kHz band",
+      "run": "20261128T120000Z-band-sweep",
+      "status": "completed",
+      "started": "2026-11-28T12:00:02Z",
+      "ended": "2026-11-28T12:00:09Z",
+      "estimate": {
+        "basis": "pilot",
+        "wall_hours": {
+          "low": 0.001,
+          "high": 0.01
+        }
+      },
+      "actual": {
+        "wall_hours": 0.002,
+        "cpu_hours": 0.0018,
+        "storage_gib": 0.0001
+      },
+      "labels": {
+        "wall_hours": "VERIFIED",
+        "cpu_hours": "VERIFIED",
+        "storage_gib": "VERIFIED"
+      },
+      "agent": "example-agent"
+    },
+    {
+      "id": "ci-123456789",
+      "what": "CI run on the PR",
+      "status": "completed",
+      "actual": {
+        "ci_usd": 0
+      },
+      "labels": {
+        "ci_usd": "INFERRED"
+      },
+      "basis": "public repository: standard runners are free"
+    },
+    {
+      "id": "inference-session-1",
+      "what": "Hosted inference for the session",
+      "status": "completed",
+      "actual": {
+        "api_usd": null
+      },
+      "basis": "no usage report available"
+    }
+  ]
+}

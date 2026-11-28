@@ -1,0 +1,73 @@
+{
+  "kind": "run",
+  "version": 1,
+  "id": "20261128T120000Z-band-sweep",
+  "purpose": "exploratory",
+  "question": "Where is the 1 kHz band's centre with the 0.047 uF value?",
+  "created": "2026-11-28T12:00:00Z",
+  "source": {
+    "repository": "example-graphic-eq",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "dirty": false,
+    "verified": true
+  },
+  "command": [
+    "ngspice",
+    "-b",
+    "-r",
+    "out/band.raw",
+    "spice/band.cir"
+  ],
+  "config": [
+    {
+      "path": "spice/band.cir",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+    }
+  ],
+  "inputs": [
+    {
+      "source": "S1",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "role": "input"
+    },
+    {
+      "path": "spice/models",
+      "tree": true,
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "role": "input"
+    }
+  ],
+  "outputs_class": "expensive-reproducible",
+  "toolchain": [
+    "ngspice-47",
+    "macOS 26.1"
+  ],
+  "estimate": {
+    "basis": "a 2 s pilot of the same deck",
+    "wall_hours": {
+      "low": 0.001,
+      "high": 0.01
+    }
+  },
+  "status": "completed",
+  "started": "2026-11-28T12:00:02Z",
+  "ended": "2026-11-28T12:00:09Z",
+  "outputs": [
+    {
+      "path": "out/band.raw",
+      "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
+    }
+  ],
+  "cost": {
+    "wall_hours": 0.002,
+    "cpu_hours": 0.0018,
+    "network_gib": null
+  },
+  "result": {
+    "verdict": "pass",
+    "summary": "Centre at 1.02 kHz",
+    "evidence": [
+      "out/band.raw"
+    ]
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "kind": "research",
+  "version": 1,
+  "project": "example-graphic-eq",
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Schematic, early production",
+      "type": "schematic",
+      "origin": "scan of a service drawing, acquired from the owner's archive",
+      "revision": "drawing dated 1977",
+      "retrieved": "2026-11-28T10:00:00Z",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "preserved": "research/sources/1111111111111111111111111111111111111111111111111111111111111111/schematic-1977.pdf"
+    },
+    {
+      "id": "S2",
+      "title": "Schematic, later reissue",
+      "type": "schematic",
+      "origin": "https://example.com/reissue-schematic.pdf",
+      "revision": null,
+      "retrieved": "2026-11-28T10:05:00Z",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "preserved": null,
+      "notes": "Licence forbids keeping a copy: identified by digest only"
+    },
+    {
+      "id": "S3",
+      "title": "Op-amp datasheet",
+      "type": "datasheet",
+      "origin": "manufacturer's site",
+      "revision": "rev 3",
+      "retrieved": "2026-11-28T10:10:00Z",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "preserved": "research/sources/3333333333333333333333333333333333333333333333333333333333333333/opamp.pdf"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "statement": "The 1 kHz band uses a 0.047 uF capacitor",
+      "class": "documented",
+      "basis": [
+        "S1"
+      ],
+      "status": "open",
+      "label": "OBSERVED",
+      "recorded": "2026-11-28T10:30:00Z",
+      "by": "example-agent",
+      "contradicts": [
+        "F2"
+      ],
+      "resolution": null
+    },
+    {
+      "id": "F2",
+      "statement": "The 1 kHz band uses a 0.033 uF capacitor",
+      "class": "documented",
+      "basis": [
+        "S2"
+      ],
+      "status": "open",
+      "label": "OBSERVED",
+      "recorded": "2026-11-28T10:31:00Z",
+      "by": "example-agent",
+      "contradicts": [
+        "F1"
+      ],
+      "resolution": null,
+      "limitations": [
+        "The reissue may differ from the original production"
+      ]
+    },
+    {
+      "id": "F3",
+      "statement": "The band centre is 1.0 kHz within 3 % with the 0.047 uF value",
+      "class": "measured",
+      "basis": [
+        "20261128T120000Z-band-sweep"
+      ],
+      "status": "accepted",
+      "label": "VERIFIED",
+      "recorded": "2026-11-28T12:10:00Z",
+      "by": "example-agent"
+    },
+    {
+      "id": "F4",
+      "statement": "A single-pole model of each band is accurate enough",
+      "class": "hypothetical",
+      "basis": [],
+      "status": "rejected",
+      "reason": "the AC sweep shows a second-order response",
+      "recorded": "2026-11-28T12:20:00Z",
+      "by": "example-agent",
+      "label": "VERIFIED"
+    }
+  ],
+  "runs": [
+    {
+      "id": "20261128T120000Z-band-sweep",
+      "path": "research/runs/20261128T120000Z-band-sweep.json"
+    }
+  ]
+}
