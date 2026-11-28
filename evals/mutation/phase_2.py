@@ -39,7 +39,9 @@ M = [
     (B, "a correction needs a reason", "                if not correct:", "                if False:"),
     (B, "running estimates are reserved", '                      if o["status"] in ("planned", "running"))', "                      if False)"),
     (B, "project reservations count", 'return sum(o.get("reserved_bytes", 0) for o in pdata["operations"] if o["status"] == "running")', "return 0"),
-    (B, "settle refuses a live or unknown holder", '            if state != "dead":\n                raise SystemExit(f"refused: the {who}', '            if False:\n                raise SystemExit(f"refused: the {who}'),
+    (B, "settle refuses a live holder", 'if state == "live" or (state != "dead" and', 'if (state not in ("dead", "live") and'),
+    (B, "settle refuses an unknown holder without the owner", '(state != "dead" and (reference is None or reference["source"] != "owner-session")):', "False:"),
+    (B, "a disposable workspace counts as scratch", "to_scratch = scratch or any(", "to_scratch = scratch or False and any("),
     (B, "every CI attempt is read", "&filter=all", ""),
     (B, "an operation already counted is not added", 'if o["status"] in FINISHED and s and not s.get("counted"):', 'if o["status"] in FINISHED and s:'),
     # enforcement

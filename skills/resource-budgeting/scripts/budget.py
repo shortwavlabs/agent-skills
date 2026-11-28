@@ -736,8 +736,10 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             verdict, why = project_verdict(pdata, None if limits else {"retained": 0, "scratch": 0})
             if verdict == "suspended":
                 return refuse(out, verdict, why)
-        occ = None
+        occ, to_scratch = None, scratch
         if limits:
+            to_scratch = scratch or any(is_scratch(w) and (p == r or r in p.parents) for p in write
+                                        for r, w in registered(proj, pdata))
             missing = [] if write or scratch else ["no writable output or scratch path is declared (--write, --scratch)"]
             if "storage_gib" not in estimate and "storage_gib" not in none:
                 missing.append("no storage estimate (--estimate storage_gib=LOW:HIGH)")
@@ -765,7 +767,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             try:
                 if limits:
                     occ = occupancy(proj, pdata, measure)
-                    verdict, why = project_verdict(pdata, occ, new_bytes, scratch)
+                    verdict, why = project_verdict(pdata, occ, new_bytes, to_scratch)
                     held = reserved_bytes(pdata)
                     for p in {ops.existing(x) for x in (paths or [scratch_base(proj)])}:
                         have, floor = free(p), limits.get("min_free_gib", 0) + limits.get("safety_margin_gib", 0)
@@ -786,7 +788,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 base = measure(paths)
                 if limits:
                     monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + reserved_bytes(pdata),
-                                      occ["scratch"] + reserved_bytes(pdata) if scratch else None, measure, free, clock,
+                                      occ["scratch"] + reserved_bytes(pdata) if to_scratch else None, measure, free, clock,
                                       new_bytes)
             except ops.Unmeasurable as e:
                 if workspace:                                      # created, so registered: nothing is left untracked
@@ -803,9 +805,10 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         data["operations"].append(op)
         if proj:
             data["project"] = pdata["project"]
+        led.save(data)                                              # first, so a reservation never exists without it
+        if proj:
             pdata["operations"].append(dict(op, id=f"{led.task}/{op_id}", reserved_bytes=new_bytes))
             proj.save(pdata)
-        led.save(data)
     for r in reasons:
         out(f"  note: {r}")
     env, temp0, temp_mtime = None, set(), None
@@ -856,21 +859,25 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             reason, code = "executor error", 130
             raise
         finally:
+            elapsed = time.monotonic() - t0
             if child.poll() is None:
                 reason = reason or "executor error"
             if reason:
                 t1 = time.monotonic()
                 stop_group(child, STORAGE_GRACE_S if code == 125 else WALL_GRACE_S)
                 reaction = time.monotonic() - t1
+                elapsed = time.monotonic() - t0
             elif group_members(child.pid):
                 leftover = True
                 if monitor:                                        # unmonitored writers of our own group do not outlive it
                     stop_group(child, STORAGE_GRACE_S)
-    elapsed, cpu = time.monotonic() - t0, _cpu(children=True)
+    else:
+        elapsed = time.monotonic() - t0
+    cpu = _cpu(children=True)
     actual, labels = {"wall_hours": elapsed / 3600}, {"wall_hours": "VERIFIED"}
     actual["cpu_hours"] = None if cpu is None or usage0 is None else max(0.0, cpu[0] - usage0[0]) / 3600
-    if actual["cpu_hours"] is not None:                            # reaped children only: a lower bound otherwise
-        labels["cpu_hours"] = "OBSERVED" if reason or leftover else "VERIFIED"
+    if actual["cpu_hours"] is not None:                # reaped children, and this executor's own few process listings
+        labels["cpu_hours"] = "OBSERVED"
     if "storage" in op:
         _finish_storage(op["storage"], paths, monitor, measure, free, hit, reaction, self0, ops)
         s = op["storage"]
@@ -896,11 +903,14 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={})
             if workspace:
                 w = next(x for x in pdata["workspaces"] if x["id"] == workspace["id"])
-                used = os.stat(Path(w["path"]) / "tmp").st_mtime_ns != temp_mtime
                 w.update(state="interrupted" if reason else "completed",
-                         temp_entries_seen=len(os.listdir(Path(w["path"]) / "tmp")),
-                         unattributed_temp_entries=len(_temp_entries() - temp0),
-                         isolation="demonstrated" if used else "not demonstrated: the command never used it")
+                         unattributed_temp_entries=len(_temp_entries() - temp0))
+                try:
+                    used = os.stat(Path(w["path"]) / "tmp").st_mtime_ns != temp_mtime
+                    w.update(temp_entries_seen=len(os.listdir(Path(w["path"]) / "tmp")),
+                             isolation="demonstrated" if used else "not demonstrated: the command never used it")
+                except OSError as e:
+                    w["isolation"] = f"unknown: its temporary directory cannot be read ({e.strerror})"
             proj.save(pdata)
     out(f"{op_id}: {status} (exit {code}) in {elapsed:.1f} s" + (f", stopped: {reason}" if reason else ""))
     if hit:
@@ -975,9 +985,9 @@ def _update(led: Ledger, op_id: str, **fields) -> None:
         led.save(data)
 
 
-def settle(led: Ledger, op_id: str) -> str:
-    """Closes an interrupted operation and its reservation, only when its executor and its process are provably gone.
-    What it consumed stays unknown."""
+def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
+    """Closes an interrupted operation and its reservation, only when its executor and its process are provably gone; an
+    unknown one only with the owner's words, a live one never. What it consumed stays unknown."""
     pi, proj = module("process_identity"), project_of(led)
     with both_locked(led, proj):
         data = led.load()
@@ -988,8 +998,11 @@ def settle(led: Ledger, op_id: str) -> str:
             h = op.get(who)
             state, why = pi.liveness(h.get("pid"), h.get("process_start"), h.get("host"), h.get("boot")) if h else \
                 ("unknown", "not recorded")
-            if state != "dead":
-                raise SystemExit(f"refused: the {who} is {state} ({why}); the reservation stays counted")
+            if state == "live" or (state != "dead" and (reference is None or reference["source"] != "owner-session")):
+                raise SystemExit(f"refused: the {who} is {state} ({why}); the reservation stays counted"
+                                 + ("" if state == "live" else " (the owner may settle it: --owner-quote with --by)"))
+        if reference is not None:
+            add_reference(data, reference)
         dims = set(op.get("estimate", {})) - {"basis"} | set(data["limits"]) | set(data["hard"]) | {"wall_hours", "cpu_hours"}
         op.update(status="stopped", ended=now(), stop_reason="interrupted", actual={d: None for d in dims})
         led.save(data)
@@ -1386,7 +1399,7 @@ def main(argv=None) -> int:
     rec.add_argument("--label", required=True, choices=["OBSERVED", "REPORTED", "INFERRED"])
     rec.add_argument("--basis", required=True)
     rec.add_argument("--correct", metavar="REASON")
-    sub.add_parser("settle").add_argument("--op", required=True)
+    owner(sub.add_parser("settle")).add_argument("--op", required=True)
     sub.add_parser("ingest").add_argument("manifest")
     g = sub.add_parser("ci")
     g.add_argument("--run", required=True)
@@ -1461,7 +1474,7 @@ def main(argv=None) -> int:
             record(led, a.op, a.what, parse(a.set, False), a.label, a.basis, a.correct)
             print(f"recorded: {a.op}")
         elif a.cmd == "settle":
-            print(settle(led, a.op))
+            print(settle(led, a.op, reference_from(a, f"settle {a.op}")))
         elif a.cmd == "ingest":
             print("ingested:", ingest(led, Path(a.manifest)))
         elif a.cmd == "ci":
@@ -1921,6 +1934,22 @@ def self_test() -> list[str]:
                   max_wall_hours=0.3 / 3600)
         x = next(x for x in proj.load()["workspaces"] if x.get("operation") == "rm-cut")
         expect("a stopped command keeps its scratch", code == 124 and x["state"] == "interrupted" and Path(x["path"]).exists(), x)
+        code = go(a, "import os,shutil; shutil.rmtree(os.environ['TMPDIR'])", op_id="gone-tmp", estimate=three, basis="p", scratch=True)
+        x = next(x for x in proj.load()["workspaces"] if x.get("operation") == "gone-tmp")
+        expect("a command that deletes its temporary directory is settled", code == 0 and x["isolation"].startswith("unknown") and
+               find_op(proj.load(), "branch-a/gone-tmp")["status"] == "completed", x)
+        dis = tmp / "disposable-area"
+        dis.mkdir()
+        dis_id = workspace_add(proj, a, dis, "traces", "disposable")
+        project_limit(proj, {"scratch_gib": 1 * MIB / GIB}, None)
+        expect("writing into a disposable workspace counts as scratch", go(a, op_id="intoscratch", estimate=three, basis="p",
+               write=[dis]) == 3)
+        expect("writing elsewhere does not", go(a, op_id="elsewhere", estimate=three, basis="p", write=[data_dir]) == 0)
+        with proj.locked():
+            pdata = proj.load()
+            del pdata["storage"]["limits"]["scratch_gib"]
+            proj.save(pdata)
+        workspace_state(proj, dis_id, "retained")
         code = go(a, "pass", op_id="idle", estimate=three, basis="p", scratch=True)
         w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "idle")
         expect("an unused scratch demonstrates nothing", code == 0 and w["isolation"].startswith("not demonstrated"), w)
@@ -2026,13 +2055,19 @@ def self_test() -> list[str]:
         live.kill()
         live.wait(timeout=10)
         expect("a killed executor leaves an unmonitored job in view", any("UNMONITORED" in x for x in status(led)[1]), status(led)[1])
-        refused("a live job is not settled", lambda: settle(led, "dead"), "refused")
+        refused("a live job is not settled", lambda: settle(led, "dead"), "is live")
+        refused("not even with the owner's words", lambda: settle(led, "dead", quote()), "is live")
         expect("its reservation still counts", reserved_bytes(Project(root).load()) > 0)
         os.killpg(job["job"]["pid"], signal.SIGKILL)
         for _ in range(100):
             if pi.liveness(job["job"]["pid"], job["job"]["process_start"], job["job"]["host"])[0] == "dead":
                 break
             time.sleep(0.05)
+        data = led.load()
+        data["operations"].append({"id": "lost", "what": "x", "status": "running", "actual": {}})
+        led.save(data)
+        refused("an unknown holder is not settled", lambda: settle(led, "lost"), "the owner may settle it")
+        expect("the owner settles an unknown one", "unknown" in settle(led, "lost", quote()))
         expect("settled once both are gone", "unknown" in settle(led, "dead") and reserved_bytes(Project(root).load()) == 0 and
                find_op(led.load(), "dead")["actual"]["wall_hours"] is None)
         expect("a settled gap is unknown, not zero", evaluate({**led.load(), "hard": {"wall_hours": 1}}, None)[1]["wall_hours"]["unknown"] >= 1)

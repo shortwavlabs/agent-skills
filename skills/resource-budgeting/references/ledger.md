@@ -37,8 +37,9 @@ no branch. An invalid budget file or ledger is reported and never trusted or rew
 Each operation has an ID (`--op`, or `op-N`; a run manifest's ID when ingested, so pass that ID to `run --op` for a
 run with a manifest; `ci-<run>` for CI), what it is, its
 status (planned, running, completed, failed, stopped), its estimate (low and high per dimension, with the basis), its
-actuals, and an evidence label per actual value: VERIFIED when `run` measured it, OBSERVED when it was seen but may
-be partial (a stopped process group), REPORTED when taken from a provider or a manifest, INFERRED when computed
+actuals, and an evidence label per actual value: VERIFIED when `run` measured it (elapsed time), OBSERVED when it
+was seen but includes or misses something (CPU time, which includes the executor's own process listings and misses
+detached processes; storage), REPORTED when taken from a provider or a manifest, INFERRED when computed
 (CI from durations and prices) or asserted (`--none`).
 
 ## Verdicts
@@ -87,7 +88,7 @@ reservation and, for wall time, its cap, so concurrent runs cannot together pass
 hard-limited dimension refuses the next run. A running operation records its executor's and its process's identity
 (host, boot, PID, start time); `status` says live, dead, unknown or UNMONITORED (the executor is gone, the process is
 not), so a later session sees a job another started and leaves it alone. `settle` closes one only when both are
-provably gone; what it consumed stays unknown. `record` never overwrites a measured value, and changes a reported one
+provably gone, an unknown one only with the owner's words, and a live one never; what it consumed stays unknown. `record` never overwrites a measured value, and changes a reported one
 only with `--correct REASON`, keeping the history.
 
 ## What it does not do

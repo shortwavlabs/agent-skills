@@ -15,8 +15,8 @@
 `budget.py run [--op ID] [--estimate ...] [--write PATH]... -- COMMAND` records the operation as running (with the
 process identity), runs the command in its own process group, and records:
 - `wall_hours`: monotonic elapsed time (VERIFIED);
-- `cpu_hours`: user and system time of the child processes the command reaped (VERIFIED; OBSERVED, a lower bound,
-  when the group was stopped). Processes that detach and are never reaped are not counted;
+- `cpu_hours`: user and system time of reaped child processes (OBSERVED): it includes the executor's own few process
+  listings and misses processes that detach;
 - `storage_gib`: net growth of the allocated size of the written paths, when given (OBSERVED; see
   [storage](storage.md)).
 
