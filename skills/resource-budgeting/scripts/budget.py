@@ -76,6 +76,7 @@ STORAGE_LIMITATIONS = ["polled: growth between two observations is not seen unti
                        "detached processes and undeclared output paths are not measured",
                        "free space is shared with every other writer on the volume"]
 _modules: dict = {}
+NOTES: list[str] = []            # what the self-test observed that depends on the platform
 
 
 def module(name: str):
@@ -637,6 +638,7 @@ def cleanup(proj: Project, ident: str, use=None) -> tuple[bool, str]:
             protect = protected_paths(proj, pdata)
         except ops.Unmeasurable as e:
             return False, f"refused: {e}"
+        previous = w["state"]
         w.update(state="cleanup-failed", outcome="removal started, not finished")
         proj.save(pdata)
         result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], protect,
@@ -645,7 +647,7 @@ def cleanup(proj: Project, ident: str, use=None) -> tuple[bool, str]:
         text = f"{result['status']}, {result['removed_entries']} entries" + \
             (": " + "; ".join(result["problems"]) if result["problems"] else "") + \
             (f"; free space {result['free_before']} -> {result['free_after']} bytes, other writers included" if removed else "")
-        w.update(state="removed" if removed else "cleanup-failed", outcome=text)
+        w.update(state="removed" if removed else previous if result["status"] == "refused" else "cleanup-failed", outcome=text)
         if removed:
             pdata["storage"].pop("observed", None)
         proj.save(pdata)
@@ -1361,6 +1363,8 @@ def main(argv=None) -> int:
         failures = self_test()
         for f in failures:
             print("FAIL:", f)
+        for n in NOTES:
+            print("NOTE:", n)
         print(f"budget self-test ({sys.platform}): " + ("PASS" if not failures else f"{len(failures)} FAILED"))
         return 1 if failures else 0
     command = []
@@ -1928,8 +1932,12 @@ def self_test() -> list[str]:
         for name, text, want in (("ok", use_tmp, 0), ("bad", use_tmp + "; raise SystemExit(5)", 5)):
             code = go(a, text, op_id=f"rm-{name}", estimate=three, basis="p", scratch=True, remove_scratch=True)
             x = next(x for x in proj.load()["workspaces"] if x.get("operation") == f"rm-{name}")
-            expect(f"run-owned scratch removed after a command that ended ({name}), in-use check included",
-                   code == want and x["state"] == "removed" and not Path(x["path"]).exists() and "free space" in x["outcome"], (code, x))
+            gone = code == want and x["state"] == "removed" and not Path(x["path"]).exists() and "free space" in x["outcome"]
+            kept_ = code == (want or 1) and x["state"] == "completed" and Path(x["path"]).exists() and \
+                "not established as unused" in x["outcome"]        # this host cannot inspect every process: refusing is right
+            expect(f"run-owned scratch after a command that ended ({name}): removed, or refused as unestablished", gone or kept_,
+                   (x["outcome"], code, x["state"]))
+            NOTES.append(f"run-owned scratch ({name}), real in-use check on {sys.platform}: " + ("removed" if gone else x["outcome"]))
         code = go(a, "import time; time.sleep(30)", op_id="rm-cut", estimate=three, basis="p", scratch=True, remove_scratch=True,
                   max_wall_hours=0.3 / 3600)
         x = next(x for x in proj.load()["workspaces"] if x.get("operation") == "rm-cut")

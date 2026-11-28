@@ -341,6 +341,9 @@ def run_self_tests(problems: list[str]) -> list[str]:
                                  timeout=600)
             label = f"{script.relative_to(ROOT)}{' (-O)' if flags else ''}"
             ran.append(label)
+            for line in run.stdout.splitlines():
+                if line.startswith("NOTE:"):
+                    print(f"{label}: {line}")                      # what a self-test saw that depends on the platform
             if run.returncode != 0:
                 tail = (run.stdout + run.stderr).strip().split("\n")[-5:]
                 problems.append(f"self-test failed: {label}: " + " | ".join(tail))

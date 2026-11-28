@@ -156,4 +156,6 @@ inside the budget of each single run is not a reason to continue.
 - Sessions that do not use the tool reserve nothing and are stopped by nothing.
 - A warm scan of small files is fast; a cold or networked tree is slower, and scans adapt by becoming rarer.
 - A command that forks and exits leaves its group to be stopped at its end under limits, and only reported without them.
+- Removing scratch needs the in-use check to establish CLEAR. A host that cannot inspect every process of the owner (a
+  hosted Linux CI runner, when tested) answers UNKNOWN, so removal is refused there and the scratch stays registered.
 - Windows is untested: no file lock, no process groups, no allocated size.

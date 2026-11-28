@@ -71,7 +71,7 @@ M = [
     (B, "a dependency blocks cleanup", '    if w.get("depends_on"):', "    if False:"),
     (B, "a referenced artifact blocks cleanup", "            if os.path.realpath(p) == real or os.path.realpath(p).startswith(real + os.sep):\n                out.append(f\"a provenance", "            if False:\n                out.append(f\"a provenance"),
     (B, "a failed cleanup is a failure", "        if not removed and code == 0:", "        if False:"),
-    (B, "the failure is recorded", 'w.update(state="removed" if removed else "cleanup-failed", outcome=text)', 'w.update(state="removed", outcome=text)'),
+    (B, "the failure is recorded", 'w.update(state="removed" if removed else previous if result["status"] == "refused" else "cleanup-failed", outcome=text)', 'w.update(state="removed", outcome=text)'),
     (A, "removal checks the device and inode", "    if (st.st_dev, st.st_ino) != (dev, ino):", "    if False:"),
     (A, "removal checks the marker", '        if not isinstance(marker, dict) or marker.get("id") != ident:', "        if False:"),
     (A, "removal checks use", "        if not clear:\n            out.append(f\"not established", "        if False:\n            out.append(f\"not established"),
