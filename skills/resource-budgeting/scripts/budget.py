@@ -564,6 +564,15 @@ def status(led: Ledger, handoff: bool = False) -> tuple[str, list[str]]:
                      f"{r['verdict']}")
     for r in reasons:
         lines.append(f"  reason: {r}")
+    for o in data["operations"]:
+        for dim, rng in o.get("estimate", {}).items():
+            if dim == "basis" or o["status"] not in FINISHED or dim not in o["actual"]:
+                continue
+            value = o["actual"][dim]
+            where = "unknown" if value is None else ("below the low estimate" if value < rng["low"] else
+                    "above the high estimate" if value > rng["high"] else "within the estimate")
+            lines.append(f"  estimate vs actual {o['id']} {dim}: {rng['low']:g} to {rng['high']:g}, actual "
+                         f"{'unknown' if value is None else format(value, 'g')} ({where})")
     local = pi.here()
     for o in data["operations"]:
         if o["status"] in ("running", "planned"):
@@ -872,6 +881,8 @@ def self_test() -> list[str]:
         expect("handoff lines", any(l.startswith("- wall_hours: spent") for l in lines) and verdict == "hard-stop", lines)
         verdict, lines = status(led)
         expect("status lists dimensions", any("api_usd" in l for l in lines), lines)
+        expect("status compares estimate and actual", any(l.startswith("  estimate vs actual op-measure cpu_hours")
+               for l in lines), lines)
         led.path.write_text(led.path.read_text().replace('"task": "feature/x"', '"task": "feature/z"'))
         refused("ledger of another task", led.load, "belongs to task")
         led.path.write_text('{"kind": "ledger", "version": 1, "task": "feature/x", "limits": {"cpu_hour": 1}, "hard": {},'

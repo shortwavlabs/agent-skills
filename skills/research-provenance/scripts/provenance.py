@@ -585,6 +585,7 @@ def cite(reg: Register, ident: str) -> tuple[bool, list[str]]:
     lines += [f"note: {p}" for p in problems]
 
     def source_line(s: dict, indent: str) -> bool:
+        s = dict(s, revision=s["revision"] or "not stated")
         if s["preserved"] is None:
             lines.append(f"{indent}{s['id']} {s['type']} \"{s['title']}\" ({s['origin']}; revision {s['revision']}): "
                          f"not preserved, identity UNKNOWN beyond its recorded digest {s['sha256'][:12]}")
