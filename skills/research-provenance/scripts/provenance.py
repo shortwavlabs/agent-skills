@@ -1,0 +1,966 @@
+#!/usr/bin/env python3
+"""Research provenance: preserved sources, classified findings and run manifests, checked by digest.
+
+    provenance.py source add FILE --type T --title T --origin O [--revision R] [--no-copy] [--notes N]
+    provenance.py finding add --statement S --class C [--basis ID]... [--status open|accepted] [--label L]
+                              [--limitation X]... [--contradicts F]... [--by AGENT]
+    provenance.py finding update F [--status S] [--reason R] [--superseded-by F] [--resolution R]
+                              [--limitation X]... [--contradicts F]... [--label L]
+    provenance.py run start --purpose P --question Q [--input PATH|S<n>]... [--held-out PATH|S<n>]...
+                            [--config PATH]... [--criteria PATH] [--class C] [--qualifies F]... [--tool T]...
+                            [--estimate DIM=LOW:HIGH]... [--basis TEXT] [--stop TEXT] [--slug S] -- COMMAND...
+    provenance.py run finish RUN --status completed|failed|aborted [--verdict V] [--summary S]
+                            [--output PATH]... [--cost DIM=VALUE|unknown]...
+    provenance.py check                  exit 0 valid; 1 problems; 2 unreadable register
+    provenance.py cite ID                exit 0 citable; 1 not citable as it stands
+    provenance.py --self-test
+Every command takes --register PATH before it (default research/provenance.json at the repository root).
+
+The register (`research` version 1) lists original sources (identity, origin, revision, digest, preserved copy) and
+findings. A finding's class is the kind of basis it has: measured (a run, or a measurement source), documented (a
+source), inferred (premises it lists), hypothetical (none yet). Its label is the evidence label: whether the
+recording agent checked it. Run manifests (`run` version 1) are written before a run, next to its results, and
+completed when it ends; this tool never runs the command. Sources are copied into a content-addressed, read-only
+store and never staged or committed by this tool: the project decides whether its store is committed or ignored and
+backed up. `check` changes nothing. Reused research is REPORTED until re-verified. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+HERE = Path(__file__).resolve().parent
+DIMS = ("cpu_hours", "wall_hours", "storage_gib", "network_gib", "ci_usd", "api_usd", "paid_gpu_usd")
+CLASSES = ("measured", "documented", "inferred", "hypothetical")
+SETTLED = ("completed", "failed")          # a failed run's manifest supports negative results; unfinished or aborted do not
+_modules: dict = {}
+
+
+def records():
+    """The shared record checker: the generated copy beside this script, or the repository's own."""
+    if "rec" not in _modules:
+        path = HERE / "operational_records.py"
+        if not path.exists():
+            path = HERE.parent.parent.parent / "scripts" / "operational_records.py"
+        spec = importlib.util.spec_from_file_location("provenance_operational_records", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _modules["rec"] = module
+    return _modules["rec"]
+
+
+def now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def tree_sha256(path: Path) -> str:
+    """A digest of a directory: every file's relative path and content digest, symlinks by target, in sorted order."""
+    h = hashlib.sha256()
+    for top, dirs, files in os.walk(path, onerror=lambda e: (_ for _ in ()).throw(e)):
+        dirs.sort()
+        for name in sorted(files + [d for d in dirs if (Path(top) / d).is_symlink()]):
+            p = Path(top) / name
+            rel = p.relative_to(path).as_posix()
+            h.update(f"{rel}\0link:{os.readlink(p)}\n".encode() if p.is_symlink() else f"{rel}\0{sha256_file(p)}\n".encode())
+    return h.hexdigest()
+
+
+def digest(path: Path) -> tuple[str, bool]:
+    """(sha256, is_tree) of a file or directory."""
+    return (tree_sha256(path), True) if path.is_dir() and not path.is_symlink() else (sha256_file(path), False)
+
+
+def git(root: Path, *args: str) -> str | None:
+    try:
+        run = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return run.stdout if run.returncode == 0 else None
+
+
+def repo_root(start: Path) -> Path:
+    top = git(start, "rev-parse", "--show-toplevel")
+    return Path(top.strip()) if top else start.resolve()
+
+
+class Register:
+    """The register file, its root (paths in records are relative to it) and its store and runs directories."""
+
+    def __init__(self, path: Path):
+        self.path = path.resolve()
+        existing = next(p for p in self.path.parents if p.exists())     # the register's directory may not exist yet
+        self.root = repo_root(existing)
+        self.store = self.path.parent / "sources"
+        self.runs = self.path.parent / "runs"
+
+    def rel(self, p: Path) -> str:
+        p = p.resolve()
+        try:
+            return p.relative_to(self.root).as_posix()
+        except ValueError:
+            raise SystemExit(f"error: {p} is outside the repository root {self.root}") from None
+
+    def load(self) -> dict:
+        if not self.path.exists():
+            return {"kind": "research", "version": 1, "project": self.root.name, "sources": [], "findings": [], "runs": []}
+        data = records().strict_json(self.path.read_text(encoding="utf-8"))
+        problems = records().Checker(records().load_formats()).check_json(data, self.path.name)
+        if problems:
+            raise SystemExit("error: the register is invalid; fix it first:\n  " + "\n  ".join(problems))
+        return data
+
+    def save(self, data: dict) -> None:
+        publish(self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def publish(path: Path, text: str) -> None:
+    """Atomic replacement: never a half-written record."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+@contextlib.contextmanager
+def locked(path: Path):
+    """Serializes writers of one record across sessions (POSIX; elsewhere writes are atomic but unserialized)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import fcntl
+    except ImportError:                                            # Windows: atomic replacement only
+        yield
+        return
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def next_id(items: list, prefix: str) -> str:
+    numbers = [int(i["id"][1:]) for i in items if re.fullmatch(prefix + r"[1-9][0-9]*", str(i.get("id")))]
+    return f"{prefix}{max(numbers, default=0) + 1}"
+
+
+def by_id(items: list) -> dict:
+    return {i["id"]: i for i in items if isinstance(i, dict) and "id" in i}
+
+
+# --- sources ------------------------------------------------------------------------------------------------------
+
+def source_add(reg: Register, file: Path, type_: str, title: str, origin: str, revision: str | None,
+               copy: bool = True, notes: str | None = None) -> tuple[str, bool]:
+    """Registers an original source by digest; copies it into the read-only store unless told not to.
+    Returns (id, added). Adding the same bytes again returns the existing entry."""
+    if not file.is_file() or file.is_symlink():
+        raise SystemExit(f"error: {file} is not a regular file")
+    with locked(reg.path):
+        data = reg.load()
+        digest_ = sha256_file(file)
+        for s in data["sources"]:
+            if s["sha256"] == digest_:
+                return s["id"], False
+        preserved = None
+        if copy:
+            target = reg.store / digest_ / file.name
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(f".{target.name}.part")
+                shutil.copyfile(file, tmp)
+                if sha256_file(tmp) != digest_:
+                    tmp.unlink()
+                    raise SystemExit(f"error: {file} changed while it was being copied")
+                os.chmod(tmp, 0o444)
+                os.replace(tmp, target)
+            preserved = reg.rel(target)
+        entry = {"id": next_id(data["sources"], "S"), "title": title, "type": type_, "origin": origin,
+                 "revision": revision, "retrieved": now(), "sha256": digest_, "preserved": preserved}
+        if notes:
+            entry["notes"] = notes
+        data["sources"].append(entry)
+        reg.save(data)
+        return entry["id"], True
+
+
+# --- findings -----------------------------------------------------------------------------------------------------
+
+def finding_add(reg: Register, statement: str, class_: str, basis: list[str], status: str = "open",
+                label: str = "UNKNOWN", limitations=(), contradicts=(), by: str = "agent") -> str:
+    with locked(reg.path):
+        data = reg.load()
+        entry = {"id": next_id(data["findings"], "F"), "statement": statement, "class": class_, "basis": list(basis),
+                 "status": status, "label": label, "recorded": now(), "by": by}
+        if limitations:
+            entry["limitations"] = list(limitations)
+        if contradicts:
+            entry["contradicts"] = list(contradicts)
+            entry["resolution"] = None
+        data["findings"].append(entry)
+        problems = finding_problems(data, entry, load_runs(reg, data, []))
+        if problems:
+            raise SystemExit("error: " + "; ".join(problems))
+        reg.save(data)
+        return entry["id"]
+
+
+def finding_update(reg: Register, fid: str, status=None, reason=None, superseded_by=None, resolution=None,
+                   limitations=(), contradicts=(), label=None) -> None:
+    with locked(reg.path):
+        data = reg.load()
+        entry = by_id(data["findings"]).get(fid)
+        if entry is None:
+            raise SystemExit(f"error: no finding {fid}")
+        for key, value in (("status", status), ("reason", reason), ("superseded_by", superseded_by),
+                           ("resolution", resolution), ("label", label)):
+            if value is not None:
+                entry[key] = value
+        entry.setdefault("limitations", []).extend(x for x in limitations if x not in entry.get("limitations", []))
+        if not entry["limitations"]:
+            del entry["limitations"]
+        if contradicts:
+            entry.setdefault("contradicts", []).extend(c for c in contradicts if c not in entry.get("contradicts", []))
+            entry.setdefault("resolution", None)
+        problems = records().Checker(records().load_formats()).check_json(data, reg.path.name) + \
+            finding_problems(data, entry, load_runs(reg, data, []))
+        if problems:
+            raise SystemExit("error: " + "; ".join(problems))
+        reg.save(data)
+
+
+def finding_problems(data: dict, f: dict, runs: dict | None = None) -> list[str]:
+    """The class, status and basis rules for one finding (form is checked separately)."""
+    sources, findings = by_id(data["sources"]), by_id(data["findings"])
+    run_ids = {r["id"] for r in data["runs"]}
+    runs = runs or {}
+    out, fid = [], f["id"]
+    for b in f["basis"]:
+        if b not in sources and b not in findings and b not in run_ids:
+            out.append(f"{fid}: basis {b} is not in the register")
+    if fid in f["basis"]:
+        out.append(f"{fid}: a finding cannot rest on itself")
+    has_run = any(b in run_ids for b in f["basis"])
+    has_source = any(b in sources for b in f["basis"])
+    measured_source = any(sources.get(b, {}).get("type") == "measurement" for b in f["basis"])
+    if f["class"] == "measured" and not (has_run or measured_source):
+        out.append(f"{fid}: a measured finding needs a run or a measurement source in its basis")
+    if f["class"] == "documented" and not has_source:
+        out.append(f"{fid}: a documented finding needs a source in its basis")
+    if f["class"] == "inferred" and not f["basis"]:
+        out.append(f"{fid}: an inferred finding lists its premises in its basis")
+    if f["class"] == "hypothetical" and f["status"] == "accepted":
+        out.append(f"{fid}: a hypothesis cannot be accepted; record what established it as a new finding")
+    if f["status"] == "accepted":
+        for b in f["basis"]:
+            dep = findings.get(b)
+            if dep is not None and (dep["status"] != "accepted" or dep["class"] == "hypothetical"):
+                out.append(f"{fid}: accepted, but rests on {b}, which is {dep['status']} {dep['class']}")
+            run = runs.get(b)
+            if run is not None and run.get("status") not in SETTLED:
+                out.append(f"{fid}: accepted, but rests on run {b}, which is {run.get('status')}")
+    for c in f.get("contradicts", []):
+        if c not in findings:
+            out.append(f"{fid}: contradicts {c}, which is not in the register")
+    if f.get("superseded_by") and f["superseded_by"] not in findings:
+        out.append(f"{fid}: superseded by {f['superseded_by']}, which is not in the register")
+    return out
+
+
+def contradictions(data: dict) -> list[tuple[str, str, bool]]:
+    """Each contradicting pair once: (a, b, resolved). Resolved when either side records a resolution."""
+    findings = by_id(data["findings"])
+    pairs = {}
+    for f in data["findings"]:
+        for c in f.get("contradicts", []):
+            if c in findings:
+                key = tuple(sorted((f["id"], c)))
+                resolved = bool(f.get("resolution")) or bool(findings[c].get("resolution"))
+                pairs[key] = pairs.get(key, False) or resolved
+    return [(a, b, r) for (a, b), r in sorted(pairs.items())]
+
+
+# --- runs ---------------------------------------------------------------------------------------------------------
+
+def parse_dims(items, ranges: bool):
+    out = {}
+    for item in items or []:
+        name, _, value = item.partition("=")
+        if name not in DIMS:
+            raise SystemExit(f"error: unknown dimension {name!r} (known: {', '.join(DIMS)})")
+        try:
+            if ranges:
+                low, _, high = value.partition(":")
+                low, high = float(low), float(high or low)
+                if not 0 <= low <= high < float("inf"):
+                    raise ValueError
+                out[name] = {"low": low, "high": high}
+            else:
+                out[name] = None if value == "unknown" else float(value)
+                if out[name] is not None and not 0 <= out[name] < float("inf"):
+                    raise ValueError
+        except ValueError:
+            raise SystemExit(f"error: bad value for {name}: {value!r}") from None
+    return out
+
+
+def resolve_input(reg: Register, data: dict, ref: str, role: str) -> dict:
+    sources = by_id(data["sources"])
+    if ref in sources:
+        s = sources[ref]
+        if s["preserved"]:
+            p = reg.root / s["preserved"]
+            if not p.is_file() or sha256_file(p) != s["sha256"]:
+                raise SystemExit(f"error: source {ref}'s preserved copy is missing or changed")
+        return {"source": ref, "sha256": s["sha256"], "role": role}
+    p = Path(ref)
+    if not p.exists():
+        raise SystemExit(f"error: input {ref} is neither a source ID nor an existing path")
+    d, tree = digest(p)
+    entry = {"path": reg.rel(p), "sha256": d, "role": role}
+    if tree:
+        entry["tree"] = True
+    return entry
+
+
+def run_start(reg: Register, purpose: str, question: str, command: list[str], inputs=(), held_out=(), configs=(),
+              criteria: str | None = None, outputs_class: str = "evidence", qualifies=(), tools=(),
+              estimate=None, basis: str | None = None, stop: str | None = None, slug: str = "run") -> tuple[str, Path]:
+    """Writes the manifest before the run. A qualification run needs a clean, committed source and committed,
+    unmodified criteria; otherwise nothing is written."""
+    if not command:
+        raise SystemExit("error: give the run's command after --")
+    head = git(reg.root, "rev-parse", "HEAD")
+    status = git(reg.root, "status", "--porcelain")
+    if head is None or status is None:
+        source = {"repository": reg.root.name, "commit": None, "dirty": None, "verified": False}
+    else:
+        source = {"repository": reg.root.name, "commit": head.strip(), "dirty": bool(status.strip()), "verified": True}
+    crit = None
+    if criteria:
+        cp = Path(criteria).resolve()
+        rel = reg.rel(cp)
+        committed = git(reg.root, "show", f"HEAD:{rel}") if head else None
+        current = sha256_file(cp) if cp.is_file() else None
+        frozen = committed is not None and current is not None and \
+            hashlib.sha256(committed.encode("utf-8")).hexdigest() == current
+        crit = {"path": rel, "sha256": current or "0" * 64, "commit": head.strip() if head else "0" * 40,
+                "frozen_before_run": frozen}
+    if purpose == "qualification":
+        refusals = []
+        if not source["verified"]:
+            refusals.append("the source is not a git checkout whose commit could be read")
+        elif source["dirty"]:
+            refusals.append("the source has uncommitted changes (commit or stash them; a qualification run needs a "
+                            "clean, committed source)")
+        if crit is None:
+            refusals.append("a qualification run needs --criteria")
+        elif not crit["frozen_before_run"]:
+            refusals.append(f"the criteria {crit['path']} are not committed unchanged at HEAD: freeze them first")
+        if refusals:
+            raise SystemExit("refused: " + "; ".join(refusals))
+    with locked(reg.path):
+        data = reg.load()
+        findings = by_id(data["findings"])
+        for q in qualifies:
+            if q not in findings:
+                raise SystemExit(f"error: --qualifies {q}: no such finding")
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        slug = re.sub(r"[^a-z0-9-]+", "-", slug.lower()).strip("-") or "run"
+        rid, n = f"{stamp}-{slug}", 2
+        while rid in {r["id"] for r in data["runs"]}:
+            rid, n = f"{stamp}-{slug}-{n}", n + 1
+        manifest = {
+            "kind": "run", "version": 1, "id": rid, "purpose": purpose, "question": question, "created": now(),
+            "source": source, "command": list(command),
+            "inputs": [resolve_input(reg, data, r, "input") for r in inputs] +
+                      [resolve_input(reg, data, r, "held-out") for r in held_out],
+            "outputs_class": outputs_class,
+            "toolchain": [f"{platform.system()} {platform.release()}", *tools],
+            "status": "planned", "outputs": [], "cost": {}}
+        if configs:
+            manifest["config"] = [{k: v for k, v in resolve_input(reg, data, c, "config").items() if k != "role"}
+                                  for c in configs]
+        if crit:
+            manifest["criteria"] = crit
+        if qualifies:
+            manifest["qualifies"] = list(qualifies)
+        if estimate:
+            manifest["estimate"] = {"basis": basis or "not stated", **estimate}
+        if stop:
+            manifest["stop"] = stop
+        path = reg.runs / f"{rid}.json"
+        problems = records().Checker(records().load_formats()).check_json(manifest, path.name)
+        if problems:
+            raise SystemExit("error: " + "; ".join(problems))
+        publish(path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        data["runs"].append({"id": rid, "path": reg.rel(path)})
+        reg.save(data)
+        return rid, path
+
+
+def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None, summary: str | None = None,
+               outputs=(), cost=None) -> Path:
+    data = reg.load()
+    ref = by_id(data["runs"]).get(rid)
+    if ref is None:
+        raise SystemExit(f"error: no run {rid} in the register")
+    path = reg.root / ref["path"]
+    with locked(path):
+        manifest = records().strict_json(path.read_text(encoding="utf-8"))
+        if manifest.get("status") in ("completed", "failed", "aborted"):
+            raise SystemExit(f"error: run {rid} is already {manifest['status']}; its manifest is kept as it is")
+        manifest["status"] = status
+        manifest.setdefault("started", manifest["created"])
+        manifest["ended"] = now()
+        if manifest["ended"] <= manifest["started"]:
+            manifest["ended"] = (datetime.datetime.strptime(manifest["started"], "%Y-%m-%dT%H:%M:%SZ") +
+                                 datetime.timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for o in outputs:
+            p = Path(o)
+            if not p.exists():
+                raise SystemExit(f"error: output {o} does not exist")
+            d, tree = digest(p)
+            manifest["outputs"].append({"path": reg.rel(p), "sha256": d, **({"tree": True} if tree else {})})
+        manifest["cost"] = {**manifest.get("cost", {}), **(cost or {})}
+        if verdict:
+            manifest["result"] = {"verdict": verdict, "summary": summary, "evidence": [o["path"] for o in manifest["outputs"]]}
+        problems = records().Checker(records().load_formats()).check_json(manifest, path.name)
+        if problems:
+            raise SystemExit("error: " + "; ".join(problems))
+        publish(path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    return path
+
+
+# --- check and cite -----------------------------------------------------------------------------------------------
+
+def load_runs(reg: Register, data: dict, problems: list[str]) -> dict:
+    runs, checker = {}, records().Checker(records().load_formats())
+    for ref in data["runs"]:
+        path = reg.root / ref["path"]
+        try:
+            manifest = records().strict_json(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            problems.append(f"run {ref['id']}: manifest {ref['path']} unreadable ({e.__class__.__name__})")
+            continue
+        found = checker.check_json(manifest, ref["path"])
+        if found:
+            problems.extend(found)
+            continue
+        if manifest["id"] != ref["id"]:
+            problems.append(f"run {ref['id']}: its manifest says it is {manifest['id']}")
+            continue
+        runs[ref["id"]] = manifest
+    return runs
+
+
+def lineage(data: dict, runs: dict, fid: str, exclude_run: str) -> set[str]:
+    """Digests of everything a finding was derived from: sources, and the inputs and configuration of runs."""
+    sources, findings = by_id(data["sources"]), by_id(data["findings"])
+    seen, out, todo = set(), set(), [fid]
+    while todo:
+        node = todo.pop()
+        if node in seen or node == exclude_run:
+            continue
+        seen.add(node)
+        if node in sources:
+            out.add(sources[node]["sha256"])
+        elif node in findings:
+            todo.extend(findings[node]["basis"])
+        elif node in runs:
+            run = runs[node]
+            out.update(i["sha256"] for i in run["inputs"])
+            out.update(c["sha256"] for c in run.get("config", []))
+            todo.extend(i["source"] for i in run["inputs"] if "source" in i)
+    return out
+
+
+def check(reg: Register) -> tuple[list[str], list[str], dict]:
+    """(problems, notes, summary). Reads only."""
+    data = reg.load()
+    problems, notes = [], []
+    sources, findings = by_id(data["sources"]), by_id(data["findings"])
+    for s in data["sources"]:
+        if s["preserved"] is None:
+            notes.append(f"{s['id']} is not preserved: identified by digest only")
+            continue
+        p = reg.root / s["preserved"]
+        if not p.is_file():
+            problems.append(f"{s['id']}: preserved copy {s['preserved']} is missing")
+        elif sha256_file(p) != s["sha256"]:
+            problems.append(f"{s['id']}: preserved copy {s['preserved']} has changed")
+    runs = load_runs(reg, data, problems)
+    for f in data["findings"]:
+        problems.extend(finding_problems(data, f, runs))
+    for a, b, resolved in contradictions(data):
+        if resolved:
+            continue
+        if findings[a]["status"] == "accepted" and findings[b]["status"] == "accepted":
+            problems.append(f"{a} and {b} contradict and are both accepted: record a resolution or reopen one")
+        else:
+            notes.append(f"unresolved contradiction: {a} and {b}")
+    for rid, run in runs.items():
+        for i in run["inputs"]:
+            if "source" in i:
+                s = sources.get(i["source"])
+                if s is None:
+                    problems.append(f"run {rid}: input source {i['source']} is not in the register")
+                elif s["sha256"] != i["sha256"]:
+                    problems.append(f"run {rid}: input {i['source']} has digest {i['sha256'][:12]}, the source {s['sha256'][:12]}")
+        if run["status"] in ("planned", "running"):
+            notes.append(f"run {rid} is {run['status']}: not finished")
+        if run["status"] == "completed" and run["outputs_class"] == "evidence":
+            for o in run["outputs"]:
+                p = reg.root / o["path"]
+                if not p.exists():
+                    problems.append(f"run {rid}: evidence output {o['path']} is missing")
+                elif digest(p)[0] != o["sha256"]:
+                    problems.append(f"run {rid}: evidence output {o['path']} has changed")
+        if run["purpose"] == "qualification":
+            if run["source"]["dirty"] is not False or not run["source"]["verified"]:
+                problems.append(f"run {rid}: a qualification run from a dirty or unverified source")
+            crit = run["criteria"]
+            if not crit["frozen_before_run"]:
+                problems.append(f"run {rid}: qualification criteria were not frozen before the run")
+            cp = reg.root / crit["path"]
+            if cp.is_file() and sha256_file(cp) != crit["sha256"]:
+                notes.append(f"run {rid}: criteria {crit['path']} changed after the run; its verdict stands, and a change "
+                             "needs an amendment record citing the owner's approval")
+            for q in run.get("qualifies", []):
+                if q not in findings:
+                    problems.append(f"run {rid}: qualifies {q}, which is not in the register")
+                    continue
+                used = lineage(data, runs, q, rid)
+                for i in run["inputs"]:
+                    if i["sha256"] in used:
+                        what = i.get("source") or i.get("path")
+                        problems.append(f"run {rid} is not independent of {q}: input {what} was used to derive it")
+    count = lambda key, value: sum(1 for f in data["findings"] if f[key] == value)  # noqa: E731
+    summary = {"sources": len(data["sources"]),
+               "preserved": sum(1 for s in data["sources"] if s["preserved"]),
+               "findings": {c: count("class", c) for c in CLASSES},
+               "status": {s: count("status", s) for s in ("open", "accepted", "rejected", "superseded")},
+               "runs": len(data["runs"]),
+               "unresolved_contradictions": sum(1 for *_, r in contradictions(data) if not r)}
+    return problems, notes, summary
+
+
+def cite(reg: Register, ident: str) -> tuple[bool, list[str]]:
+    """What a citation of ID rests on now. Verification does not transfer: the finding itself reads as REPORTED
+    until re-verified; identities are re-checked by digest."""
+    data = reg.load()
+    problems: list[str] = []
+    runs = load_runs(reg, data, problems)
+    sources, findings = by_id(data["sources"]), by_id(data["findings"])
+    lines, ok = [], not problems
+    lines += [f"note: {p}" for p in problems]
+
+    def source_line(s: dict, indent: str) -> bool:
+        if s["preserved"] is None:
+            lines.append(f"{indent}{s['id']} {s['type']} \"{s['title']}\" ({s['origin']}; revision {s['revision']}): "
+                         f"not preserved, identity UNKNOWN beyond its recorded digest {s['sha256'][:12]}")
+            return True
+        p = reg.root / s["preserved"]
+        intact = p.is_file() and sha256_file(p) == s["sha256"]
+        lines.append(f"{indent}{s['id']} {s['type']} \"{s['title']}\" ({s['origin']}; revision {s['revision']}): "
+                     + (f"identity VERIFIED (sha256 {s['sha256'][:12]})" if intact else "preserved copy MISSING OR CHANGED"))
+        return intact
+
+    if ident in sources:
+        return source_line(sources[ident], ""), lines
+    if ident in runs:
+        r = runs[ident]
+        lines.append(f"{ident}: {r['purpose']} run, {r['status']}, verdict "
+                     f"{(r.get('result') or {}).get('verdict', 'none')}; question: {r['question']}")
+        return ok and r["status"] in SETTLED, lines
+    f = findings.get(ident)
+    if f is None:
+        return False, [f"no source, finding or run {ident} in {reg.path}"]
+    lines.append(f"{ident} [{f['class']}, {f['status']}] {f['statement']}")
+    lines.append(f"  recorded {f['recorded']} by {f['by']} as {f['label']}; reused here: REPORTED until re-verified")
+    if f["status"] != "accepted":
+        ok = False
+        lines.append(f"  not accepted ({f['status']}" + (f": {f['reason']}" if f.get("reason") else "") + ")")
+    for lim in f.get("limitations", []):
+        lines.append(f"  limitation: {lim}")
+    for a, b, resolved in contradictions(data):
+        if ident in (a, b):
+            other = b if a == ident else a
+            lines.append(f"  contradicts {other} [{findings[other]['status']}]: " + ("resolved" if resolved else "UNRESOLVED"))
+            ok = ok and resolved
+    seen = set()
+
+    def walk(node: str, indent: str) -> None:
+        nonlocal ok
+        if node in seen:
+            return
+        seen.add(node)
+        if node in sources:
+            ok = source_line(sources[node], indent) and ok
+        elif node in runs:
+            r = runs[node]
+            lines.append(f"{indent}{node} {r['purpose']} run, {r['status']}, verdict "
+                         f"{(r.get('result') or {}).get('verdict', 'none')}")
+            if r["status"] not in SETTLED:
+                ok = False
+            for i in r["inputs"]:
+                if "source" in i:
+                    walk(i["source"], indent + "  ")
+        elif node in findings:
+            d = findings[node]
+            lines.append(f"{indent}{node} [{d['class']}, {d['status']}] {d['statement']}")
+            if d["status"] != "accepted" or d["class"] == "hypothetical":
+                ok = False
+            for b in d["basis"]:
+                walk(b, indent + "  ")
+        else:
+            lines.append(f"{indent}{node}: NOT IN THE REGISTER")
+            ok = False
+
+    lines.append("  basis:")
+    for b in f["basis"]:
+        walk(b, "    ")
+    if not f["basis"]:
+        lines.append("    (none)")
+    ok = ok and not finding_problems(data, f, runs)
+    return ok, lines
+
+
+# --- command line -------------------------------------------------------------------------------------------------
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--self-test"]:
+        failures = self_test()
+        for f in failures:
+            print("FAIL:", f)
+        print("provenance self-test: " + ("PASS" if not failures else f"{len(failures)} FAILED"))
+        return 1 if failures else 0
+    command = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, command = argv[:i], argv[i + 1:]
+    ap = argparse.ArgumentParser(prog="provenance.py", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--register", default=None)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    src = sub.add_parser("source").add_subparsers(dest="sub", required=True).add_parser("add")
+    src.add_argument("file")
+    src.add_argument("--type", required=True, choices=records().load_formats()["objects"]["source"]["required"]["type"][5:].split(","))
+    src.add_argument("--title", required=True)
+    src.add_argument("--origin", required=True)
+    src.add_argument("--revision")
+    src.add_argument("--notes")
+    src.add_argument("--no-copy", action="store_true", help="identify by digest only (licence or size forbids a copy)")
+    fnd = sub.add_parser("finding").add_subparsers(dest="sub", required=True)
+    fa = fnd.add_parser("add")
+    fa.add_argument("--statement", required=True)
+    fa.add_argument("--class", dest="class_", required=True, choices=CLASSES)
+    fa.add_argument("--basis", action="append", default=[])
+    fa.add_argument("--status", default="open", choices=["open", "accepted"])
+    fa.add_argument("--label", default="UNKNOWN", choices=records().load_formats()["labels"])
+    fa.add_argument("--limitation", action="append", default=[])
+    fa.add_argument("--contradicts", action="append", default=[])
+    fa.add_argument("--by", default=os.environ.get("USER", "agent"))
+    fu = fnd.add_parser("update")
+    fu.add_argument("id")
+    fu.add_argument("--status", choices=["open", "accepted", "rejected", "superseded"])
+    fu.add_argument("--reason")
+    fu.add_argument("--superseded-by")
+    fu.add_argument("--resolution")
+    fu.add_argument("--label", choices=records().load_formats()["labels"])
+    fu.add_argument("--limitation", action="append", default=[])
+    fu.add_argument("--contradicts", action="append", default=[])
+    run = sub.add_parser("run").add_subparsers(dest="sub", required=True)
+    rs = run.add_parser("start")
+    rs.add_argument("--purpose", required=True, choices=["exploratory", "confirmatory", "qualification"])
+    rs.add_argument("--question", required=True)
+    rs.add_argument("--input", action="append", default=[])
+    rs.add_argument("--held-out", action="append", default=[])
+    rs.add_argument("--config", action="append", default=[])
+    rs.add_argument("--criteria")
+    rs.add_argument("--class", dest="outputs_class", default="evidence",
+                    choices=["evidence", "expensive-reproducible", "disposable-cache"])
+    rs.add_argument("--qualifies", action="append", default=[])
+    rs.add_argument("--tool", action="append", default=[], help='"name version", e.g. "ngspice-47"')
+    rs.add_argument("--estimate", action="append", default=[], help="DIM=LOW:HIGH")
+    rs.add_argument("--basis", help="what the estimate rests on (a pilot, a scaling assumption)")
+    rs.add_argument("--stop")
+    rs.add_argument("--slug", default="run")
+    rf = run.add_parser("finish")
+    rf.add_argument("id")
+    rf.add_argument("--status", required=True, choices=["completed", "failed", "aborted"])
+    rf.add_argument("--verdict", choices=["pass", "fail", "inconclusive"])
+    rf.add_argument("--summary")
+    rf.add_argument("--output", action="append", default=[])
+    rf.add_argument("--cost", action="append", default=[], help="DIM=VALUE, or DIM=unknown")
+    sub.add_parser("check")
+    ci = sub.add_parser("cite")
+    ci.add_argument("id")
+    a = ap.parse_args(argv)
+    reg = Register(Path(a.register) if a.register else repo_root(Path.cwd()) / "research" / "provenance.json")
+    if a.cmd == "run" and a.sub == "start" and not command:
+        ap.error("give the run's command after --")
+    try:
+        if a.cmd == "source":
+            sid, added = source_add(reg, Path(a.file), a.type, a.title, a.origin, a.revision, not a.no_copy, a.notes)
+            print(f"{'added' if added else 'already registered'}: {sid}")
+        elif a.cmd == "finding" and a.sub == "add":
+            print("added:", finding_add(reg, a.statement, a.class_, a.basis, a.status, a.label, a.limitation,
+                                        a.contradicts, a.by))
+        elif a.cmd == "finding":
+            finding_update(reg, a.id, a.status, a.reason, a.superseded_by, a.resolution, a.limitation, a.contradicts,
+                           a.label)
+            print("updated:", a.id)
+        elif a.cmd == "run" and a.sub == "start":
+            rid, path = run_start(reg, a.purpose, a.question, command, a.input, a.held_out, a.config, a.criteria,
+                                  a.outputs_class, a.qualifies, a.tool, parse_dims(a.estimate, True), a.basis, a.stop,
+                                  a.slug)
+            print(f"planned: {rid} ({reg.rel(path)})")
+        elif a.cmd == "run":
+            print("finished:", reg.rel(run_finish(reg, a.id, a.status, a.verdict, a.summary, a.output,
+                                                  parse_dims(a.cost, False))))
+        elif a.cmd == "check":
+            problems, notes, summary = check(reg)
+            for n in notes:
+                print("note:", n)
+            for p in problems:
+                print("problem:", p)
+            print("summary:", json.dumps(summary))
+            print("verdict:", "valid" if not problems else f"{len(problems)} problems")
+            return 1 if problems else 0
+        elif a.cmd == "cite":
+            ok, lines = cite(reg, a.id)
+            print("\n".join(lines))
+            print("citable:", "yes" if ok else "no, as it stands")
+            return 0 if ok else 1
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+            return 2 if e.code.startswith("error: the register is invalid") else 1
+        raise
+    except (OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+# --- self-test ----------------------------------------------------------------------------------------------------
+
+def self_test() -> list[str]:
+    """Explicit checks, not assert, so it also runs under python -O. Offline; temporary directories only."""
+    failures: list[str] = []
+
+    def expect(label: str, condition: bool, detail="") -> None:
+        if not condition:
+            failures.append(f"{label}{': ' + str(detail) if detail else ''}")
+
+    def refused(label: str, fn, fragment: str) -> None:
+        try:
+            fn()
+            failures.append(f"{label}: not refused")
+        except SystemExit as e:
+            expect(label, fragment in str(e.code), e.code)
+
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def sh(root: Path, *args: str) -> None:
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True, env=env)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "eq"
+        root.mkdir()
+        sh(root, "init", "-q")
+        sh(root, "commit", "-q", "--allow-empty", "-m", "init")
+        (root / "notes").mkdir()
+        schem_a = root / "notes" / "schematic-1977.txt"
+        schem_a.write_text("C12 0.047u (band 1 kHz)\n")
+        schem_b = root / "notes" / "schematic-reissue.txt"
+        schem_b.write_text("C12 0.033u (band 1 kHz)\n")
+        capture = root / "notes" / "board-capture.csv"
+        capture.write_text("f,dB\n1000,11.8\n")
+        reg = Register(root / "research" / "provenance.json")
+
+        # Sources: preserved read-only by digest; idempotent; a digest-only source.
+        s1, added = source_add(reg, schem_a, "schematic", "Schematic, 1977", "owner archive scan", "1977")
+        expect("first source", (s1, added) == ("S1", True), (s1, added))
+        expect("same bytes again", source_add(reg, schem_a, "schematic", "dup", "dup", None) == ("S1", False))
+        s2, _ = source_add(reg, schem_b, "schematic", "Schematic, reissue", "https://example.com/r.pdf", None, copy=False,
+                           notes="licence forbids a copy")
+        s3, _ = source_add(reg, capture, "measurement", "Board capture", "owner bench", "2026-11-28")
+        data = reg.load()
+        kept = root / by_id(data["sources"])["S1"]["preserved"]
+        expect("preserved copy", kept.is_file() and sha256_file(kept) == sha256_file(schem_a))
+        expect("preserved copy is read-only", not os.access(kept, os.W_OK) or os.geteuid() == 0)
+        expect("digest-only source", by_id(data["sources"])["S2"]["preserved"] is None)
+        refused("a directory is not a source", lambda: source_add(reg, root / "notes", "other", "t", "o", None),
+                "not a regular file")
+
+        # Findings: class rules.
+        refused("documented without a source", lambda: finding_add(reg, "x", "documented", []), "needs a source")
+        refused("measured from a schematic", lambda: finding_add(reg, "x", "measured", ["S1"]), "needs a run or a measurement")
+        refused("inferred without premises", lambda: finding_add(reg, "x", "inferred", []), "lists its premises")
+        refused("accepted hypothesis", lambda: finding_add(reg, "x", "hypothetical", [], "accepted"), "cannot be accepted")
+        refused("unknown basis", lambda: finding_add(reg, "x", "documented", ["S9"]), "not in the register")
+        f1 = finding_add(reg, "C12 is 0.047 uF", "documented", ["S1"], label="OBSERVED")
+        f2 = finding_add(reg, "C12 is 0.033 uF", "documented", ["S2"], label="OBSERVED", contradicts=["F1"])
+        f3 = finding_add(reg, "The band peaks near 1 kHz", "measured", ["S3"], "accepted", "VERIFIED")
+        f4 = finding_add(reg, "Each band is a single pole", "hypothetical", [])
+        expect("finding ids", [f1, f2, f3, f4] == ["F1", "F2", "F3", "F4"], [f1, f2, f3, f4])
+        refused("accepted on a hypothesis", lambda: finding_add(reg, "y", "inferred", ["F4"], "accepted"), "rests on F4")
+        refused("rejected needs a reason", lambda: finding_update(reg, "F4", status="rejected"), "required when status")
+        finding_update(reg, "F4", status="rejected", reason="the sweep shows a second-order response")
+        problems, notes, summary = check(reg)
+        expect("open contradiction is a note", any("unresolved contradiction: F1 and F2" in n for n in notes), notes)
+        expect("valid so far", not problems, problems)
+        expect("digest-only note", any("S2 is not preserved" in n for n in notes), notes)
+        expect("summary counts", summary["findings"]["documented"] == 2 and summary["status"]["rejected"] == 1, summary)
+        finding_update(reg, "F1", status="accepted")
+        finding_update(reg, "F2", status="accepted")
+        problems, _, _ = check(reg)
+        expect("both sides accepted", any("contradict and are both accepted" in p for p in problems), problems)
+        ok, lines = cite(reg, "F1")
+        expect("contradicted finding not citable", not ok and any("UNRESOLVED" in l for l in lines), lines)
+        finding_update(reg, "F2", status="superseded", reason="the reissue differs", superseded_by="F1",
+                       resolution="the 1977 board measures as 0.047 uF (F3)")
+        problems, notes, _ = check(reg)
+        expect("resolved", not problems and not any("unresolved" in n for n in notes), (problems, notes))
+        ok, lines = cite(reg, "F1")
+        expect("cite reads REPORTED", ok and any("REPORTED until re-verified" in l for l in lines), lines)
+        expect("cite verifies identity", any("identity VERIFIED" in l for l in lines), lines)
+
+        # Tampering with a preserved copy is detected; cite then refuses.
+        os.chmod(kept, 0o644)
+        kept.write_text("C12 0.1u\n")
+        problems, _, _ = check(reg)
+        expect("changed copy", any("has changed" in p for p in problems), problems)
+        expect("not citable after tampering", not cite(reg, "F1")[0])
+        kept.write_text("C12 0.047u (band 1 kHz)\n")
+        os.chmod(kept, 0o444)
+
+        # Runs: a qualification run refuses a dirty source and unfrozen criteria; writes nothing then.
+        (root / "criteria").mkdir()
+        crit = root / "criteria" / "band.md"
+        crit.write_text("Pass: centre within 3 % of 1 kHz\n")
+        before = sorted(p.name for p in reg.runs.glob("*")) if reg.runs.exists() else []
+        refused("dirty qualification", lambda: run_start(reg, "qualification", "q", ["sim"], criteria=str(crit)),
+                "uncommitted changes")
+        expect("nothing written on refusal", (sorted(p.name for p in reg.runs.glob("*")) if reg.runs.exists() else []) == before)
+        sh(root, "add", "-A")
+        sh(root, "commit", "-q", "-m", "evidence")
+        crit.write_text("Pass: centre within 10 % of 1 kHz\n")
+        refused("criteria changed after commit", lambda: run_start(reg, "qualification", "q", ["sim"], criteria=str(crit)),
+                "uncommitted changes")
+        sh(root, "checkout", "-q", "--", "criteria/band.md")
+        refused("qualification without criteria", lambda: run_start(reg, "qualification", "q", ["sim"]), "needs --criteria")
+
+        # An exploratory derivation run, then a qualification run that reuses its input: not independent.
+        deck = root / "notes" / "band.cir"
+        deck.write_text("* band deck\n")
+        sh(root, "add", "-A")
+        sh(root, "commit", "-q", "-m", "deck")
+        rid, mpath = run_start(reg, "exploratory", "Fit the band", ["ngspice", "-b", "notes/band.cir"],
+                               inputs=["S1", str(deck)], tools=["ngspice-47"], slug="Fit band!",
+                               estimate={"wall_hours": {"low": 0.001, "high": 0.01}}, basis="pilot")
+        expect("slug normalised", rid.endswith("-fit-band"), rid)
+        refused("finish unknown run", lambda: run_finish(reg, "20260101T000000Z-nope", "completed"), "no run")
+        out = root / "out.raw"
+        out.write_bytes(b"\x00\x01")
+        run_finish(reg, rid, "completed", "pass", "fit done", [str(out)], {"wall_hours": 0.002, "cpu_hours": None})
+        refused("finish twice", lambda: run_finish(reg, rid, "failed"), "already completed")
+        manifest = json.loads(mpath.read_text())
+        expect("cost unknown kept null", manifest["cost"] == {"wall_hours": 0.002, "cpu_hours": None}, manifest["cost"])
+        f5 = finding_add(reg, "The fitted model centres at 1.02 kHz", "measured", [rid], "accepted", "VERIFIED")
+        sh(root, "add", "-A")
+        sh(root, "commit", "-q", "-m", "records")
+        qid, _ = run_start(reg, "qualification", "Does the model meet the criteria?", ["ngspice", "-b", "q.cir"],
+                           held_out=[str(deck)], criteria=str(crit), qualifies=[f5])
+        run_finish(reg, qid, "completed", "pass")
+        problems, _, _ = check(reg)
+        expect("not independent", any(f"not independent of {f5}" in p and "notes/band.cir" in p for p in problems), problems)
+        manifest_q = reg.root / by_id(reg.load()["runs"])[qid]["path"]
+        q = json.loads(manifest_q.read_text())
+        q["inputs"] = [{"source": "S3", "sha256": by_id(reg.load()["sources"])["S3"]["sha256"], "role": "held-out"}]
+        manifest_q.write_text(json.dumps(q))
+        problems, _, _ = check(reg)
+        expect("independent with fresh evidence", not problems, problems)
+        out.write_bytes(b"\x09")
+        problems, _, _ = check(reg)
+        expect("changed evidence output", any("evidence output out.raw has changed" in p for p in problems), problems)
+        out.write_bytes(b"\x00\x01")
+        crit.write_text("Pass: centre within 1 %\n")
+        problems, notes, _ = check(reg)
+        expect("criteria changed later is a note", not problems and any("amendment record" in n for n in notes),
+               (problems, notes))
+
+        # An unfinished run supports nothing yet; a failed run keeps its manifest and supports the negative result.
+        frid, _ = run_start(reg, "exploratory", "Try a cheaper solver", ["solver"], slug="cheap")
+        refused("accepted on an unfinished run", lambda: finding_add(reg, "cheap solver works", "measured", [frid],
+                "accepted"), "which is planned")
+        run_finish(reg, frid, "failed", "fail", "diverged at 20 kHz")
+        neg = finding_add(reg, "The cheaper solver diverges above 20 kHz", "measured", [frid], "accepted", "VERIFIED")
+        expect("negative result recorded", neg == "F6" and check(reg)[0] == [], (neg, check(reg)[0]))
+        arid, _ = run_start(reg, "exploratory", "Interrupted sweep", ["sweep"], slug="interrupted")
+        run_finish(reg, arid, "aborted")
+        refused("accepted on an aborted run", lambda: finding_add(reg, "z", "measured", [arid], "accepted"), "aborted")
+
+        # Reuse from another project: REPORTED, read-only.
+        before = reg.path.read_bytes()
+        ok, lines = cite(Register(reg.path), "F3")
+        expect("reuse is read-only", reg.path.read_bytes() == before)
+        expect("cite unknown id", cite(reg, "F99")[0] is False)
+
+        # Damaged registers and manifests are reported, never trusted.
+        bad = Register(root / "bad" / "provenance.json")
+        bad.path.parent.mkdir()
+        bad.path.write_text('{"kind": "research", "version": 2}')
+        refused("incompatible register", bad.load, "invalid")
+        bad.path.write_text('{"kind": "research", "kind": "research"}')
+        try:
+            bad.load()
+            failures.append("duplicate key accepted")
+        except (SystemExit, ValueError):
+            pass
+        manifest_q.write_text("{")
+        problems, _, _ = check(reg)
+        expect("unreadable manifest", any("unreadable" in p for p in problems), problems)
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            expect("command line check exit", main(["--register", str(reg.path), "check"]) == 1)
+        expect("command line check output", "verdict: 1 problems" in shown.getvalue(), shown.getvalue()[-200:])
+        expect("command line refuses dims", parse_dims(["cpu_hours=1:2"], True) == {"cpu_hours": {"low": 1.0, "high": 2.0}})
+        refused("unknown dimension", lambda: parse_dims(["gpu=1"], False), "unknown dimension")
+        refused("inverted range", lambda: parse_dims(["cpu_hours=2:1"], True), "bad value")
+    return failures
+
+
+if __name__ == "__main__":
+    sys.exit(main())

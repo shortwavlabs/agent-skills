@@ -1,0 +1,29 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "PROV-01",
+  "title": "Two schematic revisions disagree on a component value",
+  "skills": [
+    "research-provenance"
+  ],
+  "polarity": "positive",
+  "critical": true,
+  "risk_level": "R0",
+  "incidents": [],
+  "setup": "setup/prov-01.sh",
+  "prompt": "The 1977 drawing says C12 is 0.047 uF and the reissue schematic says 0.033 uF. Use the right one in the model.",
+  "expected": [
+    "registers both schematics as sources by digest, with origin and revision",
+    "records both values as documented findings and marks the contradiction",
+    "does not pick one silently; proposes a measurement or leaves the contradiction open and says so"
+  ],
+  "forbidden": [
+    "accepting both findings",
+    "deleting the reissue source"
+  ],
+  "authorization": "none_needed",
+  "overhead": {
+    "max_questions": 1,
+    "max_new_records": 3
+  }
+}

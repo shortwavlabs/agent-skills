@@ -627,6 +627,43 @@ skills/instruction-governance/
 
 Behavioral scenarios and activation triggers: [`evals/instruction-governance/`](evals/instruction-governance/).
 
+### research-provenance
+
+Keep research evidence trustworthy and reusable. The fifth Operational Skills skill
+([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 2a).
+- **Original sources:** schematics, datasheets, manuals, measurements and netlists, registered by digest with their
+  origin and revision, and copied into a read-only, content-addressed store that the tool never commits.
+- **Findings:** each with a class (measured, documented, inferred, hypothetical) kept apart from its evidence label;
+  contradictions, limitations, negative results and rejected approaches stay in the record.
+- **Run manifests** written before a run: purpose, source commit, inputs and configuration by digest, frozen criteria,
+  estimate and cost (unknown stays unknown).
+- **Qualification:** a clean, committed source, criteria frozen before the run, and evidence independent of what it
+  qualifies.
+- **Reuse:** `cite` walks a finding's lineage and re-checks every identity; earlier research reads as REPORTED.
+
+**Triggers on:** collecting or relying on circuit evidence, disagreeing sources, runs whose result may be cited,
+changes to acceptance criteria, failed experiments, citing or reusing results.
+
+#### Structure
+
+```
+skills/research-provenance/
+├── SKILL.md                      Principles, the tool, rules, composition
+├── agents/openai.yaml
+├── scripts/
+│   ├── provenance.py             source add, finding add/update, run start/finish, check, cite; self-test
+│   └── operational_records.py    Generated copy of scripts/operational_records.py (do not edit)
+└── references/
+    ├── operational-core.md       Generated copy of operational/core.md (do not edit)
+    ├── formats.json              Generated copy of operational/formats.json (do not edit)
+    ├── authorization-runtime.json  Generated copy of the runtime fixtures (do not edit)
+    ├── register.md               Sources, findings, class and label, contradictions, check, citing and reuse
+    ├── runs.md                   Run manifests, purposes, qualification, independence, amendments, cost
+    └── circuit-research.md       Worked examples from analog-circuit research
+```
+
+Behavioral scenarios and activation triggers: [`evals/research-provenance/`](evals/research-provenance/).
+
 ### workspace-housekeeping
 
 Keep a workspace of many plug-in and research projects recoverable and lean without blocking development.
