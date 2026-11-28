@@ -23,9 +23,10 @@ compatible with them; the design comes later.
 6. **Knowledge development:** future skill authoring lets verified lessons become proposed skill improvements. Agents
    cannot weaken acceptance criteria, amend their own authority or adopt unreviewed policy changes.
 7. **Signing and release onboarding:** reusable, agent-agnostic `/setup-signing` and `/check-signing` workflows,
-   exposed through runtime-specific commands. They reuse existing Apple and Microsoft signing identities and
-   infrastructure, keep secret values out of model context, and need explicit authorization for credential
-   changes, trust expansion, signing access, paid operations and publication.
+   exposed through runtime-specific commands. They reuse the existing Apple Developer ID identities and Microsoft
+   signing infrastructure, provision a dedicated notarization API key per product (created only with the owner's
+   approval), keep secret values out of model context, and need explicit authorization for credential changes,
+   trust expansion, signing access, paid operations and publication.
 8. **Commercial release:** `/prepare-release` prepares a complete, reviewable commercial release candidate:
    - technical release qualification, qualified licensing, then signed and notarized artifacts and a validated
      installer;

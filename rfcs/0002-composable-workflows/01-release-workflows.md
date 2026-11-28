@@ -47,7 +47,9 @@ Implementation evidence, as named by the owner:
   - [signing and notarization](../../skills/juce-plugin/references/signing-and-notarization.md): Developer ID and
     notary credentials, Artifact Signing, GitHub OIDC federation, secrets on a free plan. Its second-product
     procedure (reusing the identities for another product) is implemented but **not yet qualified** in a signed
-    run;
+    run. It and the Yellow Punch runbook share one Team notarization key across products; the owner's decision
+    below (a dedicated key per product) supersedes that for new products, and the reference changes when the
+    workflows are implemented;
   - [Gumroad licensing](../../skills/juce-plugin/references/gumroad-licensing.md): architecture, the Gumroad MCP
     server's tools, the entitlement table, activation accounting, tests and evidence.
 - **Shortwav Labs Marketing Studio:** local, draft-only content production and an outreach CRM that never sends.
@@ -57,7 +59,8 @@ Implementation evidence, as named by the owner:
 ### A. Signing and release onboarding
 
 The workflows support:
-1. Discovery and reuse of existing Apple Developer ID identities and notarization credentials.
+1. Discovery and reuse of the existing Apple Developer ID identities, with a dedicated notarization key per product
+   (below).
 2. Discovery and reuse of Microsoft Artifact Signing infrastructure.
 3. Automated, repository-specific Azure OIDC federation.
 4. Secure GitHub Actions secret and variable provisioning.
@@ -82,6 +85,24 @@ authorized destinations.
 **Never automatic.** The workflows do not revoke or replace existing credentials, create paid Azure resources,
 widen permissions or publish artifacts. No credential rotation, trust expansion, resource creation or expenditure
 happens without authorization.
+
+**Apple identities and per-product notarization keys** (owner's correction, 2026-11-28). Shortwav Labs reuses its
+existing Developer ID Application and Developer ID Installer signing identities across products, and provisions a
+dedicated App Store Connect notarization API key for each new product. `/setup-signing`:
+1. discovers and validates the existing Developer ID signing identities;
+2. discovers whether a dedicated notarization API key already exists for the current product;
+3. if not, prepares the creation of a new Team API key with the minimum required role, using Computer Use in App
+   Store Connect where necessary;
+4. obtains the `.p8` file, Key ID and Issuer ID securely;
+5. stores the private key in approved secure storage;
+6. verifies the credentials with `xcrun notarytool history`;
+7. provisions the corresponding GitHub repository secrets;
+8. avoids duplicate key creation when resuming an interrupted workflow;
+9. never revokes another product's notarization key.
+
+Creating new API credentials requires the owner's explicit approval; authentication and MFA stay owner-controlled.
+**Limitation:** per-product keys give operational separation and independent revocation, but Apple Team API keys are
+not inherently restricted to individual products: any of them can notarize for the whole team.
 
 ### B. Commercial release preparation
 
@@ -228,3 +249,15 @@ Recorded so that the design does not miss them. None is decided.
    - Inference cost per workflow run.
 8. **Resumption.** Which checkpoints make each workflow safely resumable after an interruption? Each step needs an
    idempotence key, so that a resumed run never duplicates a product, a secret, an upload or a post.
+9. **Per-product notarization keys.**
+   - **Minimum role:** the `juce-plugin` reference says the Developer role is enough for `notarytool`, and that
+     creating a Team key needs an Admin or Account Holder account. Re-check both against Apple's current
+     documentation when implementing.
+   - **Discovery:** App Store Connect shows each key's name and Key ID, but never the private key again. How is a
+     product's key recognized: a naming convention in App Store Connect, its entry in secure storage, the
+     repository's secrets, or all three agreeing?
+   - **One-time download:** the `.p8` can be downloaded only once. If a run stops after the key is created but
+     before the `.p8` is stored, what does resuming do? Not a second key silently: the owner decides, and only
+     that product's own unusable key may be revoked, with approval.
+   - **Shared reference:** the existing products share one Team key today. Whether they move to per-product keys
+     is the owner's decision, not part of `/setup-signing`.
