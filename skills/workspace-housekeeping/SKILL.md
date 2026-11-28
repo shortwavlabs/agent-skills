@@ -9,7 +9,9 @@ Rules and procedures for keeping a workspace of many projects (plug-ins, researc
 without losing evidence or getting in the way of development:
 - the full policy: [references/policy.md](references/policy.md);
 - the commands and verification recipes: [references/procedures.md](references/procedures.md);
-- the in-use check before any removal or deletion: [scripts/path_in_use.py](scripts/path_in_use.py).
+- the in-use check before any removal or deletion: [scripts/path_in_use.py](scripts/path_in_use.py);
+- measuring, counting and searching without overclaiming, and removing a run's own scratch:
+  [scripts/artifact_ops.py](scripts/artifact_ops.py).
 
 ## Principles
 
@@ -85,6 +87,12 @@ without losing evidence or getting in the way of development:
 
 ## Pitfalls
 
+- **A check that could not have seen it proves nothing.** An unavailable search tool, an incomplete manifest, a skipped
+  archive or an abbreviated digest reads as "no references". Use `artifact_ops.py references` and `unreferenced`: they
+  answer UNKNOWN unless the scope was complete and a known positive was found.
+- **Entries are not files.** `artifact_ops.py count` keeps entries, paths, objects, digests and bytes apart.
+- **A pipe hides a failed deletion.** Check the command's own status; stop everything that depends on it; never
+  `ignore_errors`, `|| true` or a filter after `rm`.
 - **A truncated process list hides dev servers.** So does a filter on process names. Removing a worktree under a
   running dev server orphans it, and its file watcher may recreate files in the deleted path. Check every process's
   working directory and open files first, with `scripts/path_in_use.py`.

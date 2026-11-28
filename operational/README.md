@@ -40,7 +40,7 @@ verification of Phase 1c can report `verified`, the one status that grants autho
 report for each of those cases; Phase 1a checks only the structural column.
 
 `operational_sync.py` accepts only the sources listed in its reviewed `APPROVED` table (today `core.md` and
-`workspace-housekeeping`'s `path_in_use.py`, for Markdown and Python copies), each with one designated destination,
+`workspace-housekeeping`'s `path_in_use.py` and `artifact_ops.py`, for Markdown and Python copies), each with one designated destination,
 and never overwrites a file that is not already a generated copy of that source. A
 matching digest shows identity or integrity, not correctness, provenance or authorization.
 

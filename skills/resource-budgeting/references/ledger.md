@@ -43,12 +43,13 @@ be partial (a stopped process group), REPORTED when taken from a provider or a m
 
 ## Verdicts
 
-Computed per dimension, then the worst wins:
+Project storage verdicts (`remediation-required`, `suspended`, and storage limits) are in [storage](storage.md). Task
+verdicts are computed per dimension, then the worst wins:
 
 1. **hard-stop:** the known sum already reaches the hard limit.
 2. **needs-authorization:** known + planned (the high estimates of planned and running operations, plus the one being
-   checked) would pass the hard limit or the task budget; or, for a new operation in a dimension without an
-   authorized task budget, its high estimate reaches the owner's per-operation threshold.
+   checked) would pass the hard limit or the task budget; or that total, over the task's related operations, reaches
+   the owner's per-operation threshold and the owner's recorded words do not cover it.
 3. **reassess:** an operation's actual passed the overrun factor (budget file; 1.25 by default, RFC 0001 D9) times
    its high estimate.
 4. **unknown:** a limited or estimated dimension has unknown values, or no budget file gives the threshold.
@@ -67,24 +68,30 @@ Computed per dimension, then the worst wins:
 ## Declaring and raising a budget
 
 `declare --limit DIM=N` sets the soft task budget, `--hard DIM=N` the hard limit; a budget never exceeds its hard
-limit. An authorization reference is needed to raise any value already declared, and to declare a new positive value
-at or above the per-operation threshold (or any positive value when there is no budget file):
+limit. Declaring or lowering a value only restricts, so it is free, and it permits nothing. Raising a declared value
+needs the owner's words, and so does reaching a threshold:
 
 - `--owner-quote "yes, up to 8 CPU hours" --by github:<owner>`: the owner's words in this session (an
-  `owner-session` reference; another agent later reads it as unknown, per the core);
-- `--standing ops/authorizations.json@<commit>#<id> --by github:<owner>`: a standing entry you have verified with
-  `handoff.py verify-auth --aspect spend ...` first.
+  `owner-session` reference). It counts for the dimensions and amounts of that `declare`, for 24 hours, and not after
+  its expiry. The tool cannot verify a quotation; another session asks again, per the core;
+- `--standing ops/authorizations.json@<commit>#<id> --by github:<owner>`: recorded, and never counted here: only
+  `handoff.py verify-auth --aspect spend ...` verifies a standing entry, at the moment of use.
 
-The reference is recorded with its structural status, which grants nothing by itself. Lowering a limit never needs
-one. With an authorized task budget, operations inside it are not re-asked one by one.
+Within the covered amount, operations are not re-asked one by one.
 
 ## Several sessions, one task
 
 Sessions on the same branch share the ledger: each write takes an exclusive lock on `<ledger>.lock` and replaces the
-file atomically. A running operation records its process identity (host, boot, PID, start time); `status` reports
-whether it is live, dead or unknown, so a later session sees a job another started, and leaves it alone.
+file atomically. Under a hard wall, CPU or storage limit an operation needs an estimate: its high value is its
+reservation and, for wall time, its cap, so concurrent runs cannot together pass the limit. Unknown use in a
+hard-limited dimension refuses the next run. A running operation records its executor's and its process's identity
+(host, boot, PID, start time); `status` says live, dead, unknown or UNMONITORED (the executor is gone, the process is
+not), so a later session sees a job another started and leaves it alone. `settle` closes one only when both are
+provably gone; what it consumed stays unknown. `record` never overwrites a measured value, and changes a reported one
+only with `--correct REASON`, keeping the history.
 
 ## What it does not do
 
 No billing APIs beyond reading a CI run's jobs, no dashboards, no scheduler, no provider routing, no cost database.
-It enforces nothing outside `run`: an agent that bypasses the tool is not stopped by it.
+It enforces nothing outside `run`: an agent that bypasses the tool is not stopped by it. The ledgers are files the
+agent's account can write: they make circumvention visible, they do not prevent it.

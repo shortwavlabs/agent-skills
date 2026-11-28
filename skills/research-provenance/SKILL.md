@@ -11,6 +11,7 @@ reuse it safely.
 
 - The register: sources, findings, classes, contradictions, reuse: [references/register.md](references/register.md).
 - Run manifests, qualification, independence and amendments: [references/runs.md](references/runs.md).
+- What to keep, streaming, reuse, graders, retirement: [references/methodology.md](references/methodology.md).
 - Worked circuit-research examples: [references/circuit-research.md](references/circuit-research.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
   (a generated copy; do not edit it).
@@ -38,9 +39,12 @@ compressing evidence (`workspace-housekeeping` decides that). A record nobody wi
    is deleted to make the record look cleaner.
 5. **Write the manifest before the run.** Purpose, source commit, inputs and configuration by digest, criteria and an
    estimate are recorded before results exist, so they cannot be fitted to the results.
-6. **Qualify independently.** A qualification run uses a clean, committed source, criteria frozen before the run, and
-   evidence that was not used to derive what it qualifies.
-7. **Reuse is not authority.** Earlier research, including your own project's, reads as REPORTED until its sources
+6. **Qualify independently.** A qualification run names the findings it decides, uses a clean, committed source, criteria
+   frozen before the run, and held-out evidence that neither fed nor came from what it qualifies. A finding whose latest
+   qualification did not pass is not accepted.
+7. **Keep evidence, not every byte.** Classify outputs; a failed result's manifest and reason stay, its samples may not.
+   Retiring an output needs a demonstrated regeneration, a verified backup or the owner's acceptance, and is recorded.
+8. **Reuse is not authority.** Earlier research, including your own project's, reads as REPORTED until its sources
    and runs re-verify. A digest proves identity, not correctness.
 
 ## The tool
@@ -65,6 +69,7 @@ python3 $P cite F3                      # what F3 rests on now; 0 only if citabl
 | `finding add / finding update` | Record or change a finding; class, status and basis rules are enforced | 0, or refused |
 | `run start ... -- COMMAND` | Write the run manifest before the run; a qualification run is refused from a dirty source or with unfrozen criteria | 0, or refused |
 | `run finish RUN --status S` | Complete the manifest: outputs by digest, verdict, cost (numbers or `unknown`) | 0 |
+| `retire RUN PATH --basis B --evidence T --authorization T` | Record that an output is no longer kept; deletes nothing | 0, or refused |
 | `check` | Form, preserved copies, class and basis rules, contradictions, evidence outputs, qualification and independence | 0 valid, 1 problems, 2 unreadable |
 | `cite ID` | The basis chain with identities re-checked; reuse reads as REPORTED | 0 citable, 1 not |
 
@@ -81,7 +86,10 @@ never deletes.
   the gain must be" is inferred, with its premises.
 - **A hypothesis cannot be accepted.** When a run or source establishes it, record that as a new finding and
   supersede the hypothesis.
-- **Changing frozen criteria is R3** (core): an amendment record citing the owner's approval; earlier verdicts stand.
+- **Changing frozen criteria is R3** (core): a committed amendment record citing the owner's approval (`--amendment`);
+  earlier verdicts stand.
+- **Records are meant to be committed:** no account names, no home-directory paths (refused, and reported by `check`).
+- **A status and a verdict are the finishing agent's report:** this tool did not run the command.
 - **Spending:** a run's estimate and cost belong in its manifest. Whether it may run is `resource-budgeting`'s call;
   its ledger ingests the manifest once.
 
@@ -103,5 +111,7 @@ never deletes.
 | Deleting the manifest of a failed run | Keep it; record the negative result it supports |
 | Qualifying a model against the data it was fitted to | Use held-out evidence; `check` reports runs that are not independent |
 | Treating last year's research notes as established | `cite` them: REPORTED until their sources and runs re-verify |
+| Keeping every trace of every variant | Stream the metrics; keep references, failures and windows |
+| "It can be regenerated" because the script exists | Regenerate it, compare the digest, then retire it |
 | Editing criteria after seeing results | Amendment record with the owner's approval; earlier verdicts stand |
 | A manifest for a two-second scratch calculation | Not needed: nobody will cite it |

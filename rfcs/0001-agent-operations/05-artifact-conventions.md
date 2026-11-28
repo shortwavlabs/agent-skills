@@ -62,6 +62,8 @@ Every record carries `kind` and `version` (JSON) or a `Version:` header line (Ma
   handoffs/<branch>.md
   handoffs/history/ superseded handoff records, kept until reviewed
   budget/<task>.<digest>.json   task ledgers (resource-budgeting), mode 0600, with a <ledger>.lock beside each
+  budget/project.json           the project storage record (primary checkout only)
+  scratch/<id>/                 marked, run-owned scratch
 ```
 
 - **Sandbox-compatible exclusion.** The agent creates `.agent-state/.gitignore` containing `*` before writing anything
@@ -492,6 +494,9 @@ A qualification run requires a clean, committed source and frozen criteria. An e
 as such, and keeps *unknown* provenance even if its code is committed later. Failed and aborted runs keep their
 manifests.
 
+**Amendment (revision 10):** outputs may carry a `retention` class; the register keeps a digest of what `start` wrote
+(`start_sha256`) and `retired` outputs; criteria may name their amendment record.
+
 ## Amendment record (Phase 2, documented procedure)
 
 Owner: `research-provenance` (criteria and frozen evidence) and `release-governance` (release gates).
@@ -570,6 +575,12 @@ limit was raised (structural status only), and the operations: estimate, actuals
 for unknown; a missing dimension does not apply), an evidence label per value, status, and the process identity of a
 running job. Verdicts: within, unknown, reassess, needs-authorization, hard-stop
 ([resource-budgeting](../../skills/resource-budgeting/references/ledger.md)).
+
+**The project record** (revision 10) is a `ledger` with three optional parts, so earlier ledgers keep their meaning:
+`storage` (owner-declared limits, registered roots, the last full occupancy, the scratch-cleanup policy), `workspaces`
+and `moratorium`. Operations may carry `storage` (baseline, end, observed peak and growth, volumes, the monitor's own
+overhead, limit and stop threshold, overshoot), `reserved_bytes`, `stop_reason` and `executor`
+([storage](../../skills/resource-budgeting/references/storage.md)).
 
 ## Artifact provenance manifest (proposal, Phase 3)
 

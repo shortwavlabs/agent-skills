@@ -101,7 +101,9 @@ own finding, list the contradiction on either side, and:
 - basis IDs that do not exist, a finding resting on itself, and the class rules above;
 - accepted findings resting on unsettled runs or on findings that are not accepted;
 - both sides of an unresolved contradiction accepted;
-- run manifests that are unreadable, invalid or mismatched, input digests that differ from their source, missing or
+- home-directory paths in records meant to be committed;
+- findings accepted although their latest qualification did not pass;
+- run manifests that are unreadable, invalid, mismatched or changed since their start, input digests that differ from their source, missing or
   changed `evidence` outputs, and the qualification rules ([runs](runs.md)).
 
 ## Citing and reusing research

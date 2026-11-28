@@ -1,8 +1,8 @@
-<!-- Generated from operational/core.md (revision 3, sha256 ba6feaa5c3fcafaa7e17ba9fb25366c2b077922df753c8ac2c52b4e614489b94). Do not edit this copy: change the source and regenerate. -->
+<!-- Generated from operational/core.md (revision 4, sha256 8cc976f4c269486d79454cf8dfcf01a05eac643187c1bb2a8590d2f8028775e0). Do not edit this copy: change the source and regenerate. -->
 
 # Operational core
 
-Revision: 3
+Revision: 4
 
 The rules every Operational Skills skill applies. This file is the single source: each skill carries a generated,
 byte-checked copy, so every skill installs on its own. Rationale and examples: RFC 0001 in this repository
@@ -63,6 +63,27 @@ R3 controls by consequence:
   changed since approval) or unknown. Only *verified* grants authority; *unknown* means ask the owner once.
 - **Across a handoff:** R1 task scope transfers. R2 transfers only if its reference verifies; otherwise ask the owner
   once. R3 never transfers: reconfirm with the owner and revalidate.
+
+## Verification integrity
+
+**A claim states what a check established, not what it was meant to establish.**
+
+- **Say all of it:** the precise claim, the method, what was inspected, the outcome, the label and the limits. Execution,
+  measurement, verification, qualification and authorization are five different things; none implies another.
+- **Absence** ("no references", "no process", "no override") needs a search that could have found it: it ran, its scope
+  was complete, other forms were tried (aliases, abbreviated digests), and a known positive was found the same way. An
+  empty result, an error exit and a missing tool differ. Otherwise the answer is UNKNOWN, or bounded to a stated scope.
+- **Counts name their entity:** entries, unique paths, filesystem objects, content digests, logical bytes, allocated
+  bytes, estimated or measured recovery. Populations counted differently are not compared without saying so.
+- **Failures propagate.** Never hide a status behind a pipe, `|| true` or ignored errors. After a failure, stop what
+  depends on it, record the partial state, re-establish identities, and resume only through the verified procedure. A
+  partial operation is never reported as done, and a cleanup is verified, not assumed.
+- **A second, independent check** for destructive operations, resource enforcement, authorization decisions,
+  qualification criteria, evidence retirement and claims of absence or completeness. Not for routine work.
+- **Reproducible** means a regeneration was demonstrated. A digest is not the evidence it names, equivalent content is not
+  an identical file, and a second copy on the same disk is not a backup.
+- **Authorization to perform a task is not authorization to consume unlimited resources.** An owner's suspension
+  survives handoffs, sessions and the end of the work it stopped; only the owner lifts it.
 
 ## Precedence
 

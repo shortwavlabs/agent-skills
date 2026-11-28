@@ -12,26 +12,26 @@
 
 ## Local commands
 
-`budget.py run [--op ID] [--estimate ...] [--watch PATH]... -- COMMAND` records the operation as running (with the
+`budget.py run [--op ID] [--estimate ...] [--write PATH]... -- COMMAND` records the operation as running (with the
 process identity), runs the command in its own process group, and records:
 - `wall_hours`: monotonic elapsed time (VERIFIED);
 - `cpu_hours`: user and system time of the child processes the command reaped (VERIFIED; OBSERVED, a lower bound,
   when the group was stopped). Processes that detach and are never reaped are not counted;
-- `storage_gib`: growth of the allocated size of the watched paths, when given.
+- `storage_gib`: net growth of the allocated size of the written paths, when given (OBSERVED; see
+  [storage](storage.md)).
 
-The command's exit status is returned; the operation is completed (0), failed (other) or stopped (124 at a wall-time
-limit, 130 when interrupted).
+The command's exit status is returned; the operation is completed (0), failed (other) or stopped (124 wall time, 125
+storage, headroom or lost monitoring, 130 interrupted).
 
 ## Hard stops
 
-`run` stops the command's process group (SIGTERM, then SIGKILL after 5 s) when the remaining hard `wall_hours` (hard
-limit minus the known wall time already used), or `--max-wall-hours`, runs out. It refuses to start at all when the
-verdict is needs-authorization or hard-stop. Other dimensions are checked before and after, not during: a CPU or
-spending limit is not enforced mid-run.
+`run` stops the command's whole process group, including children that ignore SIGTERM or outlive their parent, when its
+wall reservation or `--max-wall-hours` runs out (SIGTERM, then SIGKILL after 5 s), and under project storage limits as
+described in [storage](storage.md). CPU and spending limits are checked before and after, not during.
 
 ## GitHub Actions
 
-`budget.py ci --run ID [--repo OWNER/NAME]` reads the run's jobs (`gh api .../actions/runs/ID/jobs`) and the
+`budget.py ci --run ID [--repo OWNER/NAME]` reads the jobs of every attempt (`.../jobs?filter=all`) and the
 repository's visibility, then:
 - rounds each job's duration up to the minute, by runner type (standard `ubuntu-*`, `windows-*`, `macos-*` labels);
 - prices billed minutes from the budget file's dated `prices`, or 0 for a public repository when the price list says
@@ -53,15 +53,15 @@ No portable API reports an agent session's inference cost. Record it from the pr
 ## Network transfer and storage
 
 Network transfer is recorded when known: a download's size, an upload's size, a provider's report. Persistent storage
-growth is measured with `--watch` for the directories a command writes, or recorded. Retention and cleanup of that
+growth is measured with `--write` for the directories a command writes, or recorded. Retention and cleanup of that
 storage belong to `workspace-housekeeping`.
 
 ## Long-running jobs
 
 A running operation carries the process identity of its command. `status` lists planned and running operations with
 their liveness (live, dead, or unknown, for example on another host). If `budget.py` itself was interrupted, the
-operation stays running in the ledger with an identity whose process has ended: report it, record what is known, and
-do not restart it unasked.
+operation stays running in the ledger: `status` shows whether its process is gone or continues UNMONITORED. Settle it
+only when both are gone, and do not restart it unasked.
 
 ## Estimates
 

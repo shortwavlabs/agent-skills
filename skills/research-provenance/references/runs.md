@@ -43,7 +43,9 @@ An exploratory run from a dirty tree keeps unknown provenance even if its code i
 
 `status` (completed, failed, aborted), the end time, outputs by digest, the verdict (pass, fail, inconclusive) with a
 summary, and cost per dimension as a number or `unknown` (stored as `null`, never as zero). A finished manifest is
-never rewritten by the tool: a second `finish` is refused.
+never rewritten by the tool: a second `finish` is refused. The register keeps a digest of everything `start` wrote, so a
+later edit of the question, inputs, criteria or estimate is reported. Status and verdict are the finishing agent's
+report: this tool did not run the command.
 
 `outputs_class` says how outputs are kept: `evidence` (frozen; `check` reports a missing or changed output),
 `expensive-reproducible` or `disposable-cache` (`workspace-housekeeping` decides their retention).
@@ -52,7 +54,9 @@ never rewritten by the tool: a second `finish` is refused.
 
 `run start --purpose qualification` is refused, and writes nothing, when:
 - the source is not a readable git checkout, or has uncommitted changes (including the criteria);
-- `--criteria` is missing, or the criteria file differs from its committed version at HEAD.
+- `--criteria` is missing, or the criteria file differs from its committed version at HEAD;
+- `--qualifies` or `--held-out` is missing: without both, independence means nothing;
+- another qualification run judged the same finding against other criteria and no committed `--amendment` is given.
 
 Commit the criteria before the run. `check` reports a qualification run from a dirty or unverified source, or with
 criteria not frozen before the run. If the criteria file changes after the run, the run's verdict stands; `check`
@@ -61,8 +65,8 @@ notes the change.
 ## Independence
 
 A qualification run must not reuse what was used to derive the finding it qualifies. `check` computes the lineage of
-each finding in `qualifies` (its sources, and the inputs and configuration of the runs it rests on, recursively, by
-digest) and reports every qualification input whose digest appears there:
+each finding in `qualifies` (its sources, and the inputs, configuration and outputs of the runs it rests on,
+recursively, by digest) and reports every qualification input whose digest appears there:
 
 ```text
 problem: run 20261128T140000Z-qual is not independent of F5: input notes/band.cir was used to derive it

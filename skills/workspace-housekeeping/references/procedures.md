@@ -165,7 +165,8 @@ symlink targets**. An archive checksum proves only that the archive file is inta
 ## Pre-deletion revalidation
 
 Run immediately before deleting:
-1. The current set of directories equals the manifest's set.
+1. The current set of directories equals the manifest's set; every manifest enumerates completely
+   (`artifact_ops.py count`), and "unreferenced" holds over complete manifests and searches with a passing control.
 2. No file is newer than the manifest's preparation time.
 3. `python3 scripts/path_in_use.py <target>` reports CLEAR for every target: no process has its working directory or
    an open file inside it ([above](#removing-a-worktree-or-checkout)). UNKNOWN drops the entry, exactly like IN USE.

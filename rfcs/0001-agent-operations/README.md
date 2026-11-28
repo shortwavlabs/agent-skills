@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation, in review) |
+| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation, in review). Revision 10 (Phase 2 amendment: storage governance and verification integrity, in review) |
 | **Created** | 2026-11-27 |
 | **Scope** | The Operational Skills family for coding agents, alongside the existing `workspace-housekeeping` skill |
 | **Terms** | "Operational Skills" is the family name. "Agent Operations" is a descriptive architectural term only ([D1](#d1-family-name)) |
@@ -86,6 +86,8 @@ confirmation**.
 | I8 | Different coding agents operated under inconsistent global Git instructions | Adapter files for each agent were maintained by hand and drifted | One canonical policy; adapters import it or carry digest-checked copies | `instruction-governance` | A policy audit that reports drift and proposes a diff |
 | I9 | Qualification criteria and frozen experimental evidence required explicit protection | Nothing technical stopped criteria from changing after results were seen | Freeze criteria before results; change them only by amendment; protect frozen files from cleanup | `research-provenance`, `workspace-housekeeping` | Criteria digest recorded in the run manifest and checked at evaluation |
 | I10 | GitHub Actions spend rose because of repeated build and validation workloads | Workflow changes were made without a cost estimate; macOS minutes cost about ten times Linux | Estimate money, not minutes, before changing CI or launching paid work; count related runs together | `resource-budgeting` | A check that workflows set concurrency groups and timeouts |
+| I11 | A long numerical research project accumulated storage until the owner noticed that its running experiment might fill the disk | Reported: scratch that was never removed, suppressed cleanup errors, assumed temporary-directory isolation, full-rate traces for every variant, shared blocks counted repeatedly, no aggregate limit and nothing watching while work ran | Account for shared project storage, watch headroom while running, stop, bound scratch, keep evidence rather than every byte | `resource-budgeting`, `research-provenance`, `workspace-housekeeping` | Live monitoring of wrapped commands; reservations under one project lock |
+| I12 | The remediation of I11 made claims its checks did not support | Reported: entries counted as files, an incomplete enumeration and an unavailable search read as absence, a pipe that hid a failed deletion, reproducibility never demonstrated | A claim states what a check established, not what it was meant to establish | All (operational core) | Bounded absence checks with controls; one deletion path that stops at the first failure |
 
 **Observed during Phase 0, and since resolved:** `workspace-housekeeping`'s worktree-removal procedure said to check
 every process, then gave a command that listed only processes matching five names, and it permitted a forced
@@ -456,6 +458,33 @@ Design (revision 9, for review in the Phase 2 PR):
 - **Responsibilities change:** `resource-budgeting` now measures commands it runs and keeps the cumulative ledger;
   `research-provenance` still records each run's consumption in its manifest.
 
+### Phase 2 amendment (revision 10)
+
+Requested by the owner (2026-11-28) before Phase 2's independent review, after incidents I11 and I12. The incident reports
+are the owner's (REPORTED); their figures and projects are not recorded here. The owner declares the Phase 2 exit.
+
+**Implemented, in the existing skills:**
+- **Priority 1, headroom and growth:** `budget.py run` watches free space and the written paths while a command runs, and
+  stops its own process group before the recent rate would pass a declared limit, or when it can no longer measure.
+- **Priority 2, one project budget:** a record in the primary checkout, for every branch, session and authorized worktree;
+  absolute occupancy that cannot be re-baselined; reservations taken under its lock; `remediation-required`; suspensions.
+- **Priority 3, bounded scratch:** marked run-owned directories whose isolation is shown by use; registered workspaces;
+  eligibility apart from authorization; one deletion path, under the owner's recorded policy.
+- **Priority 4, verification integrity:** core revision 4, and bounded absence, reference and counting checks in
+  `workspace-housekeeping`.
+- **Priority 5, retention:** classes on outputs, and retirement records that never claim bytes are present.
+- **Rule:** restrictions are free, relaxations need the owner's words, for a dimension, an amount and 24 hours.
+- **Audit of the first Phase 2 version:** 19 defects reproduced and fixed, several of which its tests and its 64 mutants
+  did not see. The owner's own list of corrections never reached the implementing session.
+
+**Decisions taken here, for review:** additive optional fields of `ledger`, `run`, `research` version 1 instead of a new
+format; polling instead of privileged quotas; fixed file locations instead of overrides; a run's own scratch under D11's
+carve-out for task-owned temporary files.
+
+**Deferred:** several checkouts sharing one project record; a structured research-plan record (guidance only); standing
+cost-only references counted by `budget.py`; CPU and spending limits enforced mid-run; Windows; a tool for amendments;
+backup platforms. Adoption in any product is a separate, later decision of the owner.
+
 ### Decisions for Phase 1d (revision 7)
 
 Accepted by the owner on 2026-11-28:
@@ -613,3 +642,4 @@ These are implementation details within the approved design, to be settled in th
 | 7 | 2026-11-28 | Phase 1d design, accepted: the seven-level hierarchy, the owner-installed trust root, owner-versus-agent credentials, canonical instruction blocks with drift audits and exact-diff updates, the ignore-rule clarification, RFC 0002 requirements |
 | 8 | 2026-11-28 | Requirements recorded, no design accepted: the release workflows (signing onboarding, commercial release preparation, the publication boundary, the pilot) in RFC 0002, and what they need from `release-governance` |
 | 9 | 2026-11-28 | Phase 2 design, in review: the owner's instructions for `research-provenance` and `resource-budgeting`, the research register and run manifest, the task ledger, unknown consumption per dimension, one executor, one draft PR |
+| 10 | 2026-11-28 | Phase 2 amendment, in review: storage governance, bounded scratch, verification integrity, retention classes, and an audit of the first Phase 2 version (I11, I12) |

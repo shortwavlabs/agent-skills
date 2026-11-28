@@ -1877,6 +1877,21 @@ def self_test() -> list[str]:
         refused("an invalid project record refuses", lambda: go(a, op_id="gone"), "invalid")
         proj.path.write_bytes(saved)
 
+        plain = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run([*plain, "commit", "-q", "--allow-empty", "-m", "x"], check=True, capture_output=True)
+        subprocess.run([*plain, "worktree", "add", "-q", str(tmp / "wt"), "-b", "other"], check=True, capture_output=True)
+        expect("an authorized worktree shares the project record", Project(tmp / "wt").path.resolve() == proj.path.resolve(),
+               Project(tmp / "wt").path)
+        with proj.locked():
+            pdata = proj.load()
+            pdata["moratorium"] = {"reason": "stop", "declared": now(), "by": "t"}
+            proj.save(pdata)
+        expect("and its suspension", go(Ledger(tmp / "wt", "other"), op_id="w") == 4)
+        with proj.locked():
+            pdata = proj.load()
+            del pdata["moratorium"]
+            proj.save(pdata)
+
         # --- scratch workspaces ---
         use_tmp = "import tempfile,os; open(os.path.join(tempfile.mkdtemp(),'f'),'w').write('x')"
         code = go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True, remove_scratch=True)
@@ -1911,6 +1926,8 @@ def self_test() -> list[str]:
         (data_dir / "runs").mkdir()
         (data_dir / "runs" / "r.json").write_text(json.dumps({"outputs": [{"path": str(kept)}]}))
         (data_dir / "provenance.json").write_text(json.dumps({"sources": [], "runs": [{"path": "research/runs/r.json"}]}))
+        expect("a referenced artifact is not eligible", any("a provenance record references" in x for x in
+               cleanup_blockers(proj, proj.load(), next(x for x in proj.load()["workspaces"] if x["id"] == w["id"]))))
         expect("a referenced artifact is refused", "references" in cleanup(proj, w["id"], use=free_use)[1] and kept.exists())
         (data_dir / "provenance.json").write_text("{")
         expect("an unreadable record protects everything", "cannot be established" in cleanup(proj, w["id"], use=free_use)[1])

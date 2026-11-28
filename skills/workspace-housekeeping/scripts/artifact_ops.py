@@ -341,7 +341,7 @@ def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, prote
     def clear(top: str) -> None:
         nonlocal done
         with os.scandir(top) as it:
-            entries = sorted(it, key=lambda e: e.name == MARKER)          # the marker last, so a resume can verify it
+            entries = sorted(it, key=lambda e: e.name)              # the marker is kept for last, so a resume can verify it
         for entry in entries:
             if top == os.fspath(path) and entry.name == MARKER:
                 continue
@@ -559,9 +559,11 @@ def self_test() -> list[str]:
         if not root_user:
             p, dev, ino = make("w3")
             os.chmod(p / "work" / "deep", 0o500)                         # a read-only directory: unlink must fail
+            (p / "work" / "later").write_text("not reached")
             got = remove_scratch(p, base, "w3", dev, ino, use=free)
             expect("read-only directory fails safely", got["status"] == "partial" and
                    (p / "work" / "deep" / "f").exists() and (p / MARKER).exists() and got["problems"], got)
+            expect("nothing after the failure was removed", (p / "work" / "later").exists())
             expect("no permission was changed", stat.S_IMODE(os.lstat(p / "work" / "deep").st_mode) == 0o500)
             os.chmod(p / "work" / "deep", 0o700)
             expect("an interrupted removal can be resumed", remove_scratch(p, base, "w3", dev, ino,

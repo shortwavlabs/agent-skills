@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 0e41c25e74ca2fc291a78ad5b7d7722c952c9ecf4051afa16d584dc26c9ea557). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 1ea7c404aa623384b08f70d221ab1c6a31d9dcf187d8b0e02d54122874cde1e5). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -342,7 +342,7 @@ def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, prote
     def clear(top: str) -> None:
         nonlocal done
         with os.scandir(top) as it:
-            entries = sorted(it, key=lambda e: e.name == MARKER)          # the marker last, so a resume can verify it
+            entries = sorted(it, key=lambda e: e.name)              # the marker is kept for last, so a resume can verify it
         for entry in entries:
             if top == os.fspath(path) and entry.name == MARKER:
                 continue
@@ -560,9 +560,11 @@ def self_test() -> list[str]:
         if not root_user:
             p, dev, ino = make("w3")
             os.chmod(p / "work" / "deep", 0o500)                         # a read-only directory: unlink must fail
+            (p / "work" / "later").write_text("not reached")
             got = remove_scratch(p, base, "w3", dev, ino, use=free)
             expect("read-only directory fails safely", got["status"] == "partial" and
                    (p / "work" / "deep" / "f").exists() and (p / MARKER).exists() and got["problems"], got)
+            expect("nothing after the failure was removed", (p / "work" / "later").exists())
             expect("no permission was changed", stat.S_IMODE(os.lstat(p / "work" / "deep").st_mode) == 0o500)
             os.chmod(p / "work" / "deep", 0o700)
             expect("an interrupted removal can be resumed", remove_scratch(p, base, "w3", dev, ino,

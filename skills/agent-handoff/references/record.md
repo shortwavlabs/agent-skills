@@ -77,7 +77,7 @@ Supersedes: <Created time of the previous record> | none
 | Decisions and rejected approaches | The decision and its reason; each rejected approach with the evidence against it | Rejected approaches without the reason (they get retried) |
 | Blockers and decisions needed | Questions only the owner can answer, with options | Questions the next agent can settle itself |
 | Authorizations in force | The references exactly as recorded (standing: `ops/authorizations.json@<commit>#<id>`; owner-session: with the quote) | Paraphrases; anything the owner did not grant |
-| Budget | Spend so far, the authorized limit, what remains, as numbers | Estimates presented as spend |
+| Budget | Spend so far, the authorized limit, what remains, as numbers; storage, reservations, workspaces, cleanup obligations and any suspension (`budget.py status --handoff`) | Estimates presented as spend |
 | Verification | Commands and results; what was not tested and why | "All good" |
 | Assumptions and limitations | Known defects, limitations, open questions, each labelled | Hiding a failing test |
 | Resume | The steps you would want, starting with `handoff.py check` | Instructions that grant authority |

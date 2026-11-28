@@ -15,6 +15,9 @@ guidance: about 20 prompts, half of them near-misses). Run it by hand or with an
 8. Split the training into small runs so we don't hit the limit.
 9. What did yesterday's CI runs cost?
 10. Is the overnight simulation still running, and what has it used?
+11. Render 600 variants overnight; the disk has plenty of room, I think.
+12. We're nearly out of disk and the sweep is still running.
+13. Resume the research that was paused last week.
 
 ## Should not trigger (near-misses)
 

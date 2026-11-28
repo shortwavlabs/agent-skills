@@ -15,6 +15,9 @@ guidance: about 20 prompts, half of them near-misses). Run it by hand or with an
 8. Cite the evidence behind the band-centre claim in the report.
 9. Which of our findings about the tone stack are still hypotheses?
 10. Record the SPICE run with the exact netlist and models we used.
+11. The analytic solution fails our acceptance gate.
+12. Which of these renders can we stop keeping?
+13. Rerun the whole qualification so it looks fresh.
 
 ## Should not trigger (near-misses)
 

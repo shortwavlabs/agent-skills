@@ -64,6 +64,8 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 | Start or stop a long-lived dev server | `resource=<name>@<dir>` or `checkout` | Stopping someone else's server needs their session's consent or the owner's |
 | Push to a branch you did not create | `branch=<name>` | Fetch and compare immediately before; a non-fast-forward refusal is investigated, never forced |
 | Remove a worktree or delete build output | — | `workspace-housekeeping`: owner-approved manifest, in-use check, plain `git worktree remove` |
+| Create a scratch environment | — | Register it and its size (`resource-budgeting`: `run --scratch`, `workspace add`); never copy a research tree when a subset will do |
+| Use storage other sessions share | the project record | Reservations are taken under its lock (`resource-budgeting`); a reservation whose holder is unknown still counts |
 | A harness offers an isolated worktree | — | Decline unless the owner explicitly authorized it for this task or a scoped standing exception covers it |
 
 ## When the checkout is busy

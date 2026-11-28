@@ -70,6 +70,10 @@ mutation testing. The exit run is done: a real SPICE simulation of a private pro
 scratch repository under both skills. Its records (register, manifest, ledger, estimate versus actual) went to the
 owner privately, not into this repository. The owner reviews them and declares the exit.
 
+**Amendment (2026-11-28, revision 10):** storage governance, bounded scratch, verification integrity and retention, with
+an audit of the first version, in the same draft PR. Its demonstration is synthetic and retained
+(`evals/demos/storage_stop.py`); it qualifies no real research workload.
+
 ### Phase 2 plan (minimal, 2026-11-28)
 
 Useful operational skills, not a governance platform. Standard library, deterministic tests, mutation checks, no paid

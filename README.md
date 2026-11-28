@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 8): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 (in review): `research-provenance` and `resource-budgeting`.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 10): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 (in review): `research-provenance` and `resource-budgeting`.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and the Hexblade pilot; not designed.
 
 ## Skills
@@ -639,6 +639,7 @@ Keep research evidence trustworthy and reusable. The fifth Operational Skills sk
   estimate and cost (unknown stays unknown).
 - **Qualification:** a clean, committed source, criteria frozen before the run, and evidence independent of what it
   qualifies.
+- **Retention:** classes on outputs; `retire` records why an output is no longer kept, and never claims it is present.
 - **Reuse:** `cite` walks a finding's lineage and re-checks every identity; earlier research reads as REPORTED.
 
 **Triggers on:** collecting or relying on circuit evidence, disagreeing sources, runs whose result may be cited,
@@ -651,7 +652,7 @@ skills/research-provenance/
 ├── SKILL.md                      Principles, the tool, rules, composition
 ├── agents/openai.yaml
 ├── scripts/
-│   ├── provenance.py             source add, finding add/update, run start/finish, check, cite; self-test
+│   ├── provenance.py             source add, finding add/update, run start/finish, retire, check, cite; self-test
 │   └── operational_records.py    Generated copy of scripts/operational_records.py (do not edit)
 └── references/
     ├── operational-core.md       Generated copy of operational/core.md (do not edit)
@@ -659,6 +660,7 @@ skills/research-provenance/
     ├── authorization-runtime.json  Generated copy of the runtime fixtures (do not edit)
     ├── register.md               Sources, findings, class and label, contradictions, check, citing and reuse
     ├── runs.md                   Run manifests, purposes, qualification, independence, amendments, cost
+    ├── methodology.md            What to keep, streaming, reuse, graders, retirement
     └── circuit-research.md       Worked examples from analog-circuit research
 ```
 
@@ -668,14 +670,19 @@ Behavioral scenarios and activation triggers: [`evals/research-provenance/`](eva
 
 Keep compute, storage, network, CI and inference spending visible and inside agreed budgets. The sixth Operational
 Skills skill ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 2b).
-- **Task budgets:** soft and hard limits per dimension, declared once; raising one at or above the owner's
-  per-operation threshold needs the owner's approval, recorded as an authorization reference.
+- **Budgets:** task limits per dimension, and one project storage budget shared by every branch and session of a
+  checkout. Restrictions are free; relaxations, and work at the owner's thresholds, need the owner's words.
+- **Live storage enforcement:** free space and growth watched while a command runs; its process group is stopped near a
+  declared limit or when it can no longer be measured. Overshoot and the monitor's own cost are recorded. Not a quota.
+- **Bounded scratch:** marked, run-owned, with its own temporary directory; eligibility kept apart from authorization;
+  verified cleanup; `remediation-required` and owner suspensions.
 - **A cumulative ledger** per task (by default, per branch), shared across operations and agent sessions, private and
   written atomically under a lock.
 - **Measured and reported actuals:** elapsed and CPU time and disk growth of commands it runs (stopped at the hard
   wall-time limit); GitHub Actions spending estimated from job durations and a dated price list; inference spending as
   reported. Unknown stays unknown: the known sum is a lower bound.
-- **Verdicts:** within, unknown, reassess (past 1.25 x the high estimate), needs-authorization, hard-stop.
+- **Verdicts:** within, unknown, reassess (past 1.25 x the high estimate), needs-authorization, hard-stop,
+  remediation-required, suspended.
 
 **Triggers on:** long, paid or repeated compute, CI changes, paid API batches, large transfers, persistent storage
 growth, jobs past their estimate, questions about what a task has cost.
@@ -687,13 +694,16 @@ skills/resource-budgeting/
 ├── SKILL.md                      Principles, the tool, verdicts, rules, composition
 ├── agents/openai.yaml
 ├── scripts/
-│   ├── budget.py                 declare, check, run, record, ingest, ci, status; self-test
+│   ├── budget.py                 declare, check, run, record, settle, ingest, ci, status, project, workspace; self-test
+│   ├── artifact_ops.py           Generated copy of workspace-housekeeping's artifact_ops.py (do not edit)
+│   ├── path_in_use.py            Generated copy of workspace-housekeeping's path_in_use.py (do not edit)
 │   ├── operational_records.py    Generated copy of scripts/operational_records.py (do not edit)
 │   └── process_identity.py       Generated copy of operational/process_identity.py (do not edit)
 └── references/
     ├── operational-core.md       Generated copy of operational/core.md (do not edit)
     ├── formats.json              Generated copy of operational/formats.json (do not edit)
     ├── authorization-runtime.json  Generated copy of the runtime fixtures (do not edit)
+    ├── storage.md                Retrospective, accounting, project record, live enforcement, scratch, suspensions
     ├── ledger.md                 Files, dimensions, operations, verdicts, unknowns, declaring budgets, sessions
     └── measuring.md              Local commands, hard stops, GitHub Actions, inference, storage, jobs, estimates
 ```
