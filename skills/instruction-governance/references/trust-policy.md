@@ -97,8 +97,10 @@ Against it, `load()` refuses:
 - **different content under the same revision** (a silent replacement);
 - a successor that does not name the reviewed revision's digest, or a **skipped** revision whose chain cannot be
   checked;
-- any **expansion of trust** (a new owner, repository or repository ID) until the owner reviews the new revision and
-  runs `remember`. Narrowing trust is accepted at once.
+- any **expansion or move of trust** until the owner reviews the new revision and runs `remember`: a new owner, a new
+  repository, a changed repository ID, or a changed designated authorizations file (it changes where standing
+  authority can come from; an explicit `ops/authorizations.json` and an omitted one are the same file). Narrowing
+  trust (removing an owner or a repository) is accepted at once.
 
 The record is in user space, so an agent could rewrite it: it is a tripwire that makes silent changes visible to an
 agent following its instructions, not a lock. The root-owned file is the protection; the review is the owner's.

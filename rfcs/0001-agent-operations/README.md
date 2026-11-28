@@ -418,6 +418,8 @@ Accepted by the owner on 2026-11-28:
   write, including user-level configuration, is never the trust root. Missing, invalid or insecure: no trust. The
   protected file is not a security boundary for the user-writable verifier, and verification enforces nothing
   unless the executor does. Agents never run `sudo`.
+- **Designated files are trust boundaries:** changing a trusted repository's designated authorizations file changes
+  where standing authority comes from and needs renewed owner review, like a new owner or repository.
 - **Operation completeness:** each class of consequential action states its required parameters (spending: amount
   and budget scope; branch: repository and branch; files: paths; publication: destination and artifact); missing
   information is unknown.

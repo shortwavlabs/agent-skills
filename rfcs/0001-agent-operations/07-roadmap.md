@@ -30,7 +30,7 @@ trustworthy beats numerous.
 |---|---|---|
 | **1a** | **Shared foundation only:** the canonical operational core; deterministic synchronization of generated copies with drift detection (read-only check by default, explicit write mode); validator support for `rfcs/`; record and scenario format definitions for the Phase 1 formats; example records and synthetic fixtures; validator checks for record structure; prevention of new cross-skill relative links; deterministic self-tests, including regression tests for malformed records, drifted copies, incompatible versions and invalid authorization references; the authorization status vocabulary, with runtime fixtures that define, without performing, the checks of 1c. Standard library only. No skill directories, no paid evaluations | RFC branch |
 | 1b | `development-coordination`: the [coordination protocol](05-artifact-conventions.md#claims-and-the-coordination-protocol), the activity check through a generated copy of `path_in_use.py`, the worktree decision procedure, safe interruption, scenarios. Settles process start time, Windows, network filesystems and the several-machines convention | 1a |
-| 1c | `agent-handoff`: the record, the resume procedure, runtime authorization-reference verification (including host-recorded approval evidence, D14, against the 1a fixtures), refreshing before compaction, `handoff.py` (`check`, `verify-auth`), scenarios. Until 1d declares owner identities in the canonical policy, runtime verification reports unknown (ask once) | 1b |
+| 1c | `agent-handoff`: the record, the resume procedure, runtime authorization-reference verification (including host-recorded approval evidence, D14, against the 1a fixtures), refreshing before compaction, `handoff.py` (`check`, `verify-auth`), scenarios. Without an owner-installed trust policy (1d), runtime verification reports unknown (ask once) | 1b |
 | 1d | `instruction-governance`: canonical policy (including the owner identities and trusted repositories it declares), adapters per agent, the trust boundary, the precedence rule, the trigger table, the policy audit tool (read-only by default, proposed diff, revision and digest checks, explicit approval, unrelated text preserved, no partial writes), opt-in enforcement adapters documented but never installed by an agent | 1a |
 
 **Phase 1 exit:**
@@ -39,6 +39,15 @@ trustworthy beats numerous.
   and it runs with the [approved settings](06-validation-strategy.md#tier-2-scenario-evaluations-with-an-agent).
 - The owner applies the consultation-trigger changes to their own instruction files. The agent proposes the diff and
   does not apply it.
+
+**Phase 1 exit, as decided by the owner on 2026-11-28:** Tier 0 and Tier 1 pass on every Phase 1 PR. The paid Tier 2
+suite is not run in Phase 1. Global adoption is deferred to one consolidated, separately approved operation once the
+operational-skills initiative is complete:
+- the trust policy and its review record;
+- standing authorizations;
+- instruction markers and runtime instruction files;
+- installing the operational skills;
+- sudo configuration, OS accounts and GitHub credentials.
 
 ## Phase 2: evidence and cost
 
@@ -49,6 +58,31 @@ trustworthy beats numerous.
 
 **Exit:** as Phase 1, plus one real experiment run under both skills, with its manifest and estimate-versus-actual
 reviewed by the owner.
+
+### Phase 2 plan (minimal, 2026-11-28)
+
+Useful operational skills, not a governance platform. Standard library, deterministic tests, mutation checks, no paid
+evaluations, one draft PR each.
+
+1. **2a `research-provenance`.**
+   - `run_manifest.py start` writes the run manifest (document 05) **before** a run: purpose, source commit and dirty
+     flag, command, config and input digests, and for qualification the frozen criteria's digest and commit.
+   - `finish` records status, output digests and the verdict.
+   - `check` refuses a qualification run from a dirty source or with changed criteria.
+   - Amendments are records that cite the owner's approval. Failed and aborted runs keep their manifests.
+   - Reuse: the record checker, the process-identity module and handoff artifacts.
+   - Out of scope: RO-Crate export, provenance graphs, remote storage.
+2. **2b `resource-budgeting`.**
+   - `budget_check.py` classifies an estimate (low and high, with its basis) against thresholds in `ops/budget.json`.
+   - It sums related operations by a declared task id, and stops when actuals pass the 1.25 reassessment factor or a
+     hard limit.
+   - Existing paid workflows are `cost_only` standing entries, verified through `agent-handoff` with `cost_usd`,
+     `max_usd` and the completeness contract's spending class.
+   - Includes CI hygiene guidance (macOS minutes cost about ten times Linux).
+   - Out of scope: billing APIs, dashboards, ledgers beyond a local JSON log.
+
+Both skills plug into the existing pieces (records, handoffs, authorizations, the canonical blocks) rather than adding
+new ones.
 
 ## Phase 3: releases and debt
 

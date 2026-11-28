@@ -76,13 +76,20 @@ It also reports installed copies of this repository's skills and the account `gh
    full diff and the digest to approve when none is given). It restores the **whole** kept file, so it also reverts
    any unrelated edit made since that backup: read the diff before approving.
 
+Backups are private (directory 0700, files 0600), created exclusively through a temporary file, and named by the
+full SHA-256 of their content. A symlink anywhere on the backup path, or a backup whose content does not match its
+name, is refused, and the instruction file is then left exactly as it was. A rollback first verifies its backup the
+same way, then needs the digest of the exact change.
+
 The tool never edits harness settings, installs hooks or skills, or writes outside the adapter it was asked about and
 its backup directory.
 
 ## Installed skills
 
 The audit compares each installed copy of a skill from this repository with the repository's version (a digest of
-every file) and reports in sync, differs, or not installed, per skill root. It never installs or updates a skill:
+every file) and reports, for every skill in every skill root: **in sync**, **installed but different**, **not
+installed**, or **unknown** (unreadable, or not a directory). A skill root that does not exist is reported as absent,
+and a summary counts each state, so no skill drops out of the report. It never installs or updates a skill:
 installation remains the owner's step (`workspace-housekeeping` covers preserving local changes first).
 
 ## Ignore rules and evidence

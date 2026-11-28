@@ -145,9 +145,15 @@ def problems_of(data) -> list[str]:
     return p
 
 
+DEFAULT_FILE = "ops/authorizations.json"
+
+
 def trust_set(data: dict) -> dict:
+    """What trust depends on: owner account ids, and each trusted repository with its stable id and the designated
+    file standing authority comes from (an explicit default and an omitted one are the same file)."""
     return {"owners": sorted(o["account_id"] for o in data["owners"]),
-            "repositories": sorted(f"{r['identity'].lower()}#{r.get('repository_id') or ''}" for r in data["repositories"])}
+            "repositories": sorted(f"{r['identity'].lower()}#{r.get('repository_id') or ''}#"
+                                   f"{r.get('authorizations_file', DEFAULT_FILE)}" for r in data["repositories"])}
 
 
 def succession_problem(data: dict, digest: str, seen: dict | None) -> str | None:
@@ -169,7 +175,8 @@ def succession_problem(data: dict, digest: str, seen: dict | None) -> str | None
     old, new = seen.get("trust", {}), trust_set(data)
     added = {k: sorted(set(map(str, new[k])) - set(map(str, old.get(k, [])))) for k in new}
     if any(added.values()):
-        return f"trust expanded since the reviewed revision ({added}): review it and run remember"
+        return (f"trust expanded or moved since the reviewed revision ({added}: a new owner, a new repository, or a "
+                "changed repository id or designated authorizations file): review it and run remember")
     return None
 
 
@@ -216,7 +223,7 @@ def load(path: Path | None = None, trusted_uid: int = 0, boundary: Path | None =
                                  if r.get("repository_id")},
               "agent_accounts": list(data.get("agent_accounts", [])),
               "repositories": [r["identity"].lower() for r in data["repositories"]],
-              "authorization_files": {r["identity"].lower(): r.get("authorizations_file", "ops/authorizations.json")
+              "authorization_files": {r["identity"].lower(): r.get("authorizations_file", DEFAULT_FILE)
                                       for r in data["repositories"]},
               "revision": data["revision"], "sha256": digest}
     return policy, f"{path} (revision {data['revision']}, sha256 {digest[:12]})"
@@ -353,10 +360,27 @@ def self_test() -> list[str]:
         expect("trust expanded by a new repository, unreviewed", False, seen_path=seen)
         write({**r2, "repositories": [{**repo, "repository_id": 8}]})
         expect("a recreated repository (new id), unreviewed", False, seen_path=seen)
+        # The designated authorizations file is part of the trust boundary.
+        write({**r2, "notes": "unchanged designated file"})
+        expect("an unchanged designated file", True, seen_path=seen)
+        write({**r2, "repositories": [{**repo, "authorizations_file": "policy/authorizations.json"}]})
+        expect("a changed designated file, unreviewed", False, seen_path=seen)
+        write({**r2, "repositories": [{k: v for k, v in repo.items() if k != "authorizations_file"}]})
+        expect("the default file declared implicitly instead of explicitly", True, seen_path=seen)
+        write({**r2, "repositories": [repo, {"identity": "github.com/example/second", "repository_id": 9}]})
+        expect("a newly trusted repository, unreviewed", False, seen_path=seen)
         write(r2)
         remember(policy_file, seen, trusted_uid=me, boundary=base)
         write({**good, "revision": 3, "previous_sha256": d2, "agent_accounts": []})
         expect("revision 3 that only narrows trust", True, seen_path=seen)
+        two = {**r2, "repositories": [repo, {"identity": "github.com/example/second", "repository_id": 9}]}
+        write(two)
+        remember(policy_file, seen, trusted_uid=me, boundary=base)
+        d_two = hashlib.sha256(policy_file.read_bytes()).hexdigest()
+        write({**two, "revision": 3, "previous_sha256": d_two, "repositories": [repo]})
+        expect("revision 3 that removes a trusted repository", True, seen_path=seen)
+        write(r2)
+        remember(policy_file, seen, trusted_uid=me, boundary=base)
         write(good)
         expect("rollback to revision 1 after revision 2 was reviewed", False, seen_path=seen)
         for damaged in ("{damaged", "{}", "[]", '{"revision": 2}', '{"trust": {}}', '{"revision": "2", "sha256": "x", "trust": {}}'):

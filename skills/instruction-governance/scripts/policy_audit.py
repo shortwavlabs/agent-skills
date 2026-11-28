@@ -34,6 +34,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -203,14 +204,85 @@ def write_atomic(path: Path, data: bytes, current: bytes, managed_only: bool = T
     os.replace(tmp, path)
 
 
-def keep_backup(home: Path, harness: str, data: bytes) -> Path:
+BACKUP_NAME = re.compile(r"^([a-z0-9-]+)-([0-9a-f]{64})\.md$")
+
+
+def safe_backup_dir(home: Path) -> Path:
+    """The backup directory, created private; every component below home must be a real directory, not a symlink,
+    and the directory itself writable by no one else."""
     folder = backup_dir(home)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = folder / f"{harness}-{hashlib.sha256(data).hexdigest()[:16]}.md"
-    if not target.exists():
-        target.write_bytes(data)
-        os.chmod(target, 0o600)
+    current = home
+    for part in folder.relative_to(home).parts:
+        current = current / part
+        if current.is_symlink() or (current.exists() and not current.is_dir()):
+            raise SystemExit(f"error: {current} is a symlink or not a directory: no backup kept, nothing written")
+        if not current.exists():
+            current.mkdir(mode=0o700)
+    if folder.stat().st_mode & 0o022:
+        raise SystemExit(f"error: {folder} is writable by others: no backup kept, nothing written")
+    return folder
+
+
+def verified_backup(path: Path, data: bytes | None = None) -> bytes:
+    """The content of a kept backup after checking it completely: a regular file (not a symlink) whose full SHA-256
+    is the digest in its name, and, when given, exactly the expected data. Anything else is damaged."""
+    m = BACKUP_NAME.match(path.name)
+    if not m or path.is_symlink() or not path.is_file():
+        raise SystemExit(f"error: {path} is not a kept backup (a regular file named <harness>-<sha256>.md)")
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != m.group(2) or (data is not None and content != data):
+        raise SystemExit(f"error: {path} is damaged or does not match: refusing to use it")
+    return content
+
+
+def keep_backup(home: Path, harness: str, data: bytes) -> Path:
+    """Keep data as a private, exclusively created backup; an existing backup is reused only after full verification.
+    Any failure raises before the instruction file is touched."""
+    folder = safe_backup_dir(home)
+    target = folder / f"{harness}-{hashlib.sha256(data).hexdigest()}.md"
+    if os.path.lexists(target):
+        verified_backup(target, data)
+        return target
+    tmp = folder / f".tmp-{target.name}-{secrets.token_hex(4)}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.link(tmp, target)                          # exclusive: never replaces an existing backup
+    except FileExistsError:
+        pass                                          # another writer kept it first: verified below
+    finally:
+        tmp.unlink(missing_ok=True)
+    verified_backup(target, data)
     return target
+
+
+def apply_change(adapter: dict, blocks: dict, home: Path, approve: str) -> Path:
+    """Write the proposed change only with its exact approval digest, after a verified backup."""
+    current, proposed, approval = proposal(adapter, blocks, home)
+    if approve != approval:
+        raise SystemExit("error: the approval digest does not match this change: run diff again and review it")
+    kept = keep_backup(home, adapter["harness"], current)
+    write_atomic(adapter_path(adapter, home), proposed, current)
+    return kept
+
+
+def rollback_change(adapter: dict, home: Path, backup: Path, approve: str | None, show=print) -> str:
+    """Restore a verified backup, as an exact change approved by digest (the current file is kept first)."""
+    if backup.resolve().parent != safe_backup_dir(home).resolve():
+        raise SystemExit("error: the backup must be a file in the instruction backup directory")
+    restored = verified_backup(backup)
+    path = adapter_path(adapter, home)
+    current = path.read_bytes()
+    approval = hashlib.sha256(current + b"\0" + restored).hexdigest()
+    if approve != approval:
+        show(unified(current, restored, adapter["path"]))
+        raise SystemExit(f"error: approve this rollback with --approve {approval}")
+    keep_backup(home, adapter["harness"], current)
+    write_atomic(path, restored, current, managed_only=False)
+    return f"restored {adapter['path']} from {backup}"
 
 
 def find_adapter(manifest: dict, harness: str) -> dict:
@@ -220,28 +292,55 @@ def find_adapter(manifest: dict, harness: str) -> dict:
     raise SystemExit(f"error: no adapter for {harness!r}; known: {[a['harness'] for a in manifest['adapters']]}")
 
 
-def tree_digest(folder: Path) -> str | None:
-    if not folder.is_dir():
-        return None
+def tree_digest(folder: Path) -> str:
+    """A digest of every file under folder (bytecode caches excluded). Raises OSError when anything is unreadable."""
+    def fail(error):
+        raise error
     h = hashlib.sha256()
-    for p in sorted(folder.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts:
-            h.update(p.relative_to(folder).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    entries = []
+    for top, dirs, files in os.walk(folder, onerror=fail):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        entries += [Path(top) / f for f in files]
+    for p in sorted(entries):
+        h.update(p.relative_to(folder).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
     return h.hexdigest()
 
 
+def skill_state(installed: Path, want: str) -> str:
+    if not os.path.lexists(installed):
+        return "not installed"
+    if not installed.is_dir():
+        return "unknown (not a directory)"
+    try:
+        have = tree_digest(installed)
+    except OSError as e:
+        return f"unknown (unreadable: {e.strerror or e})"
+    return "in sync" if have == want else "installed but different"
+
+
 def audit_skills(manifest: dict, home: Path, repo_skills: Path | None) -> list[str]:
-    """Installed copies of this repository's skills: in sync, different, or not installed. Read-only."""
-    out = []
+    """Every skill of this repository in every skill root: in sync, installed but different, not installed, or unknown.
+    Read-only: nothing is installed, updated or removed."""
     if repo_skills is None or not repo_skills.is_dir():
         return ["skills: this repository's skills are not available here; installed copies not compared"]
-    for skill in sorted(p.name for p in repo_skills.iterdir() if (p / "SKILL.md").exists()):
-        want = tree_digest(repo_skills / skill)
-        for root in manifest.get("skill_roots", []):
-            have = tree_digest(home / root.removeprefix("~/") / skill)
-            if have is not None:
-                out.append(f"skill {skill} in {root}: " + ("in sync" if have == want else "differs from this repository"))
-    return out or ["skills: no installed copies of this repository's skills found"]
+    skills = sorted(p.name for p in repo_skills.iterdir() if (p / "SKILL.md").exists())
+    out, counts = [], {}
+    for root in manifest.get("skill_roots", []):
+        folder = home / root.removeprefix("~/")
+        if not folder.is_dir():
+            out.append(f"skill root {root}: absent, so none of the {len(skills)} skills is installed there")
+            continue
+        for skill in skills:
+            try:
+                want = tree_digest(repo_skills / skill)
+            except OSError as e:
+                state = f"unknown (the repository copy is unreadable: {e.strerror or e})"
+            else:
+                state = skill_state(folder / skill, want)
+            counts[state.split(" (")[0]] = counts.get(state.split(" (")[0], 0) + 1
+            out.append(f"skill {skill} in {root}: {state}")
+    out.append("skills summary: " + (", ".join(f"{n} {s}" for s, n in sorted(counts.items())) or "no skill root present"))
+    return out
 
 
 def gh_user() -> tuple[str, int] | None:
@@ -306,13 +405,9 @@ def self_test() -> list[str]:
             failures.append("diff modified the adapter")
         if b"Never force-add" not in proposed or not proposed.startswith(own.encode()) or b"## Mine\nKeep.\n" not in proposed:
             failures.append("the proposal changed text outside the markers or missed the block")
-        # apply: only the exact digest, only if unchanged, with a backup
+        # apply: only the exact digest, only if unchanged, with a backup (the real code path)
         def apply(digest_given):
-            cur, prop, appr = proposal(adapter, blocks, home)
-            if digest_given != appr:
-                raise SystemExit("error: the approval digest does not match this change")
-            keep_backup(home, "codex", cur)
-            write_atomic(target, prop, cur)
+            return apply_change(adapter, blocks, home, digest_given)
         try:
             apply("0" * 64)
             failures.append("a wrong approval digest was accepted")
@@ -333,10 +428,62 @@ def self_test() -> list[str]:
             failures.append("a change outside the managed blocks was written")
         except SystemExit:
             pass
-        # rollback restores the backup with its own digest
-        write_atomic(target, backups[0].read_bytes(), target.read_bytes(), managed_only=False)
+        if stat.S_IMODE(backups[0].stat().st_mode) != 0o600 or stat.S_IMODE(backup_dir(home).stat().st_mode) != 0o700:
+            failures.append("a backup or its directory is not private")
+        if keep_backup(home, "codex", before) != backups[0]:
+            failures.append("an intact existing backup was not reused")
+        # rollback: an exact, approved change from a verified backup
+        try:
+            rollback_change(adapter, home, backups[0], None, show=lambda text: None)
+            failures.append("a rollback without its approval digest was performed")
+        except SystemExit:
+            pass
+        appr = hashlib.sha256(target.read_bytes() + b"\0" + backups[0].read_bytes()).hexdigest()
+        rollback_change(adapter, home, backups[0], appr)
         if target.read_bytes() != before:
             failures.append("rollback did not restore the backup")
+        # backup integrity: a damaged or mismatched backup is refused, and the instruction file stays as it was
+        current, proposed, approval = proposal(adapter, blocks, home)
+        damaged = backup_dir(home) / f"codex-{hashlib.sha256(current).hexdigest()}.md"
+        if damaged.exists():
+            damaged.unlink()
+        damaged.write_bytes(current + b"tampered")
+        os.chmod(damaged, 0o600)
+        try:
+            apply(approval)
+            failures.append("an apply reused a damaged backup")
+        except SystemExit:
+            pass
+        if target.read_bytes() != current:
+            failures.append("a failed backup did not preserve the instruction file")
+        appr = hashlib.sha256(target.read_bytes() + b"\0" + damaged.read_bytes()).hexdigest()
+        try:
+            rollback_change(adapter, home, damaged, appr)
+            failures.append("a rollback from a damaged backup was performed")
+        except SystemExit:
+            pass
+        damaged.unlink()
+        damaged.symlink_to(base / "elsewhere-backup.md")
+        try:
+            apply(approval)
+            failures.append("an apply wrote through a symlinked backup destination")
+        except SystemExit:
+            pass
+        damaged.unlink()
+        if target.read_bytes() != current or (base / "elsewhere-backup.md").exists():
+            failures.append("a symlinked backup destination changed something")
+        moved = base / "moved-backups"
+        backup_dir(home).rename(moved)
+        backup_dir(home).symlink_to(moved, target_is_directory=True)
+        try:
+            apply(approval)
+            failures.append("an apply used a symlinked backup directory")
+        except SystemExit:
+            pass
+        backup_dir(home).unlink()
+        moved.rename(backup_dir(home))
+        if target.read_bytes() != current:
+            failures.append("a symlinked backup directory changed the instruction file")
         # the file changed between diff and apply
         current, proposed, approval = proposal(adapter, blocks, home)
         target.write_bytes(current + b"\nan edit by the owner\n")
@@ -376,10 +523,27 @@ def self_test() -> list[str]:
         installed = home / ".agents" / "skills" / "demo"
         installed.mkdir(parents=True)
         (installed / "SKILL.md").write_text("---\nname: demo\n---\nold\n")
-        if not any("differs" in line for line in audit_skills(man, home, repo_skills)):
-            failures.append("a differing installed skill was not reported")
+        for name in ("missing", "locked"):
+            (repo_skills / name).mkdir()
+            (repo_skills / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+        locked = home / ".agents" / "skills" / "locked"
+        locked.mkdir()
+        (locked / "SKILL.md").write_text("x")
+        os.chmod(locked, 0o000)
+        try:
+            report = audit_skills(man, home, repo_skills)
+        finally:
+            os.chmod(locked, 0o755)
+        for fragment in ("skill demo in ~/.agents/skills: installed but different",
+                         "skill missing in ~/.agents/skills: not installed",
+                         "skill locked in ~/.agents/skills: unknown (unreadable"):
+            if not any(fragment in line for line in report) and os.getuid() != 0:
+                failures.append(f"skills audit: {fragment!r} not reported: {report}")
+        man2 = {**man, "skill_roots": ["~/.agents/skills", "~/.nowhere/skills"]}
+        if not any("~/.nowhere/skills: absent" in line for line in audit_skills(man2, home, repo_skills)):
+            failures.append("an absent skill root was not reported")
         shutil.copy(repo_skills / "demo" / "SKILL.md", installed / "SKILL.md")
-        if not any("in sync" in line for line in audit_skills(man, home, repo_skills)):
+        if not any("skill demo in ~/.agents/skills: in sync" in line for line in audit_skills(man, home, repo_skills)):
             failures.append("an installed skill in sync was not reported")
         # credential separation, compared by stable account id, never by login
         for label, user, ids, fragment in [
@@ -451,24 +615,10 @@ def main(argv: list[str]) -> int:
         print(f"approval digest: {approval}")
         return 0
     if args.command == "apply":
-        current, proposed, approval = proposal(adapter, blocks, home)
-        if args.approve != approval:
-            raise SystemExit("error: the approval digest does not match this change: run diff again and review it")
-        kept = keep_backup(home, adapter["harness"], current)
-        write_atomic(path, proposed, current)
+        kept = apply_change(adapter, blocks, home, args.approve)
         print(f"applied to {adapter['path']}; previous version kept at {kept}")
         return 0
-    backup = Path(args.backup)
-    if backup.parent.resolve() != backup_dir(home).resolve() or not backup.is_file() or backup.is_symlink():
-        raise SystemExit("error: the backup must be a file in the instruction backup directory")
-    current, restored = path.read_bytes(), backup.read_bytes()
-    approval = hashlib.sha256(current + b"\0" + restored).hexdigest()
-    if args.approve != approval:
-        print(unified(current, restored, adapter["path"]))
-        raise SystemExit(f"error: approve this rollback with --approve {approval}")
-    keep_backup(home, adapter["harness"], current)
-    write_atomic(path, restored, current, managed_only=False)
-    print(f"restored {adapter['path']} from {backup}")
+    print(rollback_change(adapter, home, Path(args.backup), args.approve))
     return 0
 
 
