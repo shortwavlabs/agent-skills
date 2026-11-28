@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from operational/trust_policy.py (sha256 40d6bf8070b9aeaac9441d6e6a96a34c0909565e2a197caf206643ecf3e1d80f). Do not edit this copy: change the source and regenerate.
+# Generated from operational/trust_policy.py (sha256 6c9f68f4907265f152eed36f866f9de411d77eda2e02f38338fed998727ba5a3). Do not edit this copy: change the source and regenerate.
 """The canonical trust policy: who the owner is, which repositories are trusted, and where their authorizations live.
 
     trust_policy.py verify [--path FILE]   report whether a trust policy is installed and valid (read-only)
@@ -360,7 +360,7 @@ def self_test() -> list[str]:
         expect("revision 3 that only narrows trust", True, seen_path=seen)
         write(good)
         expect("rollback to revision 1 after revision 2 was reviewed", False, seen_path=seen)
-        for damaged in ("{damaged", "{}", "[]", '{"revision": 2}'):
+        for damaged in ("{damaged", "{}", "[]", '{"revision": 2}', '{"trust": {}}', '{"revision": "2", "sha256": "x", "trust": {}}'):
             seen.write_text(damaged)
             write(r2)
             expect(f"a damaged review record {damaged!r}", False, seen_path=seen)

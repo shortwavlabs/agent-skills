@@ -359,7 +359,7 @@ def self_test() -> list[str]:
         expect("revision 3 that only narrows trust", True, seen_path=seen)
         write(good)
         expect("rollback to revision 1 after revision 2 was reviewed", False, seen_path=seen)
-        for damaged in ("{damaged", "{}", "[]", '{"revision": 2}'):
+        for damaged in ("{damaged", "{}", "[]", '{"revision": 2}', '{"trust": {}}', '{"revision": "2", "sha256": "x", "trust": {}}'):
             seen.write_text(damaged)
             write(r2)
             expect(f"a damaged review record {damaged!r}", False, seen_path=seen)

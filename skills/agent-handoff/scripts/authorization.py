@@ -384,8 +384,7 @@ def self_test() -> list[str]:
             c["state"]["entry_at_reference"].update(approved_in="https://github.com/other/repo/pull/1"),
             c["state"]["entry_at_reference"]["scope"].update(repositories=["github.com/example/repo"])),
         "the entry's own repository by default": lambda c: (
-            c.update(policy={"owners": policy["owners"], "repositories": [*policy["repositories"],
-                                                                          "github.com/example/second"]}),
+            c.update(policy={**policy, "repositories": [*policy["repositories"], "github.com/example/second"]}),
             c["request"].update(repository="github.com/example/second")),
         "trusted operation repository": lambda c: (
             c["state"]["entry_at_reference"]["scope"].update(repositories=["github.com/example/untrusted"]),

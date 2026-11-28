@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/fixtures/authorization-runtime.json (sha256 4594282740af423ac8594446ad358999add0c3dfc68a473af5a2ea0f044a48a8). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/fixtures/authorization-runtime.json (sha256 58c8d3a3ec3aaabef0c23a84d56073dd34fe3892145e6957592bf6023d9fb99b). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "authorization-fixtures",
@@ -4025,6 +4025,9 @@
           "scope": {
             "destinations": [
               "origin"
+            ],
+            "targets": [
+              "17"
             ]
           }
         },
