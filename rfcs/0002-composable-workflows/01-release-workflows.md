@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Requirements recorded at the owner's request (2026-11-28). Not designed, not implemented |
+| **Status** | Requirements recorded at the owner's request (2026-11-28; extended with the owner's decisions of the same day). Not designed, not implemented: the workflows are not implemented yet |
 | **Part of** | [RFC 0002: Composable Workflows](README.md) |
 | **Planned owners** | The workflows: this RFC. Release candidates, gates and publication approval: the planned `release-governance` skill ([RFC 0001](../0001-agent-operations/03-responsibility-matrix.md#release-governance)) |
 
@@ -59,9 +59,10 @@ Implementation evidence, as named by the owner:
 The workflows support:
 1. Discovery and reuse of existing Apple Developer ID identities and notarization credentials.
 2. Discovery and reuse of Microsoft Artifact Signing infrastructure.
-3. Repository-specific Azure OIDC federation.
+3. Automated, repository-specific Azure OIDC federation.
 4. Secure GitHub Actions secret and variable provisioning.
-5. Product-specific identifiers, packaging, installer branding and release workflows.
+5. Product-specific identifiers, packaging, installer branding and release workflows, generated for each product:
+   its signing workflows and its installer packaging.
 6. Credential expiration checks and actionable diagnostics.
 7. Signed release rehearsals without publication.
 8. Idempotent execution, dry runs, exact change previews and safe resumption.
@@ -74,17 +75,24 @@ optional fallback, for dashboard operations that supported APIs do not offer.
 
 **Owner-controlled.** Authentication, MFA, identity verification and account-level approvals stay with the owner.
 
-**Secret values** never enter model context, logs, handoff records, committed files or screenshots. Deterministic
-scripts transfer credentials directly from approved secure storage to their authorized destinations.
+**Secret values** never enter model context, logs, handoff records, committed files or screenshots; this includes
+private keys and passwords. Deterministic scripts transfer credentials directly from approved secure storage to their
+authorized destinations.
 
 **Never automatic.** The workflows do not revoke or replace existing credentials, create paid Azure resources,
-widen permissions or publish artifacts.
+widen permissions or publish artifacts. No credential rotation, trust expansion, resource creation or expenditure
+happens without authorization.
 
 ### B. Commercial release preparation
 
 `/prepare-release` prepares a complete commercial product release, not merely signed software artifacts. Yellow
 Punch is the historical reference implementation for licensing, distribution, visual presentation and commercial
 release.
+
+**B0. Technical release.** The candidate includes:
+- technical release qualification;
+- signed and notarized distribution artifacts, generated after licensing is qualified (B2);
+- installer validation.
 
 **B1. Gumroad product onboarding.** The official Gumroad MCP server is a preferred external dependency. Support:
 - MCP installation, connectivity and permission checks;
@@ -167,6 +175,9 @@ responsibilities.
   - manual interventions;
   - failed attempts;
   - skill deficiencies.
+
+The pilot's product decisions, its full measurement list and how its findings are classified:
+[the Hexblade pilot](02-hexblade-pilot.md).
 
 ## Phasing
 
