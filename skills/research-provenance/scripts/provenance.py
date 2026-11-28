@@ -866,6 +866,11 @@ def self_test() -> list[str]:
         expect("not citable after tampering", not cite(reg, "F1")[0])
         kept.write_text("C12 0.047u (band 1 kHz)\n")
         os.chmod(kept, 0o444)
+        moved = kept.with_name("moved-away")
+        kept.rename(moved)
+        problems, _, _ = check(reg)
+        expect("missing copy", any("is missing" in p for p in problems), problems)
+        moved.rename(kept)
 
         # Runs: a qualification run refuses a dirty source and unfrozen criteria; writes nothing then.
         (root / "criteria").mkdir()
@@ -880,8 +885,19 @@ def self_test() -> list[str]:
         crit.write_text("Pass: centre within 10 % of 1 kHz\n")
         refused("criteria changed after commit", lambda: run_start(reg, "qualification", "q", ["sim"], criteria=str(crit)),
                 "uncommitted changes")
+        xid, xpath = run_start(reg, "exploratory", "Try the loosened criterion", ["sim"], criteria=str(crit), slug="loose")
+        expect("modified criteria are recorded as not frozen", json.loads(xpath.read_text())["criteria"]["frozen_before_run"]
+               is False)
+        run_finish(reg, xid, "aborted")
         sh(root, "checkout", "-q", "--", "criteria/band.md")
         refused("qualification without criteria", lambda: run_start(reg, "qualification", "q", ["sim"]), "needs --criteria")
+        (root / ".gitignore").write_text("local-criteria/\n")
+        sh(root, "add", ".gitignore")
+        sh(root, "commit", "-q", "-m", "ignore local criteria")
+        (root / "local-criteria").mkdir()
+        (root / "local-criteria" / "c.md").write_text("Pass: anything\n")
+        refused("criteria never committed (clean tree)", lambda: run_start(reg, "qualification", "q", ["sim"],
+                criteria=str(root / "local-criteria" / "c.md")), "not committed unchanged at HEAD")
 
         # An exploratory derivation run, then a qualification run that reuses its input: not independent.
         deck = root / "notes" / "band.cir"
@@ -913,6 +929,22 @@ def self_test() -> list[str]:
         manifest_q.write_text(json.dumps(q))
         problems, _, _ = check(reg)
         expect("independent with fresh evidence", not problems, problems)
+        q["inputs"][0]["sha256"] = "0" * 64
+        manifest_q.write_text(json.dumps(q))
+        problems, _, _ = check(reg)
+        expect("input digest differs from its source", any("has digest 000000000000" in p for p in problems), problems)
+        q["inputs"][0]["sha256"] = by_id(reg.load()["sources"])["S3"]["sha256"]
+        q["source"]["dirty"] = True
+        manifest_q.write_text(json.dumps(q))
+        problems, _, _ = check(reg)
+        expect("dirty qualification manifest", any("from a dirty or unverified source" in p for p in problems), problems)
+        q["source"]["dirty"] = False
+        q["criteria"]["frozen_before_run"] = False
+        manifest_q.write_text(json.dumps(q))
+        problems, _, _ = check(reg)
+        expect("unfrozen criteria in a manifest", any("were not frozen before the run" in p for p in problems), problems)
+        q["criteria"]["frozen_before_run"] = True
+        manifest_q.write_text(json.dumps(q))
         out.write_bytes(b"\x09")
         problems, _, _ = check(reg)
         expect("changed evidence output", any("evidence output out.raw has changed" in p for p in problems), problems)
@@ -938,6 +970,12 @@ def self_test() -> list[str]:
         ok, lines = cite(Register(reg.path), "F3")
         expect("reuse is read-only", reg.path.read_bytes() == before)
         expect("cite unknown id", cite(reg, "F99")[0] is False)
+        ok, lines = cite(reg, "F4")
+        expect("a rejected finding is not citable", not ok and any("not accepted (rejected" in l for l in lines), lines)
+        f8 = finding_add(reg, "The output buffer is unity gain", "inferred", ["F1"])
+        ok, lines = cite(reg, f8)
+        expect("an open finding is not citable", not ok and any("not accepted (open" in l for l in lines), lines)
+        expect("cite a source", cite(reg, "S1")[0] is True)
 
         # Damaged registers and manifests are reported, never trusted.
         bad = Register(root / "bad" / "provenance.json")

@@ -741,6 +741,23 @@ def self_test() -> list[str]:
         bad_ref = dict(ref, level="R3")
         refused("malformed authorization", lambda: declare(led, {"cpu_hours": 9}, {}, bad_ref), "not one of")
         expect("lowering needs nothing", declare(led, {"cpu_hours": 3}, {}, None) == [])
+        ledger_a = Ledger(root, "feature/authorized", budget=budget_file)
+        declare(ledger_a, {"cpu_hours": 10}, {}, ref)
+        expect("lowering above a threshold needs nothing", declare(ledger_a, {"cpu_hours": 9}, {}, None) == [])
+        verdict, _, reasons = evaluate(ledger_a.load(), ledger_a.budget(), {"cpu_hours": {"low": 8, "high": 9}})
+        expect("an authorized task budget covers its operations", verdict == "within", (verdict, reasons))
+        data = ledger_a.load()
+        data["operations"].append({"id": "op-running", "what": "long job", "status": "running", "actual": {},
+                                   "estimate": {"basis": "pilot", "cpu_hours": {"low": 4, "high": 5}}})
+        ledger_a.save(data)
+        verdict, _, reasons = evaluate(ledger_a.load(), ledger_a.budget(), {"cpu_hours": {"low": 4, "high": 5}})
+        expect("running estimates count as planned", verdict == "needs-authorization" and "planned 10" in reasons[0],
+               (verdict, reasons))
+        ledger_h = Ledger(root, "feature/hard-only", budget=budget_file)
+        declare(ledger_h, {}, {"api_usd": 1}, None)
+        verdict, _, reasons = evaluate(ledger_h.load(), ledger_h.budget(), {"api_usd": {"low": 1, "high": 2}})
+        expect("planned work cannot pass a hard limit", verdict == "needs-authorization" and "only the owner" in reasons[0],
+               (verdict, reasons))
 
         # Accounting: unknown is a lower bound, never zero; undeclared dimensions do not poison the verdict.
         record(led, "inference-1", "session inference", {"api_usd": None}, "REPORTED", "no usage report")
@@ -816,6 +833,15 @@ def self_test() -> list[str]:
         ops = [o for o in led2.load()["operations"] if o["id"] == m["id"]]
         expect("ingested once", len(ops) == 1 and ops[0]["actual"] == {"wall_hours": 0.5, "cpu_hours": None}, ops)
         expect("reported label", ops[0]["labels"] == {"wall_hours": "REPORTED"}, ops[0].get("labels"))
+        data = led2.load()
+        data["operations"].append({"id": "20261128T130000Z-measured", "what": "measured by run", "status": "completed",
+                                   "actual": {"wall_hours": 0.1}, "labels": {"wall_hours": "VERIFIED"}})
+        led2.save(data)
+        manifest.write_text(json.dumps(dict(m, id="20261128T130000Z-measured", cost={"wall_hours": 0.9, "cpu_hours": 0.2})))
+        ingest(led2, manifest)
+        op = find_op(led2.load(), "20261128T130000Z-measured")
+        expect("ingest keeps measured values", op["actual"] == {"wall_hours": 0.1, "cpu_hours": 0.2} and
+               op["labels"] == {"wall_hours": "VERIFIED", "cpu_hours": "REPORTED"}, op)
         manifest.write_text(json.dumps(dict(m, kind="claim")))
         refused("not a manifest", lambda: ingest(led2, manifest), "not a valid run manifest")
 
