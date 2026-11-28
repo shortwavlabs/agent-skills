@@ -108,10 +108,11 @@ paid GPU, USD 2 incremental paid CI, USD 5 API, 20 GiB persistent storage and 5 
 |---|---|
 | **Owns** | Build classes; version labels and immutable release candidates; release gates, results per gate and waivers; artifact provenance manifests; release decision records; rollback readiness |
 | **Does not own** | Preserving the bytes (`workspace-housekeeping`); platform procedures such as signing and installers (`juce-plugin` and other domain skills); debt records |
-| **Triggers** | Creating a candidate; promoting, publishing or tagging a release; a candidate failing or skipping a gate; rolling back; "is this the approved build?" |
+| **Triggers** | Creating a candidate; promoting, publishing or tagging a release; preparing or publishing a commercial release; a candidate failing or skipping a gate; rolling back; "is this the approved build?" |
 | **Inputs** | Source commit and tag, build provenance, gate results, known issues, previous release |
 | **Produces** | Artifact provenance manifests; release decision records; amendments to release gates |
 | **References** | `workspace-housekeeping`, `research-provenance`, `technical-debt-management` (if implemented), domain skills |
+| **Recorded requirements (2026-11-28)** | The release workflows of [RFC 0002](../0002-composable-workflows/01-release-workflows.md) (`/setup-signing`, `/check-signing`, `/prepare-release`, `/publish-release`) rely on this skill for rehearsal versus publication, licensing qualified before the final signed artifacts, and a publication plan whose approval is bound to the exact artifacts, product ID, version, price, copy, assets and destinations. The platform procedures stay with the domain skills, as above |
 
 ### technical-debt-management (provisional)
 

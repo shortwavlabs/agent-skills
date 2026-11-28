@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Requirements recorded (2026-11-28). Not designed, not implemented |
+| **Status** | Requirements recorded (2026-11-28; release workflows added the same day). Not designed, not implemented |
 | **Depends on** | [RFC 0001: Operational Skills](../0001-agent-operations/README.md) |
 
 Future workflows will compose skills and external tools (design, 3D, documentation) into repeatable procedures for
@@ -22,11 +22,29 @@ compatible with them; the design comes later.
    state, evidence or operational constraints.
 6. **Knowledge development:** future skill authoring lets verified lessons become proposed skill improvements. Agents
    cannot weaken acceptance criteria, amend their own authority or adopt unreviewed policy changes.
+7. **Signing and release onboarding:** reusable, agent-agnostic `/setup-signing` and `/check-signing` workflows,
+   exposed through runtime-specific commands. They reuse existing Apple and Microsoft signing identities and
+   infrastructure, keep secret values out of model context, and need explicit authorization for credential
+   changes, trust expansion, signing access, paid operations and publication.
+8. **Commercial release:** `/prepare-release` prepares a complete, reviewable commercial release candidate:
+   - signed artifacts and qualified licensing;
+   - the unpublished Gumroad product;
+   - marketing visuals and copy;
+   - website changes.
+
+   A separate `/publish-release` executes only the approved publication plan. Approval is bound to the exact
+   artifacts, product ID, version, price, copy, assets and destinations.
+9. **Pilot:** Hexblade (EQ-06) is the first end-to-end qualification project. Yellow Punch stays the working
+   reference.
+
+Requirements 7 to 9 in full, with evidence and open questions:
+[release workflows](01-release-workflows.md).
 
 The integration contract that workflows must honour (invocation, precedence, authority, records, portability,
 evidence) is in [`skills/instruction-governance/references/workflow-integration.md`](../../skills/instruction-governance/references/workflow-integration.md).
 
 ## Out of scope until this RFC is designed
 
-The design workflows themselves, Paperclip integration, provider routing, the autonomous product-development
-experiment, and skill authoring: later initiatives.
+The design workflows themselves, the release workflows' design and implementation (in the phases their
+[requirements](01-release-workflows.md#phasing) name), Paperclip integration, provider routing, the autonomous
+product-development experiment, and skill authoring: later initiatives.

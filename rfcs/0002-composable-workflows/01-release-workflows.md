@@ -1,0 +1,219 @@
+# Release workflows: signing onboarding, commercial release preparation and publication
+
+| | |
+|---|---|
+| **Status** | Requirements recorded at the owner's request (2026-11-28). Not designed, not implemented |
+| **Part of** | [RFC 0002: Composable Workflows](README.md) |
+| **Planned owners** | The workflows: this RFC. Release candidates, gates and publication approval: the planned `release-governance` skill ([RFC 0001](../0001-agent-operations/03-responsibility-matrix.md#release-governance)) |
+
+Shortwav Labs needs reusable, agent-agnostic workflows that take a product from configured signing to a published
+commercial release. This document records the owner's requirements so that the operational skills and
+`release-governance` stay compatible with them. The design comes later, in the phases named under
+[Phasing](#phasing).
+
+## Contents
+- [Commands](#commands)
+- [Evidence and references](#evidence-and-references)
+- [Requirements (approved by the owner)](#requirements-approved-by-the-owner)
+  - [A. Signing and release onboarding](#a-signing-and-release-onboarding)
+  - [B. Commercial release preparation](#b-commercial-release-preparation)
+  - [C. Publication boundary](#c-publication-boundary)
+  - [D. Pilot qualification](#d-pilot-qualification)
+- [Phasing](#phasing)
+- [Proposed placement (not decided)](#proposed-placement-not-decided)
+- [Open design questions](#open-design-questions)
+
+## Commands
+
+Each workflow is defined once, independently of the agent runtime. Each runtime exposes it through its own command
+mechanism.
+
+| Command | Result |
+|---|---|
+| `/setup-signing` | Signing configured for one product repository, reusing existing identities and infrastructure |
+| `/check-signing` | Diagnostics: credentials and infrastructure present, valid, unexpired and reachable, with actionable fixes |
+| `/prepare-release` | A complete, reviewable commercial release candidate: signed artifacts, licensing, store product, visuals, copy, website changes |
+| `/publish-release` | Executes the approved publication plan, and nothing else |
+
+## Evidence and references
+
+Implementation evidence, as named by the owner:
+- **Yellow Punch**, the existing working reference:
+  - its macOS signed release workflow and its Windows release workflow. Both are dispatched manually from `main`,
+    and both last succeeded in a signed run on 2026-11-17 (checked read-only on 2026-11-28);
+  - its macOS signing, notarization and GitHub Actions runbook;
+  - its licensing architecture: Gumroad licensing research, license activation design and plan.
+- **The `juce-plugin` references:**
+  - [signing and notarization](../../skills/juce-plugin/references/signing-and-notarization.md): Developer ID and
+    notary credentials, Artifact Signing, GitHub OIDC federation, secrets on a free plan. Its second-product
+    procedure (reusing the identities for another product) is implemented but **not yet qualified** in a signed
+    run;
+  - [Gumroad licensing](../../skills/juce-plugin/references/gumroad-licensing.md): architecture, the Gumroad MCP
+    server's tools, the entitlement table, activation accounting, tests and evidence.
+- **Shortwav Labs Marketing Studio:** local, draft-only content production and an outreach CRM that never sends.
+
+## Requirements (approved by the owner)
+
+### A. Signing and release onboarding
+
+The workflows support:
+1. Discovery and reuse of existing Apple Developer ID identities and notarization credentials.
+2. Discovery and reuse of Microsoft Artifact Signing infrastructure.
+3. Repository-specific Azure OIDC federation.
+4. Secure GitHub Actions secret and variable provisioning.
+5. Product-specific identifiers, packaging, installer branding and release workflows.
+6. Credential expiration checks and actionable diagnostics.
+7. Signed release rehearsals without publication.
+8. Idempotent execution, dry runs, exact change previews and safe resumption.
+9. Resource and CI cost awareness.
+10. Explicit authorization for credential changes, trust expansion, signing access, paid operations and
+    publication.
+
+**Integrations.** Deterministic CLI and API integrations are preferred. Computer Use or browser automation is an
+optional fallback, for dashboard operations that supported APIs do not offer.
+
+**Owner-controlled.** Authentication, MFA, identity verification and account-level approvals stay with the owner.
+
+**Secret values** never enter model context, logs, handoff records, committed files or screenshots. Deterministic
+scripts transfer credentials directly from approved secure storage to their authorized destinations.
+
+**Never automatic.** The workflows do not revoke or replace existing credentials, create paid Azure resources,
+widen permissions or publish artifacts.
+
+### B. Commercial release preparation
+
+`/prepare-release` prepares a complete commercial product release, not merely signed software artifacts. Yellow
+Punch is the historical reference implementation for licensing, distribution, visual presentation and commercial
+release.
+
+**B1. Gumroad product onboarding.** The official Gumroad MCP server is a preferred external dependency. Support:
+- MCP installation, connectivity and permission checks;
+- discovery of existing products, to prevent duplicate creation;
+- creation of an unpublished product;
+- product name, pricing, description, summary and technical specifications;
+- product cover, thumbnail and promotional media;
+- retrieval and verification of the stable Gumroad product ID;
+- upload of approved, signed distribution artifacts;
+- verification of download contents and product configuration.
+
+For operations the MCP server does not offer, including license-key configuration where necessary, the workflow
+uses supported APIs, or Computer Use as an explicitly authorized fallback. Paid distribution artifacts are never
+exposed through permanent public download URLs merely to satisfy MCP upload requirements.
+
+**B2. Licensing integration.** Study and reuse the qualified Yellow Punch licensing architecture where
+appropriate. Support:
+- product-specific Gumroad product IDs;
+- license activation and verification;
+- secure local persistence;
+- offline and network-failure behavior;
+- refund and revocation handling;
+- product isolation;
+- concurrent activation and verification tests;
+- test-purchase and activation qualification.
+
+The plugin does not depend on MCP at runtime and does not embed seller credentials. Licensing is qualified
+**before** the final signed release artifacts are generated.
+
+**B3. Marketing visual production.**
+- **Compose:** the Blender Studio workflows, the Shortwav Labs Blender skills, Impeccable, and brand-specific
+  marketing guidance.
+- **Reuse:** the approved plugin UI's original Blender assets.
+- **Generate:**
+  - hero product renders and transparent product renders;
+  - Gumroad covers and thumbnails, website banners, social media visuals and YouTube thumbnails;
+  - actual plugin screenshots;
+  - a downloadable press kit.
+- **Establish reusable Shortwav Labs assets:** marketing scene templates, camera and lighting presets, typography
+  and export profiles.
+- **Preserve:** editable source assets, and a record of render provenance.
+- **Never invent** controls, features or interface elements that are absent from the shipping product.
+
+**B4. Marketing copy and communications.** Prepare:
+- Gumroad sales-page copy and Shortwav Labs product-page copy;
+- a website release announcement, a professional press release and a newsletter announcement;
+- social media announcement variants and a YouTube description;
+- media outreach email templates;
+- a product fact sheet and the press kit documentation.
+
+All claims are grounded in verified product capabilities and approved pricing. Integrate with the existing
+Marketing Studio project where appropriate, without duplicating its outreach and campaign-management
+responsibilities.
+
+**B5. Website integration.**
+- **Prepare** the Shortwav Labs product page, purchase links, product metadata, promotional assets, the release
+  announcement and the relevant documentation.
+- **Validate** links, responsive layouts, and consistency with the actual Gumroad product.
+- **Leave** production deployment pending explicit approval.
+
+### C. Publication boundary
+
+- **Two separate workflows.**
+  - `/prepare-release` produces a complete, reviewable commercial release candidate.
+  - `/publish-release` executes the approved publication plan: Gumroad publication, website deployment and
+    explicitly authorized marketing distribution.
+- **Nothing automatic:** no publishing, mass email, social posting, advertising expenditure or pricing changes.
+- **Approval is bound** to the exact artifacts, product ID, version, price, copy, assets and publication
+  destinations.
+- **Both workflows** are idempotent, resumable, evidence-driven and portable across agent runtimes.
+
+### D. Pilot qualification
+
+- **Hexblade (EQ-06)** is the first end-to-end qualification project for these workflows, and the first
+  new-product onboarding pilot for signing.
+- **Yellow Punch** stays the existing working reference.
+- **The pilot measures:**
+  - elapsed time;
+  - inference costs and CI costs;
+  - manual interventions;
+  - failed attempts;
+  - skill deficiencies.
+
+## Phasing
+
+The owner's instruction: record the requirements now, and implement them during the appropriate
+`release-governance` and composable-workflows phases. Nothing here interrupts the current operational-skills work
+or starts outside the approved phase sequence.
+
+## Proposed placement (not decided)
+
+| Responsibility | Proposed owner |
+|---|---|
+| Release candidates, gates and waivers, rehearsal versus publication, the publication plan and its approval binding, the release decision record | `release-governance` (RFC 0001, Phase 3a) |
+| Platform procedures: signing, notarization, installers, the licensing implementation | `juce-plugin` and other domain skills (unchanged) |
+| Cost estimates and limits for CI, rehearsals and inference | `resource-budgeting` (RFC 0001, Phase 2b) |
+| Verifying standing authorizations at the moment of use | `agent-handoff` (`verify-auth`) |
+| Run records for the pilot's measurements | `research-provenance` (RFC 0001, Phase 2a) |
+| Outreach and campaign management | Marketing Studio (unchanged) |
+| The workflows that compose all of the above | This RFC, once designed |
+
+## Open design questions
+
+Recorded so that the design does not miss them. None is decided.
+
+1. **Gumroad uploads.** The `juce-plugin` reference (tool list of 2026-11-08) says the MCP server's `add_file`
+   takes a public URL, and that the server cannot set the license-key block. How do uploads satisfy "no permanent
+   public download URL"? Candidates: an owner upload through the dashboard, an expiring and unguessable URL whose
+   removal is verified, or a supported API. How is the license-key block set: an API, an authorized Computer Use
+   step, or an owner step?
+2. **Risk levels.** Map credential changes, trust expansion, signing access, paid operations and publication onto
+   RFC 0001's levels. Most are at least R2; withdrawing a published release is R3. Which of them, if any, may ever
+   be covered by a standing authorization, given that publication approval binds exact artifacts and copy?
+3. **Secret transfer.**
+   - Which secure stores count as approved?
+   - How does a script move a value into `gh secret set` without echoing it?
+   - How does a run show which credential it used without revealing it (fingerprints or digests only)?
+4. **Screens.** Dashboard steps that would display a secret value: owner steps by rule? How are screenshots
+   prevented or redacted during a Computer Use fallback?
+5. **The approval record.** Extend the release decision record's Publication section with:
+   - the Gumroad product ID, the price and the version;
+   - the digests of the copy and the assets;
+   - the destinations.
+6. **One definition, several runtimes.** How is one canonical workflow definition generated into Claude Code,
+   Codex and OpenCode commands, within the integration contract
+   ([workflow integration](../../skills/instruction-governance/references/workflow-integration.md))?
+7. **Costs.**
+   - Rehearsal budgets: macOS runner minutes cost about ten times Linux minutes.
+   - Artifact Signing is a paid service: reuse the existing account, never create one.
+   - Inference cost per workflow run.
+8. **Resumption.** Which checkpoints make each workflow safely resumable after an interruption? Each step needs an
+   idempotence key, so that a resumed run never duplicates a product, a secret, an upload or a post.
