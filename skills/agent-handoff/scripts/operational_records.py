@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from scripts/operational_records.py (sha256 b08810f32eba2ba79da2ac0b3564f96b21fe7a4df1de65d75bc6785569ecc109). Do not edit this copy: change the source and regenerate.
+# Generated from scripts/operational_records.py (sha256 55a4ca634af1f21a68a6c996e5026e4309b2b1b7a2e4722a9a7c5417e58e2d23). Do not edit this copy: change the source and regenerate.
 """Check operational records against operational/formats.json (RFC 0001, document 05).
 
     python3 scripts/operational_records.py FILE...    exit 0 when every file is valid
@@ -476,6 +476,20 @@ def self_test() -> list[str]:
                VALID["research"]["sources"] * 2)), "duplicate id")
     expect_bad("estimate range", problems_of(mutate(VALID["ledger"], "operations.0.estimate.cpu_hours", 2)),
                "expected an object")
+
+    # Storage amendment: every added field is optional, so version 1 records written before it stay valid (VALID above).
+    space = {"at": "2026-11-28T12:00:00Z", "retained": 10, "scratch": 0, "entries": 3, "seconds": 0.1}
+    project = dict(VALID["ledger"], task="project", project="example", storage={
+        "limits": {"retained_gib": 5, "min_free_gib": 20}, "roots": ["research"], "observed": space}, workspaces=[
+        {"id": "w1", "path": "/scratch/w1", "purpose": "sweep", "retention": "disposable", "state": "active",
+         "created": "2026-11-28T12:00:00Z"}], moratorium={"reason": "owner decision", "declared": "2026-11-28T12:00:00Z",
+                                                           "by": "github:example-owner"})
+    expect_ok("project ledger", problems_of(project))
+    expect_bad("unknown occupancy is not a number", problems_of(mutate(project, "storage.observed.retained", None)), "integer")
+    expect_bad("negative storage limit", problems_of(mutate(project, "storage.limits.retained_gib", -1)), "non-negative number")
+    expect_bad("retention class", problems_of(mutate(project, "workspaces.0.retention", "junk")), "not one of")
+    expect_bad("removed needs its outcome", problems_of(mutate(project, "workspaces.0.state", "removed")),
+               "required when state is 'removed'")
 
     # Incompatible versions, including booleans and floats.
     for label, value in [("2", 2), ("true", True), ("1.0", 1.0), ("'1'", "1"), ("null", None)]:

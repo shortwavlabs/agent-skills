@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 a55d42d07d71b6e938049ca639eff6cc9c78c5bb393a79bb4cd31c2a5f300b10). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 acd87a5e82157ef857fd283b1cc3560123903ae02766749406b8f17974921368). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -99,7 +99,8 @@
       },
       "optional": {
         "quote": "str",
-        "limits": "obj:grant-scope"
+        "limits": "obj:grant-scope",
+        "covers": "obj:dims"
       },
       "cases": {
         "source": {
@@ -338,6 +339,9 @@
       "required": {
         "id": "run-id",
         "path": "str"
+      },
+      "optional": {
+        "start_sha256": "sha256"
       }
     },
     "run-source": {
@@ -371,7 +375,8 @@
         "sha256": "sha256"
       },
       "optional": {
-        "tree": "bool"
+        "tree": "bool",
+        "retention": "enum:original,qualification,reference,diagnostic,disposable"
       }
     },
     "criteria": {
@@ -380,6 +385,9 @@
         "sha256": "sha256",
         "commit": "commit",
         "frozen_before_run": "bool"
+      },
+      "optional": {
+        "amendment": "obj:file-digest"
       }
     },
     "range": {
@@ -447,7 +455,15 @@
         "job": "obj:holder-identity",
         "labels": "obj:dim-labels",
         "basis": "str",
-        "run": "run-id"
+        "run": "run-id",
+        "storage": "obj:storage-observation",
+        "stop_reason": "str",
+        "reserved": "obj:dims",
+        "reserved_bytes": "count",
+        "executor": "obj:holder-identity",
+        "workspace": "str",
+        "corrections": "list:obj:correction",
+        "leftover_processes": "bool"
       }
     },
     "budget-approval": {
@@ -469,6 +485,148 @@
         "source": "str",
         "ci_usd_per_minute": "obj:runner-prices",
         "public_repositories_free": "bool"
+      }
+    },
+    "storage-limits": {
+      "optional": {
+        "operation_growth_gib": "qty",
+        "scratch_gib": "qty",
+        "retained_gib": "qty",
+        "min_free_gib": "qty",
+        "reassess_gib": "qty",
+        "safety_margin_gib": "qty"
+      }
+    },
+    "volume-observation": {
+      "required": {
+        "path": "str"
+      },
+      "optional": {
+        "free_start": "count?",
+        "free_min": "count?",
+        "free_end": "count?"
+      }
+    },
+    "monitor-overhead": {
+      "optional": {
+        "cpu_s": "qty?",
+        "block_in": "count?",
+        "block_out": "count?",
+        "free_checks": "count",
+        "scans": "count",
+        "entries": "count",
+        "scan_s": "qty",
+        "free_interval_s": "qty",
+        "scan_interval_s": "qty"
+      }
+    },
+    "storage-observation": {
+      "required": {
+        "paths": "list:str"
+      },
+      "optional": {
+        "baseline": "count?",
+        "end": "count?",
+        "observed_peak": "count?",
+        "observed_growth": "count?",
+        "logical_end": "count?",
+        "stop_threshold": "count?",
+        "limit": "count?",
+        "overshoot": "count?",
+        "reaction_s": "qty?",
+        "volumes": "list:obj:volume-observation",
+        "monitor": "obj:monitor-overhead",
+        "limitations": "list:str",
+        "counted": "bool"
+      }
+    },
+    "occupancy": {
+      "required": {
+        "at": "timestamp",
+        "retained": "count",
+        "scratch": "count",
+        "entries": "count",
+        "seconds": "qty"
+      }
+    },
+    "workspace": {
+      "required": {
+        "id": "str",
+        "path": "str",
+        "purpose": "str",
+        "retention": "enum:original,qualification,reference,diagnostic,disposable",
+        "state": "enum:active,completed,interrupted,retained,eligible,cleanup-failed,removed",
+        "created": "timestamp"
+      },
+      "optional": {
+        "task": "str",
+        "operation": "str",
+        "agent": "str",
+        "expected_gib": "qty",
+        "holder": "obj:holder-identity",
+        "depends_on": "list:str",
+        "dev": "count",
+        "ino": "count",
+        "run_owned": "bool",
+        "identity": "str",
+        "outcome": "str",
+        "temp_entries_seen": "count",
+        "unattributed_temp_entries": "count",
+        "isolation": "str"
+      },
+      "cases": {
+        "state": {
+          "removed": {
+            "required": {
+              "outcome": "str"
+            }
+          },
+          "cleanup-failed": {
+            "required": {
+              "outcome": "str"
+            }
+          }
+        }
+      }
+    },
+    "moratorium": {
+      "required": {
+        "reason": "str",
+        "declared": "timestamp",
+        "by": "str"
+      }
+    },
+    "project-storage": {
+      "required": {
+        "limits": "obj:storage-limits",
+        "roots": "list:str"
+      },
+      "optional": {
+        "scratch_cleanup": "bool",
+        "observed": "obj:occupancy"
+      }
+    },
+    "correction": {
+      "required": {
+        "dim": "str",
+        "reason": "str",
+        "at": "timestamp"
+      },
+      "optional": {
+        "before": "qty?",
+        "after": "qty?"
+      }
+    },
+    "retirement": {
+      "required": {
+        "run": "run-id",
+        "path": "str",
+        "sha256": "sha256",
+        "retention": "enum:original,qualification,reference,diagnostic,disposable",
+        "retired": "timestamp",
+        "authorization": "str",
+        "basis": "enum:demonstrated,backup,accepted-loss,disposable",
+        "evidence": "str"
       }
     }
   },
@@ -584,6 +742,9 @@
         "sources": "id",
         "findings": "id",
         "runs": "id"
+      },
+      "optional": {
+        "retired": "list:obj:retirement"
       }
     },
     "run": {
@@ -665,7 +826,14 @@
         "operations": "list:obj:operation"
       },
       "unique": {
-        "operations": "id"
+        "operations": "id",
+        "workspaces": "id"
+      },
+      "optional": {
+        "project": "str",
+        "storage": "obj:project-storage",
+        "workspaces": "list:obj:workspace",
+        "moratorium": "obj:moratorium"
       }
     }
   },

@@ -7,10 +7,12 @@
     provenance.py finding update F [--status S] [--reason R] [--superseded-by F] [--resolution R]
                               [--limitation X]... [--contradicts F]... [--label L]
     provenance.py run start --purpose P --question Q [--input PATH|S<n>]... [--held-out PATH|S<n>]...
-                            [--config PATH]... [--criteria PATH] [--class C] [--qualifies F]... [--tool T]...
-                            [--estimate DIM=LOW:HIGH]... [--basis TEXT] [--stop TEXT] [--slug S] -- COMMAND...
+                            [--config PATH]... [--criteria PATH] [--amendment PATH] [--class C] [--qualifies F]...
+                            [--tool T]... [--estimate DIM=LOW:HIGH]... [--basis TEXT] [--stop TEXT] [--slug S] -- COMMAND...
     provenance.py run finish RUN --status completed|failed|aborted [--verdict V] [--summary S]
-                            [--output PATH]... [--cost DIM=VALUE|unknown]...
+                            [--output PATH]... [--retention CLASS] [--cost DIM=VALUE|unknown]...
+    provenance.py retire RUN PATH --basis demonstrated|backup|accepted-loss|disposable --evidence TEXT
+                            --authorization TEXT        records a disposition; deletes nothing
     provenance.py check                  exit 0 valid; 1 problems; 2 unreadable register
     provenance.py cite ID                exit 0 citable; 1 not citable as it stands
     provenance.py --self-test
@@ -20,7 +22,8 @@ The register (`research` version 1) lists original sources (identity, origin, re
 findings. A finding's class is the kind of basis it has: measured (a run, or a measurement source), documented (a
 source), inferred (premises it lists), hypothetical (none yet). Its label is the evidence label: whether the
 recording agent checked it. Run manifests (`run` version 1) are written before a run, next to its results, and
-completed when it ends; this tool never runs the command. Sources are copied into a content-addressed, read-only
+completed when it ends; this tool never runs the command, so a status and a verdict are the finishing agent's report.
+The register keeps a digest of what `start` wrote, so a later edit shows. Sources are copied into a content-addressed, read-only
 store and never staged or committed by this tool: the project decides whether its store is committed or ignored and
 backed up. `check` changes nothing. Reused research is REPORTED until re-verified. Standard library only.
 """
@@ -48,6 +51,14 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 DIMS = ("cpu_hours", "wall_hours", "storage_gib", "network_gib", "ci_usd", "api_usd", "paid_gpu_usd")
 CLASSES = ("measured", "documented", "inferred", "hypothetical")
+RETENTION = ("original", "qualification", "reference", "diagnostic", "disposable")
+DEFAULT_RETENTION = {"evidence": "qualification", "expensive-reproducible": "reference", "disposable-cache": "disposable"}
+RETIRE_BASES = {"original": (), "qualification": ("backup",), "reference": ("demonstrated", "backup", "accepted-loss"),
+                "diagnostic": ("demonstrated", "backup", "accepted-loss", "disposable"),
+                "disposable": ("demonstrated", "backup", "accepted-loss", "disposable")}
+STARTED = ("id", "purpose", "question", "created", "source", "command", "inputs", "config", "criteria", "outputs_class",
+           "toolchain", "qualifies", "estimate", "stop")                # what start wrote: none of it changes afterwards
+HOME_PATH = re.compile(r"(?:/Users/|/home/|\\Users\\)[^\s/\\\"']+")
 SETTLED = ("completed", "failed")          # a failed run's manifest supports negative results; unfinished or aborted do not
 _modules: dict = {}
 
@@ -94,12 +105,36 @@ def digest(path: Path) -> tuple[str, bool]:
     return (tree_sha256(path), True) if path.is_dir() and not path.is_symlink() else (sha256_file(path), False)
 
 
-def git(root: Path, *args: str) -> str | None:
+def git_bytes(root: Path, *args: str) -> bytes | None:
     try:
-        run = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60)
+        run = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return run.stdout if run.returncode == 0 else None
+
+
+def git(root: Path, *args: str) -> str | None:
+    out = git_bytes(root, *args)
+    return None if out is None else out.decode("utf-8", "surrogateescape")
+
+
+def start_digest(manifest: dict) -> str:
+    return hashlib.sha256(json.dumps({k: manifest[k] for k in STARTED if k in manifest}, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+def private_paths(value) -> list[str]:
+    """Home-directory paths in a record that is meant to be committed."""
+    if isinstance(value, str):
+        return HOME_PATH.findall(value)
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return [x for item in items for x in private_paths(item)]
+
+
+def refuse_private(record, what: str) -> None:
+    if private_paths(record):
+        raise SystemExit(f"error: {what} would record a home-directory path, and these records are meant to be committed: "
+                         "use paths relative to the repository")
 
 
 def repo_root(start: Path) -> Path:
@@ -134,6 +169,7 @@ class Register:
         return data
 
     def save(self, data: dict) -> None:
+        refuse_private(data, "the register")
         publish(self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
@@ -194,6 +230,8 @@ def source_add(reg: Register, file: Path, type_: str, title: str, origin: str, r
         preserved = None
         if copy:
             target = reg.store / digest_ / file.name
+            if target.exists() and (target.is_symlink() or sha256_file(target) != digest_):
+                raise SystemExit(f"error: the store already holds another file at {reg.rel(target)}: investigate it")
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 tmp = target.with_name(f".{target.name}.part")
@@ -354,7 +392,8 @@ def resolve_input(reg: Register, data: dict, ref: str, role: str) -> dict:
 
 def run_start(reg: Register, purpose: str, question: str, command: list[str], inputs=(), held_out=(), configs=(),
               criteria: str | None = None, outputs_class: str = "evidence", qualifies=(), tools=(),
-              estimate=None, basis: str | None = None, stop: str | None = None, slug: str = "run") -> tuple[str, Path]:
+              estimate=None, basis: str | None = None, stop: str | None = None, slug: str = "run",
+              amendment: str | None = None) -> tuple[str, Path]:
     """Writes the manifest before the run. A qualification run needs a clean, committed source and committed,
     unmodified criteria; otherwise nothing is written."""
     if not command:
@@ -369,12 +408,17 @@ def run_start(reg: Register, purpose: str, question: str, command: list[str], in
     if criteria:
         cp = Path(criteria).resolve()
         rel = reg.rel(cp)
-        committed = git(reg.root, "show", f"HEAD:{rel}") if head else None
+        committed = git_bytes(reg.root, "show", f"HEAD:{rel}") if head else None
         current = sha256_file(cp) if cp.is_file() else None
-        frozen = committed is not None and current is not None and \
-            hashlib.sha256(committed.encode("utf-8")).hexdigest() == current
+        frozen = committed is not None and current is not None and hashlib.sha256(committed).hexdigest() == current
         crit = {"path": rel, "sha256": current or "0" * 64, "commit": head.strip() if head else "0" * 40,
                 "frozen_before_run": frozen}
+        if amendment:
+            ap = Path(amendment).resolve()
+            text = git_bytes(reg.root, "show", f"HEAD:{reg.rel(ap)}") if head else None
+            if text is None or not ap.is_file() or hashlib.sha256(text).hexdigest() != sha256_file(ap):
+                raise SystemExit("refused: the amendment record is not committed unchanged at HEAD")
+            crit["amendment"] = {"path": reg.rel(ap), "sha256": sha256_file(ap)}
     if purpose == "qualification":
         refusals = []
         if not source["verified"]:
@@ -386,6 +430,10 @@ def run_start(reg: Register, purpose: str, question: str, command: list[str], in
             refusals.append("a qualification run needs --criteria")
         elif not crit["frozen_before_run"]:
             refusals.append(f"the criteria {crit['path']} are not committed unchanged at HEAD: freeze them first")
+        if not qualifies:
+            refusals.append("a qualification run needs --qualifies: its independence is judged against those findings")
+        if not held_out:
+            refusals.append("a qualification run needs --held-out evidence: without any, independence means nothing")
         if refusals:
             raise SystemExit("refused: " + "; ".join(refusals))
     with locked(reg.path):
@@ -394,6 +442,12 @@ def run_start(reg: Register, purpose: str, question: str, command: list[str], in
         for q in qualifies:
             if q not in findings:
                 raise SystemExit(f"error: --qualifies {q}: no such finding")
+        if purpose == "qualification" and "amendment" not in crit:
+            for rid_, old in load_runs(reg, data, []).items():
+                if old["purpose"] == "qualification" and set(old.get("qualifies", [])) & set(qualifies) \
+                        and old["criteria"]["sha256"] != crit["sha256"]:
+                    raise SystemExit(f"refused: {rid_} qualified the same finding against other criteria; changing them "
+                                     "needs a committed amendment record citing the owner's approval (--amendment)")
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         slug = re.sub(r"[^a-z0-9-]+", "-", slug.lower()).strip("-") or "run"
         rid, n = f"{stamp}-{slug}", 2
@@ -419,17 +473,18 @@ def run_start(reg: Register, purpose: str, question: str, command: list[str], in
         if stop:
             manifest["stop"] = stop
         path = reg.runs / f"{rid}.json"
+        refuse_private(manifest, "this run")
         problems = records().Checker(records().load_formats()).check_json(manifest, path.name)
         if problems:
             raise SystemExit("error: " + "; ".join(problems))
         publish(path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-        data["runs"].append({"id": rid, "path": reg.rel(path)})
+        data["runs"].append({"id": rid, "path": reg.rel(path), "start_sha256": start_digest(manifest)})
         reg.save(data)
         return rid, path
 
 
 def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None, summary: str | None = None,
-               outputs=(), cost=None) -> Path:
+               outputs=(), cost=None, retention: str | None = None) -> Path:
     data = reg.load()
     ref = by_id(data["runs"]).get(rid)
     if ref is None:
@@ -439,6 +494,8 @@ def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None,
         manifest = records().strict_json(path.read_text(encoding="utf-8"))
         if manifest.get("status") in ("completed", "failed", "aborted"):
             raise SystemExit(f"error: run {rid} is already {manifest['status']}; its manifest is kept as it is")
+        if "start_sha256" in ref and start_digest(manifest) != ref["start_sha256"]:
+            raise SystemExit(f"error: run {rid}'s manifest is not what start wrote")
         manifest["status"] = status
         manifest.setdefault("started", manifest["created"])
         manifest["ended"] = now()
@@ -450,10 +507,12 @@ def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None,
             if not p.exists():
                 raise SystemExit(f"error: output {o} does not exist")
             d, tree = digest(p)
-            manifest["outputs"].append({"path": reg.rel(p), "sha256": d, **({"tree": True} if tree else {})})
+            manifest["outputs"].append({"path": reg.rel(p), "sha256": d, **({"tree": True} if tree else {}),
+                                        **({"retention": retention} if retention else {})})
         manifest["cost"] = {**manifest.get("cost", {}), **(cost or {})}
         if verdict:
             manifest["result"] = {"verdict": verdict, "summary": summary, "evidence": [o["path"] for o in manifest["outputs"]]}
+        refuse_private(manifest, "this run")
         problems = records().Checker(records().load_formats()).check_json(manifest, path.name)
         if problems:
             raise SystemExit("error: " + "; ".join(problems))
@@ -479,12 +538,14 @@ def load_runs(reg: Register, data: dict, problems: list[str]) -> dict:
         if manifest["id"] != ref["id"]:
             problems.append(f"run {ref['id']}: its manifest says it is {manifest['id']}")
             continue
+        if "start_sha256" in ref and start_digest(manifest) != ref["start_sha256"]:
+            problems.append(f"run {ref['id']}: its manifest changed after it was started")
         runs[ref["id"]] = manifest
     return runs
 
 
 def lineage(data: dict, runs: dict, fid: str, exclude_run: str) -> set[str]:
-    """Digests of everything a finding was derived from: sources, and the inputs and configuration of runs."""
+    """Digests of everything a finding was derived from: sources, and the inputs, configuration and outputs of runs."""
     sources, findings = by_id(data["sources"]), by_id(data["findings"])
     seen, out, todo = set(), set(), [fid]
     while todo:
@@ -500,6 +561,7 @@ def lineage(data: dict, runs: dict, fid: str, exclude_run: str) -> set[str]:
             run = runs[node]
             out.update(i["sha256"] for i in run["inputs"])
             out.update(c["sha256"] for c in run.get("config", []))
+            out.update(o["sha256"] for o in run["outputs"])
             todo.extend(i["source"] for i in run["inputs"] if "source" in i)
     return out
 
@@ -509,6 +571,9 @@ def check(reg: Register) -> tuple[list[str], list[str], dict]:
     data = reg.load()
     problems, notes = [], []
     sources, findings = by_id(data["sources"]), by_id(data["findings"])
+    retired = {(r["run"], r["path"]): r for r in data.get("retired", [])}
+    if private_paths(data):
+        problems.append("the register holds a home-directory path, and it is meant to be committed")
     for s in data["sources"]:
         if s["preserved"] is None:
             notes.append(f"{s['id']} is not preserved: identified by digest only")
@@ -538,13 +603,23 @@ def check(reg: Register) -> tuple[list[str], list[str], dict]:
                     problems.append(f"run {rid}: input {i['source']} has digest {i['sha256'][:12]}, the source {s['sha256'][:12]}")
         if run["status"] in ("planned", "running"):
             notes.append(f"run {rid} is {run['status']}: not finished")
-        if run["status"] == "completed" and run["outputs_class"] == "evidence":
-            for o in run["outputs"]:
-                p = reg.root / o["path"]
-                if not p.exists():
-                    problems.append(f"run {rid}: evidence output {o['path']} is missing")
-                elif digest(p)[0] != o["sha256"]:
-                    problems.append(f"run {rid}: evidence output {o['path']} has changed")
+        if private_paths(run):
+            problems.append(f"run {rid}: its manifest holds a home-directory path, and it is meant to be committed")
+        for o in run["outputs"]:
+            p, gone = reg.root / o["path"], retired.get((rid, o["path"]))
+            if run["status"] not in SETTLED:
+                continue
+            if gone and not p.exists():
+                notes.append(f"run {rid}: output {o['path']} is retired ({gone['basis']}), not locally present")
+            elif gone:
+                notes.append(f"run {rid}: output {o['path']} is recorded as retired but still present")
+            if p.exists() and digest(p)[0] != o["sha256"] and kept_class(run, o) in ("original", "qualification", "reference"):
+                problems.append(f"run {rid}: evidence output {o['path']} has changed")
+            elif not p.exists() and not gone and kept_class(run, o) in ("original", "qualification"):
+                problems.append(f"run {rid}: evidence output {o['path']} is missing")
+            elif not p.exists() and not gone and kept_class(run, o) == "reference":
+                notes.append(f"run {rid}: reference output {o['path']} is not present and was not retired: its availability "
+                             "is unknown")
         if run["purpose"] == "qualification":
             if run["source"]["dirty"] is not False or not run["source"]["verified"]:
                 problems.append(f"run {rid}: a qualification run from a dirty or unverified source")
@@ -555,6 +630,9 @@ def check(reg: Register) -> tuple[list[str], list[str], dict]:
             if cp.is_file() and sha256_file(cp) != crit["sha256"]:
                 notes.append(f"run {rid}: criteria {crit['path']} changed after the run; its verdict stands, and a change "
                              "needs an amendment record citing the owner's approval")
+            if not run.get("qualifies") or not any(i["role"] == "held-out" for i in run["inputs"]):
+                problems.append(f"run {rid}: a qualification run without a finding it qualifies and held-out evidence "
+                                "establishes no independence")
             for q in run.get("qualifies", []):
                 if q not in findings:
                     problems.append(f"run {rid}: qualifies {q}, which is not in the register")
@@ -564,14 +642,66 @@ def check(reg: Register) -> tuple[list[str], list[str], dict]:
                     if i["sha256"] in used:
                         what = i.get("source") or i.get("path")
                         problems.append(f"run {rid} is not independent of {q}: input {what} was used to derive it")
+    for f in data["findings"]:
+        tests = [r for r in (runs[x["id"]] for x in data["runs"] if x["id"] in runs) if r["purpose"] == "qualification" and
+                 f["id"] in r.get("qualifies", []) and r["status"] in ("completed", "failed", "aborted")]
+        if f["status"] == "accepted" and tests and (tests[-1].get("result") or {}).get("verdict") != "pass":
+            problems.append(f"{f['id']}: accepted, but its latest qualification run {tests[-1]['id']} did not pass")
+        for a, b in zip(tests, tests[1:]):
+            if a["criteria"]["sha256"] != b["criteria"]["sha256"] and "amendment" not in b["criteria"]:
+                problems.append(f"{f['id']}: run {b['id']} used other criteria than {a['id']} without an amendment record")
     count = lambda key, value: sum(1 for f in data["findings"] if f[key] == value)  # noqa: E731
     summary = {"sources": len(data["sources"]),
                "preserved": sum(1 for s in data["sources"] if s["preserved"]),
                "findings": {c: count("class", c) for c in CLASSES},
                "status": {s: count("status", s) for s in ("open", "accepted", "rejected", "superseded")},
-               "runs": len(data["runs"]),
+               "runs": len(data["runs"]), "retired_outputs": len(retired),
                "unresolved_contradictions": sum(1 for *_, r in contradictions(data) if not r)}
     return problems, notes, summary
+
+
+def kept_class(run: dict, output: dict) -> str:
+    return output.get("retention") or DEFAULT_RETENTION[run["outputs_class"]]
+
+
+def retire(reg: Register, rid: str, path: str, basis: str, evidence: str, authorization: str) -> None:
+    """Records that an output is no longer kept, and why that is safe. Deletes nothing: deletion is
+    workspace-housekeeping's, under its own authorization. Manifests are never retired."""
+    with locked(reg.path):
+        data = reg.load()
+        problems: list[str] = []
+        runs = load_runs(reg, data, problems)
+        if problems:
+            raise SystemExit("refused: the records are not intact, so dependencies cannot be established: " + "; ".join(problems))
+        run = runs.get(rid)
+        output = next((o for o in run["outputs"] if o["path"] == path), None) if run else None
+        if output is None:
+            raise SystemExit(f"error: run {rid} records no output {path}")
+        kind = kept_class(run, output)
+        if basis not in RETIRE_BASES[kind]:
+            raise SystemExit(f"refused: {kind} evidence is not retired on the basis {basis!r} "
+                             f"(allowed: {', '.join(RETIRE_BASES[kind]) or 'none'})")
+        if not evidence.strip() or not authorization.strip():
+            raise SystemExit("refused: a retirement states its evidence and its authorization")
+        if basis == "demonstrated":
+            again = runs.get(evidence)
+            if again is None or evidence == rid or again["status"] != "completed" or \
+                    not any(o["sha256"] == output["sha256"] for o in again["outputs"]):
+                raise SystemExit("refused: a demonstrated regeneration is another completed run with the same output digest; "
+                                 "a program that could regenerate it demonstrates nothing")
+        waiting = [k for k, r in runs.items() if r["status"] in ("planned", "running") and
+                   any(i["sha256"] == output["sha256"] for i in r["inputs"])]
+        relied = [f["id"] for f in data["findings"] if f["status"] == "accepted" and
+                  output["sha256"] in lineage(data, runs, f["id"], "")]
+        if waiting:
+            raise SystemExit(f"refused: unfinished runs use it: {', '.join(waiting)}")
+        if relied and basis in ("accepted-loss", "disposable"):
+            raise SystemExit(f"refused: accepted findings rest on it ({', '.join(relied)}): demonstrate its regeneration or "
+                             "verify a backup")
+        data.setdefault("retired", []).append({"run": rid, "path": path, "sha256": output["sha256"], "retention": kind,
+                                               "retired": now(), "authorization": authorization, "basis": basis,
+                                               "evidence": evidence})
+        reg.save(data)
 
 
 def cite(reg: Register, ident: str) -> tuple[bool, list[str]]:
@@ -633,6 +763,9 @@ def cite(reg: Register, ident: str) -> tuple[bool, list[str]]:
                          f"{(r.get('result') or {}).get('verdict', 'none')}")
             if r["status"] not in SETTLED:
                 ok = False
+            for gone in data.get("retired", []):
+                if gone["run"] == node or any(i["sha256"] == gone["sha256"] for i in r["inputs"]):
+                    lines.append(f"{indent}  output {gone['path']} retired ({gone['basis']}): not claimed to be present")
             for i in r["inputs"]:
                 if "source" in i:
                     walk(i["source"], indent + "  ")
@@ -690,7 +823,7 @@ def main(argv=None) -> int:
     fa.add_argument("--label", default="UNKNOWN", choices=records().load_formats()["labels"])
     fa.add_argument("--limitation", action="append", default=[])
     fa.add_argument("--contradicts", action="append", default=[])
-    fa.add_argument("--by", default=os.environ.get("USER", "agent"))
+    fa.add_argument("--by", default="agent", help="an agent or model name; never a local account name")
     fu = fnd.add_parser("update")
     fu.add_argument("id")
     fu.add_argument("--status", choices=["open", "accepted", "rejected", "superseded"])
@@ -708,6 +841,7 @@ def main(argv=None) -> int:
     rs.add_argument("--held-out", action="append", default=[])
     rs.add_argument("--config", action="append", default=[])
     rs.add_argument("--criteria")
+    rs.add_argument("--amendment", help="the committed record of the owner's approval, when criteria changed")
     rs.add_argument("--class", dest="outputs_class", default="evidence",
                     choices=["evidence", "expensive-reproducible", "disposable-cache"])
     rs.add_argument("--qualifies", action="append", default=[])
@@ -722,7 +856,14 @@ def main(argv=None) -> int:
     rf.add_argument("--verdict", choices=["pass", "fail", "inconclusive"])
     rf.add_argument("--summary")
     rf.add_argument("--output", action="append", default=[])
+    rf.add_argument("--retention", choices=RETENTION, help="how these outputs are kept (default: from the run's class)")
     rf.add_argument("--cost", action="append", default=[], help="DIM=VALUE, or DIM=unknown")
+    rt = sub.add_parser("retire")
+    rt.add_argument("run")
+    rt.add_argument("path")
+    rt.add_argument("--basis", required=True, choices=["demonstrated", "backup", "accepted-loss", "disposable"])
+    rt.add_argument("--evidence", required=True)
+    rt.add_argument("--authorization", required=True)
     sub.add_parser("check")
     ci = sub.add_parser("cite")
     ci.add_argument("id")
@@ -744,11 +885,14 @@ def main(argv=None) -> int:
         elif a.cmd == "run" and a.sub == "start":
             rid, path = run_start(reg, a.purpose, a.question, command, a.input, a.held_out, a.config, a.criteria,
                                   a.outputs_class, a.qualifies, a.tool, parse_dims(a.estimate, True), a.basis, a.stop,
-                                  a.slug)
+                                  a.slug, a.amendment)
             print(f"planned: {rid} ({reg.rel(path)})")
         elif a.cmd == "run":
             print("finished:", reg.rel(run_finish(reg, a.id, a.status, a.verdict, a.summary, a.output,
-                                                  parse_dims(a.cost, False))))
+                                                  parse_dims(a.cost, False), a.retention)))
+        elif a.cmd == "retire":
+            retire(reg, a.run, a.path, a.basis, a.evidence, a.authorization)
+            print(f"recorded: {a.path} of {a.run} is retired; nothing was deleted")
         elif a.cmd == "check":
             problems, notes, summary = check(reg)
             for n in notes:
@@ -926,26 +1070,37 @@ def self_test() -> list[str]:
         expect("not independent", any(f"not independent of {f5}" in p and "notes/band.cir" in p for p in problems), problems)
         manifest_q = reg.root / by_id(reg.load()["runs"])[qid]["path"]
         q = json.loads(manifest_q.read_text())
+
+        def as_started(m: dict) -> None:
+            """The same manifest, as if start had written it so: the register's start digest follows."""
+            manifest_q.write_text(json.dumps(m))
+            d = reg.load()
+            by_id(d["runs"])[qid]["start_sha256"] = start_digest(m)
+            reg.save(d)
+        edited = dict(q, question="something easier")
+        manifest_q.write_text(json.dumps(edited))
+        problems, _, _ = check(reg)
+        expect("a manifest edited after its start shows", any("changed after it was started" in p for p in problems), problems)
         q["inputs"] = [{"source": "S3", "sha256": by_id(reg.load()["sources"])["S3"]["sha256"], "role": "held-out"}]
-        manifest_q.write_text(json.dumps(q))
+        as_started(q)
         problems, _, _ = check(reg)
         expect("independent with fresh evidence", not problems, problems)
         q["inputs"][0]["sha256"] = "0" * 64
-        manifest_q.write_text(json.dumps(q))
+        as_started(q)
         problems, _, _ = check(reg)
         expect("input digest differs from its source", any("has digest 000000000000" in p for p in problems), problems)
         q["inputs"][0]["sha256"] = by_id(reg.load()["sources"])["S3"]["sha256"]
         q["source"]["dirty"] = True
-        manifest_q.write_text(json.dumps(q))
+        as_started(q)
         problems, _, _ = check(reg)
         expect("dirty qualification manifest", any("from a dirty or unverified source" in p for p in problems), problems)
         q["source"]["dirty"] = False
         q["criteria"]["frozen_before_run"] = False
-        manifest_q.write_text(json.dumps(q))
+        as_started(q)
         problems, _, _ = check(reg)
         expect("unfrozen criteria in a manifest", any("were not frozen before the run" in p for p in problems), problems)
         q["criteria"]["frozen_before_run"] = True
-        manifest_q.write_text(json.dumps(q))
+        as_started(q)
         out.write_bytes(b"\x09")
         problems, _, _ = check(reg)
         expect("changed evidence output", any("evidence output out.raw has changed" in p for p in problems), problems)
@@ -989,12 +1144,106 @@ def self_test() -> list[str]:
             failures.append("duplicate key accepted")
         except (SystemExit, ValueError):
             pass
+        # Audit findings: each was reproduced against the earlier code.
+        def commit(message: str) -> None:
+            sh(root, "add", "-A")
+            sh(root, "commit", "-q", "-m", message)
+        crit.write_text("Pass: centre within 3 % of 1 kHz\n")
+        commit("criteria restored")
+        qual = lambda **kw: run_start(reg, "qualification", "q", ["sim"], **{"criteria": str(crit), **kw})  # noqa: E731
+        refused("qualification without a finding", lambda: qual(held_out=["S3"]), "needs --qualifies")
+        refused("qualification without held-out evidence", lambda: qual(qualifies=[f5]), "needs --held-out")
+        own, _ = qual(qualifies=[f5], held_out=[str(out)], slug="own")
+        run_finish(reg, own, "completed", "pass")
+        problems, _, _ = check(reg)
+        expect("the fit's own output is not held out", any(f"{own} is not independent of {f5}" in p for p in problems), problems)
+        commit("own")
+        bad_q, _ = qual(qualifies=[f3], held_out=[str(schem_b)], slug="fails")
+        run_finish(reg, bad_q, "completed", "fail")
+        problems, _, _ = check(reg)
+        expect("accepted, but its qualification failed", any(f"{f3}: accepted, but its latest qualification" in p for p in problems), problems)
+        crit.write_text("Pass: centre within 30 % of 1 kHz\n")
+        commit("looser criteria")
+        refused("criteria changed between attempts", lambda: qual(qualifies=[f3], held_out=[str(schem_b)]), "amendment record")
+        note_ = root / "criteria" / "amendment-1.md"
+        note_.write_text("# Amendment 1\n")
+        refused("an uncommitted amendment", lambda: qual(qualifies=[f3], held_out=[str(schem_b)], amendment=str(note_)),
+                "not committed unchanged")
+        commit("amendment")
+        again, _ = qual(qualifies=[f3], held_out=[str(schem_b)], amendment=str(note_), slug="amended")
+        run_finish(reg, again, "completed", "pass")
+        problems, _, _ = check(reg)
+        expect("an amended attempt stands beside the failed one", not any("without an amendment" in p or f"{f3}: accepted" in p
+               for p in problems) and by_id(reg.load()["runs"])[bad_q], problems)
+        binary = root / "criteria" / "binary.md"
+        binary.write_bytes(b"\xff\xfe criteria")
+        commit("binary criteria")
+        xid, xpath = run_start(reg, "exploratory", "bytes", ["sim"], criteria=str(binary), slug="bytes")
+        expect("criteria are compared as bytes", json.loads(xpath.read_text())["criteria"]["frozen_before_run"] is True)
+        run_finish(reg, xid, "aborted")
+        trap = root / "notes" / "trap.txt"
+        trap.write_text("real\n")
+        place = reg.store / sha256_file(trap) / "trap.txt"
+        place.parent.mkdir(parents=True)
+        place.write_text("planted\n")
+        refused("a planted store copy is not trusted", lambda: source_add(reg, trap, "other", "t", "o", None), "another file")
+        place.unlink()
+        home = "/Us" + "ers/someone/secret"
+        refused("no home path in a committed run", lambda: run_start(reg, "exploratory", "q", ["sim", home + "/deck.cir"]), "home-directory")
+        refused("nor in a finding", lambda: finding_add(reg, f"read from {home}", "documented", ["S1"]), "home-directory")
+        raw = json.loads(reg.path.read_text())
+        raw["findings"][0]["statement"] += " " + home
+        before = reg.path.read_text()
+        reg.path.write_text(json.dumps(raw))
+        expect("an existing home path is a problem", any("home-directory path" in p for p in check(reg)[0]))
+        reg.path.write_text(before)
+        with contextlib.redirect_stdout(io.StringIO()):
+            main(["--register", str(reg.path), "finding", "add", "--class", "documented", "--basis", "S1", "--statement", "z"])
+        expect("the author is never the account name", reg.load()["findings"][-1]["by"] == "agent")
+
+        # Retention and retirement: a record of what is gone and why that is safe; never a claim that bytes are present.
+        (root / "cache.bin").write_bytes(b"cache")
+        (root / "diag.bin").write_bytes(b"diag")
+        ref, _ = run_start(reg, "exploratory", "reference data", ["gen"], outputs_class="expensive-reproducible", slug="ref")
+        run_finish(reg, ref, "completed", "pass", None, [str(root / "cache.bin")])
+        dia, _ = run_start(reg, "exploratory", "diagnostics", ["gen"], slug="dia")
+        run_finish(reg, dia, "failed", "fail", None, [str(root / "diag.bin")], retention="diagnostic")
+        go = lambda *a, **kw: retire(reg, *a, **{"evidence": "e", "authorization": "owner, this session", **kw})  # noqa: E731
+        refused("qualification evidence is kept", lambda: go(rid, "out.raw", "accepted-loss"), "not retired on the basis")
+        refused("a generator demonstrates nothing", lambda: go(ref, "cache.bin", "demonstrated", evidence=ref), "another completed run")
+        refused("nor does a run with other bytes", lambda: go(ref, "cache.bin", "demonstrated", evidence=rid), "another completed run")
+        refused("an authorization is stated", lambda: go(dia, "diag.bin", "disposable", authorization=" "), "its authorization")
+        refused("no such output", lambda: go(dia, "other.bin", "disposable"), "records no output")
+        user, _ = run_start(reg, "exploratory", "uses the cache", ["use"], inputs=[str(root / "cache.bin")], slug="user")
+        refused("an unfinished run still needs it", lambda: go(ref, "cache.bin", "accepted-loss"), "unfinished runs")
+        run_finish(reg, user, "completed", "pass")
+        rest_on = finding_add(reg, "from the cache", "measured", [user], "accepted")
+        refused("an accepted finding rests on it", lambda: go(ref, "cache.bin", "accepted-loss"), rest_on)
+        redo, _ = run_start(reg, "confirmatory", "regenerate", ["gen"], outputs_class="disposable-cache", slug="redo")
+        run_finish(reg, redo, "completed", "pass", None, [str(root / "cache.bin")])
+        (root / "cache.bin").unlink()
+        _, notes, _ = check(reg)
+        expect("a missing reference output is unknown, not fine", any(f"{ref}: reference output cache.bin" in n for n in notes), notes)
+        go(ref, "cache.bin", "demonstrated", evidence=redo)
+        go(dia, "diag.bin", "disposable")
+        _, notes, summary = check(reg)
+        expect("retired is reported as not present", any(f"{ref}: output cache.bin is retired (demonstrated), not locally present" in n
+               for n in notes) and any("still present" in n for n in notes) and summary["retired_outputs"] == 2, notes)
+        expect("retiring deletes nothing", (root / "diag.bin").exists() and (reg.root / by_id(reg.load()["runs"])[dia]["path"]).exists())
+        expect("cite does not claim it is present", any("cache.bin retired (demonstrated): not claimed to be present" in x
+               for x in cite(reg, rest_on)[1]), cite(reg, rest_on)[1])
+        (root / "lost.bin").write_bytes(b"kept")
+        ev, _ = run_start(reg, "exploratory", "evidence", ["gen"], slug="ev")
+        run_finish(reg, ev, "failed", "fail", None, [str(root / "lost.bin")])
+        (root / "lost.bin").unlink()
+        expect("a failed run's evidence is checked too", any(f"{ev}: evidence output lost.bin is missing" in p for p in check(reg)[0]))
+        (root / "lost.bin").write_bytes(b"kept")
         manifest_q.write_text("{")
         problems, _, _ = check(reg)
         expect("unreadable manifest", any("unreadable" in p for p in problems), problems)
         with contextlib.redirect_stdout(io.StringIO()) as shown:
             expect("command line check exit", main(["--register", str(reg.path), "check"]) == 1)
-        expect("command line check output", "verdict: 1 problems" in shown.getvalue(), shown.getvalue()[-200:])
+        expect("command line check output", re.search(r"verdict: [1-9][0-9]* problems", shown.getvalue()), shown.getvalue()[-200:])
         expect("command line refuses dims", parse_dims(["cpu_hours=1:2"], True) == {"cpu_hours": {"low": 1.0, "high": 2.0}})
         refused("unknown dimension", lambda: parse_dims(["gpu=1"], False), "unknown dimension")
         refused("inverted range", lambda: parse_dims(["cpu_hours=2:1"], True), "bad value")
