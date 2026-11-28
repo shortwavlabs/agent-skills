@@ -500,7 +500,7 @@ def self_test() -> list[str]:
         source.write_bytes(b"Revision: 1\n\xff\xfe\n")
         expect("source not UTF-8", ["not UTF-8"], structural=True)
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(base)
     return failures
 
 

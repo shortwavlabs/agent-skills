@@ -474,8 +474,11 @@ are the owner's (REPORTED); their figures and projects are not recorded here. Th
   `workspace-housekeeping`.
 - **Priority 5, retention:** classes on outputs, and retirement records that never claim bytes are present.
 - **Rule:** restrictions are free, relaxations need the owner's words, for a dimension, an amount and 24 hours.
-- **Audit of the first Phase 2 version:** 19 defects reproduced and fixed, several of which its tests and its 64 mutants
-  did not see. The owner's own list of corrections never reached the implementing session.
+- **Audit of the first Phase 2 version:** 16 distinct defects reproduced against it and fixed (two by source inspection, two
+  by not being refused), and four more fixed without a prior reproduction (command-line overrides, the label of clamped
+  growth, a failed run's evidence, a child that ignored SIGTERM). Its tests and 64 mutants had not seen them. The owner
+  asked for corrections from an earlier list; that list was not found in the implementing session's log, the two pull
+  requests or the repository, so this audit covers the same four areas and may not match it.
 
 **Decisions taken here, for review:** additive optional fields of `ledger`, `run`, `research` version 1 instead of a new
 format; polling instead of privileged quotas; fixed file locations instead of overrides; a run's own scratch under D11's

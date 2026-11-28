@@ -193,7 +193,7 @@ def self_test() -> list[str]:
         if got != want:
             failures.append(f"cross_skill_links: expected {sorted(want)}, got {sorted(got)}")
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp)
     for text, want, error in DESCRIPTION_FIXTURES:
         got, why = frontmatter_description(text)
         if want is not None and (got != want or why is not None):

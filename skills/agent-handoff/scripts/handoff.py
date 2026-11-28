@@ -1204,7 +1204,7 @@ def self_test() -> list[str]:
         if sleeper and sleeper.poll() is None:
             sleeper.kill()
             sleeper.wait()
-        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(base)
     if not pycache_before and (HERE / "__pycache__").exists():
         failures.append("running the tool wrote bytecode into the skill's scripts directory")
     return failures

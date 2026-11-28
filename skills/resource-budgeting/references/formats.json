@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 acd87a5e82157ef857fd283b1cc3560123903ae02766749406b8f17974921368). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 eadeade89f441afda1a26cffafed39d62e5094420a875ea3640181882e7e1832). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -458,7 +458,6 @@
         "run": "run-id",
         "storage": "obj:storage-observation",
         "stop_reason": "str",
-        "reserved": "obj:dims",
         "reserved_bytes": "count",
         "executor": "obj:holder-identity",
         "workspace": "str",

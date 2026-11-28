@@ -392,7 +392,8 @@ def occupancy(proj: Project, pdata: dict, measure, fresh: bool = False) -> dict:
 
 
 def reserved_bytes(pdata: dict) -> int:
-    """What running operations may still add. A dead or unknown holder still counts until it is settled."""
+    """What running operations may still add (a settled one keeps what it had reserved, as history). A dead or unknown
+    holder still counts until it is settled."""
     return sum(o.get("reserved_bytes", 0) for o in pdata["operations"] if o["status"] == "running")
 
 
@@ -432,12 +433,14 @@ def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool =
 class Monitor:
     """Free space at every tick; allocated size of the written paths at most SCAN_FACTOR times less often than it costs,
     and at once when free space falls quickly. Stops early enough that the recent rate, until the next look and through
-    the termination grace, would not pass the limit."""
+    the termination grace, would not pass the limit; but never, for growth, inside the operation's own reservation, which
+    preflight showed to fit. Headroom has no such floor: other writers share it."""
 
-    def __init__(self, paths, limits: dict, baseline: int, retained: int, scratch: int | None, measure, free, clock):
+    def __init__(self, paths, limits: dict, baseline: int, retained: int, scratch: int | None, measure, free, clock,
+                 allowance: int = 0):
         self.paths, self.limits, self.baseline = paths, limits, baseline
         self.retained, self.scratch = retained, scratch             # project occupancy besides this operation's growth
-        self.measure, self.free, self.clock = measure, free, clock
+        self.measure, self.free, self.clock, self.allowance = measure, free, clock, allowance
         self.current = self.peak = baseline
         self.growth = self.logical = 0
         self.margin = limits.get("safety_margin_gib", 0)
@@ -484,13 +487,13 @@ class Monitor:
         self.peak = max(self.peak, self.current)
         self.last_scan, self.free_at_scan = t, dict(self.last_free)
         grown = self.current - self.baseline
-        for key, value in (("operation_growth_gib", grown), ("retained_gib", self.retained + grown),
-                           ("scratch_gib", None if self.scratch is None else self.scratch + grown)):
-            if key in self.limits and value is not None:
-                if value + rate * (self.interval + STORAGE_GRACE_S) >= self.limits[key] - self.margin:
+        for key, start in (("operation_growth_gib", 0), ("retained_gib", self.retained), ("scratch_gib", self.scratch)):
+            if key in self.limits and start is not None:
+                value, last = start + grown, self.limits[key] - self.margin
+                if value + rate * (self.interval + STORAGE_GRACE_S) >= last:
                     self.interval = max(POLL_S, SCAN_FACTOR * m["seconds"])          # close: look as often as affordable
-                threshold = self.limits[key] - self.margin - rate * (self.interval + STORAGE_GRACE_S)
-                if value >= threshold and (value > 0 and grown > 0):
+                threshold = max(last - rate * (self.interval + STORAGE_GRACE_S), min(start + self.allowance, last))
+                if grown > 0 and (value > threshold or value >= last):
                     return key[:-4], value, int(self.limits[key]), int(max(0, threshold))
         return None
 
@@ -640,7 +643,8 @@ def cleanup(proj: Project, ident: str, use=None) -> tuple[bool, str]:
                                     **({"use": use} if use else {}))
         removed = result["status"] == "removed"
         text = f"{result['status']}, {result['removed_entries']} entries" + \
-            (": " + "; ".join(result["problems"]) if result["problems"] else "")
+            (": " + "; ".join(result["problems"]) if result["problems"] else "") + \
+            (f"; free space {result['free_before']} -> {result['free_after']} bytes, other writers included" if removed else "")
         w.update(state="removed" if removed else "cleanup-failed", outcome=text)
         if removed:
             pdata["storage"].pop("observed", None)
@@ -782,7 +786,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 base = measure(paths)
                 if limits:
                     monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + reserved_bytes(pdata),
-                                      occ["scratch"] + reserved_bytes(pdata) if scratch else None, measure, free, clock)
+                                      occ["scratch"] + reserved_bytes(pdata) if scratch else None, measure, free, clock,
+                                      new_bytes)
             except ops.Unmeasurable as e:
                 if workspace:                                      # created, so registered: nothing is left untracked
                     pdata.setdefault("workspaces", []).append(dict(workspace, state="interrupted"))
@@ -888,7 +893,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         if proj:
             pdata = proj.load()
             mirror = find_op(pdata, f"{led.task}/{op_id}")
-            mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={}, reserved_bytes=0)
+            mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={})
             if workspace:
                 w = next(x for x in pdata["workspaces"] if x["id"] == workspace["id"])
                 used = os.stat(Path(w["path"]) / "tmp").st_mtime_ns != temp_mtime
@@ -992,7 +997,7 @@ def settle(led: Ledger, op_id: str) -> str:
             pdata = proj.load()
             mirror = find_op(pdata, f"{led.task}/{op_id}")
             if mirror:
-                mirror.update(status="stopped", ended=now(), stop_reason="interrupted", reserved_bytes=0)
+                mirror.update(status="stopped", ended=now(), stop_reason="interrupted")
                 for w in pdata.get("workspaces", []):
                     if w["id"] == mirror.get("workspace") and w["state"] == "active":
                         w["state"] = "interrupted"
@@ -1729,6 +1734,10 @@ def self_test() -> list[str]:
         first = next(h for h in hits if h)
         expect("gradual growth stops before the limit", first[0] == "operation_growth" and first[1] < first[2] and
                first[3] < first[2], first)
+        m = monitor({"operation_growth_gib": 10})
+        m.allowance = 6 * MIB
+        expect("a burst inside its reservation is not stopped", step(m, 1.1, alloc=6 * MIB) is None, m.current)
+        expect("beyond it, at that rate, it is", step(m, 1.1, alloc=9 * MIB) is not None)
         m = monitor({"min_free_gib": 20})
         hits = [step(m, 0.25, free=(100 - 4 * i) * MIB) for i in range(1, 25)]
         first = next(h for h in hits if h)
@@ -1903,6 +1912,15 @@ def self_test() -> list[str]:
         free_use = lambda p: (True, "CLEAR")  # noqa: E731
         expect("cleanup under the policy", cleanup(proj, w["id"], use=free_use)[0] and not Path(w["path"]).exists())
         expect("the disposition is recorded", next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])["state"] == "removed")
+        for name, text, want in (("ok", use_tmp, 0), ("bad", use_tmp + "; raise SystemExit(5)", 5)):
+            code = go(a, text, op_id=f"rm-{name}", estimate=three, basis="p", scratch=True, remove_scratch=True)
+            x = next(x for x in proj.load()["workspaces"] if x.get("operation") == f"rm-{name}")
+            expect(f"run-owned scratch removed after a command that ended ({name}), in-use check included",
+                   code == want and x["state"] == "removed" and not Path(x["path"]).exists() and "free space" in x["outcome"], (code, x))
+        code = go(a, "import time; time.sleep(30)", op_id="rm-cut", estimate=three, basis="p", scratch=True, remove_scratch=True,
+                  max_wall_hours=0.3 / 3600)
+        x = next(x for x in proj.load()["workspaces"] if x.get("operation") == "rm-cut")
+        expect("a stopped command keeps its scratch", code == 124 and x["state"] == "interrupted" and Path(x["path"]).exists(), x)
         code = go(a, "pass", op_id="idle", estimate=three, basis="p", scratch=True)
         w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "idle")
         expect("an unused scratch demonstrates nothing", code == 0 and w["isolation"].startswith("not demonstrated"), w)
@@ -1961,17 +1979,22 @@ def self_test() -> list[str]:
             expect("project setup", r.returncode == 0, r.stderr)
         writer = ("import os,time\nf=open('out/grow.bin','wb')\nfor _ in range(60):\n f.write(os.urandom(2**18)); f.flush(); "
                   "os.fsync(f.fileno()); time.sleep(0.05)")
+        r = cli(root, "run", "--op", "compliant", "--write", "out", "--estimate", f"storage_gib=0:{5.1 * MIB / GIB}", "--basis", "array size",
+                "--", py, "-c", "import os,time; f=open('out/all.bin','wb'); f.write(os.urandom(5*2**20)); f.flush(); time.sleep(1.6)")
+        op = find_op(Ledger(root, "main").load(), "compliant")
+        expect("a compliant writer runs to completion", r.returncode == 0 and op["status"] == "completed" and
+               op["storage"]["monitor"]["scans"] > 0 and op["storage"]["observed_peak"] >= 5 * MIB, (r.stdout, r.stderr))
         grow = ["run", "--op", "grow", "--write", "out", "--estimate", f"storage_gib=0.001:{5 * MIB / GIB}", "--basis", "pilot"]
         env = {**os.environ, "BUDGET_DISABLE": "1", "BUDGET_MEASURE": "0", "BUDGET_FREE": "999999999999", "SCAN_MIN_S": "9999",
                "BUDGET_TEST": "1"}
         r = cli(root, *grow, "--", py, "-c", writer, env=env)
         led = Ledger(root, "main")
         op = find_op(led.load(), "grow")
-        size = (out_dir / "grow.bin").stat().st_size
+        size = (out_dir / "grow.bin").stat().st_size if (out_dir / "grow.bin").exists() else 0
         expect("a real growing writer is stopped", r.returncode == 125 and op["stop_reason"] == "operation_growth" and
                0 < size < 15 * MIB, (r.returncode, r.stdout, r.stderr, size))
         expect("its storage is recorded", op["storage"]["end"] >= size and op["storage"]["observed_peak"] >= size, op["storage"])
-        expect("it does not restart", len(led.load()["operations"]) == 1)
+        expect("it does not restart", [o["id"] for o in led.load()["operations"]] == ["compliant", "grow"])
         expect("unrelated process and file unaffected", other.poll() is None and keep.read_text() == "unrelated")
         for extra in (["--budget", "x"], ["--ledger-dir", "x"]):
             expect(f"no {extra[0]} override", cli(root, *extra, "status").returncode == 2)

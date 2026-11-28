@@ -306,7 +306,7 @@ def self_test() -> list[str]:
             if c.poll() is None:
                 c.kill()
                 c.wait()
-        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(root)
     return failures
 
 

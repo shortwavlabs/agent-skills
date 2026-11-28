@@ -90,7 +90,9 @@ paths' baseline, and refuses when a limit is or would be passed, or when **any**
 - **The written paths** at most every second, and less often the longer a scan takes (20 times its duration), so
   scanning stays near 5 % of the time. A fast fall in free space, or getting close, triggers a scan at once.
 - **The stop threshold** is the limit, less the declared margin, less what the recent rate would add before the next
-  look and through the termination grace. The limit and the threshold are recorded separately.
+  look and through the termination grace. For growth it is never inside the operation's own reservation, which preflight
+  showed to fit, so work that keeps to its estimate is not stopped by a prediction. Headroom has no such floor. The
+  limit and the threshold are recorded separately.
 - **The monitor measures itself:** CPU, block I/O, checks, scans, entries and scan time, in the operation's record.
 
 ## When it stops
@@ -124,8 +126,10 @@ references to a copy of a research tree. Worktrees and clones still need the own
 not original or qualification evidence, with no live or unknown holder, no dependency, and no provenance record
 referencing it (an unreadable record protects everything). Age decides nothing. Deletion belongs to
 `workspace-housekeeping`. The one exception is a run's own disposable scratch, under a policy the owner recorded
-(`project scratch-cleanup on --owner-quote ...`): `run --remove-scratch` or `workspace cleanup` then removes exactly that
-directory after verifying its marker, device, inode, references and use. A failure is recorded (`cleanup-failed`, with
+(`project scratch-cleanup on --owner-quote ...`): `run --remove-scratch` (after a command that ended, whatever its exit;
+a stopped one keeps its scratch) or `workspace cleanup` then removes exactly that directory after verifying its marker,
+device, inode, references and use. Persistent outputs belong elsewhere (`--write`). The free space before and after is
+recorded. A failure is recorded (`cleanup-failed`, with
 what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced.
 
 ## Already over a limit, and suspensions

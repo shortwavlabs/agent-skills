@@ -595,7 +595,7 @@ def self_test() -> list[str]:
     except Exception as e:  # noqa: BLE001 - an unexpected state is a failure, reported rather than raised
         failures.append(f"unexpected {type(e).__name__}: {e}")
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(base)
     return failures
 
 

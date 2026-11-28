@@ -65,8 +65,9 @@ def main() -> int:
         s = op["storage"]
         step("2", "it registers a scratch workspace, whose use is shown", w["operation"] == "sweep" and w["isolation"] == "demonstrated" and w["temp_entries_seen"] == 1)
         mirror = next(o for o in project()["operations"] if o["id"] == "demo/sweep")
-        step("3", "the executor reserved and monitored", mirror["reserved_bytes"] == 0 and s["monitor"]["free_checks"] > 0 and s["monitor"]["scans"] > 0,
-             f"{s['monitor']['free_checks']} free-space checks, {s['monitor']['scans']} scans; reservation released at its end")
+        step("3", "the executor reserved and monitored", mirror["reserved_bytes"] >= 12 * per_case and mirror["status"] == "stopped" and
+             s["monitor"]["free_checks"] > 0 and s["monitor"]["scans"] > 0,
+             f"reserved {mirror['reserved_bytes']} bytes, settled; {s['monitor']['free_checks']} free-space checks, {s['monitor']['scans']} scans")
         step("4", "the storage threshold stopped the owned operation", r.returncode == 125 and op["stop_reason"] == "operation_growth",
              f"exit {r.returncode}, limit {s['limit']}, threshold {s['stop_threshold']}, overshoot {s['overshoot']}, reaction {s['reaction_s']} s")
         step("5", "the ledger records growth, peak and reason", s["observed_peak"] >= s["baseline"] and s["observed_growth"] > 0 and bool(s["limitations"]),

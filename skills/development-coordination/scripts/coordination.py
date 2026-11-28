@@ -1924,7 +1924,7 @@ def self_test() -> list[str]:
             c.wait()
         for pid in list(orphans):
             kill(pid)
-        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(base)
     if not pycache_before and (HERE / "__pycache__").exists():
         failures.append("running the tool wrote bytecode into the skill's scripts directory")
     return failures

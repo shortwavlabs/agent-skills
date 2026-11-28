@@ -456,7 +456,6 @@
         "run": "run-id",
         "storage": "obj:storage-observation",
         "stop_reason": "str",
-        "reserved": "obj:dims",
         "reserved_bytes": "count",
         "executor": "obj:holder-identity",
         "workspace": "str",
