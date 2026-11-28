@@ -49,6 +49,9 @@ operational-skills initiative is complete:
 - installing the operational skills;
 - sudo configuration, OS accounts and GitHub credentials.
 
+**Phase 1 complete (2026-11-28).** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) are merged into `main`, each
+squash-merged pinned to its tested head, with Tier 0 and Tier 1 passing. The adoption items above remain deferred.
+
 ## Phase 2: evidence and cost
 
 | PR | Content | Base |
