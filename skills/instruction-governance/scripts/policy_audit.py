@@ -470,6 +470,18 @@ def self_test() -> list[str]:
         except SystemExit:
             pass
         damaged.unlink()
+        other = backup_dir(home) / f"codex-{hashlib.sha256(b'an older version').hexdigest()}.md"
+        other.write_bytes(b"not the older version at all")
+        os.chmod(other, 0o600)
+        appr = hashlib.sha256(target.read_bytes() + b"\0" + other.read_bytes()).hexdigest()
+        try:
+            rollback_change(adapter, home, other, appr)
+            failures.append("a rollback from a backup whose content does not match its name was performed")
+        except SystemExit:
+            pass
+        if target.read_bytes() != current:
+            failures.append("a refused rollback changed the instruction file")
+        other.unlink()
         if target.read_bytes() != current or (base / "elsewhere-backup.md").exists():
             failures.append("a symlinked backup destination changed something")
         moved = base / "moved-backups"
