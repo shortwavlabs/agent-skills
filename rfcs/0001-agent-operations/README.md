@@ -765,3 +765,4 @@ These are implementation details within the approved design, to be settled in th
 | 21 | 2026-11-29 | Phase 4c corrected after its independent review: the git index is not history (F1), no class lowered and nothing called compatible without evidence that holds now (F2), verified mounts only (F3), private output and strict records (F4) |
 | 22 | 2026-11-29 | Phase 4c accepted. Phase 4d.1 in review: references for Rust, Python, Node (Nuxt, Vite, Nitro) and Cloudflare, each fact with its page, version and date; documentation only |
 | 23 | 2026-11-29 | Phase 4d.1 accepted. Phase 4d.2 in review: references for native, Docker, Blender, research and AI; seven clarifications of 4d.1; a documentation consolidation milestone after 4f |
+| 24 | 2026-11-29 | Phase 4d.2 accepted. Phase 4e in review: project-local accounting of shared locations, the optional storage class, the shared and external storage reference, two errata |

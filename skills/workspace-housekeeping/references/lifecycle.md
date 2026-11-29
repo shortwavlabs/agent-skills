@@ -98,7 +98,7 @@ Establish, and write down when it is registered: **whose** it is (this project, 
 - The inventory reports dependants it saw: an environment on its interpreter, or two given projects on one location. `other_dependants` is always unknown.
 - An idle store may still be linked from another project's environment. Copies, clones and hard links survive its removal; symlinks and references break.
 - Infrastructure of another project is never changed, upgraded, cleaned or stopped for this one. Ask its owner.
-- Anything shared is not the by-product of a project task: not its creation, not its configuration, not its removal.
+- Anything shared is not the by-product of a project task: not its creation, not its configuration, not its removal. Its accounting, and external volumes: [shared and external](shared-and-external.md).
 
 ## Compatible, incompatible, unknown
 

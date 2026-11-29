@@ -43,7 +43,9 @@ machine's setting. Creation and reuse: [lifecycle](lifecycle.md). Classes, appro
 ## Growth
 
 - Containers, images and volumes are generally not removed unless asked [D5]. Stopped containers keep using space [D5].
-- **The build cache is collected automatically,** by default approximately: regenerable entries and **cache mounts unused for 48 hours**; anything unused for 60 days; then down to the size limit [D7]. So a cache mount is never the only copy of anything.
+- **The build cache is collected automatically,** by ordered policies, each only if those before it did not free enough. By default, approximately: regenerable entries and cache mounts that were not used for 48 hours; what was not used for 60 days; then down
+  to the size limit [D7]. **The 48 hours are a condition of the first policy, not an expiration timer:** it also has a size threshold (for the `docker` driver 13.8 % of the configured size, at least 512 MB [D7]), and other builders and configurations differ. A cache
+  mount is never the only copy of anything.
 - `docker system df` shows Docker's own accounting: shared, unique and virtual size, and "reclaimable" [D4]. That is logical. **On a Mac the host recovers space only when images are deleted, not when files are deleted inside running containers** [D9]; many tools show the
   disk image's maximum, not its size [D9]. Measure the file's allocated size before and after, and name the volume's other writers.
 

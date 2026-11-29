@@ -13,6 +13,7 @@
     budget.py status [--handoff | --all]
     budget.py project init --name NAME | limit KEY=GIB... | root PATH... | measure | suspend --reason TEXT --by ID
                       | resume | registers PATH...|--none         (relaxing anything: --owner-quote TEXT --by ID)
+                      | shared PATH [--role R] [--rebase REASON [--charge GIB]]           (always the owner's words)
     budget.py workspace add PATH --purpose TEXT --retention CLASS [...] | list | state ID STATE | candidates
                         | cleanup ID --owner-quote TEXT --by ID
     budget.py --self-test
@@ -80,6 +81,11 @@ STORAGE_LIMITATIONS = ["polled: growth between two observations is not seen unti
                        "allocated bytes count shared copy-on-write blocks once per clone; snapshots are not counted",
                        "detached processes and undeclared output paths are not measured",
                        "free space is shared with every other writer on the volume"]
+SHARED_LIMITATIONS = ["a shared location has other writers: what this operation really added to it is unknown",
+                      "a file with several hard links can be in the private and in each shared figure: they are neither added nor subtracted",
+                      "combined_growth is the largest growth of everything declared together, each inode once, or of any part alone; not a size"]
+CLASSES = ("1-source", "2-evidence", "3-release", "4-state", "8-unknown", "6-dependency", "5-intermediate", "7-scratch")    # most protected first
+ROLES = ("workspaces", "builds", "dependencies", "scratch", "research", "models")
 _modules: dict = {}
 NOTES: list[str] = []            # what the self-test observed that depends on the platform
 
@@ -376,6 +382,124 @@ def registered(proj: Project, pdata: dict) -> list[tuple[Path, dict | None]]:
     return [(p, w) for p, w, _ in locations(proj, pdata)]
 
 
+# --- shared locations ---------------------------------------------------------------------------------------------
+# Used by others too, so never part of private occupancy. Four quantities, never used for one another: what a location measures, its
+# growth between two observations, the budget charge derived from that growth by one fixed rule, and what this project caused (unknown).
+
+def shared_of(pdata: dict) -> list[dict]:
+    return pdata["storage"].get("shared", [])
+
+
+def lies_in(path, top) -> bool:
+    """Whether a path is `top` or in it: by name, or by identity, because a directory can have several names (another case, a
+    second mount)."""
+    path, top = Path(os.path.abspath(path)), Path(os.path.abspath(top))
+    if path == top or top in path.parents:
+        return True
+    for p in (path, *path.parents):
+        with contextlib.suppress(OSError):
+            if os.path.samestat(os.stat(p), os.stat(top)):
+                return True
+    return False
+
+
+def not_shared(pdata: dict, path) -> None:
+    for s in shared_of(pdata):
+        if lies_in(path, s["path"]):
+            raise SystemExit(f"refused: {path} is in the shared location {s['path']}: one path has one accounting")
+
+
+def inner(pdata: dict, path) -> list[str]:
+    """The other shared locations in a folder: each is carved out of it, whether the folder is private or shared."""
+    return [s["path"] for s in shared_of(pdata) if lies_in(s["path"], path) and not lies_in(path, s["path"])]
+
+
+def carved(proj: Project, pdata: dict) -> list[dict]:
+    """The shared locations in a private one. What stands there is left out, so it must be established to be them."""
+    return [s for s in shared_of(pdata) if any(lies_in(s["path"], p) for p, _ in registered(proj, pdata))]
+
+
+def touched(pdata: dict, write) -> list[dict]:
+    """The shared locations that writing there may grow: the innermost one that holds a path, and all that a path holds."""
+    out = []
+    for p in write:
+        around = [s for s in shared_of(pdata) if lies_in(p, s["path"])]
+        closest = max(around, key=lambda s: sum(lies_in(s["path"], x["path"]) for x in around), default=None)
+        out += [s for s in shared_of(pdata) if (s is closest or lies_in(s["path"], p)) and s not in out]
+    return out
+
+
+def at_work(pdata: dict, path: str, but: str | None = None) -> list[str]:
+    """This project's operations that declared a shared location and are not established to have ended, whoever executes them."""
+    return [o["id"] for o in pdata["operations"] if o["id"] != but and any(x["path"] == path for x in o.get("storage", {}).get("shared", []))
+            and (o["status"] == "running" or (unresolved(o) and o.get("process_group") != "empty"))]
+
+
+def observe(pdata: dict, s: dict, value: int | None, ident: str | None = None, begins: bool = False) -> int:
+    """One observation of a shared location, always under the project lock, so each interval between two of them is judged once, however
+    many operations overlap in it. An increase is charged to the project when one of its operations was at work (`ident`, unless it only
+    `begins`, or another), and otherwise it is unattributed: nobody's. A decrease refunds nothing. An interval that could not be
+    measured is unknown and stays so: no later measurement fills it in. Returns what was added to the charge."""
+    others, last = at_work(pdata, s["path"], ident), s["last"]["allocated"]
+    added = 0
+    if value is not None and last is not None:
+        kind = "shrunk" if value < last else "charged" if others or not begins else "unattributed"
+        s[kind] += abs(value - last)
+        added = value - last if kind == "charged" else 0
+    if ident and ident not in s["unknown"] and (not others if value is None else last is None and not begins):
+        s["unknown"].append(ident)
+    if value is not None or not others:                             # another one's interval goes on, and its end will cover this one
+        s["last"] = {"at": now(), "allocated": value}
+    return added
+
+
+def begin(pdata: dict, shared: list[dict], read: dict, ident: str) -> list[dict]:
+    """What an operation's record says of the shared locations it declared, as it begins."""
+    return [{"path": s["path"], "baseline": read.get(s["path"]), "overlaps": at_work(pdata, s["path"]), "causal_contribution": "unknown",
+             "charge_added": observe(pdata, s, read.get(s["path"]), ident, True)} for s in shared]
+
+
+def overlapped(pdata: dict, s: dict, ident: str, at_start: list[str]) -> list[str]:
+    """Every operation of this project that overlapped one that ends now: those at work when it began, and those that began since."""
+    ids = [o["id"] for o in pdata["operations"] if any(x["path"] == s["path"] for x in o.get("storage", {}).get("shared", []))]
+    return at_start + (ids[ids.index(ident) + 1:] if ident in ids else [])
+
+
+def charges(pdata: dict) -> tuple[int, list[str]]:
+    """(the budget charge of this project, the operations whose intervals are unknown). Not a measurement, a bound or a cause."""
+    return sum(s["charged"] for s in shared_of(pdata)), [f"{o} in {s['path']}" for s in shared_of(pdata) for o in s["unknown"]]
+
+
+class Declared:
+    """Everything one operation declared as written, in one pass: its private paths, and each shared location apart, each inode once
+    within each. `allocated` is a growth since the first pass, not a size: the largest of any part alone and of all of them together
+    (each inode once over all), so that what shrinks hides nothing that grew."""
+
+    def __init__(self, measure, private: list, pdata: dict, shared: list[dict]):
+        self.measure, self.private = measure, private
+        self.parts = [("", private, [x for p in private for x in inner(pdata, p)])] + \
+            [(s["path"], [s["path"]], inner(pdata, s["path"])) for s in shared]
+        self.first, self.now, self.peak = None, {}, {}
+
+    def __call__(self, _=None) -> dict:
+        also, failed, out = set(), None, {"logical": 0, "entries": 0, "seconds": 0.0, "new": 0}
+        self.now = {}
+        for name, paths, without in self.parts:
+            try:
+                m = self.measure(paths, exclude=without, also=also)
+            except module("artifact_ops").Unmeasurable as e:
+                failed = failed or e
+                continue
+            self.now[name] = m["allocated"]
+            self.peak[name] = max(self.peak.get(name, 0), m["allocated"])
+            out = {k: v + m[k] for k, v in out.items()}
+        if failed:
+            raise failed
+        now_ = {**self.now, None: out["new"]}
+        self.first = self.first or now_
+        return {**out, "allocated": max(now_[k] - self.first[k] for k in now_)}
+
+
 class Guard:
     """The volumes of some locations: is each still the one it was registered on? Asked before anything acts on them, at every
     look while a command runs, and before its result is judged. Between two looks nothing is prevented."""
@@ -393,7 +517,7 @@ class Guard:
         """The given paths, each with the record of the closest registered location that holds it. An unregistered path is
         not guarded: limits refuse it, and without limits nothing is judged by it. `named` are the paths as they were given: one
         that names a registered location which is now redirected, or leads off its volume, is refused, wherever it leads."""
-        places, entries = locations(proj, pdata), []
+        places, entries = locations(proj, pdata) + [(Path(s["path"]), s, s["volume"]) for s in shared_of(pdata)], []
 
         def closest(p):
             return max([x for x in places if p == x[0] or x[0] in p.parents], key=lambda x: len(x[0].parts), default=None)
@@ -414,7 +538,8 @@ class Guard:
 
     def record(self) -> list[dict]:
         """What an operation begins on, kept with it. A location registered before identities was just seen to be local."""
-        return [{"path": str(p), "volume": rec or {"place": "local"}} for p, _, rec in self.entries]
+        return [{"path": str(p), "volume": rec or {"place": "local"}, **({"ino": w["ino"]} if w and "retention" not in w else {})}
+                for p, w, rec in self.entries]
 
     def problem(self):
         """None, or the VolumeUnavailable of the first location whose volume is not verified."""
@@ -423,6 +548,16 @@ class Guard:
             state, why = ops.volume_state(p, self.proj.root, rec, self.proj.volumes, (w or {}).get("ino"))
             if state != "verified":
                 return ops.VolumeUnavailable(p, state, why)
+            if w and "retention" not in w:                          # a shared location: gone or replaced is not empty
+                try:
+                    if os.lstat(p).st_ino == w["ino"]:
+                        continue
+                    state, why = "wrong", "another directory stands at the path of this shared location"
+                except OSError as e:
+                    state, why = "absent", f"the directory of this shared location is not there ({e.strerror})"
+                lost = ops.VolumeUnavailable(p, state, why)
+                lost.args = (f"{p}: {why}",)
+                return lost
         return None
 
     def check(self) -> None:
@@ -439,7 +574,8 @@ def occupancy(proj: Project, pdata: dict, measure, fresh: bool = False) -> dict:
     """Allocated bytes of everything registered, each inode once. A recent full measurement is reused, plus what
     operations added since, never minus what they removed. Raises Unmeasurable: also when the volume of any registered
     location is not verified, before and after measuring, because what is not there now would count as nothing."""
-    guard = Guard.everything(proj, pdata)
+    guard, out = Guard.everything(proj, pdata), carved(proj, pdata)
+    guard.entries += [(Path(s["path"]), s, s["volume"]) for s in out]
     guard.check()
     seen = pdata["storage"].get("observed")
     stamp = module("operational_records").parse_timestamp
@@ -454,8 +590,9 @@ def occupancy(proj: Project, pdata: dict, measure, fresh: bool = False) -> dict:
             return dict(seen, retained=seen["retained"] + sum(g for g, _ in grown),
                         scratch=seen["scratch"] + sum(g for g, s in grown if s), estimated=True)
     places = registered(proj, pdata)
-    every = measure([p for p, _ in places])
-    scratch = measure([p for p, w in places if is_scratch(w)])
+    without = {"exclude": [s["path"] for s in out]} if out else {}
+    every = measure([p for p, _ in places], **without)
+    scratch = measure([p for p, w in places if is_scratch(w)], **without)
     guard.check()
     for o in pdata["operations"]:
         if o["status"] in FINISHED and "storage" in o:
@@ -485,26 +622,31 @@ def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool =
     if occ is None:
         return ("unknown", ["the project's occupancy is unknown"]) if limits else ("within", [])
     verdict, why, held = "within", [], reserved_bytes(pdata)
+    charge, unknown = charges(pdata)
+    part = f"; {charge / GIB:.3g} of it is the budget charge for shared locations, not a measurement" if shared_of(pdata) else ""
 
     def worse(v: str, text: str) -> None:
         nonlocal verdict
         why.append(text)
         verdict = max(verdict, v, key=RANK.get)
 
-    for key, used, applies in (("retained_gib", occ["retained"], True), ("scratch_gib", occ["scratch"], scratch)):
+    if unknown and ("retained_gib" in limits or "reassess_gib" in limits):
+        worse("unknown", f"the budget charge for shared locations is unknown: not observed throughout, or not to its end: {', '.join(unknown)}. Only the "
+              "owner re-bases it (project shared PATH --rebase REASON)")
+    for key, used, applies in (("retained_gib", occ["retained"] + charge, True), ("scratch_gib", occ["scratch"], scratch)):
         if key not in limits:
             continue
         name = key[:-4]
         if used > limits[key]:
-            worse("remediation-required", f"{name} storage {used / GIB:.3g} GiB ({occupancy_basis(occ)}) already exceeds its limit "
+            worse("remediation-required", f"{name} storage {used / GIB:.3g} GiB ({occupancy_basis(occ)}{part if key == 'retained_gib' else ''}) already exceeds its limit "
                   f"{limits[key] / GIB:.3g}: nothing is deleted or re-baselined; remediate or ask the owner")
         elif applies and used + held + new > limits[key]:
-            worse("needs-authorization", f"{name} storage {used / GIB:.3g} + reserved {held / GIB:.3g} + planned "
+            worse("needs-authorization", f"{name} storage {used / GIB:.3g}{' (' + part[2:] + ')' if part and key == 'retained_gib' else ''} + reserved {held / GIB:.3g} + planned "
                   f"{new / GIB:.3g} GiB would pass its limit {limits[key] / GIB:.3g}")
     if new and "operation_growth_gib" in limits and new > limits["operation_growth_gib"]:
         worse("needs-authorization", f"planned growth {new / GIB:.3g} GiB would pass the per-operation limit")
-    if "reassess_gib" in limits and occ["retained"] + held + new >= limits["reassess_gib"]:
-        worse("reassess", f"retained storage {(occ['retained'] + held + new) / GIB:.3g} GiB reaches the reassessment level")
+    if "reassess_gib" in limits and occ["retained"] + charge + held + new >= limits["reassess_gib"]:
+        worse("reassess", f"retained storage {(occ['retained'] + charge + held + new) / GIB:.3g} GiB reaches the reassessment level")
     return verdict, why
 
 
@@ -786,6 +928,9 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
         out.append(f"its state is {w['state']}")
     if w["retention"] not in ("reference", "diagnostic", "disposable"):
         out.append(f"it holds {w['retention']} evidence")
+    if w.get("storage_class") in CLASSES[:5]:                       # a class can only protect: no class, or a lower one, makes nothing eligible
+        out.append(f"its storage class is {w['storage_class']}")
+    out += [f"it holds the shared location {s['path']}" for s in shared_of(pdata) if lies_in(s["path"], w["path"])]
     out += [f"operation {o['id']} is not established to have ended" for o in pdata["operations"]
             if o.get("workspace") == w["id"] and holding(o)]
     if w.get("depends_on"):
@@ -845,7 +990,7 @@ def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple
         previous = w["state"]
         w.update(state="cleanup-failed", outcome="removal started, not finished", authorization=approval)
         proj.save(pdata)
-        result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], (),
+        result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], [s["path"] for s in shared_of(pdata)],
                                     resuming=previous == "cleanup-failed", volumes=proj.volumes, **({"use": use} if use else {}))
         removed = result["status"] == "removed"
         text = f"{result['status']}, {result['removed_entries']} entries" + \
@@ -926,7 +1071,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
     measure, free = measure or ops.measure, free or ops.free_bytes
     estimate, budget, proj = estimate or {}, led.budget(), project_of(led)
     named, write = [Path(os.path.abspath(p)) for p in write], [Path(os.path.realpath(p)) for p in write]
-    monitor = workspace = guard = None
+    monitor = workspace = guard = declared = None
+    shared: list[dict] = []
     with both_locked(led, proj):
         data, pdata = led.load(), proj.load() if proj else None
         if approval is not None:
@@ -954,12 +1100,17 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             verdict, why = project_verdict(pdata, None if limits else {"retained": 0, "scratch": 0})
             if verdict == "suspended":
                 return refuse(out, verdict, why)
-            guard = Guard.of(proj, pdata, write, scratch, named)    # first: nothing below may act on an unverified volume
+            shared = touched(pdata, write)
+            also = [Path(s["path"]) for s in shared if Path(s["path"]) not in write]
+            guard = Guard.of(proj, pdata, write + also, scratch, named + also)     # first: nothing below may act on an unverified volume
+            guard.entries += [(Path(x["path"]), x, x["volume"]) for s in shared for x in shared_of(pdata)      # what is carved out of them
+                              if x not in shared and x["path"] in inner(pdata, s["path"])]
             if guard.problem():
                 return refuse(out, "unknown", [str(guard.problem())])
         occ, to_scratch = None, scratch
+        private = [p for p in write if not any(lies_in(p, s["path"]) for s in shared)]
         if limits:
-            to_scratch = scratch or any(is_scratch(w) and (p == r or r in p.parents) for p in write
+            to_scratch = scratch or any(is_scratch(w) and (p == r or r in p.parents) for p in private
                                         for r, w in registered(proj, pdata))
             missing = [] if write or scratch else ["no writable output or scratch path is declared (--write, --scratch)"]
             if "storage_gib" not in estimate and "storage_gib" not in none:
@@ -967,7 +1118,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             elif not basis and "storage_gib" in estimate:
                 missing.append("the storage estimate states no basis (a pilot, a measured rate, a scaling model)")
             places = [p for p, _ in registered(proj, pdata)]
-            missing += [f"{p} is not under a registered root or workspace" for p in write
+            missing += [f"{p} is not under a registered root, workspace or shared location" for p in private
                         if not any(p == r or r in p.parents for r in places)]
             if missing:
                 return refuse(out, "unknown", missing)
@@ -984,9 +1135,18 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             wall_left = estimate["wall_hours"]["high"] * 3600 if "wall_hours" in estimate else 0.0
         if max_wall_hours is not None:
             wall_left = min(wall_left, max_wall_hours * 3600) if wall_left is not None else max_wall_hours * 3600
-        paths = list(write)
+        paths, whole, base, begun = private + [Path(s["path"]) for s in shared], measure, None, []
         if limits or write or scratch:
             try:
+                if shared:                                          # observed first, so that what is charged by now is judged below
+                    whole = declared = Declared(measure, private, pdata, shared)
+                    try:
+                        base = declared()
+                    except ops.Unmeasurable:
+                        if limits:
+                            raise
+                    guard.check()
+                    begun = begin(pdata, shared, declared.now, f"{led.task}/{op_id}")
                 if limits:
                     occ = occupancy(proj, pdata, measure)
                     verdict, why = project_verdict(pdata, occ, new_bytes, to_scratch)
@@ -1006,6 +1166,9 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                     if RANK[verdict] >= RANK["needs-authorization"]:
                         proj.save(pdata)
                         return refuse(out, verdict, why)
+                    if "retained_gib" in limits and charges(pdata)[1]:
+                        proj.save(pdata)
+                        return refuse(out, "unknown", why)
                     reasons += why
                 for p in write if not limits else ():              # declared, and known not to be there: no budget allows that
                     if ops.unmounted_folder(p, os.path.realpath(led.root), led.volumes or ops.VOLUMES):
@@ -1013,10 +1176,13 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 if scratch:
                     workspace = make_scratch(proj, op, led.task, op["what"])
                     paths.append(Path(workspace["path"]))
-                base = measure(paths)
+                    if declared:
+                        declared.private.append(paths[-1])
+                        declared.first = None
+                base = whole(paths) if base is None or scratch else base
                 if limits:                                          # (reads the free space it starts from)
-                    monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + reserved_bytes(pdata),
-                                      occ["scratch"] + reserved_bytes(pdata) if to_scratch else None, measure, free, clock,
+                    monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + charges(pdata)[0] + reserved_bytes(pdata),
+                                      occ["scratch"] + reserved_bytes(pdata) if to_scratch else None, whole, free, clock,
                                       new_bytes, guard.check)
                 if guard:
                     guard.check()
@@ -1026,9 +1192,9 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                     proj.save(pdata)
                 if limits or workspace:
                     return refuse(out, "unknown", [f"a required measurement is unavailable: {e}"])
-                base = None
-            op["storage"] = {"paths": [str(p) for p in paths], "baseline": base["allocated"] if base else None,
-                             "limitations": STORAGE_LIMITATIONS,
+                base, begun = None, begun or begin(pdata, shared, {}, f"{led.task}/{op_id}")
+            op["storage"] = {"paths": [str(p) for p in paths], "baseline": None if base is None else declared.now[""] if declared else base["allocated"],
+                             "limitations": STORAGE_LIMITATIONS + (SHARED_LIMITATIONS if declared else []), **({"shared": begun} if declared else {}),
                              **({"occupancy_basis": occupancy_basis(occ)} if occ else {})}
         if workspace:
             op["workspace"] = workspace["id"]
@@ -1131,21 +1297,28 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
     actual["cpu_hours"] = None if cpu is None or usage0 is None else max(0.0, cpu[0] - usage0[0]) / 3600
     if actual["cpu_hours"] is not None:                # reaped children, and this executor's own few process listings
         labels["cpu_hours"] = "OBSERVED"
-    if "storage" in op:
-        lost = _finish_storage(op["storage"], paths, monitor, measure, free, hit, reaction, self0, ops, guard, lost)
-        s = op["storage"]
-        actual["storage_gib"] = None if s.get("end") is None or s.get("baseline") is None else \
-            max(0, s["end"] - s["baseline"]) / GIB
-        if actual["storage_gib"] is not None:
-            labels["storage_gib"] = "OBSERVED"
-    for dim in (set(data["limits"]) | set(data["hard"]) | set(estimate)) - set(actual):
-        actual[dim] = 0.0 if dim in none else None                     # unmeasured stays unknown, unless declared none
-        if dim in none:
-            labels[dim] = "INFERRED"
     exit_code = child.returncode if child is not None else None    # the command's own; the verdict is kept apart from it
-    with both_locked(led, proj):
+    with contextlib.ExitStack() as held:
+        if declared:                                                # a shared location is observed in the order of the project lock
+            held.enter_context(both_locked(led, proj))
+            declared.now = {}
+        if "storage" in op:
+            lost = _finish_storage(op["storage"], paths, monitor, whole, free, hit, reaction, self0, ops, guard, lost)
+            s = op["storage"]
+            start = s.get("baseline") if not declared or s.get("baseline") is None else 0       # (a Declared measures growth)
+            actual["storage_gib"] = None if s.get("end") is None or start is None else max(0, s["end"] - start) / GIB
+            if actual["storage_gib"] is not None:
+                labels["storage_gib"] = "OBSERVED"
+        for dim in (set(data["limits"]) | set(data["hard"]) | set(estimate)) - set(actual):
+            actual[dim] = 0.0 if dim in none else None                 # unmeasured stays unknown, unless declared none
+            if dim in none:
+                labels[dim] = "INFERRED"
+        if not declared:
+            held.enter_context(both_locked(led, proj))
         data = led.load()
         judged, why = _judge(data, op, op_id, actual, monitor, hit, reason, group, lost)
+        if declared:
+            _shared_end(op["storage"], declared, lost)
         if judged in ("violated", "unknown") and not reason:
             code = 125
         status = "stopped" if reason else "completed" if code == 0 else "failed"
@@ -1159,6 +1332,11 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         led.save(data)
         if proj:
             pdata = proj.load()
+            for x in op["storage"]["shared"] if declared else ():   # its mirror still says it runs
+                s = next((s for s in shared_of(pdata) if s["path"] == x["path"]), None)
+                if s:
+                    x["overlaps"] = overlapped(pdata, s, f"{led.task}/{op_id}", x["overlaps"])
+                    x["charge_added"] += observe(pdata, s, x["end"], f"{led.task}/{op_id}")
             mirror = find_op(pdata, f"{led.task}/{op_id}")
             mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={})
             if workspace:
@@ -1172,6 +1350,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 except OSError as e:
                     w["isolation"] = f"unknown: its temporary directory cannot be read ({e.strerror})"
             proj.save(pdata)
+            if declared:
+                led.save(data)                                      # with what only the project record could tell
     out(f"{op_id}: {status} (command exit {exit_code}, resource verdict {judged}) in {elapsed:.1f} s"
         + (f", stopped: {reason}" if reason else ""))
     for text in why:
@@ -1286,6 +1466,18 @@ def _finish_storage(s: dict, paths, monitor, measure, free, hit, reaction, self0
     return lost
 
 
+def _shared_end(s: dict, declared: Declared, lost) -> None:
+    """Replaces the growths an operation was judged by with what may be recorded as sizes: its private paths, and each shared location apart.
+    Nothing read before a lost volume is kept."""
+    read, growth = {} if lost else declared.now, s.pop("observed_peak", s["end"])
+    s.update(end=read.get("") if s["end"] is not None else None, combined_growth=None if growth is None else max(0, growth))
+    if s["end"] is None:
+        s["logical_end"] = None
+    for x in s["shared"]:
+        x["end"] = read.get(x["path"])
+        x["increase"] = None if x["end"] is None or x["baseline"] is None else max(0, declared.peak[x["path"]] - x["baseline"])
+
+
 def _temp_entries() -> set[str]:
     try:
         return set(os.listdir(tempfile.gettempdir()))
@@ -1340,7 +1532,7 @@ def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
             found.append(f"{who}: {state} ({why})")
         began = op.get("guarded")                                   # as they were when it began: what is registered there now is not evidence
         if "volume_lost" in op or (began and not ended):
-            lost = Guard(proj, [(Path(x["path"]), None, x["volume"]) for x in began]).problem() if proj and began else \
+            lost = Guard(proj, [(Path(x["path"]), x if "ino" in x else None, x["volume"]) for x in began]).problem() if proj and began else \
                 "the volumes it began on were not recorded with it"
             if lost and (reference is None or reference["source"] != "owner-session"):
                 raise SystemExit(f"refused: {lost}; the reservation stays counted (the owner may settle it: --owner-quote with --by)")
@@ -1358,6 +1550,9 @@ def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
             pdata = proj.load()
             mirror = find_op(pdata, f"{led.task}/{op_id}")
             if mirror:
+                for s in shared_of(pdata):                          # at work until now: what became of it there is not measured afterwards
+                    if f"{led.task}/{op_id}" in at_work(pdata, s["path"]):
+                        observe(pdata, s, None, mirror["id"])
                 mirror.update(settled=settled, **({} if ended else {"status": "stopped", "ended": now(), "stop_reason": "interrupted"}))
                 for w in pdata.get("workspaces", []):
                     if w["id"] == mirror.get("workspace") and w["state"] == "active":
@@ -1551,6 +1746,22 @@ def _repo_name(root: Path) -> str | None:
 
 # --- status -------------------------------------------------------------------------------------------------------
 
+def shared_lines(proj: Project, pdata: dict) -> list[str]:
+    """The four quantities of each shared location, each under its own name. What is shown as measured is the last observation."""
+    lines, some = [], shared_of(pdata)
+    for s in some:
+        lost, last = Guard(proj, [(Path(s["path"]), s, s["volume"])]).problem(), s["last"]
+        size = f"UNKNOWN ({lost})" if lost else f"UNKNOWN since {last['at']}" if last["allocated"] is None else \
+            f"{last['allocated'] / GIB:.4g} GiB allocated at {last['at']}, in no total"
+        lines.append(f"  shared {s['path']}{' [' + s['role'] + ']' if 'role' in s else ''}: measured {size}; since {s['registered']}"
+                     + (f", re-based by the owner {s['rebased'][-1]['at']}" if "rebased" in s else "") + ": observed growth between operations "
+                     f"{s['unattributed'] / GIB:.4g} GiB, unattributed, charged to nobody; shrinkage {s['shrunk'] / GIB:.4g} GiB, refunds nothing; "
+                     f"budget charge {s['charged'] / GIB:.4g} GiB" + (f", and unknown for {', '.join(s['unknown'])}" if s["unknown"] else "")
+                     + "; causal contribution unknown")
+    return lines + ["  a budget charge is a number to apply limits with: not a measurement, not a lower or upper bound, not what this project caused. "
+                    "Another project may be charged for the same growth: charges of different projects are never added"] * bool(some)
+
+
 def project_lines(proj: Project, measure=None) -> tuple[str, list[str]]:
     ops = module("artifact_ops")
     with proj.locked():
@@ -1559,20 +1770,22 @@ def project_lines(proj: Project, measure=None) -> tuple[str, list[str]]:
             occ = occupancy(proj, pdata, measure or ops.measure)
             proj.save(pdata)
             text = f"retained {occ['retained'] / GIB:.4g} GiB, scratch {occ['scratch'] / GIB:.4g} GiB allocated, an upper bound " \
-                   f"on what deletion frees ({occupancy_basis(occ)})"
+                   f"on what deletion frees ({occupancy_basis(occ)})" + \
+                   ("; private only, and a file with several hard links may be in a shared figure too" if shared_of(pdata) else "")
         except ops.Unmeasurable as e:
             occ, text = None, f"occupancy UNKNOWN ({e})"
     verdict, why = project_verdict(pdata, occ, scratch=True)
     peak = max((o["storage"]["observed_peak"] for o in pdata["operations"]
                 if o.get("storage", {}).get("observed_peak") is not None), default=None)
-    grown = [o["storage"].get("observed_growth") for o in pdata["operations"] if "storage" in o and o["status"] in FINISHED]
+    grown = [o["storage"].get("observed_growth") for o in pdata["operations"] if "storage" in o and o["status"] in FINISHED
+             and not o["storage"].get("shared")]
     lines = [f"project {pdata['project']}: {verdict}; {text}; reserved {reserved_bytes(pdata) / GIB:.4g} GiB",
              f"  observed over operations: highest single-operation peak "
              f"{'none' if peak is None else format(peak / GIB, '.4g') + ' GiB'}, growth at least "
              f"{sum(g for g in grown if g is not None) / GIB:.4g} GiB"
              + (f" plus {sum(g is None for g in grown)} unknown" if any(g is None for g in grown) else "")
-             + "; polled, so not exact"]
-    lines += [f"  reason: {w}" for w in why]
+             + "; polled, so not exact" + ("; without the operations that declared a shared location" if shared_of(pdata) else "")]
+    lines += [f"  reason: {w}" for w in why] + shared_lines(proj, pdata)
     scope = None
     for w in pdata.get("workspaces", []):
         if w["state"] == "removed":
@@ -1692,7 +1905,7 @@ def volume_for(proj: Project, real: str, before: dict | None, known: bool, marke
     return rec
 
 
-def project_root(proj: Project, paths, marker: bool = False, reference: dict | None = None) -> None:
+def project_root(proj: Project, paths, marker: bool = False, reference: dict | None = None, storage_class: str | None = None) -> None:
     with proj.locked():
         pdata = proj.load()
         store = pdata["storage"]
@@ -1700,14 +1913,98 @@ def project_root(proj: Project, paths, marker: bool = False, reference: dict | N
             real = os.path.realpath(p)
             if not os.path.isdir(real):
                 raise SystemExit(f"error: {p} is not a directory")
+            not_shared(pdata, real)
             places = {x["path"]: x for x in store.get("locations", [])}
             rec = volume_for(proj, real, places.get(real, {}).get("volume"), real in store["roots"], marker, reference)
-            places[real] = {"path": real, "volume": rec}
+            places[real] = {**places.get(real, {}), "path": real, "volume": rec}
+            set_class(places[real], storage_class, reference)
             store["locations"] = list(places.values())
             if real not in store["roots"]:
                 store["roots"].append(real)
         store.pop("observed", None)
         proj.save(pdata)
+
+
+def set_class(rec: dict, new: str | None, reference: dict | None) -> None:
+    """The optional storage class: not a retention, and it authorizes nothing. No class is no statement. Towards more protection is
+    free; a recorded one is lowered only with the owner's words."""
+    old = rec.get("storage_class")
+    if new and old and CLASSES.index(new) > CLASSES.index(old):
+        check_reference(need_owner(f"lowering the storage class from {old} to {new}", reference))
+    if new:
+        rec["storage_class"] = new
+
+
+def project_shared(proj: Project, path, reference: dict | None, marker: bool = False, role: str | None = None, storage_class: str | None = None,
+                   rebase: str | None = None, charge: float | None = None, measure=None) -> str:
+    """Registers one shared location with a baseline that is charged to nobody, or re-bases one, always with the owner's words. Nothing is
+    searched for, and registering allows no change of what is there: a later charge, never a deletion."""
+    ops, real = module("artifact_ops"), os.path.realpath(path)
+    measure = measure or ops.measure
+    check_reference(need_owner("a shared location, or what it was charged,", reference))
+    if not os.path.isdir(real):
+        raise SystemExit(f"error: {path} is not a directory")
+    with proj.locked():
+        pdata = proj.load()
+        some = pdata["storage"].setdefault("shared", [])
+        s = next((x for x in some if lies_in(real, x["path"]) and lies_in(x["path"], real)), None)
+        if s and s["path"] != real:
+            return f"{path} is another name of the shared location {s['path']}: one entry"
+        if (rebase and s is None) or (charge is not None and not rebase):
+            raise SystemExit("error: --rebase REASON is for a location that is already registered, and --charge goes with it")
+        if s and not rebase:
+            lost, text = Guard(proj, [(Path(real), s, s["volume"])]).problem(), f"shared {real}: already registered; its baseline and its charge are unchanged"
+            if lost:
+                raise SystemExit(f"refused: {lost}; only --rebase REASON records what is there now")
+        else:
+            if s is None and (lies_in(proj.root, real) or lies_in(real, Ledger.state(proj.root).parent)):
+                raise SystemExit("refused: a shared location neither contains the checkout nor lies in its .agent-state")
+            for p, _ in registered(proj, pdata):
+                if lies_in(p, real):
+                    raise SystemExit(f"refused: the private location {p} is in it: one path has one accounting")
+            busy = [o["id"] for o in pdata["operations"] if holding(o)]
+            if busy:
+                raise SystemExit(f"refused: an operation may be at work ({', '.join(busy)}); its accounting would change under it")
+            st, outer = os.lstat(real), [x for x in some if x is not s and lies_in(real, x["path"])]
+            rec = {"path": real, "volume": volume_for(proj, real, s and s["volume"], True, marker, reference), "dev": st.st_dev, "ino": st.st_ino}
+            guard = Guard(proj, [(Path(x["path"]), x, x["volume"]) for x in
+                                 [rec, *(x for x in some if x is not s and any(lies_in(x["path"], y["path"]) for y in [rec, *outer]))]])
+            try:
+                guard.check()
+                before = [measure([x["path"]], exclude=inner(pdata, x["path"]))["allocated"] for x in outer]
+                value = measure([real], exclude=inner(pdata, real))["allocated"]
+                after = [measure([x["path"]], exclude=[real, *inner(pdata, x["path"])])["allocated"] for x in outer]
+                guard.check()
+            except ops.Unmeasurable as e:
+                raise SystemExit(f"refused: a baseline needs a complete measurement: {e}") from None
+            reading = {"at": now(), "allocated": value}
+            if s is None:
+                for x, old, new in zip(outer, before, after):       # observed as it was until now, then without its new inner one
+                    observe(pdata, x, old, begins=True)
+                    x["last"]["allocated"] = new
+                s = {**rec, "registered": now(), "authorization": reference, "baseline": value, "last": reading, "charged": 0, "unattributed": 0,
+                     "shrunk": 0, "unknown": []}
+                some.append(s)
+            else:
+                s.setdefault("rebased", []).append({"at": now(), "reason": rebase, "authorization": reference, **{k: s[k] for k in ("baseline", "charged", "unknown", "ino", "volume")}})
+                s.update(rec, baseline=value, last=reading, unknown=[], charged=s["charged"] if charge is None else int(charge * GIB))
+            pdata["storage"].pop("observed", None)
+            text = f"shared {real}: baseline {value / GIB:.4g} GiB, charged to nobody; budget charge {s['charged'] / GIB:.4g} GiB; this allows no change or cleanup there"
+        set_class(s, storage_class, reference)
+        s.update({"role": role} if role else {})
+        proj.save(pdata)
+        return text
+
+
+def project_observe(proj: Project, pdata: dict, measure) -> None:
+    """An observation of every shared location that can be measured now; the others stay as they were, and status says why."""
+    for s in shared_of(pdata):
+        guard = Guard(proj, [(Path(x["path"]), x, x["volume"]) for x in shared_of(pdata) if lies_in(x["path"], s["path"])])
+        with contextlib.suppress(module("artifact_ops").Unmeasurable):
+            guard.check()
+            value = measure([s["path"]], exclude=inner(pdata, s["path"]))["allocated"]
+            guard.check()
+            observe(pdata, s, value, begins=True)
 
 
 def project_switch(proj: Project, on: bool, reason: str = "", by: str = "", reference: dict | None = None) -> None:
@@ -1741,23 +2038,26 @@ def project_registers(proj: Project, paths, reference: dict | None = None) -> No
 
 
 def workspace_add(proj: Project, led: Ledger, path: str, purpose: str, retention: str, depends=(), identity=None,
-                  expected: float | None = None, state: str = "active", marker: bool = False, reference: dict | None = None) -> str:
+                  expected: float | None = None, state: str = "active", marker: bool = False, reference: dict | None = None,
+                  storage_class: str | None = None) -> str:
     real = os.path.realpath(path)
     if not os.path.isdir(real):
         raise SystemExit(f"error: {path} is not a directory")
     st = os.lstat(real)
     with proj.locked():
         pdata = proj.load()
+        not_shared(pdata, real)
         for w in pdata.setdefault("workspaces", []):
             if w["path"] == real and w["state"] != "removed":
                 w["volume"] = volume_for(proj, real, w.get("volume"), True, marker, reference)
+                set_class(w, storage_class, reference)
                 proj.save(pdata)
                 return w["id"]
         rec = volume_for(proj, real, None, False, marker, reference)
         w = {"id": f"{utc().strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}", "path": real, "purpose": purpose,
              "retention": retention, "state": state, "created": now(), "task": led.task, "dev": st.st_dev, "ino": st.st_ino,
              "run_owned": False, "volume": rec}
-        w.update({k: v for k, v in (("depends_on", list(depends)), ("identity", identity), ("expected_gib", expected)) if v})
+        w.update({k: v for k, v in (("depends_on", list(depends)), ("identity", identity), ("expected_gib", expected), ("storage_class", storage_class)) if v})
         pdata["workspaces"].append(w)
         pdata["storage"].pop("observed", None)
         proj.save(pdata)
@@ -1852,6 +2152,14 @@ def main(argv=None) -> int:
     x = owner(pj.add_parser("root"))
     x.add_argument("paths", nargs="+")
     x.add_argument("--marker", action="store_true", help="where the system gives no volume identifier, and the owner approves a marker file")
+    x.add_argument("--storage-class", choices=CLASSES)
+    x = owner(pj.add_parser("shared"))
+    x.add_argument("path", help="an existing folder that others use too; always with the owner's words")
+    x.add_argument("--marker", action="store_true", help="as for project root")
+    x.add_argument("--role", choices=ROLES)
+    x.add_argument("--storage-class", choices=CLASSES)
+    x.add_argument("--rebase", metavar="REASON", help="a new baseline; the charge is kept, and unknown intervals are settled, in the owner's words")
+    x.add_argument("--charge", type=float, metavar="GIB", help="with --rebase: the budget charge from now on")
     pj.add_parser("measure")
     x = pj.add_parser("suspend")
     x.add_argument("--reason", required=True)
@@ -1870,6 +2178,7 @@ def main(argv=None) -> int:
     x.add_argument("--identity", help="what a later session verifies before reusing it (a commit, a digest)")
     x.add_argument("--expected-gib", type=float)
     x.add_argument("--state", default="active", choices=["active", "retained"])
+    x.add_argument("--storage-class", choices=CLASSES)
     ws.add_parser("list")
     ws.add_parser("candidates")
     x = ws.add_parser("state")
@@ -1969,7 +2278,11 @@ def project_main(a, proj: Project, led: Ledger) -> int:
             for n in project_limit(proj, values, ref):
                 print("note:", n)
         elif a.sub == "root":
-            project_root(proj, a.paths, a.marker, ref)
+            project_root(proj, a.paths, a.marker, ref, a.storage_class)
+        elif a.sub == "shared":
+            if a.charge is not None and not 0 <= a.charge < math.inf:
+                raise SystemExit("error: --charge is an amount in GiB")
+            print(project_shared(proj, a.path, ref, a.marker, a.role, a.storage_class, a.rebase, a.charge))
         elif a.sub == "suspend":
             project_switch(proj, True, a.reason, a.by)
         elif a.sub == "resume":
@@ -1982,10 +2295,11 @@ def project_main(a, proj: Project, led: Ledger) -> int:
             with proj.locked():
                 pdata = proj.load()
                 pdata["storage"].pop("observed", None)
+                project_observe(proj, pdata, module("artifact_ops").measure)
                 proj.save(pdata)
     elif a.sub == "add":
         print("workspace:", workspace_add(proj, led, a.path, a.purpose, a.retention, a.depends_on, a.identity,
-                                          a.expected_gib, a.state, a.marker, reference_from(a, "workspace add")))
+                                          a.expected_gib, a.state, a.marker, reference_from(a, "workspace add"), a.storage_class))
     elif a.sub == "state":
         workspace_state(proj, a.id, a.state)
     elif a.sub == "cleanup":
@@ -2807,7 +3121,8 @@ def self_test() -> list[str]:
         expect("an earlier ledger keeps its meaning", evaluate(Ledger(root, "old").load(), None)[1]["storage_gib"]["known"] == 1.5)
         (root / "ops" / "budget.json").write_text('{"kind": "budget", "version": 2}')
         refused("invalid budget file", led2.budget, "budget file is invalid")
-        for part, args in ((_volume_state_tests, ()), (_volume_tests, (refused, est, quote, go, cli, repo))):
+        for part, args in ((_volume_state_tests, ()), (_volume_tests, (refused, est, quote, go, cli, repo)),
+                           (_shared_tests, (refused, est, quote, go, cli, repo))):
             try:
                 part(tmp, expect, *args)
             except (Exception, SystemExit) as e:  # noqa: BLE001         what was found before it is still reported
@@ -3414,6 +3729,445 @@ def _volume_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     r = cli(root, "project", "root", str(root))
     expect("volume: the command line registers a local root", "error" not in r.stderr and any(x["path"] == str(root) and x["volume"]["place"] == "local"
                                                                                             for x in proj.load()["storage"]["locations"]), r.stderr)
+
+
+def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None:
+    """Shared locations: synthetic folders and files of a few MiB, two checkouts, and the stand-in for volumes. No real cache is read."""
+    ops, MIB = module("artifact_ops"), 1 << 20
+
+    class Fake(ops.Volumes):
+        def __init__(self, disk):
+            self.parents, self.disk, self.ident, self.mounted = (os.path.dirname(disk),), disk, "volume:disk", True
+
+        def mount(self, path, follow=True):
+            os.lstat(path)
+            at = self.disk if self.mounted and f"{path}/".startswith(self.disk + "/") else "/"
+            return at, at, "/"
+
+        def identify(self, path):
+            return self.ident
+
+    def put(path, mib, name=None):
+        path = path / (name or secrets.token_hex(4))
+        with open(path, "wb") as f:
+            f.write(os.urandom(int(mib * MIB)))
+            os.fsync(f.fileno())
+        return path
+
+    def world(name: str, limits=None, where=None, register=True):
+        top = tmp / f"shared-{name}"
+        (top / "mnt" / "Disk" / "cache").mkdir(parents=True)
+        root, cache = repo(top, "repo"), where or top / "cache"
+        cache.mkdir(exist_ok=True)
+        (root / "out").mkdir()
+        led, proj = Ledger(root, "t"), Project(root)
+        led.volumes = proj.volumes = Fake(str(top / "mnt" / "Disk"))
+        project_init(proj, name)
+        project_registers(proj, [])
+        project_root(proj, [root])
+        if register:
+            put(cache, 3)
+            project_shared(proj, cache, quote())
+        if limits != {}:
+            project_limit(proj, limits or {"operation_growth_gib": 64 * MIB / GIB, "retained_gib": 1}, None)
+        return root, cache, led, proj
+
+    def check(label: str, ok: bool, detail="") -> None:
+        expect("shared: " + label, ok, detail)
+
+    def no(label: str, fn, why: str) -> None:
+        refused("shared: " + label, fn, why)
+
+    def need(mib: float) -> dict:
+        return est("storage_gib", 0, mib * MIB / GIB)
+
+    def rec(proj, n=0) -> dict:
+        return proj.load()["storage"]["shared"][n]
+
+    def mib(value):
+        return None if value is None else round(value / MIB, 1)
+
+    def counts(proj, n=0) -> tuple:
+        s = rec(proj, n)
+        return mib(s["charged"]), mib(s["unattributed"]), mib(s["shrunk"])
+
+    def grows(path, n) -> str:
+        return f"import os; f = open({str(path)!r}, 'wb'); f.write(os.urandom({int(n * MIB)})); f.flush(); os.fsync(f.fileno())"
+
+    def start(led, where, code="pass", op="o", out=None, **kw):
+        kw = {"estimate": need(32), "basis": "pilot", "write": where if isinstance(where, list) else [where], **kw}
+        return go(led, code, op_id=op, out=(out if out is not None else []).append, **kw)
+
+    def seen(led, op, n=0) -> dict:
+        return find_op(led.load(), op)["storage"]["shared"][n]
+
+    def settled(led, op, *words) -> str:
+        try:
+            return settle(led, op, *words)
+        except SystemExit as e:
+            return str(e.code)
+
+    def at_once(led, where, during, op="a", code="pass", hold=0, **kw):
+        """An operation that runs until `during` has been done while it is at work, and then `hold` seconds, unless it ends before."""
+        ready, done, got = led.root.parent / f"{op}-ready", led.root.parent / f"{op}-done", []
+        wait = f"import os, time\n{code}\nopen({str(ready)!r}, 'w')\nwhile not os.path.exists({str(done)!r}): time.sleep(0.02)"
+        t = threading.Thread(target=lambda: got.append(start(led, where, wait, op, **kw)))
+        t.start()
+        while not ready.exists() and t.is_alive():
+            time.sleep(0.02)
+        during()
+        t.join(hold)
+        done.write_text("")
+        t.join()
+        return got[0]
+
+    # Registration: the owner's, a baseline charged to nobody, one entry whatever its name, and one accounting per path
+    root, cache, led, proj = world("register", register=False)
+    put(cache, 3)
+    no("registering is the owner's", lambda: project_shared(proj, cache, None), "needs-authorization")
+    check("a refusal registers nothing", "shared" not in proj.load()["storage"])
+    project_shared(proj, cache, quote(), role="dependencies", storage_class="6-dependency")
+    s, st = rec(proj), os.lstat(cache)
+    check("baseline, identity and words are kept", (mib(s["baseline"]), counts(proj), s["dev"], s["ino"], s["volume"], s["authorization"]["quote"], s["role"]) ==
+           (3.0, (0, 0, 0), st.st_dev, st.st_ino, {"place": "local"}, "yes", "dependencies"), s)
+    check("the record is private", (proj.path.stat().st_mode & 0o077) == 0 and (root / ".agent-state" / ".gitignore").read_text() == "*\n")
+    os.symlink(cache, root.parent / "alias")
+    put(cache, 1)
+    before = rec(proj)
+    for name in (cache, root.parent / "alias"):
+        project_shared(proj, name, quote())
+    real_stat = os.stat
+    other = root.parent / "second-mount"                            # another name with the same identity, as a second mount gives
+    other.mkdir()
+    os.stat = lambda p, *a, **k: real_stat(cache if str(p) == str(other) else p, *a, **k)
+    try:
+        text = project_shared(proj, other, quote())
+        no("nor is one private under another name", lambda: project_root(proj, [other], reference=quote()), "one accounting")
+    finally:
+        os.stat = real_stat
+    check("a second name is the same entry, unchanged", "another name" in text and len(proj.load()["storage"]["shared"]) == 1 and rec(proj) == before, text)
+    (cache / "mine").mkdir()
+    no("no private root in it", lambda: project_root(proj, [cache / "mine"]), "one accounting")
+    no("no workspace in it", lambda: workspace_add(proj, led, cache / "mine", "x", "reference"), "one accounting")
+    (root.parent / "big" / "mine").mkdir(parents=True)
+    project_root(proj, [root.parent / "big" / "mine"])
+    no("nor around a private one", lambda: project_shared(proj, root.parent / "big", quote()), "one accounting")
+    no("nor around the checkout", lambda: project_shared(proj, root.parent, quote()), "checkout")
+    no("nor the tool's own state", lambda: project_shared(proj, root / ".agent-state", quote()), "checkout")
+    (root.parent / "beside").mkdir()
+    check("the twin, beside both", "baseline" in project_shared(proj, root.parent / "beside", quote()))
+    no("a charge is not set by registering", lambda: project_shared(proj, cache, quote(), charge=0), "--rebase")
+    entries = sorted(os.listdir(cache))
+    status(led)
+    check("nothing there is touched", sorted(os.listdir(cache)) == entries)
+
+    # Private occupancy is without it, nested ones are carved out of one another, and a hard link is in both and added nowhere
+    root, cache, led, proj = world("carve", register=False)
+    inside, put_ = root / "deps", put(root / "out", 2, "a")
+    (inside / "nested").mkdir(parents=True)
+    put(inside, 4)
+    put(inside / "nested", 5)
+    whole = occupancy(proj, proj.load(), ops.measure)["retained"]
+    project_shared(proj, inside, quote())
+    check("in a private root, left out of it", mib(whole - occupancy(proj, proj.load(), ops.measure)["retained"]) == 9.0)
+    put(inside, 1)
+    project_shared(proj, inside / "nested", quote())
+    check("nested, carved out of the outer one", (mib(rec(proj)["last"]["allocated"]), mib(rec(proj, 1)["baseline"])) == (5.0, 5.0) and
+           counts(proj) == (0, 1.0, 0), proj.load()["storage"]["shared"])
+    private = occupancy(proj, proj.load(), ops.measure, fresh=True)["retained"]
+    os.link(put_, inside / "linked")
+    check("writing in the inner one declares only it", start(led, inside / "nested" / "x", "pass", "n") == 0 and
+           [x["path"] for x in find_op(led.load(), "n")["storage"]["shared"]] == [str(inside / "nested")])
+    code = start(led, root, grows(inside / "nested" / "y", 2), "r")
+    op = find_op(led.load(), "r")["storage"]
+    check("writing around them declares both", code == 0 and [x["path"] for x in op["shared"]] == [str(inside), str(inside / "nested")] and
+           [mib(x["increase"]) for x in op["shared"]] == [0, 2.0] and mib(op["end"] - op["baseline"]) == 0 and mib(op["combined_growth"]) == 2.0, op)
+    check("a hard link is in both figures", mib(rec(proj)["last"]["allocated"]) == 7.0 and abs(occupancy(proj, proj.load(), ops.measure, fresh=True)["retained"] - private) < MIB / 4)
+    _, lines = project_lines(proj)
+    check("which is said of each", "hard links may be in a shared figure too" in lines[0] and any("several hard links" in x for x in op["limitations"]), lines)
+    code = start(led, [root / "out", inside], f"import os; {grows(root / 'out' / 'b', 6)}; os.link({str(root / 'out' / 'b')!r}, {str(inside / 'b')!r})", "link",
+                 estimate=need(8))
+    op = find_op(led.load(), "link")
+    check("a growth counts a linked file once", code == 0 and mib(op["storage"]["combined_growth"]) == 6.0 and mib(op["actual"]["storage_gib"] * GIB) == 6.0 and
+           mib(op["storage"]["shared"][0]["increase"]) == 6.0 and mib(op["storage"]["end"] - op["storage"]["baseline"]) == 6.0, op)
+
+    # The rule: growth between operations is nobody's, during one it is charged whoever wrote, and a decrease refunds nothing
+    root, cache, led, proj = world("rule")
+    kept = put(cache, 2)
+    check("an operation that adds nothing", start(led, cache, "pass", "a") == 0 and counts(proj) == (0, 2.0, 0), counts(proj))
+    check("its own growth", start(led, cache, grows(cache / "own", 4), "b") == 0 and counts(proj) == (4.0, 2.0, 0) and
+           (mib(seen(led, "b")["increase"]), seen(led, "b")["overlaps"], seen(led, "b")["causal_contribution"]) == (4.0, [], "unknown"), seen(led, "b"))
+    check("an unwrapped writer meanwhile", at_once(led, cache, lambda: put(cache, 3), "c") == 0 and counts(proj) == (7.0, 2.0, 0) and
+           mib(seen(led, "c")["increase"]) == 3.0 and seen(led, "c")["causal_contribution"] == "unknown", counts(proj))
+    kept.unlink()
+    check("shrinkage refunds nothing", start(led, cache, "pass", "d") == 0 and counts(proj) == (7.0, 2.0, 2.0), counts(proj))
+    check("nor within an operation", start(led, cache, f"import os; os.remove({str(cache / 'own')!r})", "e") == 0 and counts(proj) == (7.0, 2.0, 6.0) and
+           seen(led, "e")["increase"] == 0, counts(proj))
+    check("an undeclared writer is nobody's", start(led, root / "out", grows(cache / "quiet", 1), "f") == 0 and "shared" not in find_op(led.load(), "f")["storage"]
+           and counts(proj) == (7.0, 2.0, 6.0))
+    put(cache, 1)
+    cli(root, "project", "measure")
+    check("a measurement observes", counts(proj) == (7.0, 4.0, 6.0), counts(proj))
+    code = start(led, cache, f"{grows(cache / 'z', 1)}; import os, pathlib; pathlib.Path(os.environ['BUDGET_SCRATCH'], 'y').write_bytes(os.urandom({2 * MIB}))", "s", scratch=True)
+    check("with scratch: each apart, and both together", code == 0 and counts(proj)[0] == 8.0 and mib(find_op(led.load(), "s")["storage"]["combined_growth"]) == 3.0 and
+          mib(seen(led, "s")["increase"]) == 1.0, find_op(led.load(), "s"))
+    _, lines = project_lines(proj)
+    text = "\n".join(lines)
+    check("four quantities under four names", all(x in text for x in (f"measured {rec(proj)['last']['allocated'] / GIB:.4g} GiB allocated", "observed growth between operations 0.003906 GiB, unattributed",
+           "shrinkage 0.005859 GiB, refunds nothing", "budget charge 0.007812 GiB", "causal contribution unknown")), text)
+    check("no bound, cause or total", "not a measurement, not a lower or upper bound, not what this project caused" in text and "never added" in text and
+           "in no total" in text and "without the operations that declared a shared location" in lines[1] and "growth at least 0 GiB" in lines[1], text)
+    plain = [x for x in lines if "bound" in x and "shared" not in x and "budget charge" not in x]
+    check("the handoff says it too", any("budget charge" in x for x in status(led, True)[1]) and len(plain) <= 1, plain)
+    sizes = [mib(v) for o in led.load()["operations"] for v in (o["storage"]["baseline"], o["storage"]["end"], o["storage"].get("observed_peak")) if v is not None]
+    check("its size is in no size of an operation", max(sizes) < 3 and len(sizes) > 9 and proj.load()["storage"]["observed"]["retained"] < 3 * MIB, sizes)
+
+    # Overlapping operations of one project: each sees all of it, the project is charged for an interval once
+    root, cache, led, proj = world("overlap")
+    other_task = Ledger(root, "u")
+    other_task.volumes = led.volumes
+    during = lambda: start(other_task, cache, grows(cache / "b", 4), "b")  # noqa: E731
+    check("overlap: both end well", at_once(led, cache, during, "a", grows(cache / "a", 2)) == 0 and find_op(other_task.load(), "b")["status"] == "completed")
+    a, b = seen(led, "a"), seen(other_task, "b")
+    check("overlap: each records all it saw", (mib(a["increase"]), mib(b["increase"])) == (6.0, 4.0), (a, b))
+    check("overlap: charged once", counts(proj) == (6.0, 0, 0) and a["charge_added"] + b["charge_added"] == rec(proj)["charged"] and
+           (mib(a["charge_added"]), mib(b["charge_added"])) == (0, 6.0), (counts(proj), a, b))
+    check("overlap: marked in both, cause unknown", a["overlaps"] == ["u/b"] and b["overlaps"] == ["t/a"] and a["causal_contribution"] == b["causal_contribution"] == "unknown", (a, b))
+    check("overlap: alone again", start(led, cache, grows(cache / "c", 1), "c") == 0 and seen(led, "c")["overlaps"] == [] and counts(proj) == (7.0, 0, 0))
+    project_limit(proj, {"operation_growth_gib": 5 * MIB / GIB}, None)
+    code = at_once(led, cache, lambda: put(cache, 6), "l", estimate=need(1))
+    check("overlap: the whole increase meets the operation's own limit", code == 125 and find_op(led.load(), "l")["resource_verdict"] == "violated", find_op(led.load(), "l"))
+
+    # Two projects: each is charged for what it observes, so the same growth can be charged twice, and no sum of it exists
+    root2, _, led2, proj2 = world("second", where=cache)
+    at = [counts(proj), counts(proj2)]
+    check("two projects", at_once(led2, cache, lambda: start(led, cache, grows(cache / "d", 2), "two", estimate=need(4)), "x") == 0)
+    check("both are charged, neither for the other's baseline", [round(b[0] - a[0], 1) for a, b in zip(at, (counts(proj), counts(proj2)))] == [2.0, 2.0], (at, counts(proj), counts(proj2)))
+    check("nothing of the other is known", seen(led2, "x")["overlaps"] == [] and "never added" in "\n".join(status(led2)[1]))
+
+    # Limits: the estimate is reserved, the charge counts as retained, headroom is the location's, and one growth hides no other
+    root, cache, led, proj = world("limits", {"operation_growth_gib": 6 * MIB / GIB, "retained_gib": 20 * MIB / GIB, "min_free_gib": 0.0001})
+    out: list = []
+    check("without a declaration nothing starts", start(led, cache.parent / "elsewhere", "pass", "no", out) == 1 and "shared location" in str(out), out)
+    check("nor without an estimate", start(led, cache, "pass", "no", out := [], estimate=None) == 1 and "no storage estimate" in str(out), out)
+    check("nor without headroom there", start(led, cache, "pass", "no", out := [], estimate=need(1), free=lambda p: 0 if str(p) == str(cache) else 1 << 40) == 4, out)
+    some = {"estimate": need(5.5)}
+    kept = put(cache, 4)
+    code = start(led, [cache, root / "out"], f"import os; os.remove({str(kept)!r}); " + grows(cache / "big", 4) + "; " + grows(root / "out" / "big", 5), "hid", **some)
+    check("inside the limit", code == 0 and [mib(find_op(led.load(), "hid")["storage"][k]) for k in ("combined_growth",)] == [5.0], find_op(led.load(), "hid"))
+    (cache / "big").unlink()
+    (root / "out" / "big").unlink()
+    put(cache, 9, "theirs")
+    code = start(led, [cache, root / "out"], f"import os; os.remove({str(cache / 'theirs')!r}); " + grows(root / "out" / "mine", 8), "hidden", **some)
+    check("what shrinks there hides no growth here", code == 125 and find_op(led.load(), "hidden")["resource_verdict"] == "violated", find_op(led.load(), "hidden"))
+    code = start(led, [cache, root / "out"], f"import os; os.remove({str(root / 'out' / 'mine')!r}); " + grows(cache / "grown", 8), "over", **some)
+    check("nor the reverse", code == 125 and find_op(led.load(), "over")["resource_verdict"] == "violated" and counts(proj)[0] == 8.0, (code, counts(proj)))
+    cli(root, "project", "measure")
+    check("the charge counts as retained", start(led, cache, "pass", "r", out := [], **some) == 0, out)
+    for n in range(2):
+        start(led, cache, grows(cache / f"more-{n}", 5), f"more-{n}", **some)
+    check("and refuses when the estimate would pass it", counts(proj)[0] == 18.0 and start(led, cache, "pass", "no", out := [], **some) == 3 and "budget charge" in str(out), (counts(proj), out))
+    for f in cache.iterdir():
+        f.unlink()
+    check("an empty cache refunds none of it", start(led, cache, "pass", "no", out := [], **some) == 3 and counts(proj)[0] == 18.0, out)
+    no("re-basing is the owner's", lambda: project_shared(proj, cache, None, rebase="emptied", charge=0), "needs-authorization")
+    project_shared(proj, cache, quote(), rebase="emptied by the owner")
+    check("and keeps the charge unless they say", counts(proj)[0] == 18.0 and rec(proj)["baseline"] < MIB)
+    project_shared(proj, cache, quote(), rebase="emptied by the owner", charge=0)
+    check("what was charged stays in the record", counts(proj)[0] == 0 and [mib(x["charged"]) for x in rec(proj)["rebased"]] == [18.0, 18.0] and start(led, cache, "pass", "ok", **some) == 0)
+    over = {"estimate": need(1)}
+    code = start(led, cache, grows(cache / "x", 7) + "; import time; time.sleep(5)", "stopped", out := [], **over)
+    check("growth there stops it while it runs", code == 125 and find_op(led.load(), "stopped")["stop_reason"] == "operation_growth" and counts(proj)[0] == 7.0, (code, out))
+    check("reservations count it", at_once(led, cache, lambda: out.append(reserved_bytes(proj.load())), "held", **some) == 0 and out[-1] == 5.5 * MIB and reserved_bytes(proj.load()) == 0, out)
+    flag = cache / "flag"
+    code = start(led, cache, f"import time; open({str(flag)!r}, 'w'); time.sleep(5)", "room", free=lambda p: 0 if flag.exists() and str(p) == str(cache) else 1 << 40, **some)
+    check("the headroom of its volume stops it while it runs", code == 125 and find_op(led.load(), "room")["stop_reason"] == "headroom" and counts(proj)[0] == 7.0, (code, counts(proj)))
+
+    # Unknown: not measured, not there, interrupted, or gone meanwhile; never zero, never refunded, never filled in
+    def blind(path):
+        def measure(paths, **kw):
+            if any(str(p) == str(path) for p in paths):
+                raise ops.Unmeasurable("simulated: unreadable")
+            return ops.measure(paths, **kw)
+        return measure
+    root, cache, led, proj = world("unknown")
+    start(led, cache, grows(cache / "a", 2), "a")
+    check("an unreadable one refuses before the start", start(led, cache, "pass", "no", out := [], measure=blind(cache)) == 1 and "unreadable" in str(out) and
+           counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == [], out)
+    check("and concerns no other operation", start(led, root / "out", "pass", "other", measure=blind(cache)) == 0)
+    calls: list = []
+
+    def ends_blind(paths, **kw):
+        calls.append(1)
+        return (blind(cache) if (cache / "b").exists() else ops.measure)(paths, **kw)
+    code = start(led, cache, grows(cache / "b", 4), "b", measure=ends_blind)
+    op = find_op(led.load(), "b")
+    check("an unreadable end is unknown, not zero", code == 125 and op["resource_verdict"] == "unknown" and op["actual"]["storage_gib"] is None and
+           seen(led, "b")["end"] is None and seen(led, "b")["increase"] is None and rec(proj)["last"]["allocated"] is None, op)
+    check("the charge stays, and is incomplete", counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == ["t/b"] and "UNKNOWN since" in str(project_lines(proj)[1]))
+    out = []
+    check("under a limit, unknown refuses", start(led, root / "out", "pass", "no", out) == 1 and "not observed throughout" in str(out) and status(led)[0] == "unknown", out)
+    cli(root, "project", "measure")
+    check("measuring again fills nothing in", counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == ["t/b"] and mib(rec(proj)["last"]["allocated"]) == 9.0)
+    project_shared(proj, cache, quote(), rebase="read again, accepted as unknown")
+    check("the owner settles it, in the record", start(led, root / "out", "pass", "yes") == 0 and rec(proj)["unknown"] == [] and rec(proj)["rebased"][0]["unknown"] == ["t/b"] and
+           counts(proj) == (2.0, 0, 0))
+    for (label, change, why) in (("removed", lambda: os.rename(cache, str(cache) + "-x"), "is not there"),
+                                 ("replaced", lambda: (os.rename(cache, str(cache) + "-x"), cache.mkdir()), "another directory")):
+        change()
+        check(f"{label}: refused", start(led, cache, "pass", "no", out := []) == 1 and why in str(out) and counts(proj) == (2.0, 0, 0), out)
+        no(f"{label}: not registered over", lambda: project_shared(proj, cache, quote()), why if cache.exists() else "not a directory")
+        check(f"{label}: shown as unknown, the charge kept", why in str(project_lines(proj)[1]) and "budget charge 0.001953" in str(project_lines(proj)[1]))
+        if cache.exists():
+            os.rmdir(cache)
+        os.rename(str(cache) + "-x", cache)
+        check(f"{label}: the twin", start(led, cache, "pass", label) == 0)
+    at_once(led, cache, lambda: os.rename(cache, str(cache) + "-x"), "gone", hold=4)
+    op = find_op(led.load(), "gone")
+    check("gone meanwhile: lost, held, unknown", op["status"] == "stopped" and "is not there" in op["volume_lost"] and seen(led, "gone")["end"] is None and
+           reserved_bytes(proj.load()) == 32 * MIB and counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == ["t/gone"], op)
+    cache.mkdir()
+    check("gone meanwhile: what replaced it settles nothing", "another directory" in settled(led, "gone") and reserved_bytes(proj.load()) == 32 * MIB)
+    cache.rmdir()
+    os.rename(str(cache) + "-x", cache)
+    check("gone meanwhile: the registered one does, and charges nothing", "recorded result is kept" in settled(led, "gone") and counts(proj) == (2.0, 0, 0) and
+           rec(proj)["unknown"] == ["t/gone"] and find_op(led.load(), "gone")["actual"]["storage_gib"] is None)
+    project_shared(proj, cache, quote(), rebase="known again")
+    start(led, cache, "pass", "dead")                               # an interrupted one: its executor is gone, and nobody saw its end
+    for x, ident in ((led, "dead"), (proj, "t/dead")):
+        data = x.load()
+        op = find_op(data, ident)
+        for k in set(op) - {"id", "what", "started", "estimate", "executor", "job", "storage", "guarded", "reserved_bytes"}:
+            del op[k]
+        op.update(status="running", actual={}, executor=find_op(led.load(), "dead")["job"])
+        x.save(data)
+    put(cache, 5)
+    no("not re-based under an operation", lambda: project_shared(proj, cache, quote(), rebase="x"), "may be at work")
+    (root.parent / "late").mkdir()
+    no("nor registered", lambda: project_shared(proj, root.parent / "late", quote()), "may be at work")
+    check("interrupted: settled, its growth is not made up", "consumed is unknown" in settled(led, "dead") and counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == ["t/dead"] and
+           rec(proj)["last"]["allocated"] is None, rec(proj))
+
+    # An interval another operation covers is not unknown; one that stays at work keeps later growth charged
+    root, cache, led, proj = world("covered", {})
+    second = Ledger(root, "u")
+    second.volumes = led.volumes
+    flag = root.parent / "flag"
+
+    def partly(paths, **kw):
+        return (blind(cache) if flag.exists() else ops.measure)(paths, **kw)
+    check("covered: ends", at_once(led, cache, lambda: start(second, cache, grows(cache / "b", 2) + f"; open({str(flag)!r}, 'w')", "b", measure=partly)) == 0)
+    check("covered: an unmeasured end inside another interval", seen(second, "b")["end"] is None and counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == [], rec(proj))
+    data = proj.load()
+    find_op(data, "t/a")["process_group"] = "alive"
+    proj.save(data)
+    put(cache, 1)
+    start(led, cache, "pass", "c")
+    check("one not known to have ended is at work", counts(proj) == (3.0, 0, 0) and seen(led, "c")["overlaps"] == ["t/a"], (counts(proj), seen(led, "c")))
+    check("without limits, an unreadable start is recorded", start(led, cache, "pass", "d", measure=blind(cache)) == 0 and seen(led, "d")["baseline"] is None and
+           rec(proj)["unknown"] == [], rec(proj))
+    data = proj.load()
+    find_op(data, "t/a")["process_group"] = "empty"
+    proj.save(data)
+    start(led, cache, "pass", "e", measure=blind(cache))
+    check("and unknown when nothing else covers it", rec(proj)["unknown"] == ["t/e"] and rec(proj)["last"]["allocated"] is None)
+
+    # An external one: its volume as in Phase 4b, its identity in the record, and no effect on work that does not need it
+    root, _, led, proj = world("external", register=False)
+    disk = root.parent / "mnt" / "Disk"
+    cache, fake = disk / "cache", led.volumes
+    fake.mounted = False
+    no("an unmounted volume is not registered", lambda: project_shared(proj, cache, quote()), "ordinary folder")
+    fake.mounted = True
+    project_shared(proj, cache, quote())
+    check("external: verified runs", start(led, cache, grows(cache / "a", 2), "a") == 0 and rec(proj)["volume"]["id"] == "volume:disk" and counts(proj) == (2.0, 0, 0))
+    for label, change, why in (("absent", lambda: setattr(fake, "mounted", False), "ordinary folder"), ("replaced", lambda: setattr(fake, "ident", "volume:B"), "another volume")):
+        change()
+        check(f"external: {label}: refused, charge and last observation kept", start(led, cache, "pass", "no", out := []) == 1 and why in str(out) and counts(proj) == (2.0, 0, 0) and
+               rec(proj)["last"]["allocated"] is not None, out)
+        check(f"external: {label}: size unknown, charge shown", f"measured UNKNOWN ({cache}: its volume is wrong" in str(project_lines(proj)[1]) and "budget charge 0.001953" in str(project_lines(proj)[1]))
+        check(f"external: {label}: other work goes on", start(led, root / "out", "pass", f"else-{label}") == 0)
+        fake.mounted, fake.ident, first = True, "volume:disk", rec(proj)
+        code = at_once(led, cache, change, f"lost-{label}", hold=4)
+        op = find_op(led.load(), f"lost-{label}")
+        check(f"external: {label} meanwhile", code == 125 and op["status"] == "stopped" and why in op["volume_lost"] and op["resource_verdict"] == "unknown" and seen(led, f"lost-{label}")["end"] is None and
+               f"t/lost-{label}" in rec(proj)["unknown"] and reserved_bytes(proj.load()) == 32 * MIB and
+              all(rec(proj)[k] == first[k] for k in ("baseline", "charged", "volume", "ino")), op)
+        no(f"external: {label}: not settled", lambda: settle(led, f"lost-{label}"), why)
+        fake.mounted, fake.ident = True, "volume:disk"
+        check(f"external: {label}: settled once verified, charge as before", "kept" in settled(led, f"lost-{label}") and counts(proj) == (2.0, 0, 0))
+        project_shared(proj, cache, quote(), rebase="verified again")
+    def turns(paths, **kw):                                         # another disk, after the last size was read
+        m = ops.measure(paths, **kw)
+        fake.ident = "volume:B" if (cache / "flag").exists() else "volume:disk"
+        return m
+    code = start(led, cache, f"open({str(cache / 'flag')!r}, 'w')", "turn", measure=turns)
+    check("external: what was read before the loss is not kept", code == 125 and seen(led, "turn")["end"] is None and seen(led, "turn")["increase"] is None and
+          find_op(led.load(), "turn")["storage"]["end"] is None and counts(proj) == (2.0, 0, 0) and rec(proj)["unknown"] == ["t/turn"], find_op(led.load(), "turn"))
+    fake.ident = "volume:disk"
+    settled(led, "turn")
+    fake.ident = "volume:B"
+    no("external: another disk does not take its place", lambda: project_shared(proj, cache, quote()), "--rebase")
+    project_shared(proj, cache, quote(), rebase="the owner changed the disk")
+    check("external: unless the owner says so, and then the charge stays", rec(proj)["volume"]["id"] == "volume:B" and rec(proj)["rebased"][-1]["volume"]["id"] == "volume:disk" and
+          counts(proj) == (2.0, 0, 0) and start(led, cache, "pass", "onb") == 0)
+    (root / "mounted").mkdir()
+    fake.disk, fake.parents = str(root / "mounted"), (str(root.parent / "mnt"),)
+    project_shared(proj, root / "mounted", quote())
+    fake.mounted = False
+    check("what is carved out is established to be it", start(led, root / "out", "pass", "no", out := []) == 1 and "volume" in str(out), out)
+    root, pool, led, proj = world("pool", {})
+    (pool / "disk").mkdir()
+    led.volumes.disk, led.volumes.parents = str(pool / "disk"), ()
+    project_shared(proj, pool / "disk", quote())
+    check("in another shared one, the twin", start(led, pool / "x", "pass", "ok") == 0 and [x["path"] for x in find_op(led.load(), "ok")["storage"]["shared"]] == [str(pool)])
+    led.volumes.mounted = False
+    check("in another shared one too", start(led, pool / "x", "pass", "no", out := []) == 1 and "ordinary folder" in str(out), out)
+
+    # A class is a statement: it protects, and makes nothing eligible; a shared location in a workspace is never removed with it
+    root, cache, led, proj = world("class")
+    for n in ("w", "v"):
+        (root / n / "deps").mkdir(parents=True)
+    wid = workspace_add(proj, led, root / "w", "x", "disposable")
+    workspace_state(proj, wid, "completed")
+
+    def why() -> str:
+        pdata = proj.load()
+        return str(cleanup_blockers(proj, pdata, next(w for w in pdata["workspaces"] if w["id"] == wid), (set(), [], set())))
+    plain_why = why()
+    check("class: none is no statement", plain_why == "[]" and "storage_class" not in proj.load()["workspaces"][0], plain_why)
+    for c in CLASSES:
+        data = proj.load()
+        data["workspaces"][0]["storage_class"] = c
+        proj.save(data)
+        check(f"class: {c}", (c in why()) == (c[0] in "12348"), why())
+    check("class: none of them removes anything", not cleanup(proj, wid, quote())[0])
+    no("class: lowering needs the owner", lambda: workspace_add(proj, led, root / "w", "x", "disposable", storage_class="7-scratch") if set_class(
+        {"storage_class": "8-unknown"}, "5-intermediate", None) else None, "needs-authorization")
+    check("class: raising is free", workspace_add(proj, led, root / "w", "x", "disposable", storage_class="2-evidence") == wid and proj.load()["workspaces"][0]["storage_class"] == "2-evidence")
+    project_root(proj, [root / "v"], storage_class="4-state")
+    project_root(proj, [root / "v"])
+    check("class: kept when registered again", next(x for x in proj.load()["storage"]["locations"] if x["path"] == str(root / "v"))["storage_class"] == "4-state")
+    data = proj.load()
+    del data["workspaces"][0]["storage_class"]
+    proj.save(data)
+    project_shared(proj, root / "w" / "deps", quote())
+    check("a workspace that holds one is not eligible", "holds the shared location" in why(), why())
+
+    # Earlier records, and the command line
+    root, cache, led, proj = world("earlier", register=False)
+    start(led, root / "out", "pass", "a")
+    check("an earlier record is readable and unchanged by this", "shared" not in proj.load()["storage"] and not {"shared", "combined_growth"} & set(find_op(led.load(), "a")["storage"])
+           and "shared" not in "\n".join(project_lines(proj)[1]))
+    r = cli(root, "project", "shared", str(cache))
+    check("the command line asks for the words", r.returncode == 3 and "owner's words" in r.stderr, r.stderr)
+    words = ("--owner-quote", "yes, share it", "--by", "github:example-owner")
+    r = cli(root, "project", "shared", str(cache), "--role", "models", "--storage-class", "6-dependency", *words)
+    check("the command line registers", "charged to nobody" in r.stdout and rec(proj)["role"] == "models" and "never added" in r.stdout, (r.stdout, r.stderr))
+    r = cli(root, "--task", "t", "run", "--op", "c", "--estimate", "storage_gib=0:0.01", "--basis", "p", "--write", str(cache), "--", sys.executable, "-c", grows(cache / "c", 1))
+    check("the command line runs", r.returncode == 0 and counts(proj)[0] == 1.0, (r.stdout, r.stderr))
+    r = cli(root, "project", "shared", str(cache), "--rebase", "x", "--charge", "-1", *words)
+    check("a charge is an amount", r.returncode == 2 and counts(proj)[0] == 1.0, r.stderr)
 
 
 if __name__ == "__main__":

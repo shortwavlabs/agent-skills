@@ -56,12 +56,22 @@ class Unmeasurable(Exception):
     """A required measurement could not be obtained: the result is unknown."""
 
 
-def measure(paths, max_entries: int | None = None, max_seconds: float | None = None, within=None) -> dict:
+def measure(paths, max_entries: int | None = None, max_seconds: float | None = None, within=None, exclude=(), also: set | None = None) -> dict:
     """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses, also past a limit
     (asked before each entry is taken from a folder; it interrupts no system call) or at an entry that `within`, when given, refuses.
-    A path that does not exist occupies nothing; an entry that vanishes during the walk is counted as vanished."""
-    t0, seen = time.monotonic(), set()
-    out = {"allocated": 0, "logical": 0, "entries": 0, "vanished": 0}
+    A path that does not exist occupies nothing; an entry that vanishes during the walk is counted as vanished. `exclude`: directories
+    left out, by name and by identity, since one can have several names. `also`: inodes counted elsewhere before; `new` is what is not among them."""
+    t0, seen, names, left_out = time.monotonic(), set(), {os.path.abspath(x) for x in exclude}, set()
+    out = {"allocated": 0, "logical": 0, "entries": 0, "vanished": 0, **({} if also is None else {"new": 0})}
+    for x in names:
+        try:
+            st = os.lstat(x)
+        except OSError as e:
+            raise Unmeasurable(f"{x}: {e.strerror}") from None
+        left_out.add((st.st_dev, st.st_ino))
+
+    def excluded(path, st) -> bool:
+        return bool(names) and (os.fspath(path) in names or (st.st_dev, st.st_ino) in left_out)
 
     def bounded() -> None:
         if (max_entries is not None and out["entries"] + out["vanished"] >= max_entries) or (max_seconds is not None and time.monotonic() - t0 > max_seconds):
@@ -85,6 +95,9 @@ def measure(paths, max_entries: int | None = None, max_seconds: float | None = N
         seen.add((st.st_dev, st.st_ino))
         out["allocated"] += st.st_blocks * 512
         out["logical"] += st.st_size
+        if also is not None and (st.st_dev, st.st_ino) not in also:
+            also.add((st.st_dev, st.st_ino))
+            out["new"] += st.st_blocks * 512
         return True
 
     for root in paths:
@@ -95,6 +108,8 @@ def measure(paths, max_entries: int | None = None, max_seconds: float | None = N
             continue
         except OSError as e:
             raise Unmeasurable(f"{root}: {e.strerror}") from None
+        if excluded(root, st):
+            continue
         add(root, st)
         stack = [os.fspath(root)] if stat.S_ISDIR(st.st_mode) else []
         while stack:
@@ -111,7 +126,7 @@ def measure(paths, max_entries: int | None = None, max_seconds: float | None = N
                             continue
                         except OSError as e:
                             raise Unmeasurable(f"{entry.path}: {e.strerror}") from None
-                        if add(entry.path, st) and stat.S_ISDIR(st.st_mode):
+                        if not excluded(entry.path, st) and add(entry.path, st) and stat.S_ISDIR(st.st_mode):
                             stack.append(entry.path)
             except FileNotFoundError:
                 out["vanished"] += 1
@@ -778,6 +793,26 @@ def self_test() -> list[str]:
         both = measure([d])
         expect("hard link counted once", both["allocated"] < 2 * one["allocated"] and both["entries"] == 3, (one, both))
         expect("overlapping paths counted once", measure([d, d / "a", d])["allocated"] == both["allocated"])
+        for x in ("in", "in/deep"):                                 # left out, by name and by identity; counted before, or not
+            (d / x).mkdir()
+            os.link(d / "a", d / x / "l")
+        (d / "in" / "own").write_bytes(os.urandom(100_000))
+        expect("what is excluded is not entered", measure([d], exclude=[d / "in"])["entries"] == 3 and measure([d / "in"], exclude=[d / "in"])["entries"] == 0)
+        expect("what is excluded in it is", measure([d / "in"], exclude=[d / "in" / "deep"])["entries"] == 3)
+        here_, real_lstat = os.lstat(d / "in"), os.lstat
+        os.lstat = lambda p, *a, **k: here_ if os.fspath(p) == os.fspath(d / "in" / "deep") else real_lstat(p, *a, **k)
+        try:
+            expect("nor under another name", measure([d / "in" / "deep"], exclude=[d / "in"])["entries"] == 0)
+        finally:
+            os.lstat = real_lstat
+        unknown("what cannot be excluded", lambda: measure([d], exclude=[d / "nowhere"]))
+        also: set = set()
+        first, then = measure([d / "a"], also=also), measure([d / "in"], also=also)
+        expect("new, and counted before", first["new"] == first["allocated"] and then["allocated"] - then["new"] == one["allocated"] and "new" not in one, (first, then))
+        for x in ("in/deep/l", "in/l", "in/own"):
+            (d / x).unlink()
+        (d / "in" / "deep").rmdir()
+        (d / "in").rmdir()
         with open(d / "sparse", "wb") as f:
             f.truncate(50_000_000)
         m = measure([d / "sparse"])

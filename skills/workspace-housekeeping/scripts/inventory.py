@@ -371,8 +371,8 @@ class Inventory:
             self.unknown.append(f"{what}: {e}")
         return None
 
-    def project_record(self, data) -> tuple[list, list, list | None]:
-        """(registered places, workspaces, declared registers) of a project record, or Unknown: no part of a malformed one is used."""
+    def project_record(self, data) -> tuple[list, list, list | None, list]:
+        """(registered places, workspaces, declared registers, shared places) of a project record, or Unknown: no part of a malformed one is used."""
         def path(value) -> str:
             if not isinstance(value, str) or not value or not value.isprintable() or len(value) > 1024:
                 raise ValueError
@@ -393,7 +393,8 @@ class Inventory:
                     spaces.append({**w, "path": path(w["path"])})
                     places.append((path(w["path"]), volume(w.get("volume")), w.get("ino")))
             declared = store.get("registers")
-            return places, spaces, None if declared is None else [path(r) for r in declared]
+            shared = [(path(s["path"]), volume(s["volume"]), None) for s in store.get("shared", [])]
+            return places, spaces, None if declared is None else [path(r) for r in declared], shared
         except (KeyError, TypeError, AttributeError, ValueError):
             raise Unknown("not in the expected form") from None
 
@@ -403,10 +404,13 @@ class Inventory:
         self.registered, self.texts = [], []
         record = self.attempt("project record", lambda: self.project_record(parse("json", self.read(".agent-state/budget/project.json"))))
         before = len(self.unknown)
-        self.registered, spaces, declared = record or ([], [], None)
+        self.registered, spaces, declared, shared = record or ([], [], None, [])
         if self.place(self.root)[0] != "verified":
             return False
-        roots = [p for p, _, _ in self.registered]
+        roots = [p for p, _, _ in self.registered]                  # what is shared is not this project's, so no register of it lies there
+        self.registered = self.registered + shared
+        for p, _, _ in shared:
+            self.add("registered", "project record", p, "registered shared location")
         for w in spaces:
             e = self.add("registered", "project record", w["path"], "registered workspace", retention="run-owned" if w.get("run_owned") else w["retention"],
                          inode=(w.get("dev"), w.get("ino")))
@@ -978,6 +982,14 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
                    and ("project" in e["found"]) == (state == "verified"), e)
             e = at(got, disk / "free")
             expect(f"volume: {label}: an unregistered one is never established", e["exists"] == "unknown" and e["proposed_class"] == 8 and not isinstance(e["size"], dict), e)
+        shared = {"path": str(disk / "free"), "volume": volume}
+        for label, data, state, cls in (("known by its record", {"shared": [shared]}, "verified", 8), ("no register lies there", {"shared": [shared], "registers": [str(disk / "free" / "r.json")]}, "verified", 8),
+                                        ("a malformed one", {"shared": [{"path": str(disk / "free")}]}, "unverifiable", 8)):
+            fake.mounts = {str(disk): "volume:disk"}
+            got = look(project(f"shared {label}", files={".agent-state/budget/project.json": record(**data)}), environ=env, volumes=fake)
+            e = at(got, disk / "free")
+            expect(f"shared: {label}", e["volume"].startswith(state) and e["proposed_class"] == cls and ("shared" in str(e["established"])) == (state == "verified") and
+                   ("outside" in str(got["unknown"])) == ("registers" in data) and e["other_dependants"] == "unknown", (e, got["unknown"]))
         fake.mounts = {str(disk): "volume:disk"}
         expect("volume: a given project there", inventory([str(disk / "project")], environ={}, volumes=fake)[1])
         fake.mounts = {}

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). 4a is accepted and merged ([traceability](09-phase-4a-traceability.md)); 4b (5.5) is accepted and merged (#30); 4c (4.3, 4.4) is accepted and merged (#31); 4d.1 (Rust, Python, Node, Cloudflare) is accepted and merged (#32); 4d.2 (native, Docker, Blender, research and AI) is in review; 4e and 4f are not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
+| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). 4a is accepted and merged ([traceability](09-phase-4a-traceability.md)); 4b (5.5) is accepted and merged (#30); 4c (4.3, 4.4) is accepted and merged (#31); 4d.1 (Rust, Python, Node, Cloudflare) is accepted and merged (#32); 4d.2 (native, Docker, Blender, research and AI) is accepted and merged (#33); 4e (4.1, 5.2) is in review; 4f is not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
 | **Part of** | [RFC 0001](README.md), Phase 4 of the [roadmap](07-roadmap.md#phase-4-integration) |
 | **Basis** | The audit was made on `main` at `5214b3e`; the document is reconciled with `1f9f62a` (#27). A read-only audit of this repository and of official documentation. No disk inventory, installation, build, cleanup, remote account or product repository was touched |
 
@@ -430,6 +430,14 @@ because someone else may have caused them.
 **Not a loophole for declared work:** an operation that may grow a shared location declares it as written; its estimate is reserved,
 its observed growth counts for the per-operation limit, the project's charge counts for the retained limit, and headroom applies. Growth
 in an undeclared shared location stays a documented limitation, seen only as falling free space.
+
+**As implemented in 4e** (in review), where the rules above left a choice:
+- The charge is made of intervals between observations at the beginning and end of operations and at `project measure`, in the order of the project lock: it does not depend on when a monitor happens to look. A peak in between counts for the
+  operation's own limit only.
+- An operation's growth limit applies to everything it declared together, each inode once, and to each part alone; the two are not added.
+- An interval that nobody measured to its end makes the charge incomplete, until the owner re-bases it, unless another operation's interval covers it. Settling measures nothing.
+- A shared location that is gone or replaced is unknown, also on a verified volume: it was registered existing, so absence is not emptiness. An absent one blocks work that declares it, and work whose private occupancy contains it.
+- Registration, re-basing and lowering a recorded class need the owner's words. Nothing is registered or re-based while an operation may be at work.
 
 ### 5.3 Ownership, active use and protection
 

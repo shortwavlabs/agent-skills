@@ -120,7 +120,7 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 2. **"Redundant" is a relation,** not a class: an entry with a verified identical twin in the preserved set keeps its class, and
    the twin is named. Manifests that use the older names stay valid and are read through this table; where it is ambiguous,
    the higher protection applies.
-3. **Moving up is free, moving down needs evidence.** An entry moves up when it is committed; when a document, manifest, register,
+3. **Moving up is free, moving down needs evidence.** A project record can hold a class beside the retention (`--storage-class`, optional): no class is no statement, and lowering a recorded one needs the owner. An entry moves up when it is committed; when a document, manifest, register,
    release record or handoff names it; when it holds data not derivable from committed inputs; or when nobody can say what wrote it.
 4. **How a regeneration claim is established:**
 
@@ -215,5 +215,5 @@ Accepted designs (RFC 0001, document 08) that this revision only describes. **No
 | Increment | Until then |
 |---|---|
 | Executable inventory queries | The static inventory says "unknown"; none is run |
-| 4e: shared-location accounting, an optional class field | Classes are recorded in manifests and reports only; cross-checkout limits do not exist |
+| A machine-wide record | Shared locations are accounted per project ([shared and external](shared-and-external.md)); limits over several projects do not exist |
 | Canonical build-tree wording, discovery triggers | Through `instruction-governance`, separately; the current global instructions stay in force |

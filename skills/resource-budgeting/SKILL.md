@@ -53,6 +53,7 @@ python3 $B declare --limit cpu_hours=4 --limit api_usd=3 --hard wall_hours=6
 python3 $B check --estimate cpu_hours=1:2 --basis "a 5-minute pilot of 1/20 of the sweep"
 python3 $B project init --name synth-research && python3 $B project root research out
 python3 $B project limit retained_gib=40 min_free_gib=100 operation_growth_gib=5       # example values: the owner decides
+python3 $B project shared ~/.cache/example --owner-quote "..." --by ...      # others use it too: growth is charged, its size is not
 python3 $B run --estimate storage_gib=1:3 --basis "pilot: 60 MB per case, 40 cases" --write out --scratch \
           --op <run id> -- python3 tools/sweep.py
 python3 $B record --op inference --what "session inference" --set api_usd=1.84 --label REPORTED \
@@ -115,4 +116,5 @@ status is recorded apart (`exit_code`, `resource_verdict`). The budget file is t
 | Deleting files because a limit was passed | `remediation-required`: housekeeping and the owner decide |
 | "TMPDIR is set, so it is isolated" | Read whether the scratch directory was used |
 | Calling an observed peak the maximum | It is the highest of the samples |
+| Calling a shared location's charge what the project added | It is a number to apply limits with; what the project caused is unknown |
 | Estimating from optimism | Give the basis: a pilot, a measured rate, a scaling assumption |

@@ -8,6 +8,7 @@
 - [While it runs](#while-it-runs)
 - [When it stops](#when-it-stops)
 - [External volumes](#external-volumes)
+- [Shared locations](#shared-locations)
 - [Scratch workspaces](#scratch-workspaces)
 - [Already over a limit, and suspensions](#already-over-a-limit-and-suspensions)
 - [Stopping rules for research](#stopping-rules-for-research)
@@ -158,6 +159,34 @@ replacing a recorded identity. Not told apart: an exact clone of a disk; an earl
 macOS, a mount of a part of a filesystem. Not covered: what is mounted **below** a registered location (measured with it; only scratch removal refuses it), what is
 mounted over the checkout itself, a path that reaches a redirected location only through another link and ends outside every registered one (it counts as
 unregistered), and an undeclared or unwrapped write.
+
+## Shared locations
+
+A folder that others use too (a package store, a compiler cache, models) is registered as shared, not as a root. Measured storage, observed growth, the budget charge and what this project caused are four quantities;
+`workspace-housekeeping` explains them, the rules for overlaps, and what nothing prevents (its reference on shared and external storage). What the tool does:
+
+```bash
+python3 $B project shared ~/.cache/example --role dependencies --owner-quote "share it" --by github:owner     # always the owner's words
+python3 $B run --estimate storage_gib=0:2 --basis "lock file sizes" --write ~/.cache/example --write out -- make deps
+python3 $B project measure                                     # an observation, and the four quantities of each location
+python3 $B project shared ~/.cache/example --rebase "the cache was emptied" --owner-quote "..." --by github:owner      # [--charge GIB]
+```
+
+- **Registration** records the resolved path, its device and inode, its volume, the owner's words and a **baseline, charged to nobody**. It needs a complete measurement and allows no change there. Refused: around a private
+  location (and then a private one in it), around the checkout, in `.agent-state`, while an operation may be at work. Another name of a registered one is that entry. No command unregisters one or turns a root into one.
+- **Observations** happen under the project lock, when an operation that declared it begins and ends, and at `project measure`. Growth since the last one is charged if such an operation was at work, and unattributed if not; shrinkage is recorded.
+  Operations that overlap share these intervals, so the project is charged once. Each record keeps all it saw (`increase`: the highest observed above its start), `overlaps`, what its two observations added to the charge (`charge_added`), and
+  `causal_contribution: unknown`.
+- **An operation declares** the innermost shared location that holds a `--write` path, whole, and every one that a path holds. Its `baseline` and `end` are then its private paths only; `combined_growth` is the largest growth of everything declared
+  together, each inode once, or of any part alone, so that one shrinking hides no other's. `operation_growth_gib` and a task's `storage_gib` apply to that growth. No size that mixes a shared location with private storage is recorded.
+- **Limits:** the charge counts as retained storage (the message says how much of it is charge), and the estimate is reserved as always.
+- **Unknown:** an end that was not measured, a volume or directory lost or replaced, an interrupted operation. The interval is listed unless another operation's covers it, and no later measurement fills it in. With `retained_gib` declared, `run` then
+  refuses (1) until the owner re-bases. The charge, the baseline and the reservation stay. The device number is evidence, and is not compared: it can change when a volume is mounted again.
+- **Re-basing** takes a new baseline, keeps the charge unless `--charge` states another, clears the unknown intervals, and keeps what was before (`rebased`).
+- **Volumes** are checked as above, for the location and for what is carved out of it. One that is absent blocks the operations that declare it, and inside a private location all work under limits, whose occupancy is then unknown. Other work goes on.
+
+**Not covered:** another checkout, user, daemon or unwrapped command; a limit over several projects; an undeclared shared location; what comes and goes between two observations (its peak is in the operation's own record, if a look saw it); a second mount of a folder *inside* a
+shared location. Large locations are walked at each look, and under the project lock when an operation begins and ends. `storage_class` is a statement: it keeps a workspace from being a candidate, and makes nothing one.
 
 ## Scratch workspaces
 
