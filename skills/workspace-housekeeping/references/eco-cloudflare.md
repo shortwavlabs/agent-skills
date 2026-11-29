@@ -1,6 +1,6 @@
 # Cloudflare: Wrangler, Workers and Pages
 
-Local data, build output, secrets and what reaches the network. A fact carries its source ([C1] to [C15], [below](#sources)); **[U]** is not verified, so nothing is prescribed from it. A documented default is not
+Local data, build output, secrets and what reaches the network. A fact carries its source ([C1] to [C17], [below](#sources)); **[U]** is not verified, so nothing is prescribed from it. A documented default is not
 this machine's setting. Creation and reuse: [lifecycle](lifecycle.md). Classes, approval and deletion: [policy](policy.md#6-deletion). **Nothing on this page authorizes a command,** and no account,
 project or remote service is accessed for housekeeping.
 
@@ -49,7 +49,9 @@ project or remote service is accessed for housekeeping.
 
 - Local state: every developer or agent of the checkout, seeded tests, a running `wrangler dev` or Vite server (`development-coordination` before stopping one; `path_in_use.py` before anything else).
 - The login: every project of the user. Never logged out for housekeeping: `wrangler logout` **invalidates the token** and deletes the stored credentials [C10].
-- A deployed version: its users, and rollback. Cloudflare keeps versions for 30 days, the 100 most recent and any deployed one; older ones are deleted [C13]. Keep the bytes and the source of what may have to be rolled back (`release-governance`).
+- A deployed version: its users, and rollback. **Three different things:** *retention:* versions are kept for 30 days, and the 100 most recent and any deployed one beyond that [C13]; *eligibility:* a kept version cannot always be rolled back to, for example after a
+  Durable Object class change, or when a resource it binds was deleted or modified [C16]; *data:* **a rollback changes no connected resource** [C16], so KV, R2, D1 and Durable Object data are neither kept nor restored by it. Keep the bytes, the source and the data separately
+  (`release-governance`).
 
 ## Growth
 
@@ -63,13 +65,13 @@ project or remote service is accessed for housekeeping.
 | Command or action | Documented scope | Dry run | Also affects |
 |---|---|---|---|
 | Deleting `.wrangler/state` or a subfolder | Resets local data; recreated at the next run [C1]. "At any time" is a statement about the tool, not about the owner's data | — | Everyone's local data in that checkout |
-| `DROP TABLE` and similar, as the D1 page suggests for an empty start [C11] | Data | — | **`wrangler d1 execute` without `--local` runs against the remote database** [C11] |
+| `DROP TABLE` and similar, as the D1 page suggests for an empty start [C11] | Data | — | **Without `--local`, `wrangler d1 execute` runs against the remote database** [C11]. The command reference lists `--local` and `--remote` and states no default [C17]: always name the target, never rely on one across versions |
 | `wrangler deploy --dry-run --outdir DIR` | Writes the bundle, to review it [C6] | It **is** the dry run of `deploy`; not of any cleanup | `deploy` runs the project's build command [C5]; whether the dry run does: [U], assume so |
 | `wrangler logout` | Credentials [C10] | None documented | Every project |
 | Clearing the remote build cache | A dashboard action [C15]. Any other remote deletion: not read, not housekeeping | — | Owner only |
 | `nuxt cleanup`, `vite build`, `cargo clean` | See [eco-node](eco-node.md#what-removes-it), [eco-rust](eco-rust.md#what-removes-it) | | Deployable output |
 
-Local state is exported or copied, and the copy checked, before the owner decides. Export commands were not read [U]: a copy of the folder while no server runs is the owner's call.
+Local state is exported or copied, and the copy checked, before the owner decides. `wrangler d1 export NAME --local --output FILE` is documented for a local D1 database [C17]; for KV, R2 and Durable Objects nothing was read [U]: a copy of the folder while no server runs is the owner's call.
 
 ## Pitfalls
 
@@ -101,7 +103,8 @@ All read 2026-11-29 from the published pages (developers.cloudflare.com, as Mark
 | C11 | [D1 local development](https://developers.cloudflare.com/d1/best-practices/local-development/) | persistence by default since Wrangler 3 |
 | C12 | [Local development](https://developers.cloudflare.com/workers/local-development/) | not stated |
 | C13 | [Versions and deployments](https://developers.cloudflare.com/workers/versions-and-deployments/) | not stated |
+| C16, C17 | [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/), [D1 commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/) | not stated |
 | C14, C15 | [Builds: limits and pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/), [build caching](https://developers.cloudflare.com/workers/ci-cd/builds/build-caching/) | not stated |
 
-**Not verified, so no guidance:** other contents of `.wrangler` (temporary bundles, registries); default log locations; exporting or backing up local state; Pages limits and deployment retention; the Cloudflare Rust page; commands that delete remote
+**Not verified, so no guidance:** other contents of `.wrangler` (temporary bundles, registries); default log locations; exporting local KV, R2 and Durable Object state; Pages limits and deployment retention; the Cloudflare Rust page; commands that delete remote
 resources; which Wrangler release introduced each behaviour.

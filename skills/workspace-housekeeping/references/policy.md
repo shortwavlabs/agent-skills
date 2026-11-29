@@ -215,6 +215,5 @@ Accepted designs (RFC 0001, document 08) that this revision only describes. **No
 | Increment | Until then |
 |---|---|
 | Executable inventory queries | The static inventory says "unknown"; none is run |
-| 4d, second half: native, Docker, Blender, research and AI references | Read the tool's own documentation; treat unverified behaviour as unknown |
 | 4e: shared-location accounting, an optional class field | Classes are recorded in manifests and reports only; cross-checkout limits do not exist |
 | Canonical build-tree wording, discovery triggers | Through `instruction-governance`, separately; the current global instructions stay in force |

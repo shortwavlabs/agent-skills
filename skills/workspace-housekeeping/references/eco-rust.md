@@ -1,7 +1,7 @@
 # Rust and Cargo
 
 Where Cargo, rustup and sccache keep things, what may be reused, and what their cleanup really covers. A fact carries its source ([R1]
-to [R11], [below](#sources)); **[U]** is not verified, so nothing is prescribed from it. A documented default is not this machine's setting. Creation and reuse:
+to [R12], [below](#sources)); **[U]** is not verified, so nothing is prescribed from it. A documented default is not this machine's setting. Creation and reuse:
 [lifecycle](lifecycle.md). Classes, approval and deletion: [policy](policy.md#6-deletion). **Nothing on this page authorizes a command.**
 
 ## Discover
@@ -38,7 +38,8 @@ to [R11], [below](#sources)); **[U]** is not verified, so nothing is prescribed 
 - **A target directory shared between projects is not prescribed:** locking, collisions and rebuilds were not established [U].
 - Sharing compiled dependencies across workspaces is what sccache is for [R1]. Not cached: `bin`, `dylib`, `cdylib` and `proc-macro` crates, and incremental ones by default [R7]. Its local storage supports **one server at a time**;
   concurrent ones race and cause build failures [R8]. `SCCACHE_BASEDIRS` can give a crate another checkout's path, baked into its output [R7]: not for qualified builds unless that is excluded.
-- A toolchain is compatible when the exact channel or date, components and targets of the toolchain file [R5] are there, and no other project's override depends on changing it.
+- `stable`, `beta` and `nightly` **float:** updating moves them to the latest release [R12], so the same channel name on two machines or days establishes no identical compiler. A toolchain is compatible when the exact version, or the dated
+  channel, with the components and targets of the toolchain file [R5], is there, and no other project's override depends on changing it.
 
 ## Who depends on it
 
@@ -89,6 +90,7 @@ All read 2026-11-29 from the published page or the upstream repository. Latest R
 | R4 | [cargo clean](https://doc.rust-lang.org/stable/cargo/commands/cargo-clean.html) | stable |
 | R5 | [rustup: overrides](https://rust-lang.github.io/rustup/overrides.html) | not stated |
 | R6 | [rustup: environment variables](https://rust-lang.github.io/rustup/environment-variables.html) | not stated |
+| R12 | [rustup: channels](https://rust-lang.github.io/rustup/concepts/channels.html) | not stated |
 | R7, R8 | [sccache: Rust](https://github.com/mozilla/sccache/blob/main/docs/Rust.md), [local storage](https://github.com/mozilla/sccache/blob/main/docs/Local.md) | `main`; latest release 0.20.1, so it may describe more |
 | R9 | [wasm-pack: build](https://github.com/rustwasm/wasm-pack/blob/master/docs/src/commands/build.md) | `master`; release not read |
 | R10 | [workers-rs README](https://github.com/cloudflare/workers-rs/blob/main/README.md) | `main`; latest release 0.9.0 |
