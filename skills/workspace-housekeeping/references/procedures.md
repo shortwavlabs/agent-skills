@@ -1,12 +1,12 @@
 # Housekeeping procedures
 
+The general recipes. Restic, APFS clones, macOS archive options and audio projects: [macos-audio.md](macos-audio.md).
+
 ## Contents
 - [Snapshot work in progress without touching the checkout](#snapshot-work-in-progress-without-touching-the-checkout)
 - [Private bundle backups and remote verification](#private-bundle-backups-and-remote-verification)
-- [Restic backups of bulk data](#restic-backups-of-bulk-data)
 - [Whole-tree digest](#whole-tree-digest)
 - [Restore verification](#restore-verification)
-- [APFS clones and recoverable space](#apfs-clones-and-recoverable-space)
 - [Removing a worktree or checkout](#removing-a-worktree-or-checkout)
 - [Pre-deletion revalidation](#pre-deletion-revalidation)
 
@@ -54,25 +54,6 @@ They create no branch and trigger no CI.
   3. Run `git fsck --full`.
   4. Compare every ref and commit id with the original.
 
-## Restic backups of bulk data
-
-Restic is the approved mechanism for bulk local-only evidence (simulation outputs, recordings, archives of preserved
-builds) on the owner's external disk. Repositories are encrypted, compressed and deduplicated.
-
-```bash
-export RESTIC_REPOSITORY=/Volumes/<disk>/restic
-export RESTIC_PASSWORD_COMMAND='security find-generic-password -w -s restic-<disk>'   # password lives in the keychain or password manager
-restic init                                   # once; repository format v2 compresses by default
-restic backup --tag <project> <paths...>      # frozen trees: back up as they are, never compress in place first
-restic snapshots --tag <project>
-restic check --read-data-subset=10%           # routine; use --read-data after the first backup of a project
-restic restore latest --tag <project> --target "$SCRATCH/restore" --include <one representative path>
-```
-
-Then compare the restored subset with the original, as in [restore verification](#restore-verification).
-- Do not exclude anything an integrity manifest hashes.
-- Never store the password in a repository, a script or shell history.
-
 ## Whole-tree digest
 
 A bundle or tree matches only if this digest matches. It covers every entry's relative path, type, permission bits,
@@ -108,24 +89,9 @@ symlink targets**. An archive checksum proves only that the archive file is inta
    counts as well.
 4. **For standalone archives:**
    ```bash
-   tar --no-mac-metadata -cf - <dirs> | zstd -10 -T0 --long=27 -o archive.tar.zst   # create
+   tar -cf - <dirs> | zstd -10 -T0 --long=27 -o archive.tar.zst                       # create (macOS: see macos-audio.md)
    zstd -dc --long=27 archive.tar.zst | tar -xf - -C "$SCRATCH/restore"               # restore
    ```
-
-## APFS clones and recoverable space
-
-- **Clones share blocks.** `cp -c`, `clonefile` and some copy APIs clone on APFS. Deleting one clone frees nothing
-  until every clone sharing those blocks is deleted.
-- **Detect clones** with `getattrlist(2)`, using `ATTR_CMNEXT_CLONEID` and the `FSOPT_ATTR_CMN_EXTENDED` option.
-  - A clone inherits its source's clone id.
-  - A source, or a file never cloned, has clone id equal to its own inode.
-- **Group files by clone id.** A group's blocks are recoverable only if every member is deleted, and they count once.
-- **`ATTR_CMNEXT_PRIVATESIZE` is not reliable on its own.** It has been seen to report 0 for old, never-cloned files.
-  Calibrate it on a fresh file, a plain copy and a `cp -c` clone before trusting it.
-- **Test your copy tool rather than assuming.** Check on the target machine whether `ditto` or a tool's copy step
-  clones.
-- **Measure reclaimed space as the tree's allocated size before and after** (`du -sk`). Container free space moves
-  with every other writer on the volume; it is trustworthy only when nothing else writes during the measurement.
 
 ## Removing a worktree or checkout
 

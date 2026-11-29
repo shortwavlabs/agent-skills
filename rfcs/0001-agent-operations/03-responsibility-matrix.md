@@ -17,7 +17,7 @@ omitted at the Phase 3 decision point.
 
 | Skill | Status | Priority | One-line responsibility |
 |---|---|---|---|
-| `workspace-housekeeping` | Exists (policy revision 3, procedures corrected by PR #18) | — | Retention: what must be preserved and backed up, how storage is reclaimed, the authoritative in-use check |
+| `workspace-housekeeping` | Exists (policy revision 5, Phase 4a in review) | — | Retention: what must be preserved and backed up, how storage is reclaimed, the authoritative in-use check |
 | `development-coordination` | Approved | P0 | Concurrency: who is using what, and whether a shared-state operation is safe now |
 | `agent-handoff` | Approved | P0 | Continuity: a verifiable record that lets another agent or session resume |
 | `instruction-governance` | Approved | P0 | Policy: one canonical source, audited adapters, the trust boundary, consultation triggers |
@@ -152,9 +152,9 @@ coordination (different triggers, very different frequency).
 
 ## Overlaps with workspace-housekeeping
 
-`workspace-housekeeping` contains parts of three family skills. Broader integration is deferred to Phase 4 (D11). Until
-then, where housekeeping and a family skill both speak, the stricter rule applies, and the family skill says so in one
-line rather than restating housekeeping's text.
+`workspace-housekeeping` contained parts of three family skills. Phase 4a (in review) carries out the migrations below; every rule is traced in
+[09](09-phase-4a-traceability.md), with the section numbers of policy revision 5. Where housekeeping and a family skill both speak, the stricter rule
+applies. The "Housekeeping text" column names the sections of revision 4.
 
 | Topic | Housekeeping text | Owner now | Owner later | Migration (Phase 4, needs approval) |
 |---|---|---|---|---|

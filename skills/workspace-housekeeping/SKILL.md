@@ -1,111 +1,134 @@
 ---
 name: workspace-housekeeping
-description: Keep a multi-project audio-plugin and research workspace recoverable and lean without blocking development. Covers private verified backups for unpublished work (git bundles, Restic), never publishing unreviewed work, whole-bundle preservation of audition and cited binaries with SHA-256 provenance, research provenance and frozen evidence, project-specific retention rules, owner-approved deletion manifests revalidated before execution, at most three persistent build directories, no unauthorised worktrees or duplicate checkouts, and APFS-aware recoverable space. Use before creating clones or worktrees, switching branches in a shared checkout, deleting or archiving build directories, caches, research output or audition builds, backing up work in progress, citing a binary or research result, or reporting disk usage.
+description: Keep a workspace of many projects recoverable and lean without blocking development or losing evidence. Covers classifying storage by evidence rather than by folder name; preserving unique evidence, cited and released builds, and local development state; private verified backups and restore checks; never publishing unreviewed work; owner-approved deletion manifests revalidated before execution; in-use checks; one canonical build tree per justified configuration; no unauthorized worktrees, clones or duplicate checkouts; and honest storage figures. Use before creating clones, worktrees or another persistent build tree; before switching branches in a shared checkout; before deleting, moving or archiving builds, caches, environments, research output or preserved binaries; before cleaning or pruning anything; when backing up work in progress; before citing a binary or research result; or when reporting disk usage. Not for spending limits, coordination claims or release decisions.
 ---
 
 # Workspace Housekeeping
 
-Rules and procedures for keeping a workspace of many projects (plug-ins, research code, simulation outputs) small
-without losing evidence or getting in the way of development:
-- the full policy: [references/policy.md](references/policy.md);
-- the commands and verification recipes: [references/procedures.md](references/procedures.md);
-- the in-use check before any removal or deletion: [scripts/path_in_use.py](scripts/path_in_use.py);
-- measuring, counting and searching without overclaiming, and removing a run's own scratch:
-  [scripts/artifact_ops.py](scripts/artifact_ops.py).
+Rules and procedures that keep a workspace of many projects (software, plug-ins, research code, simulation output, media)
+small, without losing evidence and without getting in the way of development. It owns retention, preservation, backups and
+**every deletion**.
+
+- The full policy, storage classes and deletion rules: [references/policy.md](references/policy.md).
+- Commands and verification recipes: [references/procedures.md](references/procedures.md).
+- macOS, APFS, Restic and audio projects (audition builds, plug-in bundles): [references/macos-audio.md](references/macos-audio.md).
+- The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
+  (a generated copy; do not edit it).
+- The in-use check: [scripts/path_in_use.py](scripts/path_in_use.py). Measuring, counting and searching without
+  overclaiming, and removing a run's own scratch: [scripts/artifact_ops.py](scripts/artifact_ops.py).
+
+## When to use it, and when not
+
+Use it before any cleanup, deletion, move, archiving, backup, worktree or checkout operation; before creating another
+persistent build tree or copy of a project; before citing a binary or research result; and when reporting disk usage.
+
+Do **not** use it for routine edits, test-fixture teardown, or temporary files your own task created and that are
+demonstrably disposable (R0). It is not a budget (`resource-budgeting`), a claim (`development-coordination`) or a release
+decision (`release-governance`).
 
 ## Principles
 
-1. **Never publish unreviewed work.** Work in progress, stashes and reflog-only commits from public repositories go
-   to a private backup repository as git bundles. Never push them to the public repository, including as a
-   "preservation" push. Public remotes get only commits the owner approved for publication.
-2. **Back up what cannot be regenerated, and verify the backup.**
-   - **Irreplaceable or expensive data** needs an independent copy (not the same SSD, not an APFS clone), restored
-     and compared before anything it protects is deleted. Bulk data goes to Restic on the owner's external disk.
-   - **Demonstrably disposable caches** need no backup: reproducible from committed source and recorded inputs, and
-     not referenced by any document, manifest, verifier or project rule.
-3. **Full bundle preservation checks.** A bundle is preserved only when its whole tree matches: paths, contents,
-   permission bits and symlink targets.
-4. **Project-specific retention rules come first**: protected sets, freeze manifests, "never delete" records.
-5. **Manifest-driven destructive operations.** Nothing is deleted or moved except through a written, owner-approved
-   manifest, revalidated against the filesystem immediately before execution. One exception: a run's own disposable
-   scratch, with the owner's words for that removal ([policy](references/policy.md), section 6).
-6. **No unauthorised worktrees or duplicate checkouts.** One checkout per project. Agents do not create worktrees
-   (including tool-managed `.claude/worktrees/`), clones or copies without explicit authorisation.
-7. **Do not interrupt or needlessly block development.**
-   - Never switch branches, reset or rebuild in a checkout someone is using.
-   - Keep working environments and primary builds.
-   - Run destructive steps when the project is idle.
-8. **Archival integrity is not scientific reproducibility.** An archive keeps exact bytes. Reproducing a result
-   needs committed source, recorded inputs and the toolchain.
-9. **Retrospective commits are not historical provenance.** Code committed after the fact is preservation, not
-   proof of what produced earlier results.
+1. **Never publish unreviewed work.** Work in progress, stashes and reflog-only commits from public repositories go to a
+   private backup as git bundles, never to the public repository, including as a "preservation" push.
+2. **Evidence decides what something is.** A folder called `build`, `cache`, `tmp` or `target` is a hint, not proof that
+   its content is disposable. **Unknown never means disposable.**
+3. **Back up what cannot be regenerated,** restored and compared **before** anything it protects is deleted. A second copy
+   on the same disk is not a backup. Only demonstrably disposable data needs none: regenerable from committed source and
+   recorded inputs, and referenced by nothing.
+4. **Reproducible, re-obtainable and unique are three things.** Reproducible means a regeneration was demonstrated.
+   Re-obtainable means a network still offers it today. Unique evidence is neither.
+5. **Whole-tree preservation.** A preserved bundle or tree matches in paths, contents, permission bits and symlinks.
+6. **Project rules come first** where stricter: protected sets, freeze manifests, "never delete" records.
+7. **Manifest-driven cleanup.** Deliberate cleanup, destructive operations and evidence-sensitive deletion go through a
+   written, owner-approved manifest, revalidated immediately before execution. The one deletion without its own manifest
+   is a run's own registered scratch, with the owner's words for that removal ([policy](references/policy.md#6-deletion)).
+8. **No unauthorized worktrees, clones or duplicate checkouts,** including tool-managed ones.
+9. **Do not interrupt or block development.** Never switch branches, reset, clean or rebuild in a checkout someone else is
+   using (`development-coordination` says whether); keep working environments and primary builds; run destructive steps
+   only when the project is idle.
+10. **One canonical build tree per justified configuration,** reused across branches; another persistent one needs a
+    recorded reason and an end condition, inside the owner's current limit ([policy](references/policy.md#2-builds)).
+11. **Archival integrity is not reproducibility,** and a commit made afterwards is preservation, not provenance.
+
+## Classify by evidence
+
+| Class | Examples | Removal |
+|---|---|---|
+| 1 Source and user data | Committed or uncommitted work, original files, secrets | Never here |
+| 2 Unique evidence | Cited results, failed experiments a decision cites, sealed data, baselines | Never proposed; the owner's initiative, after a verified backup and a `research-provenance` retirement |
+| 3 Qualified release artifacts | Released, approved, cited or rollback builds; archives with debug symbols | Never while published, cited or a rollback target |
+| 4 Persistent development state | Local databases and service state, volumes, auto-saves | Owner, after export or backup |
+| 5 Reproducible intermediates | Build trees whose inputs are committed and present | Approved manifest, idle, nothing depends on them |
+| 6 Re-obtainable dependencies | Package stores, toolchains, downloaded models | Owner; dependants known; not a by-product of a project task |
+| 7 Registered scratch | A run's own marked scratch | The one existing path, with the owner's words |
+| 8 Unknown | Anything not established | Nobody; classify first |
+
+When in doubt, the higher protection. Anything cited, committed, registered, released or of unknown origin moves up.
+Details, and how the older class names map: [policy](references/policy.md#4-storage-classes).
 
 ## Workflow
 
-1. **Inventory.** Per project, measure:
-   - source and `.git`, build directories, research by class, caches, auditions;
-   - worktrees (including agent-generated ones), unpushed branches, stashes, reflog-only commits;
-   - local-only evidence without an independent backup.
+1. **Inventory**, per project: source and `.git`; builds; research by class; caches and environments; preserved binaries;
+   local state; worktrees (agent-made ones too); unpushed branches, stashes, reflog-only commits; local-only evidence without
+   an independent backup. Say whether each figure is logical, allocated or recoverable, in one unit.
+2. **Protect before reclaiming.** Push only to remotes where the commits are approved for publication, after checking open
+   PRs and CI triggers. Pin stashes and reflog-only commits to `refs/backup/*`. Snapshot uncommitted work without
+   touching the tree. Bundle public-repository refs into a private backup, and verify a restore from the remote copy.
+3. **Preserve binaries that must survive** (approved, cited, auditioned, released): whole tree, digests, provenance, citing
+   documents, independent backup. A `release-governance` manifest serves as the entry.
+4. **Classify** every candidate into exactly one class, by evidence. Failed experiments cited by a decision are evidence.
+   Caches named by an integrity manifest are frozen.
+5. **Write the manifest:** path, class and its evidence, logical and allocated size, reason, references checked,
+   regeneration command or source, what depends on it. The owner approves it.
+6. **Revalidate and execute.** Immediately before deleting: the set is unchanged and nothing was written recently;
+   **no process uses it** (`path_in_use.py` CLEAR; UNKNOWN blocks like IN USE); bundles have a whole-tree twin in the
+   preserved set; diagnostic files are kept; required backups are verified. Drop and report any entry that fails. Delete only the approved literal paths; a tool's
+   own cleanup command only if its documented scope is inside the approved entries. Then measure.
+7. **Report:** what was protected, with links; what remains local-only; preserved binaries and digests; deleted entries;
+   the tree's change and the volume's change, named apart; blocked items; remaining risks.
 
-   Use consistent units (GiB) and say whether a figure is logical, allocated or recoverable.
-2. **Protect before reclaiming.**
-   - Push unpushed branches only to remotes where the commits are approved for publication. Check for open PRs and
-     CI triggers first.
-   - Pin stashes and reflog-only commits to `refs/backup/*`.
-   - Snapshot uncommitted work without touching the working tree.
-   - Bundle public-repo refs into a private backup repository and verify a restore from the remote copy.
-3. **Preserve binaries that must survive.**
-   - Copy audition, approved and document-cited bundles into `<project>/auditions/` (excluded from git).
-   - For each, record the executable's SHA-256, a whole-bundle digest, build time, codesign status, source commit
-     (verified or inferred), external inputs and citing documents.
-   - Back up `auditions/` independently and verify the restore.
-4. **Classify** every candidate into exactly one class:
-   - essential evidence;
-   - expensive reproducible;
-   - disposable cache;
-   - redundant;
-   - unknown.
+## The tools
 
-   Failed experiments cited by a decision are evidence. Caches referenced by an integrity manifest are frozen.
-5. **Write the manifest.** For every entry give the path, logical and allocated size, class, reason, references
-   checked and regeneration command. Get owner approval.
-6. **Revalidate and execute.**
-   - Immediately before deleting, check that:
-     - the set is unchanged and nothing was written recently;
-     - **no process uses it**: `scripts/path_in_use.py` reports CLEAR, having checked the working directories and
-       open files of every process (UNKNOWN blocks the entry like IN USE);
-     - every bundle has a whole-bundle twin in the preserved set;
-     - diagnostic files are preserved;
-     - the backups required by principle 2 are verified.
-   - Drop any entry that fails a check, and report it.
-   - Delete only the approved literal paths, with the project's own tool where one exists. Then measure the tree.
-7. **Report:**
-   - what was protected, with links;
-   - what remains local-only;
-   - the preserved binaries and their hashes;
-   - the deleted entries and the measured reclaimed space;
-   - the blocked items and the remaining risks.
+```bash
+H=skills/workspace-housekeeping/scripts             # or this skill's installed scripts/ folder
+python3 $H/path_in_use.py PATH                      # exit 0 CLEAR, 1 IN USE, 2 UNKNOWN
+python3 $H/artifact_ops.py measure PATH...          # allocated and logical bytes, each inode once; unreadable is UNKNOWN
+python3 $H/artifact_ops.py count MANIFEST           # entries, paths, objects, digests and bytes kept apart
+python3 $H/artifact_ops.py references TARGET... --root DIR... --control FILE:TOKEN...
+python3 $H/artifact_ops.py unreferenced MANIFEST... --candidate PATH...
+```
+
+**Known limitation, not corrected yet (accepted for Phase 4b):** a path that does not exist measures 0 bytes, and free space
+is read from its nearest existing parent. For a location on an external volume, confirm yourself that **that volume** is
+mounted there before trusting any figure. A missing one is unknown, not empty.
+
+## Composition
+
+- **`resource-budgeting`**: limits, reservations, scratch registration. A passed limit authorizes no deletion.
+- **`research-provenance`**: sources, runs, retention classes, retirement, amendments. It records; housekeeping preserves.
+- **`release-governance`**: candidates, decisions, rollback targets. Housekeeping keeps their bytes.
+- **`development-coordination`**: claims and activity. **`instruction-governance`**: the owner's global instructions, which
+  this skill neither restates nor changes. **`agent-handoff`**: an important handoff is preserved like evidence.
+
+If a sibling is not installed: keep the stricter reading, delete nothing that is not your own demonstrably disposable
+temporary file, and ask the owner.
+
+**Accepted design, not implemented** (do not act as if it were): volume identity, a static inventory, ecosystem references,
+shared-cache accounting, a storage-class field. No scheduled or automatic cleanup exists or is planned by this skill.
 
 ## Pitfalls
 
-- **A check that could not have seen it proves nothing.** An unavailable search tool, an incomplete manifest, a skipped
-  archive or an abbreviated digest reads as "no references". Use `artifact_ops.py references` and `unreferenced`: they
-  answer UNKNOWN unless the scope was complete and a known positive was found.
-- **Entries are not files.** `artifact_ops.py count` keeps entries, paths, objects, digests and bytes apart.
-- **A pipe hides a failed deletion.** Check the command's own status; stop everything that depends on it; never
-  `ignore_errors`, `|| true` or a filter after `rm`.
-- **A truncated process list hides dev servers.** So does a filter on process names. Removing a worktree under a
-  running dev server orphans it, and its file watcher may recreate files in the deleted path. Check every process's
-  working directory and open files first, with `scripts/path_in_use.py`.
-- **Never force a worktree removal.** Plain `git worktree remove` already handles ignored files. Its refusals protect
-  modified, untracked or locked work: investigate them.
-- **"Preservation" pushes publish.** A push to a public repository makes work in progress public, whatever the
-  intent.
-- **Duplicates may share blocks.** On APFS, deleting a "duplicate" may free nothing. See
-  [procedures](references/procedures.md#apfs-clones-and-recoverable-space).
-- **Whole-disk free space is not evidence** while other processes write to the volume. Measure the tree.
-- **Compressing frozen evidence in place breaks its hashes.** Back up and archive externally.
-- **Rebuilt binaries rarely reproduce a cited hash.** Keep cited bundles as bundles.
-- **Store external build inputs content-addressed.** Assets named by hash in committed manifests must be stored that
-  way, or historical builds become unbuildable.
-- **Extracted copies keep read-only permissions.** `chmod -R u+w` your own scratch extraction before removing it.
+| Mistake | Correction |
+|---|---|
+| "It is in `cache/`, so it can go" | Establish the class; a name is a hint |
+| "No references found" from a search that could not have found them | `references`, `unreferenced` with a passing control; otherwise UNKNOWN |
+| Counting entries as files, or clones and hard links as separate space | Name what is counted; allocated size is an upper bound on recovery |
+| A pipe, `\|\| true` or `ignore_errors` around a deletion | Check its own status; stop everything that depends on it |
+| A truncated or name-filtered process list | `path_in_use.py`: every process, directories and open files. A watcher can recreate a removed path |
+| "Nothing uses it now, so nothing needs it" | Another project's environment may link to an idle store: ask what depends on it |
+| "The tool says its prune is safe" | Safe for the tool, not for your data; compare its scope with the approval |
+| Forcing a worktree removal | Plain `git worktree remove`; its refusals protect work |
+| Whole-disk free space as proof of recovery | Report the tree's change; name the volume's other writers |
+| Compressing frozen evidence in place; rebuilding a cited binary | Both change its digest: archive externally, keep the original |
+| Unversioned external build inputs | Store them by content digest, or historical builds become unbuildable |
+| `chmod -R` on a read-only extraction | Only on your own scratch extraction |

@@ -172,11 +172,10 @@ Recorded with the owner's acceptance, after independent review.
 
 ## Phase 4: integration
 
-**Status (2026-11-29):** the [design and gap analysis](08-workspace-lifecycle.md) covers every item below and the owner's workstream on build,
-dependency, cache and environment lifecycles. After independent review of `b5d0a15` its architecture is **conditionally accepted**, subject to
-clarifications F1 to F4, made in its current revision and awaiting review; decisions U1 to U13 are recorded there. Increments 4a to 4f each need their
-own assignment. Nothing is implemented, installed or adopted. (The Phase 3a exit record was merged as `1f9f62a`, #27: tree identical to the reviewed
-`4408f39`, CI on `main` run 46273491463.)
+**Status (2026-11-29):** the [design](08-workspace-lifecycle.md) is **accepted**: reviewed revision `06b9d97e51ad8fcd03373852bcfbc6db9a51b9e8`, merged as
+`6e8e3cfb5d343eda99d68f20f6f94e3356ac1498` (#28, tree `7cd432d`, identical), CI on `main` run 46281866771; the full validator under `-O` was not run on that documentation-only head, an accepted
+limitation. F1 to F4 and U1 to U13 are accepted. **4a is in review** ([traceability](09-phase-4a-traceability.md)); 4b to 4f each need their own assignment. Nothing is installed or
+adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
 
 Each item touches existing content and needs explicit owner approval:
 - **`workspace-housekeeping` integration** per the [overlap table](03-responsibility-matrix.md#overlaps-with-workspace-housekeeping),
