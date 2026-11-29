@@ -479,8 +479,8 @@ are the owner's (REPORTED); their figures and projects are not recorded here. Th
 - **Audit of the first Phase 2 version:** 16 distinct defects reproduced against it and fixed (two by source inspection, two
   by not being refused), and four more fixed without a prior reproduction (command-line overrides, the label of clamped
   growth, a failed run's evidence, a child that ignored SIGTERM). Its tests and 64 mutants had not seen them. The owner
-  asked for corrections from an earlier list; that list was not found in the implementing session's log, the two pull
-  requests or the repository, so this audit covers the same four areas and may not match it.
+  asked for corrections from an earlier list that the implementing session did not have; the independent review
+  consolidated them (below).
 
 **Independent review (2026-11-29), findings F1 to F6, each reproduced and corrected:** a command that ends before the next
 look is judged by its final measurements; a qualification re-checks its declared identities when it finishes; cleanup needs

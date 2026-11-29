@@ -4,7 +4,8 @@
     budget.py declare [--limit DIM=N]... [--hard DIM=N]... [--owner-quote TEXT --by ID]
     budget.py check --estimate DIM=LOW:HIGH... --basis TEXT
     budget.py run [--op ID] [--what TEXT] [--estimate DIM=LOW:HIGH]... [--basis TEXT] [--write PATH]... [--scratch]
-                  [--remove-scratch] [--max-wall-hours H] [--none DIM]... [--owner-quote TEXT --by ID] -- COMMAND...
+                  [--remove-scratch --cleanup-quote TEXT --by ID] [--max-wall-hours H] [--none DIM]...
+                  [--owner-quote TEXT --by ID] -- COMMAND...
     budget.py record --op ID --what TEXT --set DIM=VALUE|unknown... --label L --basis TEXT [--correct REASON]
     budget.py settle --op ID            close an operation whose executor and process are provably gone
     budget.py ingest MANIFEST           a research-provenance run manifest, once
@@ -577,8 +578,8 @@ def make_scratch(proj: Project, op: dict, task: str, purpose: str) -> dict:
             "holder": op["executor"]}
 
 
-def dependency_records(proj: Project, pdata: dict, ident: str) -> tuple[list[str], list[str], set[str]]:
-    """(paths that records rely on, records naming this workspace, digests whose only copy may be anywhere), from the whole
+def dependency_records(proj: Project, pdata: dict) -> tuple[set[str], list[tuple[str, str]], set[str]]:
+    """(paths that records rely on, (name, text) of every record, digests whose only copy may be anywhere), from the whole
     authoritative scope: the registers the project declared, their run manifests, the handoff records and the registered
     workspaces of this checkout. Raises Unmeasurable when any of it is missing, invalid, unreadable or undeclared: coverage
     that is not established protects everything. Records outside this scope are not known to it."""
@@ -596,7 +597,7 @@ def dependency_records(proj: Project, pdata: dict, ident: str) -> tuple[list[str
     if found - registers:
         fail("an undeclared provenance register exists: " + ", ".join(sorted(os.path.basename(os.path.dirname(x)) + "/" +
                                                                          os.path.basename(x) for x in found - registers)))
-    paths, naming, digests = [], [], set()
+    paths, texts, digests = [], [], set()
 
     def read(path: Path, kind: str) -> dict:
         try:
@@ -607,8 +608,7 @@ def dependency_records(proj: Project, pdata: dict, ident: str) -> tuple[list[str
         problems = checker().check_json(record_, path.name)
         if problems or record_.get("kind") != kind:
             fail(f"{path.name} is not a valid {kind} record: " + "; ".join(problems[:2] or ["another kind"]))
-        if ident in text:
-            naming.append(path.name)
+        texts.append((path.name, text))
         return record_
     for r in sorted(registers):
         data = read(Path(r), "research")
@@ -627,13 +627,11 @@ def dependency_records(proj: Project, pdata: dict, ident: str) -> tuple[list[str
         for top, _, names in os.walk(handoffs, onerror=lambda e: fail(f"handoff records: {e.strerror}")):
             for name in names:
                 try:
-                    if ident in (Path(top) / name).read_text(encoding="utf-8", errors="surrogateescape"):
-                        naming.append(name)
+                    texts.append((name, (Path(top) / name).read_text(encoding="utf-8", errors="surrogateescape")))
                 except OSError as e:
                     fail(f"handoff record {name}: {e.strerror}")
-    naming += [f"workspace {w['id']}" for w in pdata.get("workspaces", []) if w["id"] != ident and w["state"] != "removed" and
-               any(ident in d for d in w.get("depends_on", []))]
-    return paths, naming, digests
+    texts += [(f"workspace {w['id']}", "\n".join(w.get("depends_on", []))) for w in pdata.get("workspaces", []) if w["state"] != "removed"]
+    return {os.path.realpath(x) for x in paths}, texts, digests
 
 
 def _registers_in_checkout(root: Path) -> set[str] | str:
@@ -687,8 +685,17 @@ def _holds_digest(path: str, digests: set[str]) -> bool:
     return False
 
 
-def cleanup_blockers(proj: Project, pdata: dict, w: dict) -> list[str]:
-    """Why a workspace is not eligible for cleanup. Age is not among the reasons, for or against."""
+def dependency_scope(proj: Project, pdata: dict):
+    """dependency_records, or the reason coverage is not established: computed once for any number of workspaces."""
+    try:
+        return dependency_records(proj, pdata)
+    except module("artifact_ops").Unmeasurable as e:
+        return str(e)
+
+
+def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: bool = False) -> list[str]:
+    """Why a workspace is not eligible for cleanup. Age is not among the reasons, for or against. `contents` compares its
+    files with sources kept by digest only, which a listing does not."""
     out = []
     if w["state"] not in ("completed", "eligible", "cleanup-failed"):
         out.append(f"its state is {w['state']}")
@@ -701,15 +708,18 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict) -> list[str]:
         state, why = module("process_identity").liveness(h.get("pid"), h.get("process_start"), h.get("host"), h.get("boot"))
         if state != "dead" and h.get("pid") != os.getpid():
             out.append(f"its holder is {state} ({why})")
+    scope = dependency_scope(proj, pdata) if scope is None else scope
+    if isinstance(scope, str):
+        return out + [f"dependency coverage is not established: {scope}"]
     try:
         real = os.path.realpath(w["path"])
-        paths, naming, digests = dependency_records(proj, pdata, w["id"])
-        for p in sorted({os.path.realpath(x) for x in paths}):
+        paths, texts, digests = scope
+        for p in sorted(paths):
             if p == real or p.startswith(real + os.sep) or real.startswith(p + os.sep):
                 out.append(f"a provenance record references {os.path.basename(p)}" +
                            (", which contains it" if real.startswith(p + os.sep) else ""))
-        out += [f"{n} names it" for n in sorted(set(naming))]
-        if not out and _holds_digest(w["path"], digests):
+        out += [f"{n} names it" for n in sorted({n for n, text in texts if w["id"] in text and n != f"workspace {w['id']}"})]
+        if not out and contents and _holds_digest(w["path"], digests):
             out.append("it holds the content of a source kept by digest only")
     except module("artifact_ops").Unmeasurable as e:
         out.append(f"dependency coverage is not established: {e}")
@@ -731,7 +741,7 @@ def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple
             pdata["storage"].pop("observed", None)
             proj.save(pdata)
             return True, w["outcome"]
-        why = cleanup_blockers(proj, pdata, w)
+        why = cleanup_blockers(proj, pdata, w, contents=True)
         if approval is None or approval.get("source") != "owner-session":
             why.append("the owner's words were not given with this command (--owner-quote, --by): eligibility is not "
                        "authorization, and a recorded quotation is not either")
@@ -816,10 +826,11 @@ def refuse(out, verdict: str, reasons) -> int:
 
 def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str | None = None, estimate=None,
         basis: str | None = None, write=(), max_wall_hours: float | None = None, none=(), scratch: bool = False,
-        remove_scratch: bool = False, approval: dict | None = None, out=print, measure=None, free=None,
-        clock=time.monotonic) -> int:
+        remove_scratch: bool = False, approval: dict | None = None, cleanup_approval: dict | None = None, out=print,
+        measure=None, free=None, clock=time.monotonic) -> int:
     """Executes COMMAND as one operation: refuses, reserves, measures, monitors, stops, judges, settles. `approval` is the
-    owner's words given with this command. `measure`, `free` and `clock` exist for the self-test; nothing on the command
+    owner's words, given with this command, for reaching a threshold; `cleanup_approval` those for removing its scratch:
+    neither is the other. `measure`, `free` and `clock` exist for the self-test; nothing on the command
     line reaches them."""
     ops, pi = module("artifact_ops"), module("process_identity")
     measure, free = measure or ops.measure, free or ops.free_bytes
@@ -834,9 +845,9 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         verdict, rows, reasons = evaluate(data, budget, estimate or None, approval is not None)
         if RANK[verdict] >= RANK["needs-authorization"]:
             return refuse(out, verdict, reasons)
-        if remove_scratch and approval is None:
-            return refuse(out, "needs-authorization", ["removing scratch needs the owner's words with this command "
-                                                       "(--owner-quote, --by); a recorded quotation is not authority"])
+        if remove_scratch and (cleanup_approval is None or cleanup_approval.get("source") != "owner-session"):
+            return refuse(out, "needs-authorization", ["removing scratch needs the owner's words for that, with this command "
+                                                       "(--cleanup-quote, --by); a recorded quotation is not authority"])
         blind = [d for d, r in rows.items() if r["hard"] is not None and r["unknown"]]
         blind += [f"{d} (no estimate)" for d in data["hard"] if d in ("wall_hours", "cpu_hours", "storage_gib")
                   and d not in estimate and d not in none]
@@ -1065,7 +1076,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
     if workspace and remove_scratch and (reason or code == 125):
         out(f"  scratch {workspace['id']}: kept, the operation did not end within its limits")
     elif workspace and remove_scratch:
-        removed, text = cleanup(proj, workspace["id"], approval)
+        removed, text = cleanup(proj, workspace["id"], cleanup_approval)
         out(f"  scratch {workspace['id']}: {text}")
         if not removed and code == 0:
             return 1                                               # a cleanup that did not happen is not a success
@@ -1420,10 +1431,12 @@ def project_lines(proj: Project, measure=None) -> tuple[str, list[str]]:
              + (f" plus {sum(g is None for g in grown)} unknown" if any(g is None for g in grown) else "")
              + "; polled, so not exact"]
     lines += [f"  reason: {w}" for w in why]
+    scope = None
     for w in pdata.get("workspaces", []):
         if w["state"] == "removed":
             continue
-        blockers = cleanup_blockers(proj, pdata, w)
+        scope = dependency_scope(proj, pdata) if scope is None else scope
+        blockers = cleanup_blockers(proj, pdata, w, scope)
         lines.append(f"  workspace {w['id']} [{w['state']}, {w['retention']}] {w['purpose'][:60]}: " +
                      ("eligible for cleanup review (eligibility is not authorization)" if not blockers else
                       "not eligible: " + "; ".join(blockers)) + (f"; {w['outcome']}" if w.get("outcome") else ""))
@@ -1638,6 +1651,7 @@ def main(argv=None) -> int:
     r.add_argument("--write", "--watch", dest="write", action="append", default=[], help="a path the command writes to")
     r.add_argument("--scratch", action="store_true", help="a marked run-owned scratch directory, and its own TMPDIR")
     r.add_argument("--remove-scratch", action="store_true", help="remove it afterwards, if the owner's policy allows")
+    r.add_argument("--cleanup-quote", help="the owner's words for removing this operation's scratch")
     r.add_argument("--max-wall-hours", type=float)
     r.add_argument("--none", action="append", default=[], choices=DIMS, help="this operation does not consume DIM")
     rec = sub.add_parser("record")
@@ -1719,7 +1733,9 @@ def main(argv=None) -> int:
                 ap.error("give the command after --")
             return run(led, command, op_id=a.op, what=a.what, estimate=parse(a.estimate, True), basis=a.basis,
                        write=a.write, max_wall_hours=a.max_wall_hours, none=a.none, scratch=a.scratch,
-                       remove_scratch=a.remove_scratch, approval=reference_from(a, f"operation of task {task}"))
+                       remove_scratch=a.remove_scratch, approval=reference_from(a, f"threshold of one operation of task {task}"),
+                       cleanup_approval=reference_from(argparse.Namespace(owner_quote=a.cleanup_quote, by=a.by), "removal of this "
+                                                       "operation's scratch"))
         elif a.cmd == "record":
             for n in record(led, a.op, a.what, parse(a.set, False), a.label, a.basis, a.correct):
                 print("note:", n)
@@ -1884,6 +1900,7 @@ def self_test() -> list[str]:
         expect("run at a threshold needs the words now", go(led, op_id="big", **big) == 3)
         expect("run with them starts", go(led, op_id="big", approval=quote(), **big) == 0 and
                find_op(led.load(), "big")["authorization"]["quote"] == "yes")
+        expect("words for removing scratch start nothing", go(led, op_id="big3", cleanup_approval=quote(), **big) == 3)
         refused("a standing reference does not start it", lambda: go(led, op_id="big2", approval=standing, **big), "owner's words")
         data = led.load()
         del data["hard"]["cpu_hours"]
@@ -2227,6 +2244,8 @@ def self_test() -> list[str]:
         # --- scratch workspaces ---
         use_tmp = "import tempfile,os; open(os.path.join(tempfile.mkdtemp(),'f'),'w').write('x')"
         free_use = lambda p: (True, "CLEAR")  # noqa: E731
+        expect("words for a threshold do not remove scratch", go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True,
+               remove_scratch=True, approval=quote()) == 3)
         expect("removing scratch needs the owner's words now", go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True,
                remove_scratch=True) == 3)
         code = go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True)
@@ -2245,7 +2264,7 @@ def self_test() -> list[str]:
         x = next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])
         expect("the disposition is recorded", x["state"] == "removed" and x["authorization"]["quote"] == "yes", x)
         for name, text, want in (("ok", use_tmp, 0), ("bad", use_tmp + "; raise SystemExit(5)", 5)):
-            code = go(a, text, op_id=f"rm-{name}", estimate=three, basis="p", scratch=True, remove_scratch=True, approval=quote())
+            code = go(a, text, op_id=f"rm-{name}", estimate=three, basis="p", scratch=True, remove_scratch=True, cleanup_approval=quote())
             x = next(x for x in proj.load()["workspaces"] if x.get("operation") == f"rm-{name}")
             gone = code == want and x["state"] == "removed" and not Path(x["path"]).exists() and "free space" in x["outcome"]
             kept_ = code == (want or 1) and x["state"] == "completed" and Path(x["path"]).exists() and \
@@ -2254,7 +2273,7 @@ def self_test() -> list[str]:
                    (x.get("outcome"), code, x["state"]))
             NOTES.append(f"run-owned scratch ({name}), real in-use check on {sys.platform}: " + ("removed" if gone else x["outcome"]))
         code = go(a, "import time; time.sleep(30)", op_id="rm-cut", estimate=three, basis="p", scratch=True, remove_scratch=True,
-                  approval=quote(), max_wall_hours=0.3 / 3600)
+                  cleanup_approval=quote(), max_wall_hours=0.3 / 3600)
         x = next(x for x in proj.load()["workspaces"] if x.get("operation") == "rm-cut")
         expect("a stopped command keeps its scratch", code == 124 and x["state"] == "interrupted" and Path(x["path"]).exists(), x)
         code = go(a, "import os,shutil; shutil.rmtree(os.environ['TMPDIR'])", op_id="gone-tmp", estimate=three, basis="p", scratch=True)
@@ -2276,7 +2295,8 @@ def self_test() -> list[str]:
         code = go(a, "pass", op_id="idle", estimate=three, basis="p", scratch=True)
         w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "idle")
         expect("an unused scratch demonstrates nothing", code == 0 and w["isolation"].startswith("not demonstrated"), w)
-        blocked = lambda: "; ".join(cleanup_blockers(proj, proj.load(), next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])))  # noqa: E731
+        blocked = lambda: "; ".join(cleanup_blockers(proj, proj.load(), next(x for x in proj.load()["workspaces"]  # noqa: E731
+                                                                              if x["id"] == w["id"]), contents=True))
         expect("nothing blocks it", blocked() == "", blocked())
         workspace_state(proj, w["id"], "active")
         expect("an active workspace is refused", not cleanup(proj, w["id"], quote(), use=free_use)[0] and Path(w["path"]).exists())
@@ -2370,7 +2390,11 @@ def self_test() -> list[str]:
         w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "cut")
         expect("an interrupted workspace is kept", code == 124 and w["state"] == "interrupted" and
                not cleanup(proj, w["id"], quote(), use=free_use)[0] and Path(w["path"]).exists(), (code, w["state"]))
+        calls_, real_scope = [], globals()["dependency_records"]
+        globals()["dependency_records"] = lambda *x: calls_.append(1) or real_scope(*x)
         _, lines = status(Ledger(root, "resumed"), handoff=True)
+        globals()["dependency_records"] = real_scope
+        expect("the dependency scope is read once per status", len(calls_) == 1, len(calls_))
         expect("a resumed session sees workspaces and obligations", any("external cache" in x for x in lines) and
                any("[interrupted" in x for x in lines) and any("no deletion" in x for x in lines) and
                any("history, not authority" in x for x in lines), lines)

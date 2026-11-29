@@ -135,7 +135,8 @@ references to a copy of a research tree. Worktrees and clones still need the own
 not original or qualification evidence, with no live or unknown holder, no dependency, and no provenance record
 referencing it (an unreadable record protects everything). Age decides nothing. Deletion belongs to
 `workspace-housekeeping`. The one exception is a run's own disposable scratch, with the owner's words given to that very
-command (`run --remove-scratch` or `workspace cleanup`, with `--owner-quote --by`): after a command that ended within its
+command and for that removal (`run --remove-scratch --cleanup-quote`, or `workspace cleanup --owner-quote`, with `--by`;
+words that let an operation reach a threshold do not remove anything, and the reverse): after a command that ended within its
 limits, whatever its exit status, exactly that directory is removed, once its marker, device, inode, dependencies and use
 are verified. A stopped or failed-verdict operation keeps its scratch. Persistent outputs belong elsewhere (`--write`).
 The free space before and after is recorded.
