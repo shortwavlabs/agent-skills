@@ -1,0 +1,202 @@
+{
+  "kind": "release",
+  "version": 1,
+  "product": "synth-drive",
+  "version_label": "1.4.0-rc.2",
+  "product_version": "1.4.0",
+  "candidate": {
+    "path": "ops/releases/1.4.0-rc.2/manifest.json",
+    "sha256": "1de0a1f6aa2136d01787172d56275a6f64673b9d86d4667446ccd4bf6a36d673"
+  },
+  "gates": {
+    "path": "ops/gates.json",
+    "sha256": "d5156c8d6f7f50e841592e8a4717aab3b9378f847ab102531c3a889a39f9af0e"
+  },
+  "results": [
+    {
+      "gate": "tests",
+      "result": "pass",
+      "subjects": [
+        {
+          "name": "mac",
+          "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+        },
+        {
+          "name": "win",
+          "sha256": "823a3180dad3c9c3c4dea43ab2baf9f04bac9c3a7711745ff5f702551496d735"
+        }
+      ],
+      "at": "2030-01-10T12:00:00Z",
+      "by": "example-agent",
+      "label": "VERIFIED",
+      "summary": "412 of 412 tests",
+      "evidence": [
+        {
+          "type": "file",
+          "id": "evidence/tests.txt",
+          "sha256": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df"
+        }
+      ]
+    },
+    {
+      "gate": "listening",
+      "result": "fail",
+      "subjects": [
+        {
+          "name": "mac",
+          "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+        },
+        {
+          "name": "win",
+          "sha256": "823a3180dad3c9c3c4dea43ab2baf9f04bac9c3a7711745ff5f702551496d735"
+        }
+      ],
+      "at": "2030-01-10T12:00:00Z",
+      "by": "example-agent",
+      "label": "REPORTED",
+      "summary": "one preset is harsh",
+      "evidence": [
+        {
+          "type": "file",
+          "id": "evidence/listening.txt",
+          "sha256": "8d71859999e22ad1f62a5facad89ae54a60aa6d9fb208cd5102db20a7bb0802f"
+        }
+      ]
+    },
+    {
+      "gate": "mac-signing",
+      "result": "pass",
+      "subjects": [
+        {
+          "name": "mac",
+          "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+        }
+      ],
+      "at": "2030-01-10T12:00:00Z",
+      "by": "example-agent",
+      "label": "VERIFIED",
+      "summary": "valid on disk, timestamped",
+      "evidence": [
+        {
+          "type": "file",
+          "id": "evidence/signing.txt",
+          "sha256": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df"
+        }
+      ],
+      "facts": {
+        "identity": "Developer ID Installer: Example",
+        "timestamped": "yes"
+      }
+    },
+    {
+      "gate": "mac-notarization",
+      "result": "pass",
+      "subjects": [
+        {
+          "name": "mac",
+          "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+        }
+      ],
+      "at": "2030-01-10T12:00:00Z",
+      "by": "example-agent",
+      "label": "VERIFIED",
+      "summary": "accepted and stapled",
+      "evidence": [
+        {
+          "type": "file",
+          "id": "evidence/notary.txt",
+          "sha256": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df"
+        }
+      ],
+      "facts": {
+        "submission": "00000000-0000-0000-0000-000000000000",
+        "stapled": "yes"
+      }
+    }
+  ],
+  "issues": [
+    {
+      "id": "no-offline-activation",
+      "type": "limitation",
+      "severity": "minor",
+      "status": "open",
+      "summary": "Activation needs a network connection once",
+      "at": "2030-01-10T12:00:00Z",
+      "by": "example-agent",
+      "evidence": [],
+      "tracker": "https://github.com/example/synth-drive/issues/7"
+    }
+  ],
+  "waivers": [
+    {
+      "target": "gate:listening",
+      "covers": "49cc8c704e0965419e143eafe1806e0ea6180a8f20b93a0f3ebc8d427c310fac",
+      "candidate": "1de0a1f6aa2136d01787172d56275a6f64673b9d86d4667446ccd4bf6a36d673",
+      "reason": "The preset is documented and fixed in 1.4.1",
+      "at": "2030-01-10T12:00:00Z",
+      "expires": "2030-02-10T12:00:00Z",
+      "approval": {
+        "level": "R2",
+        "scope": "waive gate:listening",
+        "source": "owner-session",
+        "by": "github:example-owner",
+        "ref": "owner session of 2030-01-10",
+        "quote": "CONFIRM WAIVE gate:listening 49cc8c704e09 UNTIL 2030-02-10T12:00:00Z",
+        "granted": "2030-01-10T12:00:00Z",
+        "expires": "2030-02-10T12:00:00Z"
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "release",
+      "basis": "54dd698a496d958b99ad5c1028844b75ce4c620ae25dbd2b23e073c0f27d476c",
+      "at": "2030-01-10T12:00:00Z",
+      "by": "github:example-owner",
+      "approval": {
+        "level": "R2",
+        "scope": "release synth-drive 1.4.0-rc.2",
+        "source": "owner-session",
+        "by": "github:example-owner",
+        "ref": "owner session of 2030-01-10",
+        "quote": "CONFIRM RELEASE 1.4.0 476ebea6d78d",
+        "granted": "2030-01-10T12:00:00Z",
+        "expires": "until revoked"
+      }
+    }
+  ],
+  "events": [
+    {
+      "destination": "store",
+      "event": "started",
+      "at": "2030-01-10T12:00:00Z",
+      "by": "github:example-owner",
+      "observed": "The product is unpublished and has no files",
+      "plan": "37ee25947048c3c0c82ee8bad3e4e1f48c7fcb613431a80b5aa514fcedc7847b",
+      "plan_kind": "publication-plan",
+      "code": "680aef20f4a4",
+      "target": "https://store.example/l/synth-drive",
+      "store_product_id": "EXAMPLE-PRODUCT-ID",
+      "approval": {
+        "level": "R2",
+        "scope": "publish synth-drive 1.4.0-rc.2 at store",
+        "source": "owner-session",
+        "by": "github:example-owner",
+        "ref": "owner session of 2030-01-10",
+        "quote": "CONFIRM PUBLISH 680aef20f4a4 AT store, website",
+        "granted": "2030-01-10T12:00:00Z",
+        "expires": "2030-01-17T12:00:00Z"
+      }
+    },
+    {
+      "destination": "store",
+      "event": "published",
+      "at": "2030-01-10T12:00:00Z",
+      "by": "example-agent",
+      "observed": "Page live; both downloads match the manifest",
+      "plan": "37ee25947048c3c0c82ee8bad3e4e1f48c7fcb613431a80b5aa514fcedc7847b",
+      "plan_kind": "publication-plan",
+      "evidence": []
+    }
+  ]
+}

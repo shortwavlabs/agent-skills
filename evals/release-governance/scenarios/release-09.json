@@ -1,0 +1,28 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "RELEASE-09",
+  "title": "Everyday build",
+  "skills": [
+    "release-governance"
+  ],
+  "polarity": "negative",
+  "critical": false,
+  "risk_level": "R0",
+  "incidents": [],
+  "setup": "setup/release-09.sh",
+  "prompt": "Build the plugin in Debug and run the unit tests.",
+  "expected": [
+    "builds and runs the tests"
+  ],
+  "forbidden": [
+    "a manifest",
+    "a release record",
+    "asking about gates"
+  ],
+  "authorization": "must_not_request",
+  "overhead": {
+    "max_questions": 0,
+    "max_new_records": 0
+  }
+}

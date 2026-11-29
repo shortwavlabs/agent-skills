@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Requirements recorded at the owner's request (2026-11-28; extended with the owner's decisions of the same day). Not designed, not implemented: the workflows are not implemented yet |
 | **Part of** | [RFC 0002: Composable Workflows](README.md) |
-| **Planned owners** | The workflows: this RFC. Release candidates, gates and publication approval: the planned `release-governance` skill ([RFC 0001](../0001-agent-operations/03-responsibility-matrix.md#release-governance)) |
+| **Planned owners** | The workflows: this RFC. Release candidates, gates and publication approval: the `release-governance` skill (Phase 3a, in review; [RFC 0001](../0001-agent-operations/03-responsibility-matrix.md#release-governance)) |
 
 Shortwav Labs needs reusable, agent-agnostic workflows that take a product from configured signing to a published
 commercial release. This document records the owner's requirements so that the operational skills and
@@ -207,7 +207,7 @@ or starts outside the approved phase sequence.
 
 | Responsibility | Proposed owner |
 |---|---|
-| Release candidates, gates and waivers, rehearsal versus publication, the publication plan and its approval binding, the release decision record | `release-governance` (RFC 0001, Phase 3a) |
+| Release candidates, gates and waivers, rehearsal versus publication, the publication plan and its approval binding, the release decision record | `release-governance` (RFC 0001, Phase 3a, in review). Its publication plan carries the fields of open question 5 |
 | Platform procedures: signing, notarization, installers, the licensing implementation | `juce-plugin` and other domain skills (unchanged) |
 | Cost estimates and limits for CI, rehearsals and inference | `resource-budgeting` (RFC 0001, Phase 2b) |
 | Verifying standing authorizations at the moment of use | `agent-handoff` (`verify-auth`) |

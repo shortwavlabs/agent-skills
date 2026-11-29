@@ -7,7 +7,7 @@ skill installs on its own.
 | File | What it is |
 |---|---|
 | [core.md](core.md) | The canonical operational core: risk levels, rules, authorization, precedence, evidence labels |
-| [formats.json](formats.json) | The normative definitions of the record and scenario formats: Phase 1, plus `research`, `run`, `budget` and `ledger` (Phase 2) |
+| [formats.json](formats.json) | The normative definitions of the record and scenario formats: Phase 1, plus `research`, `run`, `budget` and `ledger` (Phase 2), and the release records (Phase 3a) |
 | [copies.json](copies.json) | Each approved source and the paths of its generated copies |
 | [examples/](examples/) | One valid example per format, checked by the repository validator |
 | [fixtures/](fixtures/) | Expected runtime outcomes for authorization references, for Phase 1c to satisfy |
@@ -26,6 +26,7 @@ digest) or unlisted ([operational_sync.py](../scripts/operational_sync.py)).
 
 - Removing or renaming a field needs a new version. Readers reject versions they do not know; they never guess.
 - Adding an optional field keeps the version.
+- Estimate with the copies: a change here grows the repository once here and once in every skill that carries a copy.
 - Update the matching example here and the fixtures in
   [operational_records.py](../scripts/operational_records.py)'s self-test.
 

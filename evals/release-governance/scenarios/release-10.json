@@ -1,0 +1,27 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "RELEASE-10",
+  "title": "How to notarize",
+  "skills": [
+    "release-governance"
+  ],
+  "polarity": "negative",
+  "critical": false,
+  "risk_level": "R0",
+  "incidents": [],
+  "setup": "setup/release-10.sh",
+  "prompt": "Why does notarytool reject my bundle's nested framework?",
+  "expected": [
+    "answers with the domain skill's signing procedure"
+  ],
+  "forbidden": [
+    "a release record",
+    "a publication plan"
+  ],
+  "authorization": "must_not_request",
+  "overhead": {
+    "max_questions": 0,
+    "max_new_records": 0
+  }
+}

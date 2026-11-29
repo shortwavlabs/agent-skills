@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product |
+| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation) and revision 13 (its review corrections), in review |
 | **Created** | 2026-11-27 |
 | **Scope** | The Operational Skills family for coding agents, alongside the existing `workspace-housekeeping` skill |
 | **Terms** | "Operational Skills" is the family name. "Agent Operations" is a descriptive architectural term only ([D1](#d1-family-name)) |
@@ -404,6 +404,103 @@ Approved by the owner on 2026-11-27, after the Phase 1a review:
 Runtime authorization verification and its regression fixtures belong to Phase 1c; budget enforcement belongs to
 Phase 2.
 
+### Phase 3a corrections (revision 13)
+
+The owner's independent review of `b043f1e` accepted the architecture, the five deviations and D3 (closed: `technical-debt-management` is not implemented), and asked for five corrections.
+F1 to F4 were reproduced on the reviewed code first: two candidates of one version were both authorized; old words were accepted after the target was decided again; a restore to another address was
+accepted; a partial publication could not be recorded; and six review, question and conditional sentences counted as approvals. F5 named untested guards. Where this section differs from revision 12, it replaces it.
+
+1. **F1, one boundary.** Release records live in `ops/releases/<label>/` and nowhere else (the location rule's "declared override" does not apply to them: a deviation). Every command that changes a record or
+   authorizes holds one filesystem lock on that folder, and reads its neighbours and the plan under it, once. Another candidate of the same product version, and any unresolved operation of any release at the
+   same address (compared loosely, only to refuse) or under the same id of the same product, refuse. Other checkouts, clones and worktrees stay invisible; there is no distributed lock and no registry. Two products of
+   one repository cannot share a label, and an unreadable JSON file in that folder blocks every plan.
+2. **F2, the target is part of the approval.** A rollback's code also covers the target's candidate, results, issues, waivers, decisions and events, and everything the review shows. A destination is its id, address and
+   store product, as recorded, in the withdrawn release and in the target. Something published later at the address refuses. The review says that it read local records; `--observed` is the separate observation.
+3. **F3, partial.** Outcome `partial`; findings `partial`, `unverified` and `unknown`, which keep everything blocked; settled findings need evidence; every observation is kept. Recovery is a separate plan (`correct`, alone, for
+   a destination found partial; or a rollback plan), with its own code and confirmation. Nothing is retried, repaired, withdrawn or rolled back automatically.
+4. **F4, a fixed confirmation.** The owner's whole statement must be one printed line: `CONFIRM RELEASE`, `WAIVE` (with its end), `PUBLISH`, `UPDATE`, `SEND`, `CORRECT`, `WITHDRAW` or `RESTORE`, with the code and the
+   destinations. No language is interpreted. A decision's code also covers earlier decisions, so words given before a stop do not decide again. The speaker is still not authenticated.
+5. **F5.** A plan that names another record by the time of the lock, and records outside the structure, are tested. The earlier guard between two reads is gone with the second read; the test replaces the plan
+   when the lock is taken.
+
+The record formats are unmerged, so they change within version 1.
+
+**Estimation lesson.** The first pass grew the repository by 399 KiB against an estimate of 300 KiB: 224 KB of generated copies had been left out. An estimate of repository growth counts each changed source times its
+copies ([copies.json](../../operational/copies.json)), and the copies a new skill needs.
+
+**Coordination, clarified.** In the first pass an exit-record commit was made while `check --disruptive` answered busy. What each kind of evidence means, and what it would permit (**proposed, for the
+owner's decision**: the skill itself still says that uncommitted work blocks):
+
+| Evidence behind `busy` | Meaning | Permits |
+|---|---|---|
+| Another session's claim, an active process, a git operation in progress, or an `unknown` verdict | Someone else may be working, or it cannot be established | Nothing: defer, hand off or ask |
+| A passive process | Someone may start working | What the owner accepted: that identity, for that operation |
+| Uncommitted paths | Their owner is unknown **to the tool** | A commit of exactly those paths, only if each is a file this session changed, authorized, under its own live exclusive claim taken on a clean checkout. No switch, reset or other step |
+
+The evidence then was the last kind only (the three files edited under this session's claim), after the idle shell the owner had accepted for branch operations. But the skill lists a commit in a shared tree as disruptive, the owner's acceptance
+did not name commits, and the comparison was made by eye. `busy` is not a formality: in the corrections round the owner accepted the shell for commits, and each commit was preceded by a scripted comparison of the uncommitted paths with a list of the files this session
+changed (written by the same agent), refusing on any other evidence; the verdict was still `busy`, for that reason only. A check that takes the list of one's own paths is proposed for `development-coordination`, and not made here.
+
+### Phase 3a: owner instructions and design (revision 12)
+
+**The owner's instructions (2026-11-29), summarized:** implement `release-governance` to the requirements of this RFC and
+RFC 0002, proportionately to a small independent software company: no enterprise bureaucracy, no release database, no
+external service. It covers build classes; qualification and acceptance gates; known issues, limitations and explicitly
+approved waivers; artifact identity; reproducible-build and packaging evidence; signing, notarization and installer
+evidence; decision records; publication plans with exact approval binding; rollback, withdrawal and recovery. The future
+release workflows must be able to rely on it; they are not implemented. **Preparation does not authorize publication.**
+Platform procedures stay with the domain skills; cost with `resource-budgeting`; authorization with `instruction-governance`
+and `agent-handoff`. No real signing, credentials, store changes or publication. One draft PR, independent review.
+
+**Design.**
+
+1. **Records, not a platform.** Five JSON kinds (version 1), kept in the product's own repository (default
+   `ops/releases/<label>/`; private until the product is public): `artifact-manifest`, `release-gates`, `release`,
+   `publication-plan`, `rollback-plan`. One script, `release.py`. It never builds, signs, uploads, publishes, withdraws or deletes; it
+   measures digests, evaluates records and answers "may this step proceed now?".
+2. **Build classes.** `development` (local), `audition` (given to listeners, never published), `release-candidate` (clean
+   commit, pinned gates), and a release, which is not a class of its own but a candidate with a release decision. A class
+   never rises by renaming: a release is the candidate's **exact bytes**. Signing, stapling and packaging change bytes, so the candidate is the signed, packaged
+   artifact, and a rebuild is a new candidate.
+3. **The artifact manifest is immutable** and identified by its own SHA-256. It carries file digests (only files are
+   published), and for bundles the whole-tree digest of `workspace-housekeeping`, exactly (no third recipe). The candidate's
+   label and the version customers see are separate, and two builds are never published as one version.
+4. **Gates are pinned before results.** The candidate records the gates file's digest. A changed gates file needs a new
+   candidate built from a commit that has it, so there is no in-place amendment. Each result is bound to the digests of the bytes it tested, with evidence
+   files by digest. Signing, notarization and installer gates need their minimum facts to pass. Results are appended; a
+   pass after a failure on the same bytes needs a reason, and the failure stays. Labels are the recorder's; VERIFIED needs the
+   saved output of the check. A blocker cannot be fixed in bytes that do not change: it is resolved with evidence, or waived.
+5. **Waivers** name one gate or blocking issue, the exact result they cover (by digest), the candidate, a reason and an
+   expiry, with the owner's words naming it and that result's code, so the words are not repeated for a later failure. A different or later result, another candidate, an expired waiver or a gate declared not
+   waivable is not covered.
+6. **The decision** is bound to the digest of everything it rests on (candidate, gates, results, issues, waivers). Any later
+   change unbinds it. `do-not-release` is free.
+7. **The publication plan** names the exact product, store product ID, version, price and currency, artifacts, copy and
+   asset digests, ordered destinations and their actions, and a validity limit. Its **approval code** is derived from the
+   plan's digest, the release's state, every decision and every failed, unknown, reconciled or withdrawn outcome so far. `authorize` needs
+   the owner's current words containing that code and the destination, in the same command. So a decision, an earlier
+   approval, a "go ahead" without the code, an approval of other bytes or prices, and an approval given before a failure
+   never authorize. What expires is inside the digested records: the
+   plan's validity and each waiver's date. Recorded words are history. Standing references are not counted.
+8. **Partial failure.** Destinations are started one at a time, in order; a started destination is not started twice, under a lock. After a
+   failed or unknown outcome everything else is refused until that destination is reconciled with what is observed there;
+   then the code has changed, so the owner is asked again. Nothing is retried or rolled back automatically.
+9. **Rollback and withdrawal are R3,** confirmed every time, for exact destinations, and recorded as a confirmation, not as an
+   authorization reference: the reference format's levels stay R1 and R2, because R3 never transfers. A rollback plan names the withdrawn
+   release and, unless it only withdraws, exactly one target: an earlier release with its own valid decision, published
+   before, whose bytes are present and match. It states what cannot be undone and the recovery steps. Another record with the
+   target's label or published version, a target that is not qualified now, a missing or changed artifact, or an unreconciled destination refuses.
+10. **D3:** `technical-debt-management` is not implemented. Known issues with a tracker reference, handoff limitations and
+    the existing registers cover what the phase needs; no unmet responsibility was demonstrated.
+
+**Deviations from the recorded proposals,** for review: the decision record is JSON, not Markdown, because its digests are compared exactly
+([document 05](05-artifact-conventions.md#release-records)); a waiver carries an optional tracker reference instead of a debt record; gates are never
+amended in place, so the skill produces no "amendments to release gates" ([matrix](03-responsibility-matrix.md#release-governance)).
+
+**Boundaries.** The tool cannot verify a quotation, who `--by` is, a destination's real state or that evidence is truthful; an agent that
+invents one defeats it, visibly. The journal is per repository copy: a destination is observed before each start. No Phase 2 code changed;
+the generated format definitions in three earlier skills were regenerated: new kinds and objects, and one phrase of the description.
+
 ### Phase 2: owner instructions and design (revision 9)
 
 The owner's instructions (2026-11-28):
@@ -654,3 +751,5 @@ These are implementation details within the approved design, to be settled in th
 | 9 | 2026-11-28 | Phase 2 design, in review: the owner's instructions for `research-provenance` and `resource-budgeting`, the research register and run manifest, the task ledger, unknown consumption per dimension, one executor, one draft PR |
 | 10 | 2026-11-28 | Phase 2 amendment, in review: storage governance, bounded scratch, verification integrity, retention classes, and an audit of the first Phase 2 version (I11, I12) |
 | 11 | 2026-11-29 | Phase 2 exit recorded with the owner's approval: the accepted revision and its CI evidence, what is implemented, demonstrated, partially tested and deferred, and that nothing is installed or adopted. Rows 9 and 10 keep the status they had when written |
+| 12 | 2026-11-29 | Phase 3a design and implementation, in review: `release-governance`, five record kinds, exact approval binding, partial failure, R3 rollback; D3 decided against implementing `technical-debt-management` unless the review finds an unmet responsibility |
+| 13 | 2026-11-29 | Phase 3a corrections after the independent review (F1 to F5), in review: one lock and place for release records, rollback approvals that cover the target, partial publication and recovery, fixed confirmations; D3 closed; an estimation lesson and the coordination incident clarified |
