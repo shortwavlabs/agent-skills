@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 b34afe74e7ca6583f2e0ab6978e6f0bda3d1bca684b9ab2e324143d1b718de2a). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 115b0e50984c0ce4e1f8070d697a1a66fff45310a27bcf9f227408a734a79dc3). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -721,17 +721,19 @@ def self_test() -> list[str]:
         points = ["/", "/System/Volumes/Preboot", "/System/Volumes/VM"]
         if os.path.exists("/proc/self/mountinfo"):
             points = [x.split()[4] for x in Path("/proc/self/mountinfo").read_text(errors="replace").splitlines()][:60]
-        good = blind = agreed = part = 0
+        good = blind = agreed = part = unread = passed = 0
         for point in dict.fromkeys(points):
             try:
                 if not os.path.isdir(point) or same_volume(point, r, VOLUMES) or not boundary(point, VOLUMES):
+                    passed += 1
                     continue
                 real = volume_record(point, home)
             except VolumeUnavailable as e:
                 expect(f"{point}: refused, not guessed", e.state == "unverifiable", e)
                 blind += 1
                 continue
-            except (OSError, Unmeasurable):
+            except (OSError, Unmeasurable):                         # counted, never silent
+                unread += 1
                 continue
             part += "root" in real
             good += 1
@@ -744,7 +746,8 @@ def self_test() -> list[str]:
             expect(f"{point}: with another identity", volume_state(point, home, {**real, "id": "volume:0"})[0] == "wrong")
             expect(f"{point}: another part of it", volume_state(point, home, {**real, "root": "/other"})[0] == "wrong")
         NOTES.append(f"volume identity on {sys.platform}: the temporary folder has {seen}; {good} other mounts identified "
-                     f"({part} of only a part of their filesystem), {blind} refused for want of an identifier" + (f", {agreed} agree with /dev/disk/by-uuid" if agreed else ""))
+                     f"({part} of only a part of their filesystem), {blind} refused for want of an identifier, {unread} "
+                     f"whose mount or folder could not be read, {passed} not a readable folder, hidden or this one" + (f", {agreed} agree with /dev/disk/by-uuid" if agreed else ""))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             codes = main(["measure", r + "/nowhere"]), main(["measure", home])
         expect("a missing path is not 0 bytes on the command line", codes == (2, 0), codes)

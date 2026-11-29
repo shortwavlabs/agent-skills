@@ -155,7 +155,8 @@ While any registered volume is not verified, occupancy is unknown, so work under
 Local ones work; an external one refuses until it is registered again, with the owner's words (`project root PATH --owner-quote ... --by ...`), as does
 replacing a recorded identity. Not told apart: an exact clone of a disk; an earlier record of a custom mount point whose folder is on the checkout's volume; on
 macOS, a mount of a part of a filesystem. Not covered: what is mounted **below** a registered location (measured with it; only scratch removal refuses it), what is
-mounted over the checkout itself, and an undeclared or unwrapped write.
+mounted over the checkout itself, a path that reaches a redirected location only through another link and ends outside every registered one (it counts as
+unregistered), and an undeclared or unwrapped write.
 
 ## Scratch workspaces
 
