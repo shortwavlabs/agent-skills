@@ -44,6 +44,7 @@ M = [
     ("a resolution's evidence", '(stops if changed else notes).append', "notes.append"),
     ("a decision needs a qualified candidate", "            refuse(stops)\n            confirmed", "            confirmed"),
     # waivers
+    ("a malformed date is refused", "    if parse(when) is None:", "    if False:"),
     ("a waiver is for its candidate", '        if w["candidate"] != rel["candidate"]["sha256"]:', "        if False:"),
     ("a waiver is for its result", '        elif w["covers"] != covered_by(rel, target):', "        elif False:"),
     ("a waiver expires", '        elif past(w["expires"], at):', "        elif False:"),

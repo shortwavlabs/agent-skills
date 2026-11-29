@@ -412,7 +412,8 @@ accepted; a partial publication could not be recorded; and six review, question 
 
 1. **F1, one boundary.** Release records live in `ops/releases/<label>/` and nowhere else (the location rule's "declared override" does not apply to them: a deviation). Every command that changes a record or
    authorizes holds one filesystem lock on that folder, and reads its neighbours and the plan under it, once. Another candidate of the same product version, and any unresolved operation of any release at the
-   same address (compared loosely, only to refuse) or under the same id of the same product, refuse. Other checkouts, clones and worktrees stay invisible; there is no distributed lock and no registry.
+   same address (compared loosely, only to refuse) or under the same id of the same product, refuse. Other checkouts, clones and worktrees stay invisible; there is no distributed lock and no registry. Two products of
+   one repository cannot share a label, and an unreadable JSON file in that folder blocks every plan.
 2. **F2, the target is part of the approval.** A rollback's code also covers the target's candidate, results, issues, waivers, decisions and events, and everything the review shows. A destination is its id, address and
    store product, as recorded, in the withdrawn release and in the target. Something published later at the address refuses. The review says that it read local records; `--observed` is the separate observation.
 3. **F3, partial.** Outcome `partial`; findings `partial`, `unverified` and `unknown`, which keep everything blocked; settled findings need evidence; every observation is kept. Recovery is a separate plan (`correct`, alone, for
@@ -427,7 +428,8 @@ The record formats are unmerged, so they change within version 1.
 **Estimation lesson.** The first pass grew the repository by 399 KiB against an estimate of 300 KiB: 224 KB of generated copies had been left out. An estimate of repository growth counts each changed source times its
 copies ([copies.json](../../operational/copies.json)), and the copies a new skill needs.
 
-**Coordination, clarified.** In the first pass an exit-record commit was made while `check --disruptive` answered busy. What the evidence was, and what each kind of evidence permits:
+**Coordination, clarified.** In the first pass an exit-record commit was made while `check --disruptive` answered busy. What each kind of evidence means, and what it would permit (**proposed, for the
+owner's decision**: the skill itself still says that uncommitted work blocks):
 
 | Evidence behind `busy` | Meaning | Permits |
 |---|---|---|
@@ -436,8 +438,8 @@ copies ([copies.json](../../operational/copies.json)), and the copies a new skil
 | Uncommitted paths | Their owner is unknown **to the tool** | A commit of exactly those paths, only if each is a file this session changed, authorized, under its own live exclusive claim taken on a clean checkout. No switch, reset or other step |
 
 The evidence then was the last kind only (the three files edited under this session's claim), after the idle shell the owner had accepted for branch operations. But the skill lists a commit in a shared tree as disruptive, the owner's acceptance
-did not name commits, and the comparison was made by eye. `busy` is not a formality: in the corrections round the owner accepted the shell for commits, and each commit was preceded by a scripted comparison of the uncommitted paths with the files this session
-changed, refusing on any other evidence. A check that takes the list of one's own paths is proposed for `development-coordination`, and not made here.
+did not name commits, and the comparison was made by eye. `busy` is not a formality: in the corrections round the owner accepted the shell for commits, and each commit was preceded by a scripted comparison of the uncommitted paths with a list of the files this session
+changed (written by the same agent), refusing on any other evidence; the verdict was still `busy`, for that reason only. A check that takes the list of one's own paths is proposed for `development-coordination`, and not made here.
 
 ### Phase 3a: owner instructions and design (revision 12)
 

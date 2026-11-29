@@ -96,6 +96,8 @@ def now() -> str:
 
 def past(when: str, at: str) -> bool:
     parse = records().parse_timestamp
+    if parse(when) is None:
+        raise Stop(2, f"{when!r} is not a UTC timestamp (YYYY-MM-DDTHH:MM:SSZ)")
     return parse(when) <= parse(at)
 
 
@@ -1077,6 +1079,7 @@ def self_test() -> list[str]:
             no("a longer waiver than the words", "whole statement", *this[:7], LATER, *this[8:])
             no("tests are not waivable", "not waivable", "waive", rel, "--target", "gate:tests", *this[4:])
             no("an unknown issue is not waived", "unknown", "waive", rel, "--target", "issue:none", *this[4:])
+            no("a waiver ends at a moment", "not a UTC timestamp", *this[:7], "2030-01-31", *this[8:], code=2)
             no("a waiver ends in the future", "expired", *this[:7], T0, *this[8:])
             yes("a waiver", *this)
             expect("the waiver covers this failure", "WAIVED until" in yes("waived", "check", rel))
@@ -1395,6 +1398,12 @@ def self_test() -> list[str]:
             together("one record, two sessions", [0, 3], go1, go1)
             world("race2", "decided")
             together("two candidates of one product version", [0, 3], started(plan_for(rel, "1.0")), started(rival("1.0-rc.2", "1.0")))
+            world("processes", "decided")
+            jobs = [subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), *argv], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    for argv in 2 * [started(plan_for(rel, "1.0")), started(rival("1.0-rc.2", "1.0"))]]
+            codes = sorted((j.communicate()[0], j.returncode)[1] for j in jobs)
+            starts = [e for r in (rel, "ops/releases/1.0-rc.2/release.json") for e in read(r)["events"]]
+            expect("four processes, two candidates of one product version, one start", codes == [0, 3, 3, 3] and len(starts) == 1, (codes, len(starts)))
             world("race3", "decided")
             together("two versions at one address, under two ids", [0, 3], started(plan_for(rel, "1.0")),
                      [x if x != "store" else "shop" for x in started(rival("1.1", "1.1", id="shop", target="https://store.example/Synth/"))[:4]] +

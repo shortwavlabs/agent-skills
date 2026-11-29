@@ -23,7 +23,8 @@
 
 All are JSON, version 1, in the product's own repository. `<label>` is the candidate's label (`1.4.0-rc.2`) and names its
 folder. Release records live in `ops/releases/<label>/` and nowhere else: that folder is the one lock and the one place where neighbours are found, so
-the tool refuses a record elsewhere. Every JSON file under it is read; keep it readable. Paths are relative to the repository, with no symlink on them. Commit the records when they change: git is the history. Before a
+the tool refuses a record elsewhere. Every JSON file under it is read, and an unreadable one blocks every plan. Where one repository holds several
+products, start the labels with the product: two products cannot share a label. Paths are relative to the repository, with no symlink on them. Commit the records when they change: git is the history. Before a
 product is public they belong in a private repository, or in an ignored folder with a backup: they hold prices and copy.
 
 ## Build classes
