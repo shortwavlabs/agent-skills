@@ -64,7 +64,7 @@ read: they name tools or run a build, and none gives lifecycle guidance. The wor
 | G4 | **Reservations end at the checkout.** Inside one, every reservation is subtracted from the free space of every written path: conservative, also where volumes share a pool. Another checkout's reservations on the same disk are not seen at all: optimistic | `budget.py` (`have - held - new_bytes`) |
 | G5 | **In use now is not needed later.** The in-use check sees processes. It cannot see that an idle store is what another project's environment links to | `path_in_use.py` |
 | G6 | **Three kinds of data have no class:** persistent development state, shared dependency caches, and "unknown" at registration | [4.1](#41-classes) |
-| G7 | **Discovery can write.** Querying a tool may install a toolchain (rustup installs the active toolchain by default [R]) or fetch a package manager | [4.3](#43-discovery-that-does-not-change-anything) |
+| G7 | **Discovery can write.** Querying a tool may install a toolchain (rustup installs the active toolchain by default [R]) or fetch a package manager | [4.3](#43-read-only-discovery-f3) |
 | G8 | **Tools clean by themselves.** Cargo deletes unused cache files by age [V]; Playwright deletes browser versions no known client needs [V]; BuildKit runs garbage collection [R]; Vite empties an output directory inside the project root [R] | [3](#3-ecosystem-coverage-matrix) |
 | G9 | `workspace-housekeeping` predates the family: no operational core copy, scenarios or triggers, and audio- and macOS-shaped wording | Definition of done |
 
