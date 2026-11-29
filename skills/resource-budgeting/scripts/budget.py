@@ -7,7 +7,7 @@
                   [--remove-scratch --cleanup-quote TEXT --by ID] [--max-wall-hours H] [--none DIM]...
                   [--owner-quote TEXT --by ID] -- COMMAND...
     budget.py record --op ID --what TEXT --set DIM=VALUE|unknown... --label L --basis TEXT [--correct REASON]
-    budget.py settle --op ID            close an operation whose executor and process are provably gone
+    budget.py settle --op ID            release an operation that holds a reservation, once its processes are provably gone
     budget.py ingest MANIFEST           a research-provenance run manifest, once
     budget.py ci --run ID [--repo OWNER/NAME]
     budget.py status [--handoff | --all]
@@ -284,6 +284,17 @@ def find_op(data: dict, op_id: str) -> dict | None:
     return next((o for o in data["operations"] if o["id"] == op_id), None)
 
 
+def unresolved(op: dict) -> bool:
+    """Ended by its executor, but its process group was alive or unknown then, and nobody has settled it since: an executor
+    ending does not establish that its processes have."""
+    return op["status"] in FINISHED and op.get("process_group") in ("alive", "unknown") and "settled" not in op
+
+
+def holding(op: dict) -> bool:
+    """Whether an operation still holds its reservation."""
+    return op["status"] == "running" or unresolved(op)
+
+
 def new_op_id(data: dict, prefix: str = "op") -> str:
     taken = {o["id"] for o in data["operations"]}
     n = len(taken) + 1
@@ -313,8 +324,8 @@ def evaluate(data: dict, budget: dict | None, planned: dict | None = None, appro
                     if o["status"] in FINISHED and o["actual"].get(dim) is not None)
         unknown = [o["id"] for o in data["operations"] if o["status"] in FINISHED and dim in o["actual"]
                    and o["actual"][dim] is None]
-        pending = sum(o.get("estimate", {}).get(dim, {}).get("high", 0) for o in data["operations"]
-                      if o["status"] in ("planned", "running"))
+        pending = sum(max(0, o.get("estimate", {}).get(dim, {}).get("high", 0) - (o["actual"].get(dim) or 0))
+                      for o in data["operations"] if o["status"] == "planned" or holding(o))
         new = (planned or {}).get(dim, {}).get("high", 0)
         total = known + pending + new
         limit, hard = data["limits"].get(dim), data["hard"].get(dim)
@@ -392,9 +403,9 @@ def occupancy_basis(occ: dict) -> str:
 
 
 def reserved_bytes(pdata: dict) -> int:
-    """What running operations may still add (a settled one keeps what it had reserved, as history). A dead or unknown
-    holder still counts until it is settled."""
-    return sum(o.get("reserved_bytes", 0) for o in pdata["operations"] if o["status"] == "running")
+    """What operations may still add (a settled one keeps what it had reserved, as history). A running operation counts
+    whoever holds it, and so does an ended one whose process group is alive or unknown, until it is settled."""
+    return sum(o.get("reserved_bytes", 0) for o in pdata["operations"] if holding(o))
 
 
 def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool = False) -> tuple[str, list[str]]:
@@ -701,6 +712,8 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
         out.append(f"its state is {w['state']}")
     if w["retention"] not in ("reference", "diagnostic", "disposable"):
         out.append(f"it holds {w['retention']} evidence")
+    out += [f"operation {o['id']} is not established to have ended" for o in pdata["operations"]
+            if o.get("workspace") == w["id"] and holding(o)]
     if w.get("depends_on"):
         out.append("it depends on " + ", ".join(w["depends_on"]))
     h = w.get("holder")
@@ -1052,7 +1065,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={})
             if workspace:
                 w = next(x for x in pdata["workspaces"] if x["id"] == workspace["id"])
-                w.update(state="interrupted" if reason or code == 125 else "completed",
+                w.update(state="interrupted" if reason or code == 125 or group != "empty" else "completed",
                          unattributed_temp_entries=len(_temp_entries() - temp0))
                 try:
                     used = os.stat(Path(w["path"]) / "tmp").st_mtime_ns != temp_mtime
@@ -1066,15 +1079,16 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
     for text in why:
         out(f"  {text}")
     if group != "empty":
-        out(f"  note: this operation's process group is {group}: it is not established that all its processes ended")
+        out(f"  note: this operation's process group is {group}: it is not established that all its processes ended, so it keeps "
+            f"its reservation until it is settled (budget.py settle --op {op_id})")
     if hit:
         s = op["storage"]
         out(f"  measured {hit[1]} bytes, declared limit {hit[2]}, stop threshold {hit[3]}, overshoot {s.get('overshoot')}, "
             f"stopped in {reaction:.2f} s; partial output is kept")
     if leftover:
         out("  note: processes of this operation's group outlived its command" + (" and were stopped" if monitor else ""))
-    if workspace and remove_scratch and (reason or code == 125):
-        out(f"  scratch {workspace['id']}: kept, the operation did not end within its limits")
+    if workspace and remove_scratch and (reason or code == 125 or group != "empty"):
+        out(f"  scratch {workspace['id']}: kept, the operation did not end within its limits, or is not established to have ended")
     elif workspace and remove_scratch:
         removed, text = cleanup(proj, workspace["id"], cleanup_approval)
         out(f"  scratch {workspace['id']}: {text}")
@@ -1191,39 +1205,53 @@ def _update(led: Ledger, op_id: str, **fields) -> None:
 
 
 def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
-    """Closes an interrupted operation and its reservation, only when its executor and its process are provably gone; an
-    unknown one only with the owner's words, a live one never. What it consumed stays unknown."""
+    """Releases the reservation of an operation whose executor ended badly, or ended with its process group alive or unknown.
+    Only when its processes are provably gone; an unknown one only with the owner's words, a live one never. An ended
+    operation keeps its result, verdict and termination evidence; what an interrupted one consumed stays unknown. Nothing is
+    signalled here."""
     pi, proj = module("process_identity"), project_of(led)
     with both_locked(led, proj):
         data = led.load()
         op = find_op(data, op_id)
-        if op is None or op["status"] != "running":
-            raise SystemExit(f"error: {op_id} is not a running operation of this task")
-        for who in ("executor", "job"):
+        if op is None or not holding(op):
+            raise SystemExit(f"error: {op_id} is not an operation of this task that holds a reservation")
+        ended = op["status"] != "running"
+        found = []
+        for who in ("job",) if ended else ("executor", "job"):     # an ended operation's executor has done its part
             h = op.get(who)
             state, why = pi.liveness(h.get("pid"), h.get("process_start"), h.get("host"), h.get("boot")) if h else \
                 ("unknown", "not recorded")
-            if who == "job" and state == "dead" and "rebooted" not in why and group_members(h["pid"]) != []:
-                state, why = "unknown", "its process group is not established to be empty"
+            if who == "job" and state == "dead" and "rebooted" not in why and "reused" not in why:
+                members = group_members(h["pid"])                  # (a PID is not reused while a group with its number exists)
+                if members is None:
+                    state, why = "unknown", "its process group is not established to be empty"
+                elif members:
+                    state, why = "live", f"its process group still has {len(members)} processes"
             if state == "live" or (state != "dead" and (reference is None or reference["source"] != "owner-session")):
                 raise SystemExit(f"refused: the {who} is {state} ({why}); the reservation stays counted"
                                  + ("" if state == "live" else " (the owner may settle it: --owner-quote with --by)"))
+            found.append(f"{who}: {state} ({why})")
         if reference is not None:
             add_reference(data, reference)
-        dims = set(op.get("estimate", {})) - {"basis"} | set(data["limits"]) | set(data["hard"]) | {"wall_hours", "cpu_hours"}
-        op.update(status="stopped", ended=now(), stop_reason="interrupted", actual={d: None for d in dims})
+        settled = {"at": now(), "basis": "; ".join(found), **({"authorization": reference} if reference else {})}
+        if ended:
+            op["settled"] = settled
+        else:
+            dims = set(op.get("estimate", {})) - {"basis"} | set(data["limits"]) | set(data["hard"]) | {"wall_hours", "cpu_hours"}
+            op.update(status="stopped", ended=now(), stop_reason="interrupted", actual={d: None for d in dims}, settled=settled)
         led.save(data)
         if proj:
             pdata = proj.load()
             mirror = find_op(pdata, f"{led.task}/{op_id}")
             if mirror:
-                mirror.update(status="stopped", ended=now(), stop_reason="interrupted")
+                mirror.update(settled=settled, **({} if ended else {"status": "stopped", "ended": now(), "stop_reason": "interrupted"}))
                 for w in pdata.get("workspaces", []):
                     if w["id"] == mirror.get("workspace") and w["state"] == "active":
                         w["state"] = "interrupted"
                 pdata["storage"].pop("observed", None)
                 proj.save(pdata)
-    return f"settled: {op_id} (what it consumed is unknown)"
+    return f"settled: {op_id} (" + ("its recorded result is kept; what its processes did after it is unknown)" if ended else
+                                    "what it consumed is unknown)")
 
 
 def note_change(op: dict, dim: str, after, label, basis: str, reason: str) -> None:
@@ -1455,6 +1483,9 @@ def status(led: Ledger, handoff: bool = False) -> tuple[str, list[str]]:
     local = pi.here()
     jobs = []
     for o in data["operations"]:
+        if unresolved(o):
+            jobs.append(f"unresolved {o['id']} ({o['what']}): {o['status']}, but its process group was {o['process_group']}; it keeps "
+                        f"its reservation until budget.py settle --op {o['id']}")
         if o["status"] in ("running", "planned"):
             live = {}
             for who in ("job", "executor"):
@@ -2119,7 +2150,68 @@ def self_test() -> list[str]:
         threads = [threading.Thread(target=reserve, args=x) for x in ((1, a), (2, b))]
         [x.start() for x in threads], [x.join() for x in threads]
         expect("two branches cannot reserve the same remainder", sorted(results) == [0, 3], results)
-        expect("reservations are released", reserved_bytes(proj.load()) == 0)
+        expect("reservations are released when the group is empty", reserved_bytes(proj.load()) == 0 and
+               all(find_op(x.load(), f"res{i}")["process_group"] == "empty" for i, x in ((1, a), (2, b)) if find_op(x.load(), f"res{i}")))
+        # an executor that ended does not establish that its processes did
+        three_b = int(3 * MIB)
+        subprocess.run = no_ps
+        try:
+            code = go(a, op_id="unk", estimate=three, basis="p", write=[data_dir])
+            refused("an unlistable group is not settled", lambda: settle(a, "unk"), "not established to be empty")
+        finally:
+            subprocess.run = real_run
+        before = find_op(a.load(), "unk")
+        expect("unknown group: judged, and it keeps its reservation", code == 125 and before["process_group"] == "unknown" and
+               before["resource_verdict"] == "unknown" and before["exit_code"] == 0 and reserved_bytes(proj.load()) == three_b, before)
+        expect("so another branch cannot take it", go(b, op_id="taken", estimate=three, basis="p", write=[data_dir]) == 3)
+        expect("and it stays in view", any("unresolved unk" in x for x in status(a)[1]) and any("unresolved unk" in x for x in status(a, handoff=True)[1]))
+        expect("settled once the group is established empty", "recorded result is kept" in settle(a, "unk"))
+        after = find_op(a.load(), "unk")
+        expect("its result, verdict and evidence are kept", {k: v for k, v in after.items() if k != "settled"} == before and
+               "dead" in after["settled"]["basis"] and reserved_bytes(proj.load()) == 0, after)
+        refused("settled once", lambda: settle(a, "unk"), "holds a reservation")
+        limits_ = proj.load()["storage"]["limits"]
+        with proj.locked():                                        # without limits a surviving group is reported, not stopped
+            pdata = proj.load()
+            pdata["storage"]["limits"] = {}
+            proj.save(pdata)
+        lives = "import subprocess,sys; subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'])"
+        code = go(a, lives, op_id="live", estimate=three, basis="p", write=[data_dir], scratch=True, remove_scratch=True, cleanup_approval=quote())
+        live_op = find_op(a.load(), "live")
+        w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "live")
+        expect("alive group: it keeps its reservation and its scratch", code == 0 and live_op["process_group"] == "alive" and
+               live_op["status"] == "completed" and reserved_bytes(proj.load()) == three_b and w["state"] == "interrupted" and
+               Path(w["path"]).exists(), (live_op, w))
+        workspace_state(proj, w["id"], "eligible")
+        expect("such scratch is not eligible", any("not established to have ended" in x for x in cleanup_blockers(proj, proj.load(), w)))
+        refused("a live group is not settled", lambda: settle(a, "live"), "is live")
+        refused("not even with the owner's words", lambda: settle(a, "live", quote()), "is live")
+        expect("settling signals nothing", bool(group_members(live_op["job"]["pid"])) and other.poll() is None)
+        planned_ = evaluate({**a.load(), "hard": {"storage_gib": 4 * MIB / GIB}}, None)[1]["storage_gib"]
+        expect("the task counts what it may still add", planned_["planned"] > 2.9 * MIB / GIB, planned_)
+        os.killpg(live_op["job"]["pid"], signal.SIGKILL)           # this test's own process
+        for _ in range(100):
+            if group_members(live_op["job"]["pid"]) == []:
+                break
+            time.sleep(0.02)
+        expect("settled after it ended", "recorded result is kept" in settle(a, "live") and reserved_bytes(proj.load()) == 0)
+        with proj.locked():
+            pdata = proj.load()
+            pdata["storage"]["limits"] = limits_
+            for o in pdata["operations"]:
+                o.pop("storage", None)
+            proj.save(pdata)
+        data = a.load()
+        data["operations"].append({"id": "reused", "what": "x", "status": "failed", "actual": {}, "process_group": "unknown",
+                                   "job": {"agent": "a", "host": "h", "pid": 4242, "process_start": "s"}})
+        a.save(data)
+        real_live, real_group = pi.liveness, globals()["group_members"]
+        pi.liveness = lambda *x, **k: ("dead", "PID 4242 now belongs to another process (reused)")
+        globals()["group_members"] = lambda pgid: [4242]
+        try:
+            expect("a reused number is not mistaken for its group", "settled" in settle(a, "reused"))
+        finally:
+            pi.liveness, globals()["group_members"] = real_live, real_group
         with proj.locked():
             pdata = proj.load()
             pdata["operations"].append({"id": "gone/op", "what": "x", "status": "running", "actual": {}, "reserved_bytes": 4 * MIB,

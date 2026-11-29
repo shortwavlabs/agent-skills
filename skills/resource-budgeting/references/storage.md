@@ -74,8 +74,10 @@ margin) needs the owner's words (`--owner-quote`, `--by`). A task that belonged 
 record is missing or invalid: a missing record is not an unlimited one.
 
 **Reservations.** Checking and reserving happen under the project lock, so two cooperating sessions cannot take the same
-remainder. A reservation is an operation's high estimate. It counts until the operation ends; one whose holder is dead
-or unknown counts until `settle`, which refuses while its executor or its process may still be alive.
+remainder. A reservation is an operation's high estimate. It counts until the operation ends **and its process group is
+established to be empty**: an executor ending does not establish that its processes have. One whose holder is dead or
+unknown, or whose group was alive or unknown at the end, stays in `status` and counts until `settle`, which signals
+nothing, refuses a live one always and an unknown one without the owner's words, and keeps the recorded result.
 
 ## Before launch
 

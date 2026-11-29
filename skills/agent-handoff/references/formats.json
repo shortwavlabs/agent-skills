@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 fb07ed91b5f23f8a4d4687a77e75888916333985f9a9f622247e90741ecaa672). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 67478e3e340b5368cf7818180f20474c21e613a43f7e4c42dc3c688b2117a855). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -471,7 +471,8 @@
         "resource_verdict": "enum:within,violated,unknown,unconstrained",
         "process_group": "enum:empty,alive,unknown",
         "authorization": "obj:authorization-reference",
-        "bases": "obj:dim-bases"
+        "bases": "obj:dim-bases",
+        "settled": "obj:settlement"
       }
     },
     "budget-approval": {
@@ -659,6 +660,15 @@
         "status": "enum:intact,drifted,unverifiable",
         "checked": "timestamp",
         "problems": "list:str"
+      }
+    },
+    "settlement": {
+      "required": {
+        "at": "timestamp",
+        "basis": "str"
+      },
+      "optional": {
+        "authorization": "obj:authorization-reference"
       }
     }
   },
