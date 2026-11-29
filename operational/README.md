@@ -26,6 +26,7 @@ digest) or unlisted ([operational_sync.py](../scripts/operational_sync.py)).
 
 - Removing or renaming a field needs a new version. Readers reject versions they do not know; they never guess.
 - Adding an optional field keeps the version.
+- Estimate with the copies: a change here grows the repository once here and once in every skill that carries a copy.
 - Update the matching example here and the fixtures in
   [operational_records.py](../scripts/operational_records.py)'s self-test.
 

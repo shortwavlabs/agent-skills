@@ -2,10 +2,11 @@
   "kind": "rollback-plan",
   "version": 1,
   "product": "synth-drive",
+  "store_product_id": "EXAMPLE-PRODUCT-ID",
   "withdraws": {
     "path": "ops/releases/1.4.0-rc.2/release.json",
     "version_label": "1.4.0-rc.2",
-    "candidate": "cc2adb989e2b0a1aca9fb43a95d124798dccf4145f453d070a83f4ab7687d438"
+    "candidate": "1de0a1f6aa2136d01787172d56275a6f64673b9d86d4667446ccd4bf6a36d673"
   },
   "target": null,
   "destinations": [

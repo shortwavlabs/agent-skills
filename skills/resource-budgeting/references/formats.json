@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 34d221f9358439e209597eac1ac803331bf63c19d1ff3b850a65e41db8d3e5e1). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 57e612d17a575df8e4d33de2180d82a2e64ca52201abded54cde69c38725ac38). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -863,7 +863,7 @@
     "release-event": {
       "required": {
         "destination": "slug",
-        "event": "enum:started,published,failed,unknown,withdrawn,reconciled",
+        "event": "enum:started,published,partial,failed,unknown,withdrawn,reconciled",
         "at": "timestamp",
         "by": "str",
         "observed": "str"
@@ -873,10 +873,11 @@
         "plan_kind": "enum:publication-plan,rollback-plan",
         "code": "approval-code",
         "evidence": "list:obj:artifact",
-        "found": "enum:published,not-published,withdrawn",
+        "found": "enum:published,not-published,withdrawn,partial,unverified,unknown",
         "approval": "obj:authorization-reference",
         "confirmation": "obj:r3-confirmation",
-        "target": "str"
+        "target": "str",
+        "store_product_id": "str"
       },
       "cases": {
         "event": {
@@ -885,12 +886,30 @@
               "plan": "sha256",
               "plan_kind": "enum:publication-plan,rollback-plan",
               "code": "approval-code",
-              "target": "str"
+              "target": "str",
+              "store_product_id": "str"
             }
           },
           "reconciled": {
             "required": {
-              "found": "enum:published,not-published,withdrawn"
+              "found": "enum:published,not-published,withdrawn,partial,unverified,unknown"
+            }
+          }
+        },
+        "found": {
+          "published": {
+            "required": {
+              "evidence": "list+:obj:artifact"
+            }
+          },
+          "not-published": {
+            "required": {
+              "evidence": "list+:obj:artifact"
+            }
+          },
+          "withdrawn": {
+            "required": {
+              "evidence": "list+:obj:artifact"
             }
           }
         }
@@ -929,7 +948,7 @@
         "id": "slug",
         "kind": "enum:store,website,newsletter,press,social,registry,other",
         "target": "str",
-        "action": "enum:publish,update,send",
+        "action": "enum:publish,update,send,correct",
         "artifacts": "list:slug",
         "copy": "list:str",
         "assets": "list:str",
@@ -1251,6 +1270,7 @@
         "kind": "str",
         "version": "int",
         "product": "str",
+        "store_product_id": "str",
         "withdraws": "obj:release-ref",
         "target": "obj:release-ref?",
         "destinations": "list+:obj:rollback-destination",

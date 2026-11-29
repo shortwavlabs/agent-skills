@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation, in review) |
+| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation) and revision 13 (its review corrections), in review |
 | **Created** | 2026-11-27 |
 | **Scope** | The Operational Skills family for coding agents, alongside the existing `workspace-housekeeping` skill |
 | **Terms** | "Operational Skills" is the family name. "Agent Operations" is a descriptive architectural term only ([D1](#d1-family-name)) |
@@ -404,6 +404,41 @@ Approved by the owner on 2026-11-27, after the Phase 1a review:
 Runtime authorization verification and its regression fixtures belong to Phase 1c; budget enforcement belongs to
 Phase 2.
 
+### Phase 3a corrections (revision 13)
+
+The owner's independent review of `b043f1e` accepted the architecture, the five deviations and D3 (closed: `technical-debt-management` is not implemented), and asked for five corrections.
+F1 to F4 were reproduced on the reviewed code first: two candidates of one version were both authorized; old words were accepted after the target was decided again; a restore to another address was
+accepted; a partial publication could not be recorded; and six review, question and conditional sentences counted as approvals. F5 named untested guards. Where this section differs from revision 12, it replaces it.
+
+1. **F1, one boundary.** Release records live in `ops/releases/<label>/` and nowhere else (the location rule's "declared override" does not apply to them: a deviation). Every command that changes a record or
+   authorizes holds one filesystem lock on that folder, and reads its neighbours and the plan under it, once. Another candidate of the same product version, and any unresolved operation of any release at the
+   same address (compared loosely, only to refuse) or under the same id of the same product, refuse. Other checkouts, clones and worktrees stay invisible; there is no distributed lock and no registry.
+2. **F2, the target is part of the approval.** A rollback's code also covers the target's candidate, results, issues, waivers, decisions and events, and everything the review shows. A destination is its id, address and
+   store product, as recorded, in the withdrawn release and in the target. Something published later at the address refuses. The review says that it read local records; `--observed` is the separate observation.
+3. **F3, partial.** Outcome `partial`; findings `partial`, `unverified` and `unknown`, which keep everything blocked; settled findings need evidence; every observation is kept. Recovery is a separate plan (`correct`, alone, for
+   a destination found partial; or a rollback plan), with its own code and confirmation. Nothing is retried, repaired, withdrawn or rolled back automatically.
+4. **F4, a fixed confirmation.** The owner's whole statement must be one printed line: `CONFIRM RELEASE`, `WAIVE` (with its end), `PUBLISH`, `UPDATE`, `SEND`, `CORRECT`, `WITHDRAW` or `RESTORE`, with the code and the
+   destinations. No language is interpreted. A decision's code also covers earlier decisions, so words given before a stop do not decide again. The speaker is still not authenticated.
+5. **F5.** A plan that names another record by the time of the lock, and records outside the structure, are tested. The earlier guard between two reads is gone with the second read; the test replaces the plan
+   when the lock is taken.
+
+The record formats are unmerged, so they change within version 1.
+
+**Estimation lesson.** The first pass grew the repository by 399 KiB against an estimate of 300 KiB: 224 KB of generated copies had been left out. An estimate of repository growth counts each changed source times its
+copies ([copies.json](../../operational/copies.json)), and the copies a new skill needs.
+
+**Coordination, clarified.** In the first pass an exit-record commit was made while `check --disruptive` answered busy. What the evidence was, and what each kind of evidence permits:
+
+| Evidence behind `busy` | Meaning | Permits |
+|---|---|---|
+| Another session's claim, an active process, a git operation in progress, or an `unknown` verdict | Someone else may be working, or it cannot be established | Nothing: defer, hand off or ask |
+| A passive process | Someone may start working | What the owner accepted: that identity, for that operation |
+| Uncommitted paths | Their owner is unknown **to the tool** | A commit of exactly those paths, only if each is a file this session changed, authorized, under its own live exclusive claim taken on a clean checkout. No switch, reset or other step |
+
+The evidence then was the last kind only (the three files edited under this session's claim), after the idle shell the owner had accepted for branch operations. But the skill lists a commit in a shared tree as disruptive, the owner's acceptance
+did not name commits, and the comparison was made by eye. `busy` is not a formality: in the corrections round the owner accepted the shell for commits, and each commit was preceded by a scripted comparison of the uncommitted paths with the files this session
+changed, refusing on any other evidence. A check that takes the list of one's own paths is proposed for `development-coordination`, and not made here.
+
 ### Phase 3a: owner instructions and design (revision 12)
 
 **The owner's instructions (2026-11-29), summarized:** implement `release-governance` to the requirements of this RFC and
@@ -715,3 +750,4 @@ These are implementation details within the approved design, to be settled in th
 | 10 | 2026-11-28 | Phase 2 amendment, in review: storage governance, bounded scratch, verification integrity, retention classes, and an audit of the first Phase 2 version (I11, I12) |
 | 11 | 2026-11-29 | Phase 2 exit recorded with the owner's approval: the accepted revision and its CI evidence, what is implemented, demonstrated, partially tested and deferred, and that nothing is installed or adopted. Rows 9 and 10 keep the status they had when written |
 | 12 | 2026-11-29 | Phase 3a design and implementation, in review: `release-governance`, five record kinds, exact approval binding, partial failure, R3 rollback; D3 decided against implementing `technical-debt-management` unless the review finds an unmet responsibility |
+| 13 | 2026-11-29 | Phase 3a corrections after the independent review (F1 to F5), in review: one lock and place for release records, rollback approvals that cover the target, partial publication and recovery, fixed confirmations; D3 closed; an estimation lesson and the coordination incident clarified |

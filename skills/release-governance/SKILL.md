@@ -32,14 +32,14 @@ Do **not** use it for everyday development builds, for **how** to sign, notarize
    a new candidate, built from a commit that has the change. To tolerate one result instead, ask for a waiver.
 4. **A result belongs to the bytes it tested.** With evidence, and an honest label. A failure stays in the record; a later
    pass needs a reason. Nobody re-runs a gate until it is green.
-5. **A waiver covers one thing.** One gate or blocker, its exact result, this candidate, until a date, in the owner's
-   words. Not the next failure, not a changed build.
+5. **A waiver covers one thing.** One gate or blocker, its exact result, this candidate, until a date the owner confirmed.
+   Not the next failure, not a changed build.
 6. **Preparation does not authorize publication.** Nor does a qualification, a decision, a rehearsal, an earlier approval
-   or "go ahead". Only the owner's words for this plan's approval code and destination, given with that step.
+   or "go ahead". Only the owner's confirmation of this step, in the exact form `review` prints, given with that step.
 7. **Anything that changes asks again.** Bytes, price, copy, an asset, a destination, a waiver, a decision, a failure: the
-   code changes, so the old words no longer match.
-8. **After a failure, stop.** Nothing is retried, continued or rolled back automatically. Look at what is really there,
-   reconcile it, tell the owner.
+   code changes, so the old confirmation no longer matches. A rollback's code also covers its target.
+8. **After a failure, stop.** Nothing is retried, repaired, continued or rolled back automatically. Record what is really
+   there, even when it is partial or not known yet, and tell the owner. Only a settled finding, with evidence, unblocks.
 9. **Withdrawing is R3.** Confirmed every time, for a named target that is qualified now, with what cannot be undone said first.
 
 ## The tool
@@ -55,13 +55,14 @@ python3 $R open $D/release.json --candidate $D/manifest.json
 python3 $R result $D/release.json --gate mac-notarization --result pass --label VERIFIED --by agent --evidence evidence/stapler.txt \
           --summary "accepted and stapled" --fact submission=<id> --fact stapled=yes
 python3 $R issue $D/release.json --id no-offline-activation --type limitation --severity minor --status open --summary "..." --by agent
-python3 $R check $D/release.json                       # qualified? prints the decision code, or a waiver code per stop
+python3 $R check $D/release.json                       # qualified? prints the confirmation for a decision, or for each waiver
 python3 $R waive $D/release.json --target gate:win-installer --reason "..." --expires 2027-01-31T00:00:00Z \
-          --by github:<owner> --owner-quote "waive win-installer 07d3be91c2f4 until the end of January"
-python3 $R decide $D/release.json --decision release --by github:<owner> --owner-quote "release 1.4.0: 5be2c41d90aa"
-python3 $R review $D/plan.json                         # everything the owner approves, and the approval code
+          --by github:<owner> --owner-quote "CONFIRM WAIVE gate:win-installer 07d3be91c2f4 UNTIL 2027-01-31T00:00:00Z"
+python3 $R decide $D/release.json --decision release --by github:<owner> \
+          --owner-quote "CONFIRM RELEASE 1.4.0 5be2c41d90aa"
+python3 $R review $D/plan.json                         # everything the owner approves, and the confirmations
 python3 $R authorize $D/plan.json --destination store --observed "product is unpublished, no files" \
-          --by github:<owner> --owner-quote "publish 9c03f1e2b7d4 to store and website"
+          --by github:<owner> --owner-quote "CONFIRM PUBLISH 9c03f1e2b7d4 AT store, website"
 python3 $R outcome $D/release.json --destination store --result published --observed "page live, digest matches" --by agent
 ```
 
@@ -77,9 +78,10 @@ It never builds, signs, uploads, publishes, withdraws or deletes. `authorize` re
 
 ## Rules for the agent
 
-- **Never invent or stretch the owner's words.** Show the owner the `review` output and its code, and quote what they answer. Words that say
-  "not", "wait" or "stop" are refused; a hesitant answer is a question, not a yes.
-- **Look at the destination first.** `--observed` says what is there now. The record is per checkout: another machine may have published.
+- **Never compose the owner's confirmation.** Show the whole `review` and the line; the owner sends or selects the line. `--owner-quote` is their whole
+  statement, not a part of it, and not something you made from "yes", "looks good" or an earlier message. The tool only compares text: that these words came from
+  the owner, now, and mean approval, is your responsibility.
+- **Look at the destination first.** `--observed` says what is there now. The records say only what this checkout recorded: another machine may have published.
 - **A label is yours.** A signing or notarization pass is VERIFIED only if you ran the check and saved its output; a colleague's or a CI
   summary's word is REPORTED. The tool checks digests, not truth.
 - **A stop from the owner** is recorded at once: `decide --decision do-not-release`. It needs no words, and every earlier approval is gone.
@@ -108,5 +110,6 @@ If a sibling is not installed: ask the owner before any cost or external step, a
 | One approval for "the release" while the copy is still being edited | Finish the plan, review it, then ask with its code |
 | Re-running until it passes | Record the failure; a pass needs a reason; or ask for a waiver |
 | Retrying an upload that timed out | `unknown`: look, reconcile, ask |
+| "It is mostly up": calling it published | `partial`; then a correction or a withdrawal the owner confirms |
 | Rolling back to "the previous one" | Name the record and candidate; check that it was published and its bytes match |
 | Marking a blocker as minor | Once a blocker: resolved with evidence, or waived |

@@ -598,7 +598,8 @@ preservation of the bytes and its preserved-binary entry.
 | `rollback-plan` | Exactly what would be withdrawn or restored | `ops/releases/<label>/rollback.json` |
 
 Field names follow SLSA provenance and in-toto loosely. A manifest is not an attestation and must not be presented as one; a digest identifies bytes, it
-does not prove that they are correct or authorized. When signing changes the bytes, the candidate is the signed artifact. The earlier proposal made the
+does not prove that they are correct or authorized. When signing changes the bytes, the candidate is the signed artifact. Release records live only in
+`ops/releases/<label>/` (one lock, one place for neighbours: revision 13). The earlier proposal made the
 decision record Markdown with a tracking debt record per waiver; revision 12 made it JSON, with an optional tracker reference.
 
 ## Debt register (proposal, Phase 3, provisional)

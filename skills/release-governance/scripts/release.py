@@ -16,17 +16,20 @@
     release.py decide RELEASE --decision release|do-not-release --by OWNER [--owner-quote TEXT] [--reason TEXT]
     release.py review PLAN                              everything the owner approves, and its approval code; changes nothing
     release.py authorize PLAN --destination ID --observed TEXT --owner-quote TEXT --by OWNER
-    release.py outcome RELEASE --destination ID --result published|failed|unknown|withdrawn --observed TEXT --by AGENT
-    release.py reconcile RELEASE --destination ID --found published|not-published|withdrawn --observed TEXT --by AGENT
+    release.py outcome RELEASE --destination ID --result published|partial|failed|unknown|withdrawn --observed TEXT --by AGENT
+    release.py reconcile RELEASE --destination ID --found published|not-published|withdrawn|partial|unverified|unknown
+                        --observed TEXT --by AGENT [--evidence PATH|URL]...     a settled finding needs evidence
     release.py --self-test
 Exit: 0 yes; 1 unknown (something could not be established); 2 usage or an invalid record; 3 no, with the reasons.
 
 It never builds, signs, uploads, publishes, withdraws or deletes anything. `authorize` answers whether one step of a
 publication or rollback plan may start now, and records that it started, so that it is not started twice. Preparing,
-qualifying and deciding never authorize publication: only the owner's words, given to that `authorize` command, with
-the approval code of the exact plan and state, do. Words are recorded as history and never counted again; standing
-references are not counted. A quotation, an observation and an evidence label are the recorder's: the tool cannot verify them.
-PLAN is a publication-plan or a rollback-plan (references/records.md). Paths are relative to the repository's root.
+qualifying and deciding never authorize publication: only the owner's confirmation, given to that `authorize` command, with
+the approval code of the exact plan and state, does. A confirmation is the owner's whole statement in the fixed form that
+`check` and `review` print. It is recorded as history and never counted again; standing references are not counted. A
+quotation, an observation and an evidence label are the recorder's: the tool cannot verify them.
+PLAN is a publication-plan or a rollback-plan (references/records.md). Release records live in ops/releases/<label>/, under
+one lock per checkout. Paths are relative to the repository's root.
 Standard library only.
 """
 
@@ -46,6 +49,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -53,8 +57,10 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 FACTS = {"signing": ("identity", "timestamped"), "notarization": ("submission", "stapled"), "installer": ("platform", "environment")}
 PRIVATE = re.compile(r"(?:/Users/|/home/|\\Users\\)[^\s/\\\"']+|PRIVATE KEY-----")
-NEGATION = re.compile(r"\b(?:not|never|no|wait|hold|stop|cannot|dont|cant)\b|n[^\w\s]t\b", re.I)
-UNSETTLED = ("started", "failed", "unknown")
+RELEASES = "ops/releases"                                   # every release record of a checkout, and the one lock
+CONFIRM = re.compile(r"confirm ([a-z]+) ([0-9a-f]{12}) at ([a-z0-9][a-z0-9-]*(?:, [a-z0-9][a-z0-9-]*)*)")
+SETTLED = ("published", "not-published", "withdrawn")
+UNSETTLED = ("started", "partial", "failed", "unverified", "unknown")
 _modules: dict = {}
 
 
@@ -131,15 +137,17 @@ def dig(value) -> str:
 
 class Repo:
     def __init__(self, start: Path):
-        top = self.run(start, "rev-parse", "--show-toplevel")
+        start = start.resolve()
+        top = next((p for p in (start, *start.parents) if (p / ".git").exists()), None)
         if top is None:
             raise Stop(2, "not in a git repository")
-        self.root = Path(top.strip()).resolve()
+        self.root = top
 
     @staticmethod
     def run(where: Path, *args: str) -> str | None:
         try:
-            r = subprocess.run(["git", "--no-optional-locks", "-C", str(where), *args], capture_output=True, timeout=60)
+            r = subprocess.run(["git", "--no-optional-locks", "-C", str(where), *args], capture_output=True, timeout=60,
+                               env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
         except (OSError, subprocess.SubprocessError):
             return None
         return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None
@@ -215,10 +223,17 @@ class Repo:
             os.fsync(f.fileno())
         os.replace(tmp, path)
 
+    def release(self, rel: str) -> dict:
+        """A release record, where release records belong: anywhere else it would be outside the lock and the neighbour check."""
+        parts = Path(rel).parts
+        if rel != Path(rel).as_posix() or parts[:2] != tuple(RELEASES.split("/")) or len(parts) != 4 or Path(rel).suffix != ".json":
+            raise Stop(2, f"{rel}: a release record belongs in {RELEASES}/<label>/")
+        return self.load(rel, "release")[0]
+
     @contextlib.contextmanager
-    def lock(self, rel: str):
-        """Exclusive, on the record's own directory: no lock file to leave behind."""
-        fd = os.open(self.path(rel).parent, os.O_RDONLY)
+    def lock(self):
+        """Exclusive, for every release record of this checkout: on their folder, so there is no lock file to leave behind."""
+        fd = os.open(self.path(RELEASES), os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
@@ -297,7 +312,7 @@ def evaluate(repo: Repo, rel: dict, at: str) -> tuple[list[str], list[str], dict
             if waiver and g["waivable"]:
                 notes.append(f"gate {g['id']}: WAIVED until {waiver['expires']}: {why} ({waiver['reason']})")
             else:
-                stops.append(f"unqualified: gate {g['id']}: {why}; " + (f"{no} (waiver code {covered_by(rel, 'gate:' + g['id'])[:12]})" if g["waivable"]
+                stops.append(f"unqualified: gate {g['id']}: {why}; " + (f"{no} (CONFIRM WAIVE gate:{g['id']} {covered_by(rel, 'gate:' + g['id'])[:12]} UNTIL <expiry>)" if g["waivable"]
                                                                          else "this gate is not waivable"))
     for ident in dict.fromkeys(i["id"] for i in rel["issues"]):
         issue = latest(rel["issues"], "id", ident)
@@ -310,7 +325,7 @@ def evaluate(repo: Repo, rel: dict, at: str) -> tuple[list[str], list[str], dict
         if worst == "blocker":
             waiver, no = waiver_for(rel, f"issue:{ident}", at)
             if waiver is None:
-                stops.append(f"unqualified: {text}; {no} (waiver code {covered_by(rel, 'issue:' + ident)[:12]})")
+                stops.append(f"unqualified: {text}; {no} (CONFIRM WAIVE issue:{ident} {covered_by(rel, 'issue:' + ident)[:12]} UNTIL <expiry>)")
                 continue
             text += f"; WAIVED until {waiver['expires']} ({waiver['reason']})"
         notes.append(text)
@@ -354,23 +369,22 @@ def destination_state(rel: dict, ident: str) -> str | None:
     return e and (e["found"] if e["event"] == "reconciled" else e["event"])
 
 
-def approval_code(plan_sha: str, rel: dict) -> str:
-    """What the owner's words must contain: this plan, this state, every decision and every setback so far."""
-    setbacks = [e for e in rel["events"] if e["event"] not in ("started", "published")]
-    return dig([plan_sha, basis(rel), rel["decisions"], setbacks])[:12]
+def last_start(rel: dict, ident: str) -> dict | None:
+    return next((e for e in reversed(rel["events"]) if e["destination"] == ident and e["event"] == "started"), None)
 
 
-def moved(rel: dict, dest: dict) -> list[str]:
-    """A destination that was published somewhere else under the same name."""
-    if destination_state(rel, dest["id"]) in (None, "not-published"):
+def moved(rel: dict, plan: dict, dest: dict, where: str = "") -> list[str]:
+    """Not the destination recorded under this id: a matching id is not a matching address or store product."""
+    start = last_start(rel, dest["id"])
+    if start is None or destination_state(rel, dest["id"]) == "not-published":
         return []
-    was = [e["target"] for e in rel["events"] if e["destination"] == dest["id"] and e["event"] == "started" and e["plan_kind"] == "publication-plan"]
-    return [f"mismatch: {dest['id']} was published at {was[-1]}, not {dest['target']}"] if was and was[-1] != dest["target"] else []
+    was, is_ = (start["target"], start["store_product_id"]), (dest["target"], plan["store_product_id"])
+    return [f"mismatch: {where}{dest['id']} was published at {' / '.join(was)}, not {' / '.join(is_)}"] if was != is_ else []
 
 
-def started_by(rel: dict, ident: str) -> str | None:
-    """The plan of this destination's last start."""
-    return next((e["plan"] for e in reversed(rel["events"]) if e["destination"] == ident and e["event"] == "started"), None)
+def loose(target: str) -> str:
+    """Addresses that may be the same. Used only to refuse; permission needs the exact recorded address."""
+    return target.strip().rstrip("/").casefold()
 
 
 def refuse(stops: list[str]) -> None:
@@ -379,33 +393,57 @@ def refuse(stops: list[str]) -> None:
         raise Stop(1 if all(re.search(r"^unknown:|(?:^| )(?:missing|unreadable): ", s) for s in stops) else 3, *stops)
 
 
-def unsettled(rel: dict) -> list[str]:
-    states = {d: destination_state(rel, d) for d in dict.fromkeys(e["destination"] for e in rel["events"])}
-    return [f"unreconciled: {d} is {s}" for d, s in states.items() if s in UNSETTLED]
+def destinations(rel: dict) -> list[tuple[str, str | None]]:
+    return [(d, destination_state(rel, d)) for d in dict.fromkeys(e["destination"] for e in rel["events"])]
+
+
+def unsettled(rel: dict, recovering: tuple = ()) -> list[str]:
+    """What is unresolved in this release. A recovery plan may address its own partial destinations, and nothing else."""
+    return [f"unreconciled: {d} is {s}" for d, s in destinations(rel) if s in UNSETTLED and not (s == "partial" and d in recovering)]
+
+
+def unsettled_elsewhere(rel: dict, plan: dict, others: list) -> list[str]:
+    """What other releases left unresolved at this plan's destinations: any product's at the same address, this product's by id."""
+    out = []
+    for name, o in others:
+        for d, s in destinations(o):
+            start = last_start(o, d)
+            if s in UNSETTLED and any(start is None or loose(start["target"]) == loose(p["target"]) or (o["product"] == rel["product"] and d == p["id"])
+                                      for p in plan["destinations"]):
+                out.append(f"unreconciled: {d} is {s} in {name}")
+    return out
 
 
 def review(repo: Repo, plan: dict, plan_sha: str, at: str) -> dict:
     """What stops the plan now, and what the owner would be approving. Changes nothing."""
     stops = ["expired: the plan was valid until " + plan["valid_until"]] if past(plan["valid_until"], at) else []
     where = plan["release"]["path"] if plan["kind"] == "publication-plan" else plan["withdraws"]["path"]
-    rel, _ = repo.load(where, "release")
+    rel = repo.release(where)
     if rel["product"] != plan["product"]:
         stops.append("mismatch: the plan names another product than the release")
-    more, notes = (publication if plan["kind"] == "publication-plan" else rollback)(repo, plan, plan_sha, rel, at)
-    return {"stops": stops + more + unsettled(rel), "notes": notes, "release": rel, "path": where, "code": approval_code(plan_sha, rel)}
+    others, unread = neighbours(repo, where)
+    more, notes, bound = (publication if plan["kind"] == "publication-plan" else rollback)(repo, plan, plan_sha, rel, others, at)
+    notes.append("local records only: what is at the destinations now was not checked")
+    recovering = tuple(d["id"] for d in plan["destinations"] if plan["kind"] == "rollback-plan" or d["action"] == "correct")
+    setbacks = [e for e in rel["events"] if e["event"] not in ("started", "published")]
+    code = dig([plan_sha, basis(rel), rel["decisions"], setbacks, bound, notes])[:12]
+    return {"stops": stops + more + unread + unsettled(rel, recovering) + unsettled_elsewhere(rel, plan, others), "notes": notes, "release": rel,
+            "path": where, "code": code}
 
 
-def publication(repo: Repo, plan: dict, plan_sha: str, rel: dict, at: str) -> tuple[list[str], list[str]]:
+def publication(repo: Repo, plan: dict, plan_sha: str, rel: dict, others: list, at: str) -> tuple[list[str], list[str], list]:
     stops, notes, man = evaluate(repo, rel, at)
     stops += [f"unqualified: {p}" for p in [decision_problem(rel)] if p]
     ref = plan["release"]
     if (plan["product_version"], ref["candidate"], ref["basis"]) != (rel["product_version"], rel["candidate"]["sha256"], basis(rel)):
         stops.append("mismatch: the plan is for another version, candidate or decision")
-    others, unread = neighbours(repo, ref["path"])
-    stops += unread + [f"mismatch: {name} is another candidate of {rel['product_version']}, and was already published or started" for name, o in others
-                       if (o["product"], o["product_version"]) == (rel["product"], rel["product_version"]) and exposed(o)]
-    stops += [f"unreconciled: {d['id']} is {destination_state(o, d['id'])} in {name}" for name, o in others for d in plan["destinations"]
-              if o["product"] == rel["product"] and destination_state(o, d["id"]) in UNSETTLED]
+    stops += [f"mismatch: {name} is another candidate of {rel['product_version']}, and was already published or started" for name, o in others
+              if (o["product"], o["product_version"]) == (rel["product"], rel["product_version"]) and any(s != "not-published" for _, s in destinations(o))]
+    for d in plan["destinations"]:
+        start = last_start(rel, d["id"])
+        if d["action"] == "correct" and not (len(plan["destinations"]) == 1 and destination_state(rel, d["id"]) == "partial"
+                                             and start and start["plan_kind"] == "publication-plan"):
+            stops.append(f"invalid: a correction is a plan of its own, for one destination found partial; {d['id']} is {destination_state(rel, d['id'])}")
     subjects = {s["name"]: s for s in man.get("subjects", [])}
     for a in plan["artifacts"]:
         s = subjects.get(a["name"])
@@ -414,26 +452,19 @@ def publication(repo: Repo, plan: dict, plan_sha: str, rel: dict, at: str) -> tu
         elif s["type"] != "file":
             stops.append(f"unqualified: artifact {a['name']} is a directory; publish its package")
     stops += [f"plan file {p}" for p in map(repo.state, plan["copy"] + plan["assets"]) if p]
-    stops += [p for d in plan["destinations"] for p in moved(rel, d)]
+    stops += [p for d in plan["destinations"] for p in moved(rel, plan, d)]
     named = {"artifacts": {a["name"] for a in plan["artifacts"]}, "copy": {c["path"] for c in plan["copy"]}, "assets": {c["path"] for c in plan["assets"]}}
     for key, listed in named.items():
         used = {n for d in plan["destinations"] for n in d[key]}
         stops += [f"mismatch: {key} {n} is used and not approved" for n in sorted(used - listed)]
         stops += [f"mismatch: {key} {n} goes to no destination" for n in sorted(listed - used)]
-    return stops, notes + [f"{d['id']}: {d['action']} to {d['target']}; undo: {d['undo']}" for d in plan["destinations"]]
-
-
-def exposed(rel: dict) -> list[str]:
-    """Destinations where something of this release is, was, or may be."""
-    return [d for d in dict.fromkeys(e["destination"] for e in rel["events"]) if destination_state(rel, d) != "not-published"]
+    return stops, notes + [f"{d['id']}: {d['action']} to {d['target']}; undo: {d['undo']}" for d in plan["destinations"]], []
 
 
 def neighbours(repo: Repo, path: str) -> tuple[list[tuple[str, dict]], list[str]]:
-    """The other release records of the same folder tree, and what could not be read there."""
-    found, unread, base = [], [], repo.path(path).parent.parent
-    if base != repo.root and repo.root not in base.parents:
-        raise Stop(2, f"{path}: a release record belongs in a folder of its own")
-    for p in sorted(base.glob("*/*.json")):
+    """Every other release record of this checkout, and what could not be read among them."""
+    found, unread = [], []
+    for p in sorted(repo.path(RELEASES).rglob("*.json")):
         name = p.relative_to(repo.root).as_posix()
         try:
             record = records().strict_json(p.read_text(encoding="utf-8"))
@@ -444,49 +475,73 @@ def neighbours(repo: Repo, path: str) -> tuple[list[tuple[str, dict]], list[str]
     return found, unread
 
 
-def rollback(repo: Repo, plan: dict, plan_sha: str, rel: dict, at: str) -> tuple[list[str], list[str]]:
-    ref, target, stops = plan["withdraws"], plan["target"], []
+def rollback(repo: Repo, plan: dict, plan_sha: str, rel: dict, others: list, at: str) -> tuple[list[str], list[str], list]:
+    ref, target, stops, notes, bound = plan["withdraws"], plan["target"], [], [], []
     if (ref["version_label"], ref["candidate"]) != (rel["version_label"], rel["candidate"]["sha256"]):
         stops.append("invalid: the withdrawn release is not the one named")
-    done = [d["id"] for d in plan["destinations"] if destination_state(rel, d["id"]) == "withdrawn" and started_by(rel, d["id"]) == plan_sha]
-    if len(done) == len(plan["destinations"]):
+    state = {d["id"]: destination_state(rel, d["id"]) for d in plan["destinations"]}
+    done = [d for d, s in state.items() if s == "withdrawn" and (last_start(rel, d) or {}).get("plan") == plan_sha]
+    if len(done) == len(state):
         stops.append("invalid: nothing is left of this plan")
     for d in plan["destinations"]:
-        stops += moved(rel, d)
-        if d["id"] not in done and destination_state(rel, d["id"]) in (None, "not-published", "withdrawn"):
+        stops += moved(rel, plan, d)
+        if d["id"] not in done and state[d["id"]] in (None, "not-published", "withdrawn"):
             stops.append(f"invalid: nothing is published at {d['id']}")
         if d["action"] == "restore" and target is None:
             stops.append(f"invalid: {d['id']} restores nothing: no target")
+        since = max((e["at"] for e in rel["events"] if e["destination"] == d["id"] and e["event"] == "started"), default="")
+        stops += [f"invalid: {name} was published at {d['id']}'s address later" for name, o in others for other_id, s in destinations(o)
+                  if s == "published" and (start := last_start(o, other_id)) and loose(start["target"]) == loose(d["target"]) and start["at"] > since]
     if target is not None:
-        other, _ = repo.load(target["path"], "release")
+        other = repo.release(target["path"])
+        bound = [basis(other), other["decisions"], other["events"]]         # the approval covers exactly this target, as it is
         if (target["version_label"], target["candidate"]) != (other["version_label"], other["candidate"]["sha256"]):
             stops.append("invalid: the target release is not the one named")
         if other["candidate"]["sha256"] == rel["candidate"]["sha256"]:
             stops.append("invalid: the target is the withdrawn candidate itself")
         if other["product"] != plan["product"]:
             stops.append("invalid: the target is another product")
-        others, unread = neighbours(repo, target["path"])
-        stops += unread + [f"ambiguous: {name} is also {other['product_version']}" for name, o in others if o["product"] == other["product"] and (
-            o["version_label"] == other["version_label"] or (o["product_version"] == other["product_version"] and exposed(o)))]
-        stops += [f"target {p}" for p in evaluate(repo, other, at)[0] + [p for p in [decision_problem(other)] if p] + unsettled(other)]
-        stops += [f"invalid: the target was not published at {d['id']}" for d in plan["destinations"]
-                  if d["action"] == "restore" and destination_state(other, d["id"]) != "published"]
-    notes = [f"reason: {plan['reason']}", f"compatibility: {plan['compatibility']}", *(f"CANNOT BE UNDONE: {x}" for x in plan["cannot_undo"]),
-             *(f"recovery: {x}" for x in plan["recovery"]), *(f"{d['id']}: {d['action']} at {d['target']}" for d in plan["destinations"])]
-    return stops, notes
+        stops += [f"ambiguous: {name} is also {other['product_version']}" for name, o in others if name != target["path"] and o["product"] == other["product"] and (
+            o["version_label"] == other["version_label"]
+            or (o["product_version"] == other["product_version"] and any(s != "not-published" for _, s in destinations(o))))]
+        problems, more, _ = evaluate(repo, other, at)
+        stops += [f"target {p}" for p in problems + [p for p in [decision_problem(other)] if p] + unsettled(other)]
+        notes += [f"target {n}" for n in more]
+        for d in plan["destinations"]:
+            if d["action"] == "restore":
+                stops += moved(other, plan, d, "the target's ")
+                if destination_state(other, d["id"]) != "published":
+                    stops.append(f"invalid: the target was not published at {d['id']}")
+    notes += [f"reason: {plan['reason']}", f"compatibility: {plan['compatibility']}", *(f"CANNOT BE UNDONE: {x}" for x in plan["cannot_undo"]),
+              *(f"recovery: {x}" for x in plan["recovery"]), *(f"{d['id']}: {d['action']} at {d['target']}" for d in plan["destinations"])]
+    return stops, notes, bound
 
 
-def words(quote: str | None, by: str | None, scope: str, *needed: str) -> None:
-    """The owner's words of this command: present, unambiguous, and naming exactly what they approve."""
+def said(quote: str | None, by: str | None, scope: str) -> str:
+    """The owner's whole statement, with case and spacing set aside. It must be there."""
     if not quote or not quote.strip() or not by:
         raise Stop(3, f"not authorized: {scope} needs the owner's words with this command (--owner-quote, --by)")
-    rest = quote
-    for n in needed:
-        rest, found = re.subn(rf"(?<![\w-]){re.escape(n)}(?![\w-])", " ", rest)
-        if not found:
-            raise Stop(3, f"not authorized: the words do not contain {n}, so they do not approve exactly this")
-    if NEGATION.search(rest):                       # in the words themselves, not in the ids and codes they name
-        raise Stop(3, "not authorized: the words also say not, never, wait or stop; ask the owner again")
+    return " ".join(quote.split()).casefold()
+
+
+def confirmed(quote: str | None, by: str | None, scope: str, form: str) -> None:
+    """The whole statement is exactly this confirmation. Nothing is interpreted."""
+    if said(quote, by, scope) != " ".join(form.split()).casefold():
+        raise Stop(3, f"not authorized: {scope} needs the owner's whole statement to be the confirmation that `check` prints for exactly this")
+
+
+def confirmed_step(quote: str | None, by: str | None, plan: dict, item: dict, code: str) -> None:
+    """The whole statement confirms this step: its verb, the code of this plan and state, and destinations that have that verb."""
+    m = CONFIRM.fullmatch(said(quote, by, f"{item['action']} at {item['id']}"))
+    if not m:
+        raise Stop(3, "not authorized: not a confirmation; the owner's whole statement must be the line that `review` prints")
+    verb, given, ids = m.group(1), m.group(2), m.group(3).split(", ")
+    if verb != item["action"]:
+        raise Stop(3, f"not authorized: the words confirm {verb}, and this step is {item['action']}")
+    if given != code:
+        raise Stop(3, "not authorized: the words confirm another plan or state than this one")
+    if item["id"] not in ids or set(ids) - {d["id"] for d in plan["destinations"] if d["action"] == verb}:
+        raise Stop(3, f"not authorized: the words do not confirm {item['id']}, or name a destination this plan does not {verb}")
 
 
 def reference(quote: str, by: str, scope: str, at: str, expires: str) -> dict:
@@ -570,8 +625,8 @@ def cmd_open(repo: Repo, a, at: str) -> int:
     if man["class"] != "release-candidate":
         raise Stop(3, f"unqualified: a {man['class']} build cannot become a release; make a release candidate")
     rel = repo.rel(a.file)
-    if Path(rel).parent.name != man["version_label"]:
-        raise Stop(2, f"the record of {man['version_label']} belongs in a folder of that name")
+    if Path(rel).parent.as_posix() != f"{RELEASES}/{man['version_label']}":
+        raise Stop(2, f"the record of {man['version_label']} belongs in {RELEASES}/{man['version_label']}/")
     repo.save(rel, {"kind": "release", "version": 1, "product": man["product"], "version_label": man["version_label"], "product_version": man["product_version"],
                     "candidate": {"path": repo.rel(a.candidate), "sha256": sha}, "gates": man["gates"], "results": [], "issues": [],
                     "waivers": [], "decisions": [], "events": []}, new=True)
@@ -581,8 +636,8 @@ def cmd_open(repo: Repo, a, at: str) -> int:
 def change(repo: Repo, a, fn) -> int:
     """Append to a release record, under its lock."""
     name = repo.rel(a.file)
-    with repo.lock(name):
-        rel, _ = repo.load(name, "release")
+    with repo.lock():
+        rel = repo.release(name)
         code = fn(rel)
         repo.save(name, rel)
     return code or 0
@@ -627,16 +682,22 @@ def cmd_issue(repo: Repo, a, at: str) -> int:
 
 
 def cmd_check(repo: Repo, a, at: str) -> int:
-    rel, _ = repo.load(repo.rel(a.file), "release")
+    rel = repo.release(repo.rel(a.file))
     stops, notes, _ = evaluate(repo, rel, at)
     for n in notes:
         print("note:", n)
-    for d in dict.fromkeys(e["destination"] for e in rel["events"]):
-        print(f"destination {d}: {destination_state(rel, d)}")
+    for d, s in destinations(rel):
+        print(f"destination {d}: {s}, by this checkout's records")
     print("decision:", decision_problem(rel) or "release, on exactly this state")
     refuse(stops)
-    print(f"qualified {rel['product']} {rel['version_label']}; decision code {basis(rel)[:12]}. This authorizes no publication")
+    print(f"qualified {rel['product']} {rel['version_label']}. This authorizes no publication. The owner's decision, if it is one:")
+    print(" ", release_form(rel))
     return 0
+
+
+def release_form(rel: dict) -> str:
+    """Earlier decisions are in the code, so words given before a stop do not decide again."""
+    return f"CONFIRM RELEASE {rel['product_version']} {dig([basis(rel), rel['decisions']])[:12]}"
 
 
 def cmd_waive(repo: Repo, a, at: str) -> int:
@@ -650,7 +711,7 @@ def cmd_waive(repo: Repo, a, at: str) -> int:
             raise Stop(3, f"{a.target} is unknown")
         if past(a.expires, at):
             raise Stop(3, "expired: a waiver ends in the future")
-        words(a.owner_quote, a.by, f"waiving {a.target}", ident, covered_by(rel, a.target)[:12])
+        confirmed(a.owner_quote, a.by, f"waiving {a.target}", f"CONFIRM WAIVE {a.target} {covered_by(rel, a.target)[:12]} UNTIL {a.expires}")
         rel["waivers"].append({"target": a.target, "covers": covered_by(rel, a.target), "candidate": rel["candidate"]["sha256"], "reason": a.reason, "at": at,
                                "expires": a.expires, "approval": reference(a.owner_quote, a.by, f"waive {a.target}", at, a.expires),
                                **({"tracker": a.tracker} if a.tracker else {})})
@@ -663,7 +724,7 @@ def cmd_decide(repo: Repo, a, at: str) -> int:
         if a.decision == "release":
             stops, _, _ = evaluate(repo, rel, at)
             refuse(stops)
-            words(a.owner_quote, a.by, "a release decision", basis(rel)[:12])
+            confirmed(a.owner_quote, a.by, "a release decision", release_form(rel))
             entry["approval"] = reference(a.owner_quote, a.by, f"release {rel['product']} {rel['version_label']}", at, "until revoked")
         if a.reason:
             entry["reason"] = a.reason
@@ -679,35 +740,34 @@ def cmd_review(repo: Repo, a, at: str) -> int:
     for n in found["notes"]:
         print("note:", n)
     refuse(found["stops"])
-    print(f"approval code {found['code']}: the owner's words must contain it and each destination's id. A review authorizes nothing")
+    print("A review authorizes nothing. The owner's confirmations, if they are given (destinations may be left out):")
+    for verb in dict.fromkeys(d["action"] for d in plan["destinations"]):
+        print(f"  CONFIRM {verb.upper()} {found['code']} AT {', '.join(d['id'] for d in plan['destinations'] if d['action'] == verb)}")
     return 0
 
 
 def cmd_authorize(repo: Repo, a, at: str) -> int:
-    plan, _ = repo.load(repo.rel(a.file), "publication-plan", "rollback-plan")
-    name = plan["release"]["path"] if plan["kind"] == "publication-plan" else plan["withdraws"]["path"]
-    with repo.lock(name):
-        plan, sha = repo.load(repo.rel(a.file), plan["kind"])          # again, under the lock
+    with repo.lock():                                                # every record is read once, under the lock
+        plan, sha = repo.load(repo.rel(a.file), "publication-plan", "rollback-plan")
         found = review(repo, plan, sha, at)
         rel, ids = found["release"], [d["id"] for d in plan["destinations"]]
-        if found["path"] != name:
-            raise Stop(3, "changed: the plan names another release record than a moment ago")
         refuse(found["stops"])
         if a.destination not in ids:
             raise Stop(3, f"mismatch: {a.destination} is not a destination of this plan")
         done, there = {"publication-plan": "published", "rollback-plan": "withdrawn"}[plan["kind"]], destination_state(rel, a.destination)
         item = next(d for d in plan["destinations"] if d["id"] == a.destination)
         if there == "published" and plan["kind"] == "publication-plan":
-            if item["action"] != "update" or started_by(rel, a.destination) == sha:
+            if item["action"] != "update" or (last_start(rel, a.destination) or {}).get("plan") == sha:
                 raise Stop(3, f"already published at {a.destination}: not started again")
         elif there == "withdrawn":
             raise Stop(3, f"withdrawn at {a.destination}: publish it again only as a new candidate")
-        waiting = [d for d in ids[:ids.index(a.destination)] if destination_state(rel, d) != done or started_by(rel, d) != sha]
+        waiting = [d for d in ids[:ids.index(a.destination)] if destination_state(rel, d) != done
+                   or not any(e["destination"] == d and e["event"] == "started" and e["plan"] == sha for e in rel["events"])]
         if waiting:
             raise Stop(3, f"out of order: {', '.join(waiting)} comes first")
-        words(a.owner_quote, a.by, f"{plan['kind'].split('-')[0]} at {a.destination}", found["code"], a.destination)
+        confirmed_step(a.owner_quote, a.by, plan, item, found["code"])
         event = {"destination": a.destination, "event": "started", "at": at, "by": a.by, "observed": a.observed, "plan": sha, "plan_kind": plan["kind"], "code": found["code"],
-                 "target": item["target"]}
+                 "target": item["target"], "store_product_id": plan["store_product_id"]}
         if plan["kind"] == "publication-plan":
             event["approval"] = reference(a.owner_quote, a.by, f"publish {rel['product']} {rel['version_label']} at {a.destination}", at, plan["valid_until"])
         else:                                       # R3 is confirmed every time and never recorded as a transferable reference
@@ -729,7 +789,7 @@ def cmd_outcome(repo: Repo, a, at: str) -> int:
                               "plan_kind": e["plan_kind"], "evidence": evidence(repo, a.evidence)})
     change(repo, a, go)
     if a.result in UNSETTLED:
-        raise Stop(3, f"stopped: {a.destination} is {a.result}. Nothing else may start, nothing is retried or rolled back; reconcile it, then ask the owner")
+        raise Stop(3, f"stopped: {a.destination} is {a.result}. Nothing else may start, nothing is retried, repaired or rolled back; look, reconcile, ask the owner")
     return 0
 
 
@@ -739,8 +799,11 @@ def cmd_reconcile(repo: Repo, a, at: str) -> int:
             raise Stop(3, f"{a.destination} has nothing to reconcile")
         rel["events"].append({"destination": a.destination, "event": "reconciled", "found": a.found, "at": at, "by": a.by, "observed": a.observed,
                               "evidence": evidence(repo, a.evidence)})
-        print("reconciled; the approval code has changed, so the owner is asked again before anything starts")
-    return change(repo, a, go)
+        print("recorded; the approval code has changed, so the owner is asked again before anything starts")
+    change(repo, a, go)
+    if a.found in UNSETTLED:
+        raise Stop(3, f"recorded, and not resolved: {a.destination} is {a.found}. Nothing else may start")
+    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -774,8 +837,8 @@ def parser() -> argparse.ArgumentParser:
     add("decide", "decision", "by", optional=("owner-quote", "reason"), choices={"decision": ("release", "do-not-release")})
     add("review")
     add("authorize", "destination", "observed", optional=("owner-quote", "by"))
-    add("outcome", "destination", "result", "observed", "by", many=("evidence",), choices={"result": ("published", "failed", "unknown", "withdrawn")})
-    add("reconcile", "destination", "found", "observed", "by", many=("evidence",), choices={"found": ("published", "not-published", "withdrawn")})
+    add("outcome", "destination", "result", "observed", "by", many=("evidence",), choices={"result": ("published", "partial", "failed", "unknown", "withdrawn")})
+    add("reconcile", "destination", "found", "observed", "by", many=("evidence",), choices={"found": (*SETTLED, "partial", "unverified", "unknown")})
     return ap
 
 
@@ -861,21 +924,23 @@ def self_test() -> list[str]:
 
     SIGN = ("--fact", "identity=Example Cert", "--fact", "timestamped=yes")
     OWNER = ("--by", "github:example-owner")
+    STEP = "(?:PUBLISH|UPDATE|SEND|CORRECT|WITHDRAW|RESTORE)"
 
     def code_of(out: str, what: str) -> str:
-        m = re.search(what + r" code ([0-9a-f]{12})", out)
-        return m.group(1) if m else "no-code"
+        m = re.search(rf"CONFIRM {what}.* ([0-9a-f]{{12}})", out)
+        return m.group(1) if m else "0" * 12
 
     def waive(rel: str, target: str, reason: str = "known") -> tuple:
         """The owner's words for exactly what stops the candidate now."""
-        ident = target.split(":")[1]
-        m = re.search(rf"\b{ident}\b.*waiver code ([0-9a-f]{{12}})", run("check", rel)[1])
+        m = re.search(rf"CONFIRM WAIVE {target} ([0-9a-f]{{12}})", run("check", rel)[1])
         return ("waive", rel, "--target", target, "--reason", reason, "--expires", T1, *OWNER, "--owner-quote",
-                f"Waive {ident} {m.group(1) if m else 'no-code'} for now")
+                f"confirm waive {target} {m.group(1) if m else '0' * 12} until {T1}")
+
+    def release_words(rel: str) -> tuple:
+        return ("decide", rel, "--decision", "release", *OWNER, "--owner-quote", re.search("CONFIRM RELEASE.*|$", run("check", rel)[1]).group(0))
 
     def decide(rel: str) -> None:
-        c = code_of(yes("check " + rel, "check", rel), "decision")
-        yes("decide " + rel, "decide", rel, "--decision", "release", *OWNER, "--owner-quote", f"Release {c}")
+        yes("decide " + rel, *release_words(rel))
 
     def plan_for(rel: str, version: str, **changes) -> str:
         r, name = read(rel), f"ops/releases/{version}/plan.json"
@@ -901,8 +966,9 @@ def self_test() -> list[str]:
 
     def publish(rel: str, plan: str, *dests: str) -> None:
         for d in dests:
-            c = code_of(yes("review", "review", plan), "approval")
-            yes("start " + d, *go(plan, d, f"Publish {c} at {d}"))
+            out = yes("review", "review", plan)
+            verb = next(x["action"] for x in read(plan)["destinations"] if x["id"] == d).upper()
+            yes("start " + d, *go(plan, d, f"CONFIRM {verb} {code_of(out, verb)} AT {d}"))
             yes("published " + d, *ends(rel, d, "published"))
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -975,7 +1041,7 @@ def self_test() -> list[str]:
             expect("a special file is unknown, not hashed", got == 1, got)
             os.remove("dist/fifo/pipe")
             os.rmdir("dist/fifo")
-            no("the record belongs in its version's folder", "folder", "open", "ops/releases/8/release.json", "--candidate", man, code=2)
+            no("the record belongs in its version's folder", "belongs in ops/releases/1.0/", "open", "ops/releases/8/release.json", "--candidate", man, code=2)
 
             # An unqualified candidate
             no("nothing run", "gate tests: not run", "check", rel)
@@ -1003,9 +1069,12 @@ def self_test() -> list[str]:
             no("a failed gate", "listening: failed: harsh; no waiver", "check", rel)
             this = waive(rel, "gate:listening")
             no("a waiver needs the owner's words", "owner's words", *this[:-1], " ")
-            no("the words name what they waive", "do not contain listening", *this[:-1], "Waive it")
-            no("the words name the exact result", "do not contain", *this[:-1], "Waive listening for now")
-            no("words that also refuse", "also say not", *this[:-1], "Do not " + this[-1])
+            other = this[-1].replace(T1, LATER)
+            for label, quote in (("naming nothing", "Waive it"), ("naming no result", "Waive gate:listening"), ("a refusal", "Do not " + this[-1]), ("another end", other),
+                                 ("a question", this[-1] + "?"), ("a condition", this[-1] + " if it is documented"), ("another gate", this[-1].replace("listening", "tests")),
+                                 ("a release decision", this[-1].replace("waive gate:listening", "release 1.0")), ("part of a sentence", "You asked me to " + this[-1])):
+                no(f"a waiver is not {label}", "whole statement", *this[:-1], quote)
+            no("a longer waiver than the words", "whole statement", *this[:7], LATER, *this[8:])
             no("tests are not waivable", "not waivable", "waive", rel, "--target", "gate:tests", *this[4:])
             no("an unknown issue is not waived", "unknown", "waive", rel, "--target", "issue:none", *this[4:])
             no("a waiver ends in the future", "expired", *this[:7], T0, *this[8:])
@@ -1015,7 +1084,7 @@ def self_test() -> list[str]:
             yes("the same gate fails again", *[x if x != "harsh" else "harsher" for x in fails])
             no("a waiver does not cover a later failure", "covers another result", "check", rel)
             no("the decision does not cover it either", "other results", "review", plan_for(rel, "1.0"))
-            no("the first waiver's words are not repeated for the later failure", "do not contain", *this)
+            no("the first waiver's words are not repeated for the later failure", "whole statement", *this)
             yes("a waiver of the later failure", *waive(rel, "gate:listening"))
             yes("waived again", "check", rel)
             at(T1)
@@ -1046,7 +1115,7 @@ def self_test() -> list[str]:
             named = [x if x != "crash-on-load" else "no-offline-stop" for x in issue]
             yes("a blocker whose name says no", *named)
             this = waive(rel, "issue:no-offline-stop")
-            no("a refusal of it is still a refusal", "also say not", *this[:-1], this[-1] + ", but not yet")
+            no("an addition to it", "whole statement", *this[:-1], this[-1] + ", but not yet")
             yes("its name is not a refusal", *this)
             yes("it changes", *issue[:-3], "crashes more often", *issue[-2:])
             no("and the waiver no longer covers it", "covers another result", "check", rel)
@@ -1061,6 +1130,19 @@ def self_test() -> list[str]:
             expect("what was resolved and what is limited are shown", "resolved: defect crash-on-load (blocker)" in out and "limitation offline" in out, out)
             write("other.txt", "edited")
             no("a resolution whose evidence changed", "evidence changed: other.txt", "check", rel)
+
+            # What the owner is shown is part of the approval, even where nothing was recorded since
+            world("two-waivers")
+            yes("a failure", *fails)
+            this = waive(rel, "gate:listening")
+            yes("until one date", *this)
+            yes("and until a later one", *this[:7], LATER, *this[8:-1], this[-1].replace(T1, LATER))
+            decide(rel)
+            plan = plan_for(rel, "1.0", valid_until="2030-03-01T00:00:00Z")
+            c = code_of(yes("shown with one", "review", plan), STEP)
+            at(T1)
+            expect("shown with the other", code_of(yes("still qualified", "review", plan), STEP) not in (c, "0" * 12))
+            at(T0)
 
             # Evidence, gates and candidate that change after a result
             world("changes")
@@ -1088,31 +1170,49 @@ def self_test() -> list[str]:
 
             # Decisions, preparation, and publication approval
             world("decided")
-            no("words for another state", "do not contain", "decide", rel, "--decision", "release", *OWNER, "--owner-quote", "Release 0123456789ab")
+            this = release_words(rel)
+            for label, quote in (("another state", "CONFIRM RELEASE 1.0 0123456789ab"), ("another version", this[-1].replace("1.0", "1.1")), ("an acknowledgment", "I saw " + this[-1]),
+                                 ("a question", this[-1] + "?"), ("a condition", this[-1] + " once the manual is done"), ("a hypothetical", "Suppose I say " + this[-1]),
+                                 ("a publication", this[-1].replace("RELEASE 1.0", "PUBLISH") + " AT store")):
+                no(f"a release decision is not {label}", "whole statement", *this[:-1], quote)
             no("do-not-release needs a reason", "reason", "decide", rel, "--decision", "do-not-release", *OWNER, code=2)
+            unchanged = Path(rel).read_bytes()
+            yes("a new limitation", "issue", rel, "--id", "late", "--type", "limitation", "--severity", "minor", "--status", "open", "--summary", "s", "--by", "a")
+            no("a release decision is not for a state that changed", "whole statement", *this)
+            Path(rel).write_bytes(unchanged)
             yes("do-not-release is free", "decide", rel, "--decision", "do-not-release", *OWNER, "--reason", "not today")
+            no("a release decision is not the words given before a stop", "whole statement", *this)
             no("it stops publication", "do-not-release", "review", plan_for(rel, "1.0"))
             decide(rel)
             plan = plan_for(rel, "1.0")
             saved = Path(rel).read_bytes()
-            code = code_of(yes("a plan can be reviewed", "review", plan), "approval")
+            code = code_of(yes("a plan can be reviewed", "review", plan), STEP)
             expect("a review changes nothing", Path(rel).read_bytes() == saved)
             yes("the owner stops", "decide", rel, "--decision", "do-not-release", *OWNER, "--reason", "stop")
             decide(rel)
-            expect("words given before a stop do not count after a new decision", code_of(yes("again", "review", plan), "approval") not in (code, "no-code"))
+            expect("words given before a stop do not count after a new decision", code_of(yes("again", "review", plan), STEP) not in (code, "no-code"))
             Path(rel).write_bytes(saved)
             shutil_copy(base / "decided", base / "approved")
             os.chdir(base / "approved")
             no("preparation is not publication: no words", "needs the owner's words", "authorize", plan, "--destination", "store", "--observed", "o")
-            no("preparation is not publication: the decision's words", "do not contain " + code, *go(plan, "store", read(rel)["decisions"][-1]["approval"]["quote"] + " at store"))
-            no("preparation is not publication: go ahead", "do not contain", *go(plan, "store", "Go ahead and publish everything"))
-            no("a mismatched destination", "do not contain store", *go(plan, "store", f"Publish {code} at website"))
-            no("a longer word is not the destination", "do not contain store", *go(plan, "store", f"Publish {code} at store-eu"))
-            no("a refusal with the code", "also say not", *go(plan, "store", f"Don't publish {code} at store"))
-            no("an unknown destination", "not a destination", *go(plan, "elsewhere", f"Publish {code} at elsewhere"))
-            no("out of order", "store comes first", *go(plan, "website", f"Publish {code} at website"))
+            line = f"CONFIRM PUBLISH {code} AT store"
+            for label, quote in (("the decision's words", read(rel)["decisions"][-1]["approval"]["quote"]), ("go ahead", "Go ahead and publish everything"), ("the code alone", code),
+                                 ("a review acknowledgment", f"I reviewed {code} for store"), ("an acknowledgment of the line", "Seen: " + line), ("a question", line + "?"),
+                                 ("a question around it", f"Should I answer {line}"), ("a hypothetical", "If I say " + line + " then publish"), ("a condition", "If the tests pass, " + line),
+                                 ("a later condition", line + " unless the page is broken"), ("a refusal", "Do not " + line), ("a plain instruction", f"Publish {code} at store"),
+                                 ("two lines", line + " " + line), ("another separator", f"CONFIRM PUBLISH {code} AT store and website"), ("a quotation", f'"{line}"')):
+                no(f"preparation is not publication: {label}", "not a confirmation", *go(plan, "store", quote))
+            no("a mismatched destination", "do not confirm store", *go(plan, "store", f"CONFIRM PUBLISH {code} AT website"))
+            no("a longer word is not the destination", "do not confirm store", *go(plan, "store", f"CONFIRM PUBLISH {code} AT store-eu"))
+            no("an unknown destination beside it", "name a destination", *go(plan, "store", f"CONFIRM PUBLISH {code} AT store, elsewhere"))
+            no("a destination with another verb beside it", "name a destination", *go(plan, "store", f"CONFIRM PUBLISH {code} AT store, newsletter"))
+            for verb in ("UPDATE", "SEND", "CORRECT", "WITHDRAW", "RESTORE", "RELEASE"):
+                no(f"{verb} is not PUBLISH", "this step is publish", *go(plan, "store", f"CONFIRM {verb} {code} AT store"))
+            no("another code", "another plan or state", *go(plan, "store", "CONFIRM PUBLISH 0123456789ab AT store"))
+            no("an unknown destination", "not a destination", *go(plan, "elsewhere", f"CONFIRM PUBLISH {code} AT elsewhere"))
+            no("out of order", "store comes first", *go(plan, "website", f"CONFIRM PUBLISH {code} AT website"))
             expect("refusals record nothing", Path(rel).read_bytes() == saved)
-            good = go(plan, "store", f"Publish {code} at store and website")
+            good = go(plan, "store", f"CONFIRM PUBLISH {code} AT store, website")
 
             def twin(label: str, reason: str, *argv: str) -> None:
                 """Refused as it is now; the caller restores, and the same words are accepted at the end."""
@@ -1126,19 +1226,19 @@ def self_test() -> list[str]:
             original = read(plan)
             for key, value in (("price", {"amount": "19.00", "currency": "USD"}), ("store_product_id", "ID-2"), ("valid_until", T1)):
                 write(plan, {**original, key: value})
-                twin(f"the approved plan's {key} changed", "do not contain", *good)
+                twin(f"the approved plan's {key} changed", "another plan or state", *good)
             for key, value in (("product", "other"), ("product_version", "1.1"), ("artifacts", [{**x, "sha256": "2" * 64} for x in original["artifacts"]]),
                                ("release", {**original["release"], "basis": "3" * 64}), ("assets", [])):
                 write(plan, {**original, key: value})
                 twin(f"a plan whose {key} is not the release's", "mismatch", *good)
             write(plan, {**original, "destinations": [{**d, "target": "https://elsewhere.invalid"} for d in original["destinations"]]})
-            twin("a changed target", "do not contain", *good)
+            twin("a changed target", "another plan or state", *good)
             write(plan, {**original, "copy": [*original["copy"], {"path": "evidence.txt", "sha256": sha256_file(Path("evidence.txt"))}]})
             twin("an approved file that goes nowhere", "goes to no destination", *good)
             write(plan, {**original, "price": {"amount": "29", "currency": "USD"}})
             no("a price is exact", "price", *good, code=2)
             write(plan, json.dumps(original, indent=1))
-            no("the same plan in other bytes is another plan", "do not contain", *good)
+            no("the same plan in other bytes is another plan", "another plan or state", *good)
             write(plan, original)
             at(LATER)
             twin("an expired plan", "expired", *good)
@@ -1157,47 +1257,188 @@ def self_test() -> list[str]:
             no("a published destination is not published again", "already published", *good)
             yes("the same words cover the next destination they name", *go(plan, "website", good[-1]))
             no("a failure stops", "stopped: website is failed", *ends(rel, "website", "failed"))
-            no("the rest is refused", "unreconciled: website is failed", *go(plan, "newsletter", f"Publish {code} at newsletter"))
+            no("the rest is refused", "unreconciled: website is failed", *go(plan, "newsletter", f"CONFIRM PUBLISH {code} AT newsletter"))
             no("so is a retry", "unreconciled: website is failed", *go(plan, "website", good[-1]))
-            rec = ("reconcile", rel, "--destination", "website", "--found", "not-published", "--observed", "404", "--by", "agent")
+            rec = ("reconcile", rel, "--destination", "website", "--found", "not-published", "--observed", "404", "--by", "agent", "--evidence", "evidence.txt")
             no("nothing to reconcile elsewhere", "nothing to reconcile", *[x if x != "website" else "store" for x in rec])
             yes("reconciled", *rec)
             half = read(plan)
             write(plan, {**half, "destinations": [half["destinations"][0], {**half["destinations"][1], "target": "https://example.invalid/new"}, half["destinations"][2]]})
             yes("what was never published may go elsewhere", "review", plan)
             write(plan, half)
-            no("words given before the failure do not count", "do not contain", *go(plan, "website", good[-1]))
-            again = code_of(yes("reviewed again", "review", plan), "approval")
+            no("words given before the failure do not count", "another plan or state", *go(plan, "website", good[-1]))
+            again = code_of(yes("reviewed again", "review", plan), STEP)
             expect("the code changed", again != code)
-            yes("asked again, started again", *go(plan, "website", f"Publish {again} at website"))
+            yes("asked again, started again", *go(plan, "website", f"CONFIRM PUBLISH {again} AT website"))
             no("an unknown outcome stops too", "stopped: website is unknown", *ends(rel, "website", "unknown"))
             yes("found published", *[x if x != "not-published" else "published" for x in rec])
-            no("what was found published is not published again", "already published", *go(plan, "website", f"Publish {code_of(run('review', plan)[1], 'approval')} at website"))
+            no("what was found published is not published again", "already published", *go(plan, "website", f"CONFIRM PUBLISH {code_of(run('review', plan)[1], STEP)} AT website"))
             publish(rel, plan, "newsletter")
             write(plan, {**read(plan), "price": {"amount": "25.00", "currency": "USD"}, "destinations": [{**d, "action": "update"} for d in original["destinations"][:2]]})
             paid = read(plan)
             write(plan, {**paid, "destinations": [{**d, "target": "https://elsewhere.invalid"} for d in paid["destinations"]]})
             no("an update somewhere else", "was published at", "review", plan)
             write(plan, paid)
-            new = code_of(yes("a price change is a new plan", "review", plan), "approval")
-            no("not covered by any earlier approval", "do not contain", *go(plan, "store", f"Publish {again} at store"))
-            no("updates in order too", "store comes first", *go(plan, "website", f"Update {new} at website"))
-            yes("an approved update", *go(plan, "store", f"Update {new} at store"))
+            new = code_of(yes("a price change is a new plan", "review", plan), STEP)
+            no("not covered by any earlier approval", "another plan or state", *go(plan, "store", f"CONFIRM UPDATE {again} AT store"))
+            no("updates in order too", "store comes first", *go(plan, "website", f"CONFIRM UPDATE {new} AT website"))
+            yes("an approved update", *go(plan, "store", f"CONFIRM UPDATE {new} AT store"))
             yes("updated", *ends(rel, "store", "published"))
-            no("an update is not started twice", "already published", *go(plan, "store", f"Update {new} at store"))
-            yes("an update of what reconciliation found published", *go(plan, "website", f"Update {new} at website"))
+            no("an update is not started twice", "already published", *go(plan, "store", f"CONFIRM UPDATE {new} AT store"))
+            yes("an update of what reconciliation found published", *go(plan, "website", f"CONFIRM UPDATE {new} AT website"))
             yes("updated there", *ends(rel, "website", "published"))
 
-            # Two sessions at once: exactly one starts
-            os.chdir(base / "decided")
-            at(clock())
-            plan = plan_for(rel, "1.0", valid_until="2999-01-01T00:00:00Z")
-            c = code_of(yes("review", "review", plan), "approval")
-            argv = [sys.executable, "-B", str(Path(__file__).resolve()), *go(plan, "store", f"Publish {c} at store")]
-            jobs = [subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(4)]
-            codes = sorted((j.communicate()[0], j.returncode)[1] for j in jobs)
-            expect("one of four concurrent starts", codes == [0, 3, 3, 3] and len(read(rel)["events"]) == 1, codes)
-            at(T0)
+            # Partial publication: a public page without its files
+            world("partial", "decided")
+            plan = plan_for(rel, "1.0")
+            first = code_of(yes("review", "review", plan), STEP)
+            yes("started", *go(plan, "store", f"CONFIRM PUBLISH {first} AT store, website"))
+            no("a partial outcome stops", "stopped: store is partial", *ends(rel, "store", "partial"))
+            kept = read(rel)["events"]
+
+            def found(what: str, *more: str) -> tuple:
+                return ("reconcile", rel, "--destination", "store", "--found", what, "--observed", "page public, win.pkg missing", "--by", "agent", *more)
+            for what in ("unverified", "unknown", "partial"):
+                no(f"{what} is recorded and resolves nothing", f"not resolved: store is {what}", *found(what))
+                no(f"{what} blocks the rest", f"unreconciled: store is {what}", *go(plan, "website", f"CONFIRM PUBLISH {first} AT store, website"))
+                no(f"{what} blocks a retry", f"unreconciled: store is {what}", *go(plan, "store", f"CONFIRM PUBLISH {first} AT store, website"))
+            for what in ("published", "not-published", "withdrawn"):
+                no(f"{what} needs evidence", "must not be empty", *found(what), code=2)
+            expect("every observation is kept", read(rel)["events"][:len(kept)] == kept and [e.get("found") for e in read(rel)["events"]] ==
+                   [None, None, "unverified", "unknown", "partial"], read(rel)["events"])
+            shutil_copy(base / "partial", base / "partial-later")
+            fix, store = "ops/releases/1.0/correction.json", {**read(plan)["destinations"][0], "action": "correct"}
+            write(fix, {**read(plan), "destinations": [store, read(plan)["destinations"][1]]})
+            no("a correction does nothing else", "a plan of its own", "review", fix)
+            write(fix, {**read(plan), "destinations": [store, {**read(plan)["destinations"][1], "action": "correct"}]})
+            no("not two corrections", "a plan of its own", "review", fix)
+            write(fix, {**read(plan), "assets": [], "destinations": [{**read(plan)["destinations"][1], "artifacts": ["mac", "win"], "action": "correct"}]})
+            no("not what was not found partial", "website is None", "review", fix)
+            write(fix, {**read(plan), "destinations": [{**store, "target": "https://elsewhere.invalid"}]})
+            no("not somewhere else", "was published at", "review", fix)
+            write(fix, {**read(plan), "destinations": [store]})
+            saved = Path(rel).read_bytes()
+            second = code_of(yes("a recovery proposal", "review", fix), "CORRECT")
+            no("a proposal is not a decision", "needs the owner's words", "authorize", fix, "--destination", "store", "--observed", "o")
+            no("the first approval is not for it", "another plan or state", *go(fix, "store", f"CONFIRM CORRECT {first} AT store"))
+            no("nor another verb", "this step is correct", *go(fix, "store", f"CONFIRM PUBLISH {second} AT store"))
+            expect("nothing was started", Path(rel).read_bytes() == saved)
+            r = read(rel)
+            write(rel, {**r, "events": [*r["events"], {**r["events"][0], "destination": "website"}]})
+            no("anything else unresolved blocks a correction", "unreconciled: website is started", "review", fix)
+            Path(rel).write_bytes(saved)
+            next_ = candidate("1.1", "next")
+            for step in (passes(next_, "tests"), passes(next_, "listening"), passes(next_, "mac-signing", *SIGN)):
+                yes("1.1 " + step[3], *step)
+            decide(next_)
+            no("another release does not publish over it", "unreconciled: store is partial in ops/releases/1.0", "review", plan_for(next_, "1.1"))
+            yes("the owner's own confirmation", *go(fix, "store", f"CONFIRM CORRECT {second} AT store"))
+            no("its outcome is not known", "stopped: store is unknown", *ends(rel, "store", "unknown"))
+            no("so it is not repeated", "unreconciled: store is unknown", *go(fix, "store", f"CONFIRM CORRECT {second} AT store"))
+            no("still being checked", "not resolved", *found("unverified"))
+            yes("verified", *found("published", "--evidence", "evidence.txt"))
+            no("nothing partial is left to correct", "store is published", "review", fix)
+            no("the first approval does not continue", "another plan or state", *go(plan, "website", f"CONFIRM PUBLISH {first} AT store, website"))
+            third = code_of(yes("reviewed again", "review", plan), STEP)
+            no("the corrected store is not published again", "already published", *go(plan, "store", f"CONFIRM PUBLISH {third} AT store"))
+            yes("the plan continues, confirmed again", *go(plan, "website", f"CONFIRM PUBLISH {third} AT website"))
+            expect("the whole history is there", [e.get("found", e["event"]) for e in read(rel)["events"]] ==
+                   ["started", "partial", "unverified", "unknown", "partial", "started", "unknown", "unverified", "published", "started"])
+            os.chdir(base / "partial-later")
+            away = {"kind": "rollback-plan", "version": 1, "product": "synth", "store_product_id": "ID-1", "withdraws": {
+                "path": rel, "version_label": "1.0", "candidate": read(rel)["candidate"]["sha256"]}, "target": None, "destinations": [
+                    {"id": "store", "target": "https://store.example/synth", "action": "withdraw"}], "reason": "r", "compatibility": "c",
+                "cannot_undo": ["x"], "recovery": ["y"], "valid_until": LATER}
+            write("ops/releases/1.0/away.json", away)
+            c = code_of(yes("a partial page can be withdrawn instead", "review", "ops/releases/1.0/away.json"), "WITHDRAW")
+            yes("confirmed", *go("ops/releases/1.0/away.json", "store", f"CONFIRM WITHDRAW {c} AT store"))
+            no("a partial withdrawal", "stopped: store is partial", *ends(rel, "store", "partial"))
+            write(fix, {**read(plan), "destinations": [store]})
+            no("is not corrected by publishing", "a plan of its own", "review", fix)
+            c = code_of(yes("the withdrawal can be confirmed again", "review", "ops/releases/1.0/away.json"), "WITHDRAW")
+            yes("confirmed again", *go("ops/releases/1.0/away.json", "store", f"CONFIRM WITHDRAW {c} AT store"))
+            yes("withdrawn", *ends(rel, "store", "withdrawn"))
+
+            # Several sessions at once: each is between its checks and its record when the other comes
+            def together(label: str, expected: list, *commands: tuple) -> None:
+                barrier, real, codes = threading.Barrier(len(commands), timeout=0.3), globals()["confirmed_step"], []
+
+                def slow(*args) -> None:
+                    real(*args)
+                    with contextlib.suppress(threading.BrokenBarrierError):
+                        barrier.wait()
+                globals()["confirmed_step"] = slow
+                try:
+                    threads = [threading.Thread(target=lambda c=c: codes.append(main(list(c)))) for c in commands]
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        for x in threads:
+                            x.start()
+                        for x in threads:
+                            x.join()
+                finally:
+                    globals()["confirmed_step"] = real
+                expect(label, sorted(codes) == expected, codes)
+
+            def started(plan_: str) -> tuple:
+                return go(plan_, "store", f"CONFIRM PUBLISH {code_of(yes('review', 'review', plan_), STEP)} AT store")
+
+            def rival(version: str, product_version: str, **changes) -> str:
+                r = candidate(version, version, "--product-version", product_version)
+                for step in (passes(r, "tests"), passes(r, "listening"), passes(r, "mac-signing", *SIGN)):
+                    yes(version + step[3], *step)
+                decide(r)
+                name = plan_for(r, version)
+                write(name, {**read(name), "destinations": [{**read(name)["destinations"][0], "artifacts": ["mac", "win"], **changes}]})
+                return name
+            world("race1", "decided")
+            go1 = started(plan_for(rel, "1.0"))
+            together("one record, two sessions", [0, 3], go1, go1)
+            world("race2", "decided")
+            together("two candidates of one product version", [0, 3], started(plan_for(rel, "1.0")), started(rival("1.0-rc.2", "1.0")))
+            world("race3", "decided")
+            together("two versions at one address, under two ids", [0, 3], started(plan_for(rel, "1.0")),
+                     [x if x != "store" else "shop" for x in started(rival("1.1", "1.1", id="shop", target="https://store.example/Synth/"))[:4]] +
+                     ["--observed", "o", *OWNER, "--owner-quote", f"CONFIRM PUBLISH {code_of(run('review', 'ops/releases/1.1/plan.json')[1], STEP)} AT shop"])
+            world("race4", "decided")
+            together("two versions at two addresses", [0, 0], started(plan_for(rel, "1.0")),
+                     [x if x != "store" else "shop" for x in started(rival("1.1", "1.1", id="shop", target="https://other.example/synth"))[:4]] +
+                     ["--observed", "o", *OWNER, "--owner-quote", f"CONFIRM PUBLISH {code_of(run('review', 'ops/releases/1.1/plan.json')[1], STEP)} AT shop"])
+            world("race5", "decided")
+            publish(rel, plan_for(rel, "1.0"), "store")
+            write("ops/releases/1.0/away.json", away)
+            c = code_of(yes("review", "review", "ops/releases/1.0/away.json"), "WITHDRAW")
+            together("a withdrawal and a publication at one address", [0, 3], go("ops/releases/1.0/away.json", "store", f"CONFIRM WITHDRAW {c} AT store"),
+                     started(rival("1.1", "1.1")))
+
+            # The plan names another record when the lock is taken; records outside their structure
+            world("swap", "decided")
+            plan = plan_for(rel, "1.0")
+            other = rival("1.1", "1.1")
+            argv, real_lock, before = started(plan), Repo.lock, [Path(x).read_bytes() for x in (rel, "ops/releases/1.1/release.json")]
+
+            @contextlib.contextmanager
+            def swapped(self):
+                write(plan, Path(other).read_text())
+                with real_lock(self):
+                    yield
+            Repo.lock = swapped
+            try:
+                no("a plan that names another record by the time of the lock", "another plan or state", *argv)
+            finally:
+                Repo.lock = real_lock
+            expect("neither record was started", before == [Path(x).read_bytes() for x in (rel, "ops/releases/1.1/release.json")])
+            for outside in ("elsewhere/1.0/release.json", "ops/releases/release.json", "ops/releases/a/1.0/release.json", "ops/releases/1.0/release.txt", "release.json"):
+                write(outside, read(rel))
+                no(f"{outside} is not checked", "belongs in ops/releases", "check", outside, code=2)
+                write("ops/plan.json", {**read(plan_for(rel, "1.0")), "release": {**read(plan)["release"], "path": outside}})
+                no(f"{outside} is not published from", "belongs in ops/releases", *go("ops/plan.json", "store", "CONFIRM PUBLISH 0123456789ab AT store"), code=2)
+                write("ops/back.json", {**away, "target": {**away["withdraws"], "path": outside}})
+                no(f"{outside} is no rollback target", "belongs in ops/releases", "review", "ops/back.json", code=2)
+                os.remove(outside)
+            no("nor opened elsewhere", "belongs in ops/releases/1.0/", "open", "elsewhere/1.0/release.json", "--candidate", man, code=2)
+            write("ops/releases/old/deep/release.json", {**read(rel), "version_label": "1.0-rc.7", "events": [
+                {"destination": "web", "event": "published", "at": T0, "by": "a", "observed": "o"}]})
+            no("a record deeper in the folder still counts", "another candidate of 1.0", "review", plan)
 
             # Rollback and withdrawal
             os.chdir(base / "qualified")
@@ -1208,7 +1449,7 @@ def self_test() -> list[str]:
                 yes("2.0 " + step[3], *step)
             decide(two)
             publish(two, plan_for(two, "2.0"), "store", "website")
-            back, name = {"kind": "rollback-plan", "version": 1, "product": "synth",
+            back, name = {"kind": "rollback-plan", "version": 1, "product": "synth", "store_product_id": "ID-1",
                           "withdraws": {"path": two, "version_label": "2.0", "candidate": read(two)["candidate"]["sha256"]},
                           "target": {"path": rel, "version_label": "1.0", "candidate": read(rel)["candidate"]["sha256"]},
                           "destinations": [{"id": "store", "target": "https://store.example/synth", "action": "restore"}], "reason": "crash",
@@ -1218,7 +1459,52 @@ def self_test() -> list[str]:
             saved = Path(two).read_bytes()
             out = yes("a valid rollback", "review", name)
             expect("it says what cannot be undone", "CANNOT BE UNDONE: downloads already made" in out)
-            c = code_of(out, "approval")
+            c = code_of(out, STEP)
+
+            # The approval covers the target as it is now
+            def variant(label: str, *steps: tuple) -> tuple[str, str]:
+                """In a copy: the target changes after the review, and is decided again. The old words, and the new."""
+                shutil_copy(base / "qualified", base / label)
+                os.chdir(base / label)
+                for step in steps:
+                    yes(f"{label}: {step[0]}", *step)
+                decide(rel)
+                no(f"{label}: the old confirmation", "another plan or state", *go(name, "store", f"CONFIRM RESTORE {c} AT store"))
+                shown = yes(f"{label}: still a valid target", "review", name)
+                new = code_of(shown, "RESTORE")
+                yes(f"{label}: confirmed again", *go(name, "store", f"CONFIRM RESTORE {new} AT store"))
+                os.chdir(base / "qualified")
+                return shown, new
+            variant("decided-again", ("decide", rel, "--decision", "do-not-release", *OWNER, "--reason", "r"))
+            shown, _ = variant("new-issue", ("issue", rel, "--id", "noise", "--type", "defect", "--severity", "major", "--status", "open", "--summary", "hiss", "--by", "a"))
+            expect("the target's issues are shown", "target defect noise (major): hiss" in shown, shown)
+            shown, _ = variant("new-result", passes(rel, "listening", "--reason", "again"))
+            shutil_copy(base / "qualified", base / "new-waiver")
+            os.chdir(base / "new-waiver")
+            yes("the target fails a gate", "result", rel, "--gate", "listening", "--result", "fail", "--label", "OBSERVED", "--summary", "harsh", "--by", "agent")
+            no("so it is no target", "target unqualified", "review", name)
+            yes("it is waived", *waive(rel, "gate:listening"))
+            decide(rel)
+            no("the confirmation before the waiver", "another plan or state", *go(name, "store", f"CONFIRM RESTORE {c} AT store"))
+            waived = yes("the waiver is shown", "review", name)
+            expect("the waiver is part of what is approved", "target gate listening: WAIVED until" in waived, waived)
+            at(T1)
+            no("an expired waiver of the target", "target unqualified", *go(name, "store", f"CONFIRM RESTORE {code_of(waived, 'RESTORE')} AT store"))
+            at(T0)
+            os.chdir(base / "qualified")
+            for key, value in (("target", "https://store.example/other"), ("store_product_id", "ID-9")):
+                r = read(rel)
+                write(rel, {**r, "events": [{**e, key: value} if e["event"] == "started" else e for e in r["events"]]})
+                no(f"the target's store is another: {key}", "the target's store was published at", "review", name)
+                write(rel, r)
+            shutil_copy(base / "qualified", base / "superseded")
+            os.chdir(base / "superseded")
+            at("2030-01-01T11:00:00Z")
+            newer = rival("3.0", "3.0")
+            publish("ops/releases/3.0/release.json", newer, "store")
+            no("something newer is at that address", "ops/releases/3.0/release.json was published at store's address later", "review", name)
+            at(T0)
+            os.chdir(base / "qualified")
 
             def bad(label: str, reason: str, code: int = 3, **change_) -> None:
                 write(name, {**back, **change_})
@@ -1231,6 +1517,7 @@ def self_test() -> list[str]:
             bad("a restore without a target", "restores nothing", target=None)
             bad("nothing published there", "nothing is published at newsletter", destinations=[{**back["destinations"][0], "id": "newsletter"}])
             bad("the same name, elsewhere", "was published at", destinations=[{**back["destinations"][0], "target": "https://elsewhere.invalid"}])
+            bad("the same address, another store product", "was published at", store_product_id="ID-2")
             bad("no statement of what cannot be undone", "cannot_undo", 2, cannot_undo=[])
             bad("no recovery", "recovery", 2, recovery=[])
             bad("an expired rollback", "expired", valid_until=T0)
@@ -1243,6 +1530,9 @@ def self_test() -> list[str]:
             no("two published records of the same product version", "ambiguous", "review", name)
             write("ops/releases/1.0/copy.json", {**read(rel), "version_label": "1.0-rc.9", "events": []})
             yes("a candidate that was never published is not ambiguous", "review", name)
+            write("ops/releases/1.0/copy.json", {**read(rel), "events": []})
+            no("another record with the same label is", "ambiguous", "review", name)
+            write("ops/releases/1.0/copy.json", {**read(rel), "version_label": "1.0-rc.9", "events": []})
             os.remove("ops/releases/1.0/copy.json")
             old = Path("dist/1.0/mac.pkg").read_text()
             write("dist/1.0/mac.pkg", "rebuilt")
@@ -1253,27 +1543,29 @@ def self_test() -> list[str]:
             target = read(rel)
             for label, reason, altered in (
                     ("a target never published there", "was not published at store", {**target, "events": []}),
-                    ("a target that is unsettled", "unreconciled", {**target, "events": [*target["events"], {**target["events"][0]}]}),
+                    ("a target that is unsettled there", "unreconciled", {**target, "events": [*target["events"], {**target["events"][0]}]}),
+                    ("a target that is unsettled anywhere", "target unreconciled: newsletter",
+                     {**target, "events": [*target["events"], {**target["events"][0], "destination": "newsletter", "target": "list"}]}),
                     ("a target decided against", "do-not-release", {**target, "decisions": [{"decision": "do-not-release", "basis": "6" * 64, "at": T0, "by": "o", "reason": "r"}]})):
                 write(rel, altered)
                 no(label, reason, "review", name)
             write(rel, target)
             no("R3 needs words", "needs the owner's words", "authorize", name, "--destination", "store", "--observed", "o")
-            no("the publication's words are not a rollback's", "do not contain", *go(name, "store", read(two)["events"][0]["approval"]["quote"]))
+            no("the publication's words are not a rollback's", "this step is restore", *go(name, "store", read(two)["events"][0]["approval"]["quote"]))
             expect("no refusal recorded anything", Path(two).read_bytes() == saved)
-            yes("a confirmed rollback", *go(name, "store", f"Roll back {c} at store"))
+            yes("a confirmed rollback", *go(name, "store", f"CONFIRM RESTORE {c} AT store"))
             event = read(two)["events"][-1]
-            expect("R3 is recorded as a confirmation, never as a reference", "approval" not in event and event["confirmation"]["quote"].startswith("Roll back"))
+            expect("R3 is recorded as a confirmation, never as a reference", "approval" not in event and event["confirmation"]["quote"].startswith("CONFIRM RESTORE"))
             no("a rollback does not end as published", "does not end as", *ends(two, "store", "published"))
             no("a failed rollback stops", "stopped", *ends(two, "store", "failed"))
-            no("and is not retried", "unreconciled", *go(name, "store", f"Roll back {c} at store"))
-            yes("still published", "reconcile", two, "--destination", "store", "--found", "published", "--observed", "still there", "--by", "agent")
-            no("with the earlier words", "do not contain", *go(name, "store", f"Roll back {c} at store"))
-            c = code_of(yes("review", "review", name), "approval")
-            yes("confirmed again", *go(name, "store", f"Roll back {c} at store"))
+            no("and is not retried", "unreconciled", *go(name, "store", f"CONFIRM RESTORE {c} AT store"))
+            yes("still published", "reconcile", two, "--destination", "store", "--found", "published", "--observed", "still there", "--by", "agent", "--evidence", "evidence.txt")
+            no("with the earlier words", "another plan or state", *go(name, "store", f"CONFIRM RESTORE {c} AT store"))
+            c = code_of(yes("review", "review", name), STEP)
+            yes("confirmed again", *go(name, "store", f"CONFIRM RESTORE {c} AT store"))
             yes("withdrawn", *ends(two, "store", "withdrawn"))
             no("a withdrawn release is not published again", "withdrawn at store",
-               *go("ops/releases/2.0/plan.json", "store", f"Publish {code_of(yes('review', 'review', 'ops/releases/2.0/plan.json'), 'approval')} at store"))
+               *go("ops/releases/2.0/plan.json", "store", f"CONFIRM PUBLISH {code_of(yes('review', 'review', 'ops/releases/2.0/plan.json'), 'approval')} AT store"))
             no("nor withdrawn twice", "nothing is left", "review", name)
             write(name, {**back, "recovery": ["another plan"]})
             no("nor by another plan", "nothing is published at store", "review", name)
@@ -1283,15 +1575,15 @@ def self_test() -> list[str]:
             both = {**back, "withdraws": back["target"], "target": None, "destinations": [
                 {"id": "website", "target": "https://example.invalid/synth", "action": "withdraw"}, {"id": "newsletter", "target": "list", "action": "withdraw"}]}
             write("ops/releases/1.0/rollback.json", both)
-            first = code_of(yes("two destinations", "review", "ops/releases/1.0/rollback.json"), "approval")
-            no("a rollback in order", "website comes first", *go("ops/releases/1.0/rollback.json", "newsletter", f"Withdraw {first} at newsletter"))
-            yes("the first", *go("ops/releases/1.0/rollback.json", "website", f"Withdraw {first} at website and newsletter"))
+            first = code_of(yes("two destinations", "review", "ops/releases/1.0/rollback.json"), STEP)
+            no("a rollback in order", "website comes first", *go("ops/releases/1.0/rollback.json", "newsletter", f"CONFIRM WITHDRAW {first} AT newsletter"))
+            yes("the first", *go("ops/releases/1.0/rollback.json", "website", f"CONFIRM WITHDRAW {first} AT website, newsletter"))
             yes("withdrawn there", *ends(rel, "website", "withdrawn"))
-            no("each withdrawal is confirmed", "do not contain", *go("ops/releases/1.0/rollback.json", "newsletter", f"Withdraw {first} at website and newsletter"))
-            first = code_of(yes("one left", "review", "ops/releases/1.0/rollback.json"), "approval")
-            yes("the second", *go("ops/releases/1.0/rollback.json", "newsletter", f"Withdraw {first} at newsletter"))
+            no("each withdrawal is confirmed", "another plan or state", *go("ops/releases/1.0/rollback.json", "newsletter", f"CONFIRM WITHDRAW {first} AT website, newsletter"))
+            first = code_of(yes("one left", "review", "ops/releases/1.0/rollback.json"), STEP)
+            yes("the second", *go("ops/releases/1.0/rollback.json", "newsletter", f"CONFIRM WITHDRAW {first} AT newsletter"))
             yes("withdrawn too", *ends(rel, "newsletter", "withdrawn"))
-            no("the first is not withdrawn again", "nothing is left", *go("ops/releases/1.0/rollback.json", "website", f"Withdraw {first} at website"))
+            no("the first is not withdrawn again", "nothing is left", *go("ops/releases/1.0/rollback.json", "website", f"CONFIRM WITHDRAW {first} AT website"))
 
             # Two candidates of one product version
             three = candidate("2.0-rc.2", "two again", "--product-version", "2.0")
@@ -1314,6 +1606,12 @@ def self_test() -> list[str]:
             write("ops/releases/1.0/bad.json", '{"kind": "release", "kind": "release"}')
             no("a duplicate key", "duplicate key", "check", "ops/releases/1.0/bad.json", code=2)
             no("the wrong kind", "expected release", "check", "ops/releases/1.0/manifest.json", code=2)
+            os.symlink("1.0", "ops/releases/link")
+            for alias, reason in (("ops/releases/link/release.json", "plain path"), ("ops/releases/1.0/../1.0/release.json", "belongs in"),
+                                  ("ops/releases/1.0/./release.json", "belongs in"), (str(base / "qualified" / rel), "belongs in")):
+                write("ops/plan.json", {**read(plan_for(rel, "1.0")), "release": {**read("ops/releases/1.0/plan.json")["release"], "path": alias}})
+                no(f"a record by another name: {alias.replace(str(base), '')}", reason, "review", "ops/plan.json", code=2)
+            os.remove("ops/releases/link")
             no("outside the repository", "outside", "check", "../x.json", code=2)
         finally:
             globals()["now"] = clock

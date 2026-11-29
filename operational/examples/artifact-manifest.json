@@ -21,7 +21,7 @@
     }
   ],
   "source": {
-    "commit": "f32c17aac9bcb7e10b8da8cf6eb79dad3b1e7f69",
+    "commit": "c2ca6a662fd90c575c136d2808960df2f395eef6",
     "dirty": false,
     "basis": "build-record",
     "record": "https://github.com/example/synth-drive/actions/runs/1",

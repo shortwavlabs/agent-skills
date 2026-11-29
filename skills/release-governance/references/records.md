@@ -22,7 +22,8 @@
 | A rollback or withdrawal | `rollback-plan` | `ops/releases/<label>/rollback.json` | An agent, from the [template](publication.md#rollback-and-withdrawal) |
 
 All are JSON, version 1, in the product's own repository. `<label>` is the candidate's label (`1.4.0-rc.2`) and names its
-folder. Paths are relative to the repository, with no symlink on them. Commit the records when they change: git is the history. Before a
+folder. Release records live in `ops/releases/<label>/` and nowhere else: that folder is the one lock and the one place where neighbours are found, so
+the tool refuses a record elsewhere. Every JSON file under it is read; keep it readable. Paths are relative to the repository, with no symlink on them. Commit the records when they change: git is the history. Before a
 product is public they belong in a private repository, or in an ignored folder with a backup: they hold prices and copy.
 
 ## Build classes
@@ -69,7 +70,8 @@ candidate's licensing gate, with a short activation check of the candidate's own
 
 ## Release record
 
-One per candidate. `results`, `issues`, `waivers`, `decisions` and `events` are only appended to, under a lock, and written atomically.
+One per candidate. `results`, `issues`, `waivers`, `decisions` and `events` are only appended to, under one lock for all
+release records of the checkout, and written atomically.
 
 ## Results and evidence
 
@@ -86,15 +88,15 @@ A failure stays. A pass after it needs `--reason`, and is shown to the owner wit
 
 - `issue` records a defect or a limitation of **these bytes**: `blocker`, `major`, `minor`. A blocker stops the candidate. It cannot be fixed in
   bytes that do not change: it is `resolved` with evidence that it does not affect them, or waived. A lower severity later does not count.
-- `waive` takes the owner's words naming the gate or issue and the waiver code that `check` prints for it, and covers **that** result or issue entry (by digest), **this** candidate, until a
-  date. A new result, a changed issue, another candidate or the date ends it. A gate that is not `waivable` is never waived.
+- `waive` takes the owner's confirmation, `CONFIRM WAIVE <gate:id or issue:id> <code> UNTIL <expiry>`; `check` prints it, and the owner chooses the date. It covers **that**
+  result or issue entry (by digest), **this** candidate, until then. A new result, a changed issue or another candidate ends it. A gate that is not `waivable` is never waived.
 - A tracker reference (`--tracker`) says where the follow-up lives. There is no debt register here.
 
 ## The decision
 
-`check` answers whether the candidate is qualified, lists what was waived, resolved or failed before, and prints the decision code: the first 12
-digits of the digest of everything the decision rests on. `decide --decision release` needs the owner's words with that code. Any later result,
-issue or waiver unbinds it. `do-not-release` needs a reason and nobody's permission.
+`check` answers whether the candidate is qualified, lists what was waived, resolved or failed before, and prints the decision's confirmation,
+`CONFIRM RELEASE <product version> <code>`. The code covers everything the decision rests on and every earlier decision, so words given before a stop do not decide
+again. Any later result, issue or waiver unbinds the decision. `do-not-release` needs a reason and nobody's permission.
 
 ## What the checks prove
 
