@@ -8,7 +8,7 @@ review.
 in the top-level `operational/` directory: verification records, authorization references, standing authorizations,
 claims, handoff records and scenarios. Those definitions are then the single normative source, and this document
 describes them. Phase 2 added research registers, run manifests, budgets and ledgers; Phase 3a added the release records. The
-other formats here (amendments, the debt register) remain **proposals** until a phase implements them. The JSON examples in this
+amendment record remains a **proposal** until a phase implements it; the debt register was not adopted (Phase 3b is omitted). The JSON examples in this
 document use placeholders and are illustrations, not test fixtures.
 
 ## Contents
@@ -26,7 +26,7 @@ document use placeholders and are illustrations, not test fixtures.
 - [Amendment record (proposal, Phase 2)](#amendment-record-phase-2-documented-procedure)
 - [Resource budget](#resource-budget)
 - [Release records](#release-records)
-- [Debt register (proposal, Phase 3, provisional)](#debt-register-proposal-phase-3-provisional)
+- [Debt register (not adopted)](#debt-register-not-adopted)
 - [Versioning the formats](#versioning-the-formats)
 
 ## Format rule
@@ -602,9 +602,10 @@ does not prove that they are correct or authorized. When signing changes the byt
 `ops/releases/<label>/` (one lock, one place for neighbours: revision 13). The earlier proposal made the
 decision record Markdown with a tracking debt record per waiver; revision 12 made it JSON, with an optional tracker reference.
 
-## Debt register (proposal, Phase 3, provisional)
+## Debt register (not adopted)
 
-Owner: `technical-debt-management`, if Phase 3 decides to implement it. One committed register per project (default
+The proposal as it was; Phase 3b is omitted ([exit record](07-roadmap.md#phase-3a-exit-2026-11-29)). Owner:
+`technical-debt-management`. One committed register per project (default
 `ops/DEBT.md`), entries with ID, kind (workaround, deferred decision, known defect, limitation, test gap), status, scope
 and version pins, risk, owner, resolution criterion, reassessment trigger and links; code markers (`DEBT-007`) checked
 against the register. An entry is written only when a compromise outlives the current PR.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Requirements recorded (2026-11-28; release workflows and the pilot added the same day). Not designed, not implemented |
+| **Status** | Requirements recorded (2026-11-28; release workflows and the pilot added the same day; cross-platform products added 2026-11-29). Not designed, not implemented |
 | **Depends on** | [RFC 0001: Operational Skills](../0001-agent-operations/README.md) |
 
 Future workflows will compose skills and external tools (design, 3D, documentation) into repeatable procedures for
@@ -39,6 +39,13 @@ compatible with them; the design comes later.
 9. **Pilot:** one new product, kept private by the owner, is the supervised end-to-end qualification project for the
    operational skills, these workflows and future skill authoring. An already released product stays the working
    reference for releases.
+
+10. **Cross-platform products (2026-11-29):** Linux is a first-class target audience for all current and future Shortwav
+    Labs products. The core targets of commercial audio plugins are macOS (AU and VST3), Windows (VST3) and Linux (VST3).
+    - This does not say that every existing product supports these platforms today.
+    - Qualification must eventually cover actual platform and host behaviour, not merely successful compilation.
+    - The portability of operational tooling and the platform support of a product are separate qualification concerns.
+    - CLAP is a medium- to long-term investigation, not a current implementation requirement.
 
 In full:
 - requirements 7 and 8, with evidence and open questions: [release workflows](01-release-workflows.md);

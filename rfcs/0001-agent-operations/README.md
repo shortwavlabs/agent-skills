@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation) and revision 13 (its review corrections), in review |
+| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation) and revision 13 (its review corrections), accepted 2026-11-29 after independent review. **Phase 3a complete (2026-11-29):** #26 merged; [exit record](07-roadmap.md#phase-3a-exit-2026-11-29). **Phase 3b is omitted** (D3). Nothing is installed, adopted or qualified by a real release |
 | **Created** | 2026-11-27 |
 | **Scope** | The Operational Skills family for coding agents, alongside the existing `workspace-housekeeping` skill |
 | **Terms** | "Operational Skills" is the family name. "Agent Operations" is a descriptive architectural term only ([D1](#d1-family-name)) |
@@ -50,7 +50,7 @@ This RFC adds seven skills around it:
 | `research-provenance` | P1 | Provenance, frozen criteria and amendments for experiments and benchmarks |
 | `resource-budgeting` | P1 | Estimates, thresholds, cumulative accounting, authorization and stop rules before expensive operations |
 | `release-governance` | P2 | Build classes, immutable candidates, gates, release decisions, rollback |
-| `technical-debt-management` | P2, provisional | Debt records with reassessment triggers; the decision to implement it is taken at Phase 3 |
+| `technical-debt-management` | Omitted (D3) | Debt records with reassessment triggers; not implemented, by the Phase 3 decision |
 
 They share one canonical operational core: four risk levels (R0 routine, R1 shared state, R2 consequential,
 R3 irreversible or evidence-sensitive), precise evidence labels and the authorization rules. The core is copied
@@ -250,7 +250,7 @@ Operations" may remain a descriptive architectural term; this directory keeps it
 skill: its triggers (editing instruction files, installing skills, conflicting rules) are rare and
 configuration-time, while coordination's are frequent and runtime, and the Phase 1 skills depend on instruction-file
 triggers to be consulted at all. `technical-debt-management` stays provisional; whether to implement it is decided at
-Phase 3 ([boundary tests](03-responsibility-matrix.md#boundary-tests)).
+Phase 3 ([boundary tests](03-responsibility-matrix.md#boundary-tests)). Decided on 2026-11-29: it is omitted.
 
 ### D4: Shared operational core
 
@@ -753,3 +753,4 @@ These are implementation details within the approved design, to be settled in th
 | 11 | 2026-11-29 | Phase 2 exit recorded with the owner's approval: the accepted revision and its CI evidence, what is implemented, demonstrated, partially tested and deferred, and that nothing is installed or adopted. Rows 9 and 10 keep the status they had when written |
 | 12 | 2026-11-29 | Phase 3a design and implementation, in review: `release-governance`, five record kinds, exact approval binding, partial failure, R3 rollback; D3 decided against implementing `technical-debt-management` unless the review finds an unmet responsibility |
 | 13 | 2026-11-29 | Phase 3a corrections after the independent review (F1 to F5), in review: one lock and place for release records, rollback approvals that cover the target, partial publication and recovery, fixed confirmations; D3 closed; an estimation lesson and the coordination incident clarified |
+| 14 | 2026-11-29 | Phase 3a exit recorded with the owner's acceptance: the accepted revision and its evidence, what is and is not qualified, Phase 3b omitted, lessons for adoption. Rows 12 and 13 keep the status they had when written |
