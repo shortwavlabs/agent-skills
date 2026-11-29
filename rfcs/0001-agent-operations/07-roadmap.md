@@ -138,9 +138,37 @@ with its pilot. This roadmap's phases are unchanged.
 **Decision point (D3):** if handoff limitations, release known-issues and the domain skills' existing registers already
 cover enough, `technical-debt-management` is not implemented.
 
-**Status (2026-11-29): 3a in review** ([design](README.md#phase-3a-owner-instructions-and-design-revision-12)), in one draft PR (#26). The independent review accepted the
-architecture, the deviations and D3, and asked for five corrections ([revision 13](README.md#phase-3a-corrections-revision-13)). **D3 (closed): 3b is not implemented.** Release issues and limitations with a tracker reference, handoff limitations and the domain skills' registers cover
-what 3a needed; no unmet responsibility was demonstrated.
+**Status (2026-11-29): 3a complete, 3b omitted** ([exit record](#phase-3a-exit-2026-11-29); design: [revision 12](README.md#phase-3a-owner-instructions-and-design-revision-12),
+corrected by [revision 13](README.md#phase-3a-corrections-revision-13)).
+
+### Phase 3a exit (2026-11-29)
+
+Recorded with the owner's acceptance, after independent review.
+
+| | |
+|---|---|
+| **Accepted revision** | `main` at `5214b3e584aa2c3561f94fbf21398a6773376956` (#26, tree `b250fcd`, identical to the reviewed head `984626fd323046ec1c7482179faa44a03098f355`), on `e71d17a` (#25, the Phase 2 exit record) |
+| **CI** | Runs 46228583259 and 46228583164 on the reviewed head; run 46229980709 on `main` after the merge. Linux; the validator's self-tests run normally and under `-O` |
+| **macOS** | The validator, normally and under `-O`, on the reviewed head |
+| **Review** | Findings F1 to F5, all reproduced or tested, corrected and accepted. The five deviations of revision 12 and the fixed location of release records are accepted |
+| **D3** | **Phase 3b, `technical-debt-management`, is formally omitted.** No unmet responsibility was demonstrated. The skill is not created; its register and matrix entries stay as proposals that were not adopted |
+
+| State | What |
+|---|---|
+| **Accepted** | `release-governance`, technically, within its documented cooperative, single-checkout operating model |
+| **Implemented, with deterministic tests** (macOS and Linux CI) | Manifests, pinned gates, results and evidence, issues and waivers, decisions, plans and confirmations, partial publication and recovery, rollback and withdrawal, one lock per checkout |
+| **Targeted mutation** (`984626f`, one run) | 112 of 112 mutants detected: **103 by an assertion, 8 by an exception in the self-test, 1 by a timeout.** The exceptions and the timeout show that the mutant did not go unnoticed, not that a behaviour is asserted |
+| **Not qualified** | Unattended commercial publication. Any real release. Use in a product repository. Tier 2 agent evaluations (not run). Windows |
+| **Limitations** | Other checkouts, clones and worktrees; the speaker's identity; what a destination shows; an upload still in progress elsewhere; addresses compared as text; two products of one repository cannot share a label; an unreadable JSON file under `ops/releases/` blocks every plan |
+| **Not done** | Installation, operational adoption, a commercial release, the workflows of RFC 0002, trust policy, credentials, standing authorizations |
+
+**Lessons kept for adoption** (findings; they reopen neither Phase 2 nor Phase 3a, and change no evidence):
+- **Resource accounting:** one declared validator run bypassed the budget tool; CPU accounting is incomplete; temporary storage use is unknown (the repository has no project record); one mutation run passed its elapsed
+  estimate (0.155 h against 0.15 h). Declaring a budget did not by itself make its operations measured.
+- **Coordination:** revision 13's distinction between an agent's own changes and competing activity stays an **unapproved proposal**; the coordination skill and the global instructions are unchanged. An agent's own list of
+  changed files is supporting evidence, not authorization to override a `busy` verdict: each such commit needs the owner.
+- **A check that does not gate is not a check:** the merge of #26 was authorized and exact, but the agent ran the branch check, printed `busy` and merged without acting on it. The only evidence was an idle shell the owner had
+  accepted for that round, whose acceptance was not passed to that check; with it the same check answers idle. Found and reported by the agent afterwards.
 
 ## Phase 4: integration
 

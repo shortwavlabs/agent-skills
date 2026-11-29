@@ -12,7 +12,8 @@ Part of [RFC 0001: Operational Skills](README.md). Status: **approved** (owner d
 
 ## The family
 
-Eight skills: the existing `workspace-housekeeping` and seven approved ones ([D3](README.md#d3-skill-boundaries)).
+The existing `workspace-housekeeping` and seven approved ones ([D3](README.md#d3-skill-boundaries)), of which the last was
+omitted at the Phase 3 decision point.
 
 | Skill | Status | Priority | One-line responsibility |
 |---|---|---|---|
@@ -23,7 +24,7 @@ Eight skills: the existing `workspace-housekeeping` and seven approved ones ([D3
 | `research-provenance` | Approved | P1 | Integrity of results: provenance, frozen criteria and amendments |
 | `resource-budgeting` | Approved | P1 | Cost: thresholds, estimates, cumulative accounting, authorization and stop rules |
 | `release-governance` | Approved | P2 | Trust in shipped bytes: build classes, immutable candidates, gates, decisions, rollback |
-| `technical-debt-management` | Provisional | P2 | Compromises that outlive a PR; implemented only if the Phase 3 decision point says so |
+| `technical-debt-management` | Omitted (D3, 2026-11-29) | — | Compromises that outlive a PR: release issues, handoff limitations and the domain registers cover them |
 
 ## Matrix
 
@@ -114,7 +115,9 @@ paid GPU, USD 2 incremental paid CI, USD 5 API, 20 GiB persistent storage and 5 
 | **References** | `workspace-housekeeping`, `research-provenance`, `technical-debt-management` (if implemented), domain skills |
 | **Recorded requirements (2026-11-28)** | The release workflows of [RFC 0002](../0002-composable-workflows/01-release-workflows.md) (`/setup-signing`, `/check-signing`, `/prepare-release`, `/publish-release`) rely on this skill for rehearsal versus publication, licensing qualified before the final signed artifacts, and a publication plan whose approval is bound to the exact artifacts, product ID, version, price, copy, assets and destinations. The platform procedures stay with the domain skills, as above |
 
-### technical-debt-management (provisional)
+### technical-debt-management (omitted)
+
+Not implemented ([exit record](07-roadmap.md#phase-3a-exit-2026-11-29)). The table is the proposal as it was.
 
 | | |
 |---|---|
