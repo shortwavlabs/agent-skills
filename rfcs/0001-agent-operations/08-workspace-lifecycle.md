@@ -49,10 +49,10 @@ at the moment a reference is written. Pages: [sources](#sources).
 | Preservation and backup | Git bundles, Restic, whole-tree digest, restore verification | `workspace-housekeeping` |
 | Audio and macOS specifics | Audition bundles, APFS clones, codesign facts, three build directories | `workspace-housekeeping` |
 
-**Ecosystem guidance:** a whole-word search of the 22 skills' Markdown and Python (control: "notariz", found) has no match
-for ccache, sccache, FetchContent, CPM's source cache, DerivedData, Cargo, Conda, pnpm, uv's cache, Wrangler or Blender's
-cache folders. `node_modules` appears in two files, virtual environments in one, and Docker in five, as a way to run Linux
-builds or a linter. There is no lifecycle guidance for any of them.
+**Ecosystem guidance:** a whole-word, case-insensitive search of the skills' Markdown and Python at `5214b3e` (control in
+the same search: "ninja", found in 2 files) finds no file with ccache, sccache, FetchContent, CPM, DerivedData, Conda, pnpm,
+Wrangler, venv or Blender's cache folders. Cargo is in 3 files, `node_modules` in 2, Docker in 5 and virtual environments in 1; these were
+read: they name tools or run a build, and none gives lifecycle guidance. The word "uv" was not usable (texture mapping uses it).
 
 ### 1.2 Gaps
 
@@ -81,7 +81,7 @@ builds or a linter. There is no lifecycle guidance for any of them.
 | C7 | "Every deletion" needs a manifest (§6.1) versus D11's scope | Reword to D11, as already planned |
 | C8 | "With the project's own tool where one exists": some tools remove more than the approved paths (`uv cache prune` also removes centralized project environments [V]; `docker system prune` [V]) | A tool may be used only when its documented scope is inside the approved entries |
 | C9 | "A path that does not exist occupies nothing" versus "an unavailable measurement refuses" (G3) | Absent registered path: unknown, unless its volume is established to be present |
-| C10 | Three tree-digest recipes (housekeeping and `release.py` agree; `provenance.py` ignores modes) | Documented, not merged: changing a recipe would break recorded digests. New records name the recipe |
+| C10 | Two tree-digest recipes in three places (housekeeping's procedure and `release.py` agree; `provenance.py` ignores modes and directories) | Documented, not merged: changing a recipe would break recorded digests. New records name the recipe |
 
 ## 2. Proposed architecture
 
@@ -122,8 +122,8 @@ isolation**, **Who depends on it**, **Growth**, **What removes it** (scope, dry 
 | # | Mechanism | Verdict |
 |---|---|---|
 | N1 | `inventory` (read-only): for explicit project folders, report configured cache, environment, toolchain and build locations, how each was established, whether it exists, its volume, a class **proposal** with its evidence, and known dependants | **Justified:** paths depend on environment, configuration and defaults; guessing from directory names is the failure this phase exists to prevent |
-| N2 | An absent volume is unknown; volume identity of registered external locations | **Justified:** G3 is a false statement about storage |
-| N3 | Shared entries in the project record (`accounting`), charged by observed growth | **Justified** (G1), additive ([5.2](#52-accounting)) |
+| N2 | An absent volume is unknown; volume identity of registered external locations | **Justified** (G3 is a false statement about storage), **if the owner allows the change** to accepted Phase 2 code (U12) |
+| N3 | Shared entries in the project record (`accounting`), charged by observed growth | **Justified** (G1), additive ([5.2](#52-accounting)), **if the owner allows the change** to accepted Phase 2 code and merged formats (U12) |
 | N4 | A machine-level record for shared infrastructure | **Owner's decision** ([5.1](#51-the-boundary-problem)) |
 | N5 | A cleanup-proposal record and a re-validation command that deletes nothing | **Optional:** today's written manifest and `artifact_ops` checks suffice if proposals stay rare |
 | N6 | Automatic cleanup, garbage collection schedules, deduplication, cache relocation, a compatibility solver | **Refused** |
@@ -174,6 +174,7 @@ are **not** migrated by this skill.
 | Yarn cache | 6, or **1** when committed | A per-project cache may be committed (zero-install) [R]: then it is source |
 | Playwright browsers | 6 | Shared between projects of different versions; a version is deleted when no known client needs it, unless opted out; `uninstall --all` removes other installations' browsers [V] |
 | Build scripts, native modules | 5 | pnpm blocks unapproved dependency build scripts [R]; header caches in an OS cache folder [R] |
+| Node.js installations and version managers | 6 | Where they are and what switches them depends on the manager [U]; several projects may depend on one version |
 | Corepack and package manager pins | — | `packageManager` pins; Corepack is no longer bundled from Node 25 [R]; a shim may download: discovery must not trigger it |
 | Turborepo, Nx, test and development caches | 5 or 6 | `.turbo/cache`; Nx now keeps its cache outside the workspace, shared by its checkouts [R]; test runners' caches [U] |
 
@@ -197,6 +198,7 @@ global virtual store stays off unless the owner wants projects to depend on the 
 | Other `.wrangler` content | 8 | Temporary and redirect files not documented [U]: unknown, not disposable |
 | `.dev.vars`, `.env`, global login files | **1** (secrets) | Local secrets and tokens [R]: never read into context, listed only by existence, never in a proposal |
 | Rust and WASM output | 5 | As 3.1 |
+| Workers and Pages build artifacts, bundled output | 5, or **3** when deployed or cited | Where bundles are written, beyond the Vite and Rust outputs, was not checked [U] |
 | Remote builds and deployments | — | Minutes, concurrency and cache retention have limits and prices [R]: `resource-budgeting`; nothing is accessed here |
 
 **Never** is the whole `.wrangler` folder one entry: each subfolder is classified.
@@ -210,7 +212,7 @@ global virtual store stays off unless the owner wants projects to depend on the 
 | ccache | 6 | Default 5 GiB, approximate LRU; a base directory and namespaces allow sharing; **hard-link mode can corrupt cache entries when an output is modified** [R] |
 | DerivedData | 5 | Default location and setting documented [R] |
 | Archives (`.xcarchive`) and dSYMs | **3** | Hold the binaries and debug symbols of released builds [R]: never with DerivedData |
-| Simulators | **4** | Devices hold application data; no official page was found for the cleanup commands [U] |
+| Simulators | **4** (precaution) | Whether devices hold application data, and what the cleanup commands remove: no official page found [U] |
 | Cross-platform build trees and containers | 5 | One per target; compatible only with the same toolchain and target |
 | Installed plugins | 5, or 3 | A build step may install plug-ins outside the build tree [R]: removing the tree does not remove them, and removing them is not a build cleanup |
 
@@ -243,6 +245,8 @@ global virtual store stays off unless the owner wants projects to depend on the 
 | Downloaded models and datasets | 6 | Hugging Face: blobs with symlinked snapshots; files duplicated where symlinks are unsupported; commands to list, verify and remove, with dry run [R]. Gated, deleted or revised models are **not** re-obtainable |
 | Locally trained or converted models, embeddings | **2** | Unique until a demonstrated regeneration says otherwise |
 | Simulation outputs, traces | by `research-provenance` retention | Unchanged |
+| Regression evidence, reference outputs a test compares with | **2** | A baseline is evidence even when a tool could rewrite it: rewriting it changes a criterion |
+| Intermediate research caches | 5, or **8** without a manifest | Class by the run that wrote them; no manifest, no class |
 | Datasets library and torch hub caches | 6 | Locations set by environment variables [R] |
 | Inference temporary files | 7 when registered scratch, else 8 | |
 
@@ -471,10 +475,10 @@ Stacked draft PRs, each independently reviewed, each useful alone. Nothing start
 | PR | Content | Depends on |
 |---|---|---|
 | **4a** Core integration | C2 to C9 wording, D11, pointers, `macos-audio.md`, generalized description, operational core, scenarios and triggers for the existing skill. No behaviour change | Design accepted; U6 |
-| **4b** Absent volumes (N2) | `artifact_ops` and `budget.py`: absent is unknown, volume identity | 4a; U4 |
+| **4b** Absent volumes (N2) | `artifact_ops` and `budget.py`: absent is unknown, volume identity | 4a; U4, U12 |
 | **4c** Lifecycle and inventory (N1) | `lifecycle.md`, the inventory script with a small allowlist, "before creating" in the core | 4a; U2 |
 | **4d** Ecosystem references | Two PRs: Rust, Python, Node and web, Cloudflare; then native, Docker, Blender, research and AI. Every fact re-read and dated | 4c |
-| **4e** Shared accounting (N3, option A) | `accounting` in the project record, attributed growth, `shared-and-external.md` | 4b, 4c; U1 |
+| **4e** Shared accounting (N3, option A) | `accounting` in the project record, attributed growth, `shared-and-external.md` | 4b, 4c; U1, U12 |
 | **4f** Family README section, scenarios across skills | | all |
 
 N4 and N5 are not scheduled.
@@ -565,6 +569,8 @@ compatibility solver; changing the retention enum; merging digest recipes; adopt
 | U9 | Is the proposal record (N5) wanted before any real cleanup? | Not until a cleanup needs it |
 | U10 | Where the private location list lives | Per project, ignored, beside the project record |
 | U11 | Which project adopts first, at which revision | The private adoption proposal, separately |
+| U12 | May 4b and 4e change accepted Phase 2 code (`budget.py`, `artifact_ops.py`) and add optional fields to merged formats, with their existing tests kept and no Phase 2 campaign rerun? | Yes for 4b (it corrects a false statement); for 4e only with U1 |
+| U13 | "Discover before creating" is consulted only if the canonical consultation trigger says so: a change of the global instructions, through `instruction-governance` | Propose it with 4c, as its own reviewed change; until then the rule works only where an agent already reads the skill |
 
 ### 12.3 Not verified in this report
 
@@ -592,7 +598,7 @@ unknown again. Network: documentation pages. Inference: unknown. No paid service
 
 ## Sources
 
-Read for this report on 2026-11-29. **[V]** (read by the author as quoted excerpts):
+**[V]** (the author read quoted excerpts on 2026-11-29; the reading service's copies were from 2026-11-27 to 2026-11-29, so a page may have changed since):
 [uv cache](https://docs.astral.sh/uv/concepts/cache/),
 [Wrangler local data](https://developers.cloudflare.com/workers/development-testing/local-data/),
 [Playwright browsers](https://playwright.dev/docs/browsers),
@@ -601,9 +607,9 @@ Read for this report on 2026-11-29. **[V]** (read by the author as quoted excerp
 [Docker volume prune](https://docs.docker.com/reference/cli/docker/volume/prune/),
 [Docker system prune](https://docs.docker.com/reference/cli/docker/system/prune/),
 [Cargo configuration](https://doc.rust-lang.org/cargo/reference/config.html).
-"Quoted excerpts" were extracted from the pages by a reading service: the pages were not read in full.
+The excerpts were extracted by the service: the pages were not read in full.
 
-**[R]** (delegated checks, not re-read):
+**[R]** (delegated checks on 2026-11-29, not re-read):
 Cargo [build cache](https://doc.rust-lang.org/cargo/reference/build-cache.html), [home](https://doc.rust-lang.org/cargo/guide/cargo-home.html),
 [clean](https://doc.rust-lang.org/cargo/commands/cargo-clean.html), [metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html);
 [rustup environment](https://rust-lang.github.io/rustup/environment-variables.html); sccache
