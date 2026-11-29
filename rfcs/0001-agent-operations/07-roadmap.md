@@ -172,6 +172,12 @@ Recorded with the owner's acceptance, after independent review.
 
 ## Phase 4: integration
 
+**Status (2026-11-29):** the [design and gap analysis](08-workspace-lifecycle.md) covers every item below and the owner's workstream on build,
+dependency, cache and environment lifecycles. After independent review of `b5d0a15` its architecture is **conditionally accepted**, subject to
+clarifications F1 to F4, made in its current revision and awaiting review; decisions U1 to U13 are recorded there. Increments 4a to 4f each need their
+own assignment. Nothing is implemented, installed or adopted. (The Phase 3a exit record was merged as `1f9f62a`, #27: tree identical to the reviewed
+`4408f39`, CI on `main` run 46273491463.)
+
 Each item touches existing content and needs explicit owner approval:
 - **`workspace-housekeeping` integration** per the [overlap table](03-responsibility-matrix.md#overlaps-with-workspace-housekeeping),
   including the manifest scope from D11 (deliberate cleanup, destructive operations and evidence-sensitive deletion;
@@ -184,6 +190,35 @@ Each item touches existing content and needs explicit owner approval:
   amendment record, per skill, where nothing is lost.
 - A Tier 2 run across all the skills that exist by then; prune or merge whatever the scenarios show is unused or
   overlapping.
+
+## Later: global instruction revision
+
+Recorded 2026-11-29; a requirement of controlled adoption, not started. Controlled adoption includes a reviewed revision of the owner's global agent
+instructions. They become a concise, mandatory operational layer: consultation triggers, authority boundaries, safety requirements. Detailed
+procedures live in the skills and are not duplicated globally.
+
+1. Audit the current instructions of each runtime (read-only).
+2. Map each rule to the skill or canonical block that owns it.
+3. Identify redundancy and conflicts, including the build-directory rule (Phase 4, F4) and the consultation triggers (U13).
+4. Propose a reviewed replacement, with every removed rule accounted for.
+5. Preserve a verified backup of the current files.
+6. Install only after the owner's explicit approval of the exact change.
+7. Verify activation in fresh sessions of each runtime.
+
+It reuses `instruction-governance` (canonical blocks, audit, exact-diff approval, rollback). A narrowly scoped interim change for the first adopting
+project may be considered separately.
+
+## Later: scheduled maintenance
+
+Recorded 2026-11-29; medium to long term. Nothing is implemented or scheduled. Future scheduling may invoke **qualified** housekeeping procedures:
+- read-only disk headroom checks and storage growth reports;
+- stale scratch detection; cache and environment inventories;
+- integrity checks of retained evidence;
+- consistency checks of instructions and skills;
+- narrowly preauthorized maintenance of disposable data, if that is ever qualified.
+
+A scheduled task inherits every coordination, authorization, budgeting, retention and moratorium requirement. **A scheduler never creates authority to
+delete data,** and an unattended run stops where an attended one would ask.
 
 ## Definition of done for every skill PR
 

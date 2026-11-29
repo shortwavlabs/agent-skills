@@ -34,7 +34,7 @@ document use placeholders and are illustrations, not test fixtures.
 | Use | When | Why |
 |---|---|---|
 | **JSON** | A tool reads, compares or validates the record: claims, verification records, standing authorizations, scenarios, run manifests, budgets, release records | Standard-library parsing. Anthropic's long-running-agent harness found models less likely to overwrite JSON state inappropriately than Markdown ([source](02-ecosystem-assessment.md#session-continuity-and-compaction)) |
-| **Markdown with `Key: value` header lines and fixed headings** | People read the record and agents write prose in it: handoffs, amendments, the debt register | Readable in review; header lines and headings are checkable with regular expressions |
+| **Markdown with `Key: value` header lines and fixed headings** | People read the record and agents write prose in it: handoffs, amendments | Readable in review; header lines and headings are checkable with regular expressions |
 | **A JSON block inside a Markdown record** | One section must be exact, such as a handoff's authorizations | Precision where authority is at stake, prose elsewhere |
 | **Never YAML** for operational records | — | No standard-library parser; implicit typing. Agent Skills frontmatter is unchanged and out of scope |
 
@@ -45,7 +45,7 @@ Every record carries `kind` and `version` (JSON) or a `Version:` header line (Ma
 | Where | What | Retention |
 |---|---|---|
 | **`.agent-state/` at the checkout root**, self-ignoring | Claims and the claim registry lock; handoff records; activity-check output | Claims are ephemeral. Handoffs are valuable. See below |
-| **`ops/`**, committed (or the project's declared override) | Standing authorizations, budget, debt register, release decisions, amendments | Normal git history |
+| **`ops/`**, committed (or the project's declared override) | Standing authorizations, budget, release records, amendments | Normal git history |
 | **Next to the results they describe** | Run manifests | The project's research layout decides |
 | **Private storage** (`workspace-housekeeping`) | Anything that must outlive the machine but must not be published, including important handoffs | Verified backup |
 | **PR description** | A redacted status draft taken from a handoff, reviewed before posting | Public: nothing private |
