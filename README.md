@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 11): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 12): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a (in review): `release-governance`.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
 
 ## Skills
@@ -709,6 +709,27 @@ skills/resource-budgeting/
 ```
 
 Behavioral scenarios and activation triggers: [`evals/resource-budgeting/`](evals/resource-budgeting/).
+
+### release-governance
+
+Decide which exact bytes may be released, and publish only what the owner approved. The seventh Operational Skills skill
+([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 3a).
+- **Candidates:** development, audition and release-candidate builds; immutable manifests with digests, source, build and reproduction evidence. A release
+  is the candidate's exact bytes; a rebuilt or re-signed file is a new candidate.
+- **Gates:** pinned before results, including signing, notarization, installer and licensing evidence. A result belongs to the bytes it tested; failures stay.
+- **Issues and waivers:** blockers are resolved with evidence or waived by the owner: one gate, one result, one candidate, until a date.
+- **Publication:** a plan's approval code covers the product, version, price, files, texts, images, destinations, and every decision and failure so far. Preparing,
+  qualifying or deciding never authorizes publishing.
+- **Partial failure:** everything stops until the destination is looked at and reconciled; then the owner is asked again.
+- **Rollback and withdrawal:** confirmed every time, for a named target that is qualified now and unambiguous.
+
+```bash
+python3 skills/release-governance/scripts/release.py check ops/releases/1.4.0-rc.2/release.json
+python3 skills/release-governance/scripts/release.py review ops/releases/1.4.0-rc.2/plan.json
+```
+
+Advisory: it never builds, signs, uploads, publishes or withdraws, and it cannot verify a quotation. Behavioral scenarios and activation triggers:
+[`evals/release-governance/`](evals/release-governance/).
 
 ### workspace-housekeeping
 

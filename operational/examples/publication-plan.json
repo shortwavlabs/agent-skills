@@ -1,0 +1,72 @@
+{
+  "kind": "publication-plan",
+  "version": 1,
+  "product": "synth-drive",
+  "product_version": "1.4.0",
+  "store_product_id": "EXAMPLE-PRODUCT-ID",
+  "price": {
+    "amount": "29.00",
+    "currency": "USD"
+  },
+  "release": {
+    "path": "ops/releases/1.4.0-rc.2/release.json",
+    "candidate": "cc2adb989e2b0a1aca9fb43a95d124798dccf4145f453d070a83f4ab7687d438",
+    "basis": "949691bb946f88bfb9192eb700e88d85e95c712e3d740b783be10efa6ca24e00"
+  },
+  "artifacts": [
+    {
+      "name": "mac",
+      "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+    },
+    {
+      "name": "win",
+      "sha256": "823a3180dad3c9c3c4dea43ab2baf9f04bac9c3a7711745ff5f702551496d735"
+    }
+  ],
+  "copy": [
+    {
+      "path": "copy/store.md",
+      "sha256": "dba36bffa5cab0f922d087a3aeb179f9d4e745df40b323e1b1471402848c8a3e"
+    }
+  ],
+  "assets": [
+    {
+      "path": "assets/cover.png",
+      "sha256": "6105d6cc76af400325e94d588ce511be5bfdbb73b437dc51eca43917d7a43e3d"
+    }
+  ],
+  "destinations": [
+    {
+      "id": "store",
+      "kind": "store",
+      "target": "https://store.example/l/synth-drive",
+      "action": "publish",
+      "artifacts": [
+        "mac",
+        "win"
+      ],
+      "copy": [
+        "copy/store.md"
+      ],
+      "assets": [
+        "assets/cover.png"
+      ],
+      "undo": "Unpublish; buyers keep their downloads"
+    },
+    {
+      "id": "website",
+      "kind": "website",
+      "target": "https://example.invalid/synth-drive",
+      "action": "publish",
+      "artifacts": [],
+      "copy": [
+        "copy/store.md"
+      ],
+      "assets": [
+        "assets/cover.png"
+      ],
+      "undo": "Redeploy the previous page"
+    }
+  ],
+  "valid_until": "2030-01-17T12:00:00Z"
+}

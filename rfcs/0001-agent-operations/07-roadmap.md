@@ -138,6 +138,10 @@ with its pilot. This roadmap's phases are unchanged.
 **Decision point (D3):** if handoff limitations, release known-issues and the domain skills' existing registers already
 cover enough, `technical-debt-management` is not implemented.
 
+**Status (2026-11-29): 3a in review** ([design](README.md#phase-3a-owner-instructions-and-design-revision-12)), in one draft PR based on the Phase 2 exit
+record. **D3: 3b is not implemented.** Release issues and limitations with a tracker reference, handoff limitations and the domain skills' registers cover
+what 3a needed; no unmet responsibility was demonstrated. The owner may reopen it.
+
 ## Phase 4: integration
 
 Each item touches existing content and needs explicit owner approval:

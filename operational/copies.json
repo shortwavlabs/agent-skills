@@ -10,7 +10,8 @@
         "skills/agent-handoff/references/operational-core.md",
         "skills/instruction-governance/references/operational-core.md",
         "skills/research-provenance/references/operational-core.md",
-        "skills/resource-budgeting/references/operational-core.md"
+        "skills/resource-budgeting/references/operational-core.md",
+        "skills/release-governance/references/operational-core.md"
       ]
     },
     {
@@ -25,7 +26,8 @@
       "copies": [
         "skills/agent-handoff/scripts/operational_records.py",
         "skills/research-provenance/scripts/operational_records.py",
-        "skills/resource-budgeting/scripts/operational_records.py"
+        "skills/resource-budgeting/scripts/operational_records.py",
+        "skills/release-governance/scripts/operational_records.py"
       ]
     },
     {
@@ -33,7 +35,8 @@
       "copies": [
         "skills/agent-handoff/references/formats.json",
         "skills/research-provenance/references/formats.json",
-        "skills/resource-budgeting/references/formats.json"
+        "skills/resource-budgeting/references/formats.json",
+        "skills/release-governance/references/formats.json"
       ]
     },
     {
@@ -41,7 +44,8 @@
       "copies": [
         "skills/agent-handoff/references/authorization-runtime.json",
         "skills/research-provenance/references/authorization-runtime.json",
-        "skills/resource-budgeting/references/authorization-runtime.json"
+        "skills/resource-budgeting/references/authorization-runtime.json",
+        "skills/release-governance/references/authorization-runtime.json"
       ]
     },
     {

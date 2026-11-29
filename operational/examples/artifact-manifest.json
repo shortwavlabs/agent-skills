@@ -1,0 +1,53 @@
+{
+  "kind": "artifact-manifest",
+  "version": 1,
+  "class": "release-candidate",
+  "product": "synth-drive",
+  "version_label": "1.4.0-rc.2",
+  "product_version": "1.4.0",
+  "created": "2030-01-10T12:00:00Z",
+  "subjects": [
+    {
+      "name": "mac",
+      "path": "dist/Synth-1.4.0.pkg",
+      "type": "file",
+      "sha256": "348a629f5ceed032c3e8706ec47d9bfafb00fb4250b018dd965435ca50cb836e"
+    },
+    {
+      "name": "win",
+      "path": "dist/Synth-1.4.0.exe",
+      "type": "file",
+      "sha256": "823a3180dad3c9c3c4dea43ab2baf9f04bac9c3a7711745ff5f702551496d735"
+    }
+  ],
+  "source": {
+    "commit": "f32c17aac9bcb7e10b8da8cf6eb79dad3b1e7f69",
+    "dirty": false,
+    "basis": "build-record",
+    "record": "https://github.com/example/synth-drive/actions/runs/1",
+    "repository": "synth-drive"
+  },
+  "build": {
+    "builder": "ci:release.yml",
+    "command": "cmake --build build --config Release",
+    "configuration": "Release",
+    "toolchain": [
+      "cmake 4.1",
+      "clang 17"
+    ]
+  },
+  "dependencies": [],
+  "reproduction": {
+    "status": "documented",
+    "evidence": [
+      {
+        "type": "ci-run",
+        "id": "https://github.com/example/synth-drive/actions/runs/1"
+      }
+    ]
+  },
+  "gates": {
+    "path": "ops/gates.json",
+    "sha256": "d5156c8d6f7f50e841592e8a4717aab3b9378f847ab102531c3a889a39f9af0e"
+  }
+}

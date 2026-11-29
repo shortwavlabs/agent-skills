@@ -7,8 +7,8 @@ review.
 **Which formats are normative when.** Phase 1a defines the formats the Phase 1 skills need, in machine-readable form,
 in the top-level `operational/` directory: verification records, authorization references, standing authorizations,
 claims, handoff records and scenarios. Those definitions are then the single normative source, and this document
-describes them. The other formats here (run manifests, amendments, budgets, artifact manifests, release decisions,
-the debt register) remain **proposals** until the phase that implements their skill. The JSON examples in this
+describes them. Phase 2 added research registers, run manifests, budgets and ledgers; Phase 3a added the release records. The
+other formats here (amendments, the debt register) remain **proposals** until a phase implements them. The JSON examples in this
 document use placeholders and are illustrations, not test fixtures.
 
 ## Contents
@@ -25,8 +25,7 @@ document use placeholders and are illustrations, not test fixtures.
 - [Run manifest (proposal, Phase 2)](#run-manifest-phase-2)
 - [Amendment record (proposal, Phase 2)](#amendment-record-phase-2-documented-procedure)
 - [Resource budget](#resource-budget)
-- [Artifact provenance manifest (proposal, Phase 3)](#artifact-provenance-manifest-proposal-phase-3)
-- [Release decision record (proposal, Phase 3)](#release-decision-record-proposal-phase-3)
+- [Release records](#release-records)
 - [Debt register (proposal, Phase 3, provisional)](#debt-register-proposal-phase-3-provisional)
 - [Versioning the formats](#versioning-the-formats)
 
@@ -34,8 +33,8 @@ document use placeholders and are illustrations, not test fixtures.
 
 | Use | When | Why |
 |---|---|---|
-| **JSON** | A tool reads, compares or validates the record: claims, verification records, standing authorizations, scenarios, run manifests, budgets, artifact manifests | Standard-library parsing. Anthropic's long-running-agent harness found models less likely to overwrite JSON state inappropriately than Markdown ([source](02-ecosystem-assessment.md#session-continuity-and-compaction)) |
-| **Markdown with `Key: value` header lines and fixed headings** | People read the record and agents write prose in it: handoffs, release decisions, amendments, the debt register | Readable in review; header lines and headings are checkable with regular expressions |
+| **JSON** | A tool reads, compares or validates the record: claims, verification records, standing authorizations, scenarios, run manifests, budgets, release records | Standard-library parsing. Anthropic's long-running-agent harness found models less likely to overwrite JSON state inappropriately than Markdown ([source](02-ecosystem-assessment.md#session-continuity-and-compaction)) |
+| **Markdown with `Key: value` header lines and fixed headings** | People read the record and agents write prose in it: handoffs, amendments, the debt register | Readable in review; header lines and headings are checkable with regular expressions |
 | **A JSON block inside a Markdown record** | One section must be exact, such as a handoff's authorizations | Precision where authority is at stake, prose elsewhere |
 | **Never YAML** for operational records | — | No standard-library parser; implicit typing. Agent Skills frontmatter is unchanged and out of scope |
 
@@ -584,38 +583,23 @@ and `moratorium`. Operations may carry `storage` (baseline, end, observed peak a
 overhead, limit and stop threshold, overshoot), `reserved_bytes`, `stop_reason` and `executor`
 ([storage](../../skills/resource-budgeting/references/storage.md)).
 
-## Artifact provenance manifest (proposal, Phase 3)
+## Release records
 
-Owner: `release-governance`. `workspace-housekeeping` keeps preservation of the bytes and its preserved-binary entry,
-which this extends.
+Owner: `release-governance` (Phase 3a, [revision 12](README.md#phase-3a-owner-instructions-and-design-revision-12)). JSON, version 1, defined in
+[formats.json](../../operational/formats.json), with one synthetic example each in [examples](../../operational/examples/). `workspace-housekeeping` keeps
+preservation of the bytes and its preserved-binary entry.
 
-```json
-{
-  "kind": "artifact",
-  "version": 1,
-  "class": "development | audition | release-candidate | release",
-  "subject": [{ "name": "Example.vst3", "sha256": "<executable digest>", "tree_sha256": "<whole-bundle digest>" }],
-  "version_label": "1.4.0-rc.2",
-  "source": { "repository": "<name>", "commit": "<full id>", "dirty": false, "verified": true, "tag": "v1.4.0-rc.2" },
-  "build": { "builder": "ci:<run URL> | local:<machine label>", "command": ["cmake", "--build", "build"], "configuration": "Release" },
-  "dependencies": [{ "name": "<external asset>", "uri": "assets/<sha256>/<name>", "sha256": "<digest>" }],
-  "signing": { "signed": true, "identity": "<certificate name>", "notarized": true },
-  "attestation": "<URL of a build attestation, or null>"
-}
-```
+| Kind | What it is | Default path |
+|---|---|---|
+| `release-gates` | The product's acceptance gates, committed before the candidate | `ops/gates.json` |
+| `artifact-manifest` | One build: class, subjects by digest, source, build, dependencies, reproduction. Never overwritten | `ops/releases/<label>/manifest.json` |
+| `release` | One candidate's results, issues, waivers, decisions and publication events, appended | `ops/releases/<label>/release.json` |
+| `publication-plan` | Exactly what may be published, where; approved by its code | `ops/releases/<label>/plan.json` |
+| `rollback-plan` | Exactly what would be withdrawn or restored | `ops/releases/<label>/rollback.json` |
 
-Field names follow SLSA provenance and in-toto loosely. This is not an attestation and must not be presented as one;
-a digest here identifies the bytes, it does not prove they are correct or authorized. When signing changes the bytes,
-the candidate is the signed artifact.
-
-## Release decision record (proposal, Phase 3)
-
-Owner: `release-governance`. Committed (default `ops/releases/<version>.md`). Header lines: `Version`, `Candidate`,
-`Source commit` (with its verification), `Decision` (release, do not release, release with waivers), `Decided` (an
-authorization reference to the owner's decision). Sections: Artifacts (name, SHA-256, provenance manifest), Acceptance
-gates (criterion as frozen before the candidate, result pass / fail / waived / not run, evidence), Waivers (one per
-failed or unrun gate, owner-approved, with the tracking debt record), Known issues, Rollback, Publication. A candidate
-that fails or skips any gate is not releasable without a waiver for that gate.
+Field names follow SLSA provenance and in-toto loosely. A manifest is not an attestation and must not be presented as one; a digest identifies bytes, it
+does not prove that they are correct or authorized. When signing changes the bytes, the candidate is the signed artifact. The earlier proposal made the
+decision record Markdown with a tracking debt record per waiver; revision 12 made it JSON, with an optional tracker reference.
 
 ## Debt register (proposal, Phase 3, provisional)
 

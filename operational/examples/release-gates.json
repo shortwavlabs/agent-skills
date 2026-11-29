@@ -1,0 +1,48 @@
+{
+  "kind": "release-gates",
+  "version": 1,
+  "product": "synth-drive",
+  "gates": [
+    {
+      "id": "tests",
+      "kind": "technical",
+      "criterion": "The whole test suite passes on both platforms",
+      "required": true,
+      "waivable": false
+    },
+    {
+      "id": "listening",
+      "kind": "technical",
+      "criterion": "The owner accepts the factory presets",
+      "required": true,
+      "waivable": true
+    },
+    {
+      "id": "mac-signing",
+      "kind": "signing",
+      "criterion": "Developer ID signature with a secure timestamp",
+      "required": true,
+      "waivable": false,
+      "subjects": [
+        "mac"
+      ]
+    },
+    {
+      "id": "mac-notarization",
+      "kind": "notarization",
+      "criterion": "Accepted by the notary service, ticket stapled",
+      "required": true,
+      "waivable": false,
+      "subjects": [
+        "mac"
+      ]
+    },
+    {
+      "id": "manual",
+      "kind": "documentation",
+      "criterion": "The manual describes every control",
+      "required": false,
+      "waivable": true
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release Governance"
+  short_description: "Qualify exact release candidates and bind publication approval to them"
+  default_prompt: "Use $release-governance to describe the release candidate by digest, record its gate results, waivers and decision, and prepare a publication plan whose approval covers exactly those bytes, price, copy and destinations."
