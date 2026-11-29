@@ -1323,20 +1323,21 @@ def self_test() -> list[str]:
         made.unlink()
         (root / "q.out").write_text("output")
         commit("output")
-        for label, act, undo in (
-                ("held-out evidence changed", lambda: fresh.write_text("other"), lambda: fresh.write_text("fresh evidence")),
-                ("held-out evidence missing", lambda: fresh.unlink(), lambda: fresh.write_text("fresh evidence")),
-                ("criteria changed", lambda: crit.write_text("anything passes\n"), lambda: sh(root, "checkout", "-q", "--", "criteria/band.md")),
-                ("the amendment record changed", lambda: note_.write_text("other"), lambda: sh(root, "checkout", "-q", "--", "criteria/amendment-1.md")),
-                ("configuration changed", lambda: (root / "cfg.txt").write_text("other"), lambda: sh(root, "checkout", "-q", "--", "cfg.txt")),
-                ("an undeclared file appeared", lambda: (root / "new.py").write_text("x"), lambda: (root / "new.py").unlink()),
-                ("the source revision moved", lambda: ((root / "src.py").write_text(now()), commit("moved")), lambda: None)):
+        for label, reason, act, undo in (
+                ("held-out evidence changed", "held-out evidence notes/fresh.csv changed", lambda: fresh.write_text("other"), lambda: fresh.write_text("fresh evidence")),
+                ("held-out evidence missing", "held-out evidence notes/fresh.csv is missing", lambda: fresh.unlink(), lambda: fresh.write_text("fresh evidence")),
+                ("criteria changed", "the criteria criteria/band.md changed", lambda: crit.write_text("anything passes\n"), lambda: sh(root, "checkout", "-q", "--", "criteria/band.md")),
+                ("the amendment record changed", "the amendment record criteria/amendment-1.md changed", lambda: note_.write_text("other"), lambda: sh(root, "checkout", "-q", "--", "criteria/amendment-1.md")),
+                ("configuration changed", "configuration cfg.txt changed", lambda: (root / "cfg.txt").write_text("other"), lambda: sh(root, "checkout", "-q", "--", "cfg.txt")),
+                ("an undeclared file appeared", "the checkout changed: new.py", lambda: (root / "new.py").write_text("x"), lambda: (root / "new.py").unlink()),
+                ("the source revision moved", "the source revision moved", lambda: ((root / "src.py").write_text(now()), commit("moved")), lambda: None)):
             rid_, rpath = started()
             begun = json.loads(rpath.read_text())
             act()
             made_ = root / "drift.out"
             made_.write_text("kept")
             m = ended(label, "drifted", rid_, [made_])
+            expect(f"{label}: named", any(p.startswith(reason) for p in m["integrity"]["problems"]), m["integrity"])
             expect(f"{label}: nothing declared was changed, and outputs are kept", all(m[k] == begun[k] for k in STARTED if k in begun) and
                    m["outputs"][0]["path"] == "drift.out" and (root / "drift.out").exists())
             problems, notes, _ = check(reg)
@@ -1346,6 +1347,13 @@ def self_test() -> list[str]:
                     "not those it declared")
             undo()
             commit("undone")
+        hidden = root / "local-criteria" / "held.csv"                  # ignored: git sees no change, the digest does
+        hidden.write_text("fresh")
+        rid_, _ = qual(qualifies=[f3], held_out=[str(hidden)], amendment=str(note_), slug="hidden")
+        hidden.write_text("other")
+        m = ended("ignored evidence changed", "drifted", rid_)
+        expect("ignored evidence: the only problem", m["integrity"]["problems"] == ["held-out evidence local-criteria/held.csv changed"], m["integrity"])
+        commit("hidden")
         rid_, _ = qual(qualifies=[f3], held_out=["S2"], amendment=str(note_), slug="blind")
         ended("a digest-only source cannot be compared", "unverifiable", rid_)
         rid_, rpath = started()

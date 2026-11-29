@@ -1991,6 +1991,7 @@ def self_test() -> list[str]:
         expect("the whole group stops", code == 124 and size > 0 and grand.stat().st_size == size, (code, size))
         expect("an unrelated process survives", other.poll() is None)
         op = find_op(Ledger(root, "grand").load(), "g")
+        expect("a stopped command's own exit is kept", op["exit_code"] < 0, op)
         expect("stop reason recorded", op["status"] == "stopped" and op["stop_reason"] == "wall time" and op["process_group"] == "empty", op)
         real_run = subprocess.run
 
@@ -2236,6 +2237,7 @@ def self_test() -> list[str]:
         refused("naming nothing is not declaring none", lambda: project_main(type("A", (), {"cmd": "project", "sub": "registers", "paths": [],
                 "none": False, "owner_quote": None})(), proj, a), "--none")
         project_registers(proj, [])
+        expect("an empty search without a known positive establishes nothing", "known positive" in cleanup(proj, w["id"], quote(), use=free_use)[1])
         (root / "readme.txt").write_text("something to find")
         expect("a historical or standing reference is refused", "recorded quotation" in cleanup(proj, w["id"], dict(quote(), source="standing"),
                use=free_use)[1])
