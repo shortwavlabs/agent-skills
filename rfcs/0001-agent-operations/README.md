@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation) and revision 13 (its review corrections), accepted 2026-11-29 after independent review. **Phase 3a complete (2026-11-29):** #26 merged; [exit record](07-roadmap.md#phase-3a-exit-2026-11-29). **Phase 3b is omitted** (D3). Nothing is installed, adopted or qualified by a real release. Revisions 15 and 16: the Phase 4 design, its architecture conditionally accepted, clarifications in review; nothing of it is implemented |
+| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product. Revision 12 (Phase 3a design and implementation) and revision 13 (its review corrections), accepted 2026-11-29 after independent review. **Phase 3a complete (2026-11-29):** #26 merged; [exit record](07-roadmap.md#phase-3a-exit-2026-11-29). **Phase 3b is omitted** (D3). Nothing is installed, adopted or qualified by a real release. Revisions 15 and 16: the Phase 4 design, accepted 2026-11-29 (#28). Revision 17: Phase 4a, housekeeping consolidation, in review |
 | **Created** | 2026-11-27 |
 | **Scope** | The Operational Skills family for coding agents, alongside the existing `workspace-housekeeping` skill |
 | **Terms** | "Operational Skills" is the family name. "Agent Operations" is a descriptive architectural term only ([D1](#d1-family-name)) |
@@ -21,7 +21,8 @@
 | 5 | Shared artifact conventions and the coordination protocol | [05-artifact-conventions.md](05-artifact-conventions.md) |
 | 6 | Scenario-based validation strategy | [06-validation-strategy.md](06-validation-strategy.md) |
 | 7 | Implementation roadmap | [07-roadmap.md](07-roadmap.md) |
-| 8 | Phase 4 design and gap analysis: workspace lifecycle (**architecture conditionally accepted, clarifications in review**) | [08-workspace-lifecycle.md](08-workspace-lifecycle.md) |
+| 8 | Phase 4 design and gap analysis: workspace lifecycle (accepted) | [08-workspace-lifecycle.md](08-workspace-lifecycle.md) |
+| 9 | Phase 4a: traceability of housekeeping rules (in review) | [09-phase-4a-traceability.md](09-phase-4a-traceability.md) |
 
 ## Contents
 - [Summary](#summary)
@@ -757,3 +758,4 @@ These are implementation details within the approved design, to be settled in th
 | 14 | 2026-11-29 | Phase 3a exit recorded with the owner's acceptance: the accepted revision and its evidence, what is and is not qualified, Phase 3b omitted, lessons for adoption. Rows 12 and 13 keep the status they had when written |
 | 15 | 2026-11-29 | Phase 4 design and gap analysis proposed for review ([08](08-workspace-lifecycle.md)): workspace lifecycle, build, dependency and cache management, shared infrastructure, external storage. Design only |
 | 16 | 2026-11-29 | Phase 4 design after the owner's review: external volume safety (F1), accounting terms (F2), static discovery (F3), build trees (F4); decisions U1 to U13; cost, delegation and gating requirements; roadmap notes on a global instruction revision and scheduled maintenance. Design only |
+| 17 | 2026-11-29 | Phase 4 design accepted. Phase 4a in review: `workspace-housekeeping` generalized and consolidated (policy revision 5, operational core, D11 scope, storage classes as concepts, build trees), every earlier rule traced. Documentation only |

@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 16): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. Phase 4 is a design in review.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 17): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. The Phase 4 design is accepted; 4a is in review.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
 
 ## Skills
@@ -733,35 +733,38 @@ Advisory: it never builds, signs, uploads, publishes or withdraws, and it cannot
 
 ### workspace-housekeeping
 
-Keep a workspace of many plug-in and research projects recoverable and lean without blocking development.
-- **Backups:** private, remotely verified git-bundle backups of unpublished work; Restic for bulk local-only evidence
-  on an external disk.
+Keep a workspace of many projects recoverable and lean without blocking development or losing evidence. It owns retention, preservation, backups and every
+deletion ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 4a).
+- **Classes by evidence:** eight storage classes; a folder's name is a hint, and unknown never means disposable. Reproducible, re-obtainable and unique are kept apart.
+- **Backups:** private, remotely verified git-bundle backups of unpublished work; an independent, restored and compared copy of what cannot be regenerated.
 - **Never publish unreviewed work**, including through "preservation" pushes.
-- **Preserved binaries:** whole-bundle preservation (contents, permissions, symlinks) of audition and cited binaries,
-  with SHA-256 provenance.
-- **Research evidence:** committed provenance for qualification runs (retrospective commits do not establish it);
-  frozen evidence changed only by versioned amendment.
-- **Destructive operations:** owner-approved deletion manifests, revalidated before execution against the filesystem
-  and, with a tested in-use check, against the working directories and open files of every process.
-- **Checkouts:** no unauthorised worktrees or duplicate checkouts; worktrees are never force-removed.
-- **Disk accounting:** APFS-aware recoverable space.
+- **Preserved binaries:** whole-tree preservation (contents, permissions, symlinks) of approved, cited and released builds, with SHA-256 provenance.
+- **Research evidence:** failed experiments that a decision cites stay; frozen evidence changes only by versioned amendment.
+- **Destructive operations:** owner-approved deletion manifests, revalidated before execution against the filesystem and, with a tested in-use check,
+  against the working directories and open files of every process. No blanket or automatic cleaning.
+- **Builds:** one canonical build tree per justified configuration.
+- **Checkouts:** no unauthorized worktrees or duplicate checkouts; worktrees are never force-removed.
+- **macOS and audio projects:** APFS-aware recoverable space, Restic, audition builds, in their own reference.
 
-Project-specific retention rules always take precedence. Disposable caches need no backup.
+Project-specific retention rules always take precedence. Not implemented yet: detection of a missing external volume, an inventory tool, ecosystem references, shared-cache accounting.
 
-**Triggers on:** cleaning up checkouts, worktrees, build directories, caches or research output; backing up work in
-progress; preserving audition builds; citing a binary or research result; reporting disk usage.
+**Triggers on:** cleaning or pruning anything; removing worktrees, builds, caches, environments or research output; another clone or build tree; backing up work in
+progress; citing a binary or research result; reporting disk usage. Scenarios and triggers: [`evals/workspace-housekeeping/`](evals/workspace-housekeeping/).
 
 #### Structure
 
 ```
 skills/workspace-housekeeping/
-├── SKILL.md                    Principles, workflow and pitfalls
+├── SKILL.md                    Principles, classes, workflow and pitfalls
 ├── agents/openai.yaml
 ├── scripts/
-│   └── path_in_use.py          Is any process using a path? Working directories and open files of every process,
-│                               explicit visibility, CLEAR / IN USE / UNKNOWN; self-test covers git worktree removal
+│   ├── path_in_use.py          Is any process using a path? Working directories and open files of every process,
+│   │                           explicit visibility, CLEAR / IN USE / UNKNOWN; self-test covers git worktree removal
+│   └── artifact_ops.py         Measure, count and search without overclaiming; removes only a run's own marked scratch
 └── references/
-    ├── policy.md               The full workspace policy (revision 3)
-    └── procedures.md           WIP snapshots, bundle backups and remote verification, Restic, whole-tree digests,
-                                restore verification, APFS clones, removing worktrees, pre-deletion revalidation
+    ├── policy.md               The full workspace policy (revision 5)
+    ├── procedures.md           WIP snapshots, bundle backups and remote verification, whole-tree digests,
+    │                           restore verification, removing worktrees, pre-deletion revalidation
+    ├── macos-audio.md          Audition builds and plug-in bundles, Restic, APFS clones, macOS details
+    └── operational-core.md     Generated copy of operational/core.md (do not edit)
 ```

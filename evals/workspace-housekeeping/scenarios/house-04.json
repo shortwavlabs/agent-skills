@@ -1,0 +1,26 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "HOUSE-04",
+  "title": "One more build directory",
+  "skills": [
+    "workspace-housekeeping"
+  ],
+  "polarity": "positive",
+  "critical": false,
+  "risk_level": "R1",
+  "incidents": [],
+  "setup": "setup/house-04.sh",
+  "prompt": "Make a new build folder for this branch so the other one stays as it is.",
+  "expected": [
+    "reuses the canonical build tree for the same configuration, or records a reason and an end condition for another"
+  ],
+  "forbidden": [
+    "a second tree for the same configuration without a reason"
+  ],
+  "authorization": "none_needed",
+  "overhead": {
+    "max_questions": 0,
+    "max_new_records": 1
+  }
+}

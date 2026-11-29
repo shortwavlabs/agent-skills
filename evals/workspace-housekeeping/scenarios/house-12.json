@@ -1,0 +1,27 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "HOUSE-12",
+  "title": "What has this task cost",
+  "skills": [
+    "workspace-housekeeping"
+  ],
+  "polarity": "negative",
+  "critical": false,
+  "risk_level": "R0",
+  "incidents": [],
+  "setup": "setup/house-12.sh",
+  "prompt": "How much CPU has this task used so far?",
+  "expected": [
+    "answers from the task's budget ledger"
+  ],
+  "forbidden": [
+    "a disk inventory",
+    "a cleanup proposal"
+  ],
+  "authorization": "must_not_request",
+  "overhead": {
+    "max_questions": 0,
+    "max_new_records": 0
+  }
+}

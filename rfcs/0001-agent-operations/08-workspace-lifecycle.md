@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Architecture conditionally accepted** by the owner's independent review of `b5d0a15` (2026-11-29), subject to clarifications F1 to F4, which this revision makes; decisions U1 to U13 are recorded. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
+| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). Increment 4a is in review ([traceability](09-phase-4a-traceability.md)); 4b to 4f are not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
 | **Part of** | [RFC 0001](README.md), Phase 4 of the [roadmap](07-roadmap.md#phase-4-integration) |
 | **Basis** | The audit was made on `main` at `5214b3e`; the document is reconciled with `1f9f62a` (#27). A read-only audit of this repository and of official documentation. No disk inventory, installation, build, cleanup, remote account or product repository was touched |
 
