@@ -19,7 +19,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 ## Design proposals
 
 - [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 10): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting, release governance and, provisionally, technical debt) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 (in review): `research-provenance` and `resource-budgeting`.
-- [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and the Hexblade pilot; not designed.
+- [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
 
 ## Skills
 
