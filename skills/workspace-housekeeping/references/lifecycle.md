@@ -160,7 +160,7 @@ Evidence labels, authorization and verification are the [operational core](opera
 - A cooperative safeguard: it limits what this tool does, and confines nothing else.
 - Configuration of the user, of parent folders, of other branches and of programs is not read, so what applies may differ.
 - Few ecosystems are covered; more belong to the ecosystem references, which do not exist yet. Windows is not supported.
-- Reading changes access times on some filesystems. Asking about a path can trigger an automounter. A hung network mount can block.
+- Reading changes access times on some filesystems. Asking about a path can trigger an automounter. A hung network mount can block: no limit interrupts a system call.
 - Volumes are asked before each read and listing, and just before and after a measurement. A change in between, or one that is undone, is not seen. Hard-linked content is read as the
   file it is. Neither was qualified.
 - A class, a candidate and a size are as good as what they rest on, at the time of reading. Sizes are upper bounds on what removal frees.

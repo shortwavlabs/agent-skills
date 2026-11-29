@@ -6,7 +6,7 @@
 Not run in CI. Uses the harness of phase_4b.py: one mutant at a time on a temporary copy of the skill; detections are counted by kind (an
 assertion, an exception, a timeout); a mutant that does not apply is invalid, never a detection. Nothing is mutated unless the unmutated
 self-test passes. Every attempt is written to the log before it is launched, and none is launched past the limit: the log is kept across
-runs, outside the repository. "c: " are those of the review corrections. The earlier 17 of 17 stand at the code of 4aa33b4; those of code
+runs, outside the repository. "c: " are those of the review corrections, "m: " of the measurement corrections. The earlier 17 of 17 stand at the code of 4aa33b4; those of code
 that the corrections replaced went with it.
 """
 import argparse
@@ -32,7 +32,7 @@ harness.M = [
     (I, "takes any text as a path", "or not value.isprintable() or re.search(r\"://|[$`*?<>|\\\"';~]|%\\w\", value) \\\n            or any(SECRET_SHAPE.search(p) for p in value.split(\"/\")):", ":"),
     (I, "a record that names it is ignored", "        elif named:\n", "        elif False:\n"),
     (I, "looks into an unverified folder", ' if self.place(path)[0] == "verified" else None', ""),
-    (A, "a measurement without a limit", "max_entries is not None and out[\"entries\"] > max_entries", "False"),
+    (A, "a measurement without a limit", "max_entries is not None and out[\"entries\"] + out[\"vanished\"] >= max_entries", "False"),
     (I, "c: the index shows what is not in history", "(inside, \"whether HEAD or history", "(inside and self.indexed is None, \"whether HEAD or history"),
     (I, "c: a marker is enough for class 5", "            cls, why = 8, [x for x in (", "            cls, why = 5 if e[\"marker\"] else 8, [x for x in ("),
     (I, "c: what is not there can be compatible", "if not rows or not here else", "if not rows else"),
@@ -41,11 +41,16 @@ harness.M = [
     (I, "c: n/a drops a requirement", 'if observed is not None else "not applicable, by the caller"', 'if False else "not applicable, by the caller"'),
     (I, "c: reads through a nested mount", '            raise Unknown(f"its folder is {state}: {why}")', "            pass"),
     (I, "c: reads a file that something is mounted over", "            if not ops().same_volume(path, os.path.dirname(path), volumes):", "            if False:"),
-    (I, "c: measures across a mount", ', LIMITS["seconds"], lambda x: self.volumes.mount(x) == mount)', ', LIMITS["seconds"])'),
+    (I, "c: measures across a mount", ', LIMITS["seconds"], lambda x: self.volumes.mount(x, False) == mount)', ', LIMITS["seconds"])'),
     (I, "c: not asked just before measuring", "            if not self.here(path):\n                return", "            if False:\n                return"),
     (I, "c: not asked just after", "            if not self.here(path) or self.volumes.mount(path) != mount:", "            if False:"),
     (I, "c: a register anywhere", ' or not any(r.startswith(x + "/") for x in roots):', ":"),
     (I, "c: a malformed record is used", 'w["retention"] not in RETENTIONS or ', ""),
+    (A, "m: a mounted file is counted", "        allowed(path)\n        out[", "        out["),
+    (A, "m: the whole folder is listed first", "                    for entry in it:\n                        bounded()", "                    for entry in list(it):\n                        bounded()"),
+    (A, "m: what vanishes is not limited", "out[\"entries\"] + out[\"vanished\"] >= max_entries", "out[\"entries\"] >= max_entries"),
+    (A, "m: a guard that cannot ask is a vanished folder", "        except OSError:                                             # never", "        except ValueError:                                             # never"),
+    (I, "m: a symlink's target is asked", "self.volumes.mount(x, False) == mount", "self.volumes.mount(x) == mount"),
     (I, "c: the caller's text is repeated", '{None: None, "n/a": "n/a"}.get(caller.get(r), "given")', "caller.get(r)"),
 ]
 

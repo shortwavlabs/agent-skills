@@ -576,7 +576,7 @@ class Inventory:
             if not self.here(path):
                 return "unknown: not there, or its volume is not verified"
             mount = self.volumes.mount(path)
-            m = ops().measure([path], LIMITS["measured"], LIMITS["seconds"], lambda x: self.volumes.mount(x) == mount)
+            m = ops().measure([path], LIMITS["measured"], LIMITS["seconds"], lambda x: self.volumes.mount(x, False) == mount)
             if not self.here(path) or self.volumes.mount(path) != mount:
                 return "unknown: its volume is not verified after measuring"
         except (OSError, ops().Unmeasurable):
@@ -955,8 +955,9 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
         class Fake(ops().Volumes):
             parents, mounts, ids = (str(tmp / "mnt"),), {}, {}
 
-            def mount(self, path):
+            def mount(self, path, follow=True):
                 os.lstat(path)
+                path = os.path.realpath(path) if follow else path
                 point = max((m for m in self.mounts if f"{path}/".startswith(m + "/")), default="/")
                 return point, point, "/"
 
@@ -1003,9 +1004,57 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
             expect(f"nested: {where}: not read", unread not in got["files_opened"] and (where == "out" or any("unverifiable" in x or "mounted over" in x for x in got["inventory"][0]["unknown"])), got)
         expect("nested: existence through it is not reported", (fake.__setattr__("mounts", {str(nested / ".cargo"): "volume:other"}), look(nested, volumes=fake)["secret_files_not_opened"])[1] == [] and
                (fake.__setattr__("mounts", {}), look(nested, volumes=fake)["secret_files_not_opened"])[1] == [".cargo/credentials.toml"])
-        for where in ("out/sub", "out"):
+        os.symlink(disk / "cache", nested / "out" / "link")        # leads into another mount, and is itself in this one
+        fake.mounts = {str(disk): "volume:disk"}
+        expect("nested: a symlink is measured, its target is not asked", isinstance(at(look(nested, sizes=True, volumes=fake), nested / "out")["size"], dict))
+        for where in ("out/sub", "out", "out/sub/x", "out/link"):  # a folder, the measured one, one file, and something over a symlink
             fake.mounts = {str(nested / where): "volume:system"}
             expect(f"nested: {where}: not measured", "unknown" in str(at(look(nested, nested / "out", sizes=True, volumes=fake), nested / "out")["size"]))
+        # Enumeration: the limits are asked before each entry is taken from a folder, not after the whole folder was
+        many, pulled, scan, clock = tmp / "many", [], os.scandir, ops().time.monotonic
+        write(many, {f"f{n}": "x" for n in range(60)})
+
+        class Counting:
+            def __init__(self, path):
+                self.inner = scan(path)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.inner.close()
+
+            def __iter__(self):
+                for x in self.inner:
+                    pulled.append(x.name)
+                    yield x
+        for label, kw, most in (("entries", {"max_entries": 5}, 6), ("time", {"max_seconds": 5}, 7), ("the twin, at its limit", {"max_entries": 61, "max_seconds": 99}, 60), ("the default", {}, 60)):
+            pulled.clear()
+            os.scandir, ops().time.monotonic = Counting, lambda: float(len(pulled))          # a second passes for every entry that is taken
+            try:
+                got = ops().measure([str(many)], **kw)["entries"]
+            except ops().Unmeasurable:
+                got = None
+            os.scandir, ops().time.monotonic = scan, clock
+            expect(f"enumeration: {label}", len(pulled) <= most and (got == 61) == (most == 60) and pulled, (got, len(pulled)))
+        pulled.clear()                                              # what vanishes is counted against the limit too
+        os.scandir, real = Counting, os.lstat
+        os.lstat = lambda p, *a, **k: real(p, *a, **k) if os.fspath(p) == str(many) else real(tmp / "nowhere-at-all")
+        try:
+            got = ops().measure([str(many)], max_entries=5)
+        except ops().Unmeasurable:
+            got = None
+        os.scandir, os.lstat = scan, real
+        expect("enumeration: what vanishes", got is None and len(pulled) <= 6, (got, len(pulled)))
+        def gone(path):
+            raise FileNotFoundError
+        for label, guard, sized in (("refuses nothing", lambda x: True, True), ("refuses one file", lambda x: not x.endswith("/f7"), False), ("cannot ask about one", lambda x: gone(x) if x.endswith("/f7") else True, False),
+                                    ("refuses the folder", lambda x: x != str(many), False)):
+            try:
+                got = ops().measure([str(many)], within=guard)["entries"]
+            except ops().Unmeasurable:
+                got = None
+            expect(f"measured: a guard that {label}", got == (61 if sized else None), got)
         # Replaced around a measurement: the volume is asked just before and just after it, whatever was seen earlier
         root, real = project("replaced", files={".agent-state/budget/project.json": record(roots=[str(disk / "cache")], locations=[{"path": str(disk / "cache"), "volume": volume}])}), ops().measure
         steps: list = []
