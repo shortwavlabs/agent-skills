@@ -297,7 +297,8 @@ def evaluate(repo: Repo, rel: dict, at: str) -> tuple[list[str], list[str], dict
             if waiver and g["waivable"]:
                 notes.append(f"gate {g['id']}: WAIVED until {waiver['expires']}: {why} ({waiver['reason']})")
             else:
-                stops.append(f"unqualified: gate {g['id']}: {why}; {no or 'this gate is not waivable'}")
+                stops.append(f"unqualified: gate {g['id']}: {why}; " + (f"{no} (waiver code {covered_by(rel, 'gate:' + g['id'])[:12]})" if g["waivable"]
+                                                                         else "this gate is not waivable"))
     for ident in dict.fromkeys(i["id"] for i in rel["issues"]):
         issue = latest(rel["issues"], "id", ident)
         worst = "blocker" if any(i["id"] == ident and i["severity"] == "blocker" for i in rel["issues"]) else issue["severity"]
@@ -309,7 +310,7 @@ def evaluate(repo: Repo, rel: dict, at: str) -> tuple[list[str], list[str], dict
         if worst == "blocker":
             waiver, no = waiver_for(rel, f"issue:{ident}", at)
             if waiver is None:
-                stops.append(f"unqualified: {text}; {no}")
+                stops.append(f"unqualified: {text}; {no} (waiver code {covered_by(rel, 'issue:' + ident)[:12]})")
                 continue
             text += f"; WAIVED until {waiver['expires']} ({waiver['reason']})"
         notes.append(text)
@@ -479,11 +480,13 @@ def words(quote: str | None, by: str | None, scope: str, *needed: str) -> None:
     """The owner's words of this command: present, unambiguous, and naming exactly what they approve."""
     if not quote or not quote.strip() or not by:
         raise Stop(3, f"not authorized: {scope} needs the owner's words with this command (--owner-quote, --by)")
-    if NEGATION.search(quote):
-        raise Stop(3, "not authorized: the words also say not, never, wait or stop; ask the owner again")
+    rest = quote
     for n in needed:
-        if not re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", quote):
+        rest, found = re.subn(rf"(?<![\w-]){re.escape(n)}(?![\w-])", " ", rest)
+        if not found:
             raise Stop(3, f"not authorized: the words do not contain {n}, so they do not approve exactly this")
+    if NEGATION.search(rest):                       # in the words themselves, not in the ids and codes they name
+        raise Stop(3, "not authorized: the words also say not, never, wait or stop; ask the owner again")
 
 
 def reference(quote: str, by: str, scope: str, at: str, expires: str) -> dict:
@@ -647,7 +650,7 @@ def cmd_waive(repo: Repo, a, at: str) -> int:
             raise Stop(3, f"{a.target} is unknown")
         if past(a.expires, at):
             raise Stop(3, "expired: a waiver ends in the future")
-        words(a.owner_quote, a.by, f"waiving {a.target}", ident)
+        words(a.owner_quote, a.by, f"waiving {a.target}", ident, covered_by(rel, a.target)[:12])
         rel["waivers"].append({"target": a.target, "covers": covered_by(rel, a.target), "candidate": rel["candidate"]["sha256"], "reason": a.reason, "at": at,
                                "expires": a.expires, "approval": reference(a.owner_quote, a.by, f"waive {a.target}", at, a.expires),
                                **({"tracker": a.tracker} if a.tracker else {})})
@@ -863,6 +866,13 @@ def self_test() -> list[str]:
         m = re.search(what + r" code ([0-9a-f]{12})", out)
         return m.group(1) if m else "no-code"
 
+    def waive(rel: str, target: str, reason: str = "known") -> tuple:
+        """The owner's words for exactly what stops the candidate now."""
+        ident = target.split(":")[1]
+        m = re.search(rf"\b{ident}\b.*waiver code ([0-9a-f]{{12}})", run("check", rel)[1])
+        return ("waive", rel, "--target", target, "--reason", reason, "--expires", T1, *OWNER, "--owner-quote",
+                f"Waive {ident} {m.group(1) if m else 'no-code'} for now")
+
     def decide(rel: str) -> None:
         c = code_of(yes("check " + rel, "check", rel), "decision")
         yes("decide " + rel, "decide", rel, "--decision", "release", *OWNER, "--owner-quote", f"Release {c}")
@@ -989,22 +999,24 @@ def self_test() -> list[str]:
                 os.chdir(base / name)
             world("waivers")
             fails = ("result", rel, "--gate", "listening", "--result", "fail", "--label", "OBSERVED", "--summary", "harsh", "--by", "agent")
-            waive = ("waive", rel, "--target", "gate:listening", "--reason", "known", "--expires", T1, *OWNER, "--owner-quote", "Waive listening for now")
             yes("a failure is recorded", *fails)
             no("a failed gate", "listening: failed: harsh; no waiver", "check", rel)
-            no("a waiver needs the owner's words", "owner's words", *waive[:-1], " ")
-            no("the words name what they waive", "do not contain listening", *waive[:-1], "Waive it")
-            no("words that also refuse", "also say not", *waive[:-1], "Do not waive listening")
-            no("tests are not waivable", "not waivable", "waive", rel, "--target", "gate:tests", *waive[4:])
-            no("an unknown issue is not waived", "unknown", "waive", rel, "--target", "issue:none", *waive[4:])
-            no("a waiver ends in the future", "expired", *waive[:7], T0, *waive[8:])
-            yes("a waiver", *waive)
+            this = waive(rel, "gate:listening")
+            no("a waiver needs the owner's words", "owner's words", *this[:-1], " ")
+            no("the words name what they waive", "do not contain listening", *this[:-1], "Waive it")
+            no("the words name the exact result", "do not contain", *this[:-1], "Waive listening for now")
+            no("words that also refuse", "also say not", *this[:-1], "Do not " + this[-1])
+            no("tests are not waivable", "not waivable", "waive", rel, "--target", "gate:tests", *this[4:])
+            no("an unknown issue is not waived", "unknown", "waive", rel, "--target", "issue:none", *this[4:])
+            no("a waiver ends in the future", "expired", *this[:7], T0, *this[8:])
+            yes("a waiver", *this)
             expect("the waiver covers this failure", "WAIVED until" in yes("waived", "check", rel))
             decide(rel)
             yes("the same gate fails again", *[x if x != "harsh" else "harsher" for x in fails])
             no("a waiver does not cover a later failure", "covers another result", "check", rel)
             no("the decision does not cover it either", "other results", "review", plan_for(rel, "1.0"))
-            yes("a waiver of the later failure", *waive)
+            no("the first waiver's words are not repeated for the later failure", "do not contain", *this)
+            yes("a waiver of the later failure", *waive(rel, "gate:listening"))
             yes("waived again", "check", rel)
             at(T1)
             no("an expired waiver", "its waiver expired", "check", rel)
@@ -1024,13 +1036,18 @@ def self_test() -> list[str]:
             no("a waiver of a failure does not cover a gate that was not run", "covers another result", "check", rel)
             r["waivers"] = []
             write(rel, r)
-            yes("a gate not run can be waived", *waive)
+            yes("a gate not run can be waived", *waive(rel, "gate:listening"))
             yes("not run, waived", "check", rel)
             issue = ("issue", rel, "--id", "crash-on-load", "--type", "defect", "--severity", "blocker", "--status", "open", "--summary", "crashes", "--by", "a")
             yes("a blocker", *issue)
             no("a blocker stops", "crash-on-load (blocker)", "check", rel)
-            yes("a waived blocker", "waive", rel, "--target", "issue:crash-on-load", *waive[4:-1], "Waive crash-on-load")
+            yes("a waived blocker", *waive(rel, "issue:crash-on-load"))
             yes("waived blocker", "check", rel)
+            named = [x if x != "crash-on-load" else "no-offline-stop" for x in issue]
+            yes("a blocker whose name says no", *named)
+            this = waive(rel, "issue:no-offline-stop")
+            no("a refusal of it is still a refusal", "also say not", *this[:-1], this[-1] + ", but not yet")
+            yes("its name is not a refusal", *this)
             yes("it changes", *issue[:-3], "crashes more often", *issue[-2:])
             no("and the waiver no longer covers it", "covers another result", "check", rel)
             yes("called minor", *issue[:7], "minor", *issue[8:])

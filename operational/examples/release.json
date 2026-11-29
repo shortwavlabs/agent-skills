@@ -141,7 +141,7 @@
         "source": "owner-session",
         "by": "github:example-owner",
         "ref": "owner session of 2030-01-10",
-        "quote": "Waive listening for this candidate until 10 February",
+        "quote": "Waive listening 49cc8c704e09 for this candidate until 10 February",
         "granted": "2030-01-10T12:00:00Z",
         "expires": "2030-02-10T12:00:00Z"
       }
@@ -150,7 +150,7 @@
   "decisions": [
     {
       "decision": "release",
-      "basis": "949691bb946f88bfb9192eb700e88d85e95c712e3d740b783be10efa6ca24e00",
+      "basis": "608109326ef2ea353311997a0464e9f75798b52041a8c5e17c70f3d49be2eaad",
       "at": "2030-01-10T12:00:00Z",
       "by": "github:example-owner",
       "approval": {
@@ -159,7 +159,7 @@
         "source": "owner-session",
         "by": "github:example-owner",
         "ref": "owner session of 2030-01-10",
-        "quote": "Release 1.4.0, 949691bb946f",
+        "quote": "Release 1.4.0, 608109326ef2",
         "granted": "2030-01-10T12:00:00Z",
         "expires": "until revoked"
       }
@@ -172,9 +172,9 @@
       "at": "2030-01-10T12:00:00Z",
       "by": "github:example-owner",
       "observed": "The product is unpublished and has no files",
-      "plan": "2d3ef43bcb1418ebb121c027395e3e24fa8a0bd8c8f69309b2d95fdbdb33d094",
+      "plan": "1f9de1bb75e866a9846759818d6a6b58332131cef7f2f6ef415ad60ca599b5c8",
       "plan_kind": "publication-plan",
-      "code": "58f1f6624e88",
+      "code": "331922c0741a",
       "target": "https://store.example/l/synth-drive",
       "approval": {
         "level": "R2",
@@ -182,7 +182,7 @@
         "source": "owner-session",
         "by": "github:example-owner",
         "ref": "owner session of 2030-01-10",
-        "quote": "Publish 58f1f6624e88 to store and website",
+        "quote": "Publish 331922c0741a to store and website",
         "granted": "2030-01-10T12:00:00Z",
         "expires": "2030-01-17T12:00:00Z"
       }
@@ -193,7 +193,7 @@
       "at": "2030-01-10T12:00:00Z",
       "by": "example-agent",
       "observed": "Page live; both downloads match the manifest",
-      "plan": "2d3ef43bcb1418ebb121c027395e3e24fa8a0bd8c8f69309b2d95fdbdb33d094",
+      "plan": "1f9de1bb75e866a9846759818d6a6b58332131cef7f2f6ef415ad60ca599b5c8",
       "plan_kind": "publication-plan",
       "evidence": []
     }

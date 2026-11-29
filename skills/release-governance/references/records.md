@@ -86,7 +86,7 @@ A failure stays. A pass after it needs `--reason`, and is shown to the owner wit
 
 - `issue` records a defect or a limitation of **these bytes**: `blocker`, `major`, `minor`. A blocker stops the candidate. It cannot be fixed in
   bytes that do not change: it is `resolved` with evidence that it does not affect them, or waived. A lower severity later does not count.
-- `waive` takes the owner's words naming the gate or issue, and covers **that** result or issue entry (by digest), **this** candidate, until a
+- `waive` takes the owner's words naming the gate or issue and the waiver code that `check` prints for it, and covers **that** result or issue entry (by digest), **this** candidate, until a
   date. A new result, a changed issue, another candidate or the date ends it. A gate that is not `waivable` is never waived.
 - A tracker reference (`--tracker`) says where the follow-up lives. There is no debt register here.
 

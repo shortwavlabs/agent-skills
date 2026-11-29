@@ -55,9 +55,9 @@ python3 $R open $D/release.json --candidate $D/manifest.json
 python3 $R result $D/release.json --gate mac-notarization --result pass --label VERIFIED --by agent --evidence evidence/stapler.txt \
           --summary "accepted and stapled" --fact submission=<id> --fact stapled=yes
 python3 $R issue $D/release.json --id no-offline-activation --type limitation --severity minor --status open --summary "..." --by agent
-python3 $R check $D/release.json                       # qualified? prints the decision code
+python3 $R check $D/release.json                       # qualified? prints the decision code, or a waiver code per stop
 python3 $R waive $D/release.json --target gate:win-installer --reason "..." --expires 2027-01-31T00:00:00Z \
-          --by github:<owner> --owner-quote "waive win-installer until the end of January"
+          --by github:<owner> --owner-quote "waive win-installer 07d3be91c2f4 until the end of January"
 python3 $R decide $D/release.json --decision release --by github:<owner> --owner-quote "release 1.4.0: 5be2c41d90aa"
 python3 $R review $D/plan.json                         # everything the owner approves, and the approval code
 python3 $R authorize $D/plan.json --destination store --observed "product is unpublished, no files" \

@@ -434,7 +434,7 @@ and `agent-handoff`. No real signing, credentials, store changes or publication.
    pass after a failure on the same bytes needs a reason, and the failure stays. Labels are the recorder's; VERIFIED needs the
    saved output of the check. A blocker cannot be fixed in bytes that do not change: it is resolved with evidence, or waived.
 5. **Waivers** name one gate or blocking issue, the exact result they cover (by digest), the candidate, a reason and an
-   expiry, with the owner's words. A different or later result, another candidate, an expired waiver or a gate declared not
+   expiry, with the owner's words naming it and that result's code, so the words are not repeated for a later failure. A different or later result, another candidate, an expired waiver or a gate declared not
    waivable is not covered.
 6. **The decision** is bound to the digest of everything it rests on (candidate, gates, results, issues, waivers). Any later
    change unbinds it. `do-not-release` is free.
