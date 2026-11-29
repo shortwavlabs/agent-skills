@@ -788,7 +788,7 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
         expect("nor on the command line", cli.returncode == 0 and key not in cli.stdout + cli.stderr and short not in cli.stdout + cli.stderr, (cli.returncode, cli.stderr[-200:]))
         bad = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), str(tmp / key), "--need", f"asset.nothing={short}"], capture_output=True, text=True, timeout=60)
         expect("nor in an error", bad.returncode == 2 and short not in bad.stdout + bad.stderr, bad.stderr)
-        for text, kept in (("/Users/x/Workspace/synth-2/build_arm64", True), (digest, True), ("/x/AKIAABCDEFGHIJKLMNOP/y", False), ("a" * 20 + "1" * 20, False), ("/x/\x1b[2J", False),
+        for text, kept in (("/srv/work/synth-2/build_arm64", True), (digest, True), ("/x/AKIAABCDEFGHIJKLMNOP/y", False), ("a" * 20 + "1" * 20, False), ("/x/\x1b[2J", False),
                            ("https://h/x", False), ("pass:word@h", False), ("token=abc", False), ("/private/var/folders/b7/m6w219tj07n4wfc_776w591h0000gn/T", True)):
             expect(f"shown or withheld: {text[:30]!r}", (clean(text) == text) == kept, clean(text))
         for value in ("1hunter2canary", "pnpm@9hunter2canary", "x" * 40, "3.12\n4", None, ["3.12"]):
