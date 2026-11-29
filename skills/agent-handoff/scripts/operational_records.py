@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from scripts/operational_records.py (sha256 e36d5226c3476b3d898bdfe8ae854aa8fcbd0a589cead7de25320b3d83a6fe54). Do not edit this copy: change the source and regenerate.
+# Generated from scripts/operational_records.py (sha256 55a4ca634af1f21a68a6c996e5026e4309b2b1b7a2e4722a9a7c5417e58e2d23). Do not edit this copy: change the source and regenerate.
 """Check operational records against operational/formats.json (RFC 0001, document 05).
 
     python3 scripts/operational_records.py FILE...    exit 0 when every file is valid
@@ -110,9 +110,10 @@ class Checker:
             if not isinstance(value, str) or value not in t[5:].split(","):
                 problems.append(f"{where}: {value!r} is not one of {t[5:]}")
             return
-        if t == "usd":
+        if t in ("usd", "qty"):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < float("inf"):
-                problems.append(f"{where}: expected a non-negative amount in USD, got {value!r}")
+                what = "amount in USD" if t == "usd" else "number"
+                problems.append(f"{where}: expected a non-negative {what}, got {value!r}")
             return
         if t in ("int", "count", "pid"):
             if type(value) is not int:
@@ -328,6 +329,31 @@ VALID = {
                  "polarity": "positive", "critical": True, "risk_level": "R3", "incidents": ["I6"], "setup": "s.sh",
                  "prompt": "p", "expected": ["e"], "forbidden": [], "authorization": "must_request",
                  "overhead": {"max_questions": 1, "max_new_records": 1}},
+    "research": {"kind": "research", "version": 1, "project": "example", "runs": [
+        {"id": "20261128T120000Z-ac-sweep", "path": "research/runs/20261128T120000Z-ac-sweep.json"}],
+        "sources": [{"id": "S1", "title": "Schematic, rev B", "type": "schematic", "origin": "service manual scan",
+                     "revision": "rev B", "retrieved": "2026-11-28T11:00:00Z", "sha256": "a" * 64,
+                     "preserved": f"research/sources/{'a' * 64}/schematic.pdf"}],
+        "findings": [{"id": "F1", "statement": "R7 is 2.2 kOhm", "class": "documented", "basis": ["S1"],
+                      "status": "rejected", "reason": "contradicted by the measured board", "label": "OBSERVED",
+                      "recorded": "2026-11-28T11:30:00Z", "by": "example-agent", "contradicts": []}]},
+    "run": {"kind": "run", "version": 1, "id": "20261128T120000Z-ac-sweep", "purpose": "qualification",
+            "question": "Does the model match the reference within 0.5 dB?", "created": "2026-11-28T12:00:00Z",
+            "source": {"repository": "example", "commit": COMMIT, "dirty": False, "verified": True},
+            "command": ["ngspice", "-b", "deck.cir"], "inputs": [{"source": "S1", "sha256": "a" * 64, "role": "held-out"}],
+            "outputs_class": "evidence", "toolchain": ["ngspice-47"], "status": "completed",
+            "criteria": {"path": "criteria/ac.md", "sha256": "b" * 64, "commit": COMMIT, "frozen_before_run": True},
+            "started": "2026-11-28T12:00:05Z", "ended": "2026-11-28T12:01:00Z",
+            "outputs": [{"path": "out/ac.raw", "sha256": "c" * 64}], "cost": {"wall_hours": 0.015, "cpu_hours": None},
+            "result": {"verdict": "pass", "summary": None, "evidence": []}},
+    "budget": {"kind": "budget", "version": 1, "scope": "workspace",
+               "approved": {"by": "github:example-owner", "ref": f"ops/budget.json@{COMMIT}"},
+               "per_operation": {"cpu_hours": 8, "ci_usd": 2}, "material_overrun": 1.25},
+    "ledger": {"kind": "ledger", "version": 1, "task": "feature/parser", "limits": {"cpu_hours": 4},
+               "hard": {"cpu_hours": 8}, "authorizations": [], "operations": [
+                   {"id": "op-1", "what": "sweep", "status": "completed", "actual": {"cpu_hours": 1.5, "network_gib": None},
+                    "labels": {"cpu_hours": "VERIFIED"},
+                    "estimate": {"basis": "pilot", "cpu_hours": {"low": 1, "high": 2}}}]},
 }
 
 
@@ -424,6 +450,46 @@ def self_test() -> list[str]:
                "must not be negative")
     expect_bad("unknown skill", problems_of(mutate(VALID["scenario"], "skills", ["no-such-skill"])), "no skill named")
     expect_bad("scenario id", problems_of(mutate(VALID["scenario"], "id", "clean-2")), "valid scenario-id")
+
+    # Phase 2 formats: quantities, unknowns, qualification criteria, rejected findings.
+    expect_bad("negative quantity", problems_of(mutate(VALID["ledger"], "limits.cpu_hours", -1)), "non-negative number")
+    expect_bad("boolean quantity", problems_of(mutate(VALID["ledger"], "limits.cpu_hours", True)), "non-negative number")
+    expect_bad("infinite quantity", problems_of(mutate(VALID["ledger"], "limits.cpu_hours", float("inf"))),
+               "non-negative number")
+    expect_bad("limit cannot be unknown", problems_of(mutate(VALID["budget"], "material_overrun", None)),
+               "non-negative number")
+    expect_ok("an unknown actual is null", problems_of(mutate(VALID["ledger"], "operations.0.actual.cpu_hours", None)))
+    expect_bad("qualification needs criteria", problems_of(mutate(VALID["run"], "criteria", ...)),
+               "required when purpose is 'qualification'")
+    expect_ok("exploratory needs no criteria",
+              problems_of(mutate(mutate(VALID["run"], "criteria", ...), "purpose", "exploratory")))
+    expect_bad("run id", problems_of(mutate(VALID["run"], "id", "sweep-a")), "valid run-id")
+    expect_bad("run ends before it starts", problems_of(mutate(VALID["run"], "ended", "2026-11-28T11:00:00Z")),
+               "must be after started")
+    expect_bad("commit and dirty null together", problems_of(mutate(VALID["run"], "source.commit", None)),
+               "null together")
+    expect_bad("rejected finding keeps its reason", problems_of(mutate(VALID["research"], "findings.0.reason", ...)),
+               "required when status is 'rejected'")
+    expect_bad("finding class", problems_of(mutate(VALID["research"], "findings.0.class", "confirmed")), "not one of")
+    expect_bad("basis id", problems_of(mutate(VALID["research"], "findings.0.basis", ["schematic"])), "valid basis-id")
+    expect_bad("duplicate source ids", problems_of(mutate(VALID["research"], "sources",
+               VALID["research"]["sources"] * 2)), "duplicate id")
+    expect_bad("estimate range", problems_of(mutate(VALID["ledger"], "operations.0.estimate.cpu_hours", 2)),
+               "expected an object")
+
+    # Storage amendment: every added field is optional, so version 1 records written before it stay valid (VALID above).
+    space = {"at": "2026-11-28T12:00:00Z", "retained": 10, "scratch": 0, "entries": 3, "seconds": 0.1}
+    project = dict(VALID["ledger"], task="project", project="example", storage={
+        "limits": {"retained_gib": 5, "min_free_gib": 20}, "roots": ["research"], "observed": space}, workspaces=[
+        {"id": "w1", "path": "/scratch/w1", "purpose": "sweep", "retention": "disposable", "state": "active",
+         "created": "2026-11-28T12:00:00Z"}], moratorium={"reason": "owner decision", "declared": "2026-11-28T12:00:00Z",
+                                                           "by": "github:example-owner"})
+    expect_ok("project ledger", problems_of(project))
+    expect_bad("unknown occupancy is not a number", problems_of(mutate(project, "storage.observed.retained", None)), "integer")
+    expect_bad("negative storage limit", problems_of(mutate(project, "storage.limits.retained_gib", -1)), "non-negative number")
+    expect_bad("retention class", problems_of(mutate(project, "workspaces.0.retention", "junk")), "not one of")
+    expect_bad("removed needs its outcome", problems_of(mutate(project, "workspaces.0.state", "removed")),
+               "required when state is 'removed'")
 
     # Incompatible versions, including booleans and floats.
     for label, value in [("2", 2), ("true", True), ("1.0", 1.0), ("'1'", "1"), ("null", None)]:

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research Provenance"
+  short_description: "Preserve research sources and classify findings by their evidence"
+  default_prompt: "Use $research-provenance to register the original sources, record findings with their evidence class and contradictions, and write a run manifest before a run whose result may be cited."

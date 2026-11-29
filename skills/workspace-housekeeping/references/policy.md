@@ -1,8 +1,8 @@
-# Workspace policy (revision 3)
+# Workspace policy (revision 4)
 
 This applies to every project under the workspace root and to every person or agent working there. It
 restates the owner's global agent instructions and adds what preservation and storage need. Revision 3 adds lessons from a real
-workspace cleanup.
+workspace cleanup; revision 4, from a storage incident and its remediation.
 
 **Precedence:** a project's own preservation rules (for example a project's protected-set file, or research freeze
 manifests) override this generic policy wherever they are stricter.
@@ -22,7 +22,7 @@ manifests) override this generic policy wherever they are stricter.
 4. **Project-specific retention rules come first** (protected sets, freeze manifests, "never delete" records).
 5. **Manifest-driven destructive operations.** Nothing is deleted, moved or rewritten except through a written,
    owner-approved manifest. It is revalidated against the filesystem immediately before execution, and any entry
-   that fails a precondition is dropped and reported.
+   that fails a precondition is dropped and reported. One exception: a run's own scratch (section 6, item 7).
 6. **No unauthorised worktrees or duplicate checkouts.** One checkout per project. Agents must not create worktrees
    (including tool-managed ones such as `.claude/worktrees/`), clones or copies of a checkout without the owner's
    explicit authorisation. A temporary bare restore in a scratch folder, used only to verify a backup, is not a
@@ -96,6 +96,11 @@ manifests) override this generic policy wherever they are stricter.
    duplicates or cheap to regenerate.
 5. Failed experiments are not disposable by default: a failure cited by a decision is evidence.
 6. Sealed held-out data is preserved without being opened.
+7. **Retention classes** (`research-provenance`): original and qualification evidence are evidence here; reference artifacts
+   are expensive reproducible runs; diagnostic and disposable ones are caches only once nothing references them. An
+   output recorded as retired is not present, whatever an older manifest lists.
+8. **Scratch workspaces** registered by `resource-budgeting` are inventory, not a deletion list: eligibility, age and an
+   exceeded storage limit authorize nothing.
 
 ## 5. Backups and archives
 1. **Irreplaceable local-only evidence must have an independent backup.** A second copy on the same SSD,
@@ -132,6 +137,13 @@ manifests) override this generic policy wherever they are stricter.
    Count a clone group once, and only if every member is deleted.
 5. Delete only the literal approved paths, using the project's own cleanup tool where one exists. Verify afterwards
    against the project's preservation checks.
+6. **Failures propagate.** A failed removal stops every dependent one. Record what was removed and what is left;
+   re-establish identities before resuming. Never hide a status behind a pipe or an ignored error.
+7. **Run-owned scratch** (RFC 0001, D11: task-owned temporary files) is the only thing removed without its own manifest:
+   with the owner's words given for that removal, by `artifact_ops.py`'s one deletion path, after marker, device, inode
+   and in-use checks and only with complete, declared dependency coverage.
+8. Reconcile counts and identities against the exact manifest, each under its own name. Report measured recovery (free
+   space before and after, with concurrent writers as its uncertainty), never an estimate as if measured.
 
 ## 7. Reporting
 1. Monthly, and at the end of every phase: a per-project table of disk use, covering:

@@ -7,7 +7,7 @@ skill installs on its own.
 | File | What it is |
 |---|---|
 | [core.md](core.md) | The canonical operational core: risk levels, rules, authorization, precedence, evidence labels |
-| [formats.json](formats.json) | The normative definitions of the Phase 1 record and scenario formats |
+| [formats.json](formats.json) | The normative definitions of the record and scenario formats: Phase 1, plus `research`, `run`, `budget` and `ledger` (Phase 2) |
 | [copies.json](copies.json) | Each approved source and the paths of its generated copies |
 | [examples/](examples/) | One valid example per format, checked by the repository validator |
 | [fixtures/](fixtures/) | Expected runtime outcomes for authorization references, for Phase 1c to satisfy |
@@ -40,7 +40,7 @@ verification of Phase 1c can report `verified`, the one status that grants autho
 report for each of those cases; Phase 1a checks only the structural column.
 
 `operational_sync.py` accepts only the sources listed in its reviewed `APPROVED` table (today `core.md` and
-`workspace-housekeeping`'s `path_in_use.py`, for Markdown and Python copies), each with one designated destination,
+`workspace-housekeeping`'s `path_in_use.py` and `artifact_ops.py`, for Markdown and Python copies), each with one designated destination,
 and never overwrites a file that is not already a generated copy of that source. A
 matching digest shows identity or integrity, not correctness, provenance or authorization.
 

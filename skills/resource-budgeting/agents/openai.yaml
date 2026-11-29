@@ -1,0 +1,4 @@
+interface:
+  display_name: "Resource Budgeting"
+  short_description: "Estimate, measure and cap compute, CI and inference spending per task"
+  default_prompt: "Use $resource-budgeting to estimate this operation, check it against the task budget and thresholds, run and measure it, and report what the task has consumed, with unknown values kept unknown."

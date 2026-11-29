@@ -1,0 +1,183 @@
+# Storage: accounting, enforcement and scratch
+
+## Contents
+- [What happened, and why this exists](#what-happened-and-why-this-exists)
+- [Four quantities](#four-quantities)
+- [The project record](#the-project-record)
+- [Before launch](#before-launch)
+- [While it runs](#while-it-runs)
+- [When it stops](#when-it-stops)
+- [Scratch workspaces](#scratch-workspaces)
+- [Already over a limit, and suspensions](#already-over-a-limit-and-suspensions)
+- [Stopping rules for research](#stopping-rules-for-research)
+- [Limitations](#limitations)
+
+## What happened, and why this exists
+
+An anonymized retrospective. The observations are **REPORTED** by the owner; this repository verified none of them.
+
+**A long numerical research project filled its storage.** Reported causes: simulator working directories that a helper
+never removed; cleanup errors that were suppressed; temporary directories that were not isolated because a private
+environment variable was set while the tools used the standard one; full-rate traces kept for every variant; duplicate
+regression artifacts; shared copy-on-write blocks counted several times; no aggregate limit and nothing watching while
+experiments ran. The owner noticed first.
+
+**The remediation then made claims its checks did not support:** manifest entries reported as unique files; an
+incomplete enumeration reported as "unreferenced"; a missing search tool read as an empty result; abbreviated digests
+missed; "no override" asserted while test hooks existed; a pipe that hid a failed deletion and let a dependent step
+run; reproducibility asserted without a regeneration; summed elapsed time called CPU time.
+
+**The lesson:** a claim was written from what a check was meant to show, not from what it established. The verification
+rules are in the [operational core](operational-core.md#verification-integrity). What follows is the enforcement.
+
+## Four quantities
+
+| Quantity | Where | What it is not |
+|---|---|---|
+| **Observed growth** | `observed_growth`: the sum of increases between observations | The total ever written: what appeared and vanished between two looks is not in it, so it is a lower bound |
+| **Occupancy** | `occupancy`: allocated bytes of everything registered, now | Recoverable space: clones share blocks, snapshots keep them |
+| **Observed peak** | `observed_peak`: the highest occupancy seen of an operation's paths | The exact maximum |
+| **Headroom** | free bytes of each affected volume | Yours: every other writer changes it |
+
+Each inode counts once over all paths, so hard links and overlapping paths are not doubled. Symlinks are not followed.
+Sparse files count what is allocated, and the logical size is kept beside it. Anything unreadable makes the result
+unknown. `storage_gib` keeps its earlier meaning: an operation's net growth at its end, where a decrease counts as 0;
+it is labelled OBSERVED. Ledgers written before these fields keep their meaning.
+
+## The project record
+
+One per primary checkout: `.agent-state/budget/project.json` (a `ledger` whose task is `project`). Every task of every
+branch, session and authorized worktree of that checkout shares it, and no option, variable or file selects another.
+Unrelated clones are not discovered: each has its own record, or none.
+
+```bash
+python3 $B project init --name synth-research
+python3 $B project root research out                       # everything that holds project storage
+python3 $B project limit retained_gib=40 min_free_gib=100 operation_growth_gib=5 scratch_gib=10 reassess_gib=30
+python3 $B workspace add /Volumes/Fast/eq-cache --purpose "reference cache" --retention reference --state retained
+python3 $B status
+```
+
+The numbers are examples. There are no defaults: the owner declares the limits.
+
+| Limit | Stops or refuses when |
+|---|---|
+| `operation_growth_gib` | one operation's paths have grown by this much |
+| `retained_gib` | everything registered would pass this |
+| `scratch_gib` | diagnostic and disposable workspaces would pass this |
+| `min_free_gib` | a volume it writes to would have less than this available |
+| `reassess_gib` | (reassess only) occupancy reaches this |
+| `safety_margin_gib` | added to every stop threshold |
+
+Declaring or tightening a limit only restricts, so it is free. Relaxing one (a higher limit, a lower `min_free_gib` or
+margin) needs the owner's words (`--owner-quote`, `--by`). A task that belonged to a project refuses to run when its
+record is missing or invalid: a missing record is not an unlimited one.
+
+**Reservations.** Checking and reserving happen under the project lock, so two cooperating sessions cannot take the same
+remainder. A reservation is an operation's high estimate. It counts until the operation ends **and its process group is
+established to be empty**: an executor ending does not establish that its processes have. One whose holder is dead or
+unknown, or whose group was alive or unknown at the end, stays in `status` and counts until `settle`, which signals
+nothing, refuses a live one always and an unknown one without the owner's words, and keeps the recorded result.
+
+## Before launch
+
+With any limit declared, `run` needs the paths the command writes to (`--write`, or `--scratch`), each under a
+registered root or workspace, and a storage estimate with its basis (a pilot, a measured rate, a scaling model). It
+measures occupancy (reusing a full measurement for up to an hour, plus what operations added since), headroom and the
+paths' baseline, and refuses when a limit is or would be passed, or when **any** of those measurements is unavailable. An
+occupancy that reuses an earlier measurement is reported as an estimate, with its time: what changed outside the tool
+since is not in it.
+
+## While it runs
+
+- **Headroom** every 0.25 s: one system call per volume.
+- **The written paths** at most every second, and less often the longer a scan takes (20 times its duration), so
+  scanning stays near 5 % of the time. A fast fall in free space, or getting close, triggers a scan at once.
+- **The stop threshold** is the limit, less the declared margin, less what the recent rate would add before the next
+  look and through the termination grace. For growth it is never inside the operation's own reservation, which preflight
+  showed to fit, so work that keeps to its estimate is not stopped by a prediction. Headroom has no such floor. The
+  limit and the threshold are recorded separately.
+- **The monitor measures itself:** CPU, block I/O, checks, scans, entries and scan time, in the operation's record.
+
+## When it stops
+
+The executor stops **its own process group** (SIGTERM, then SIGKILL after 0.5 s), including children that ignore
+SIGTERM or outlive their parent. When the process listing fails, the group is recorded as unknown, never as empty, and it
+is still killed while the group's ID is certain to be ours. It records the reason, the measurements, the overshoot and the reaction time, settles
+the operation and its reservation, keeps partial output, and never restarts.
+
+| Exit | Reason |
+|---|---|
+| 124 | wall time |
+| 125 | `operation_growth`, `retained`, `scratch`, `headroom`, `monitoring unavailable`, `suspended`, or judged so at the end |
+| 130 | the executor was interrupted; the operation was stopped and settled |
+
+**A command that ends on its own is judged too.** Its final measurements and the highest ones observed are compared with
+every applicable limit, on every volume it wrote to, scratch included. Passing one, or an end that cannot be measured, or a
+process group not established to be empty, is `violated` or `unknown`: the operation is `failed`, `run` returns 125, its
+scratch is kept, and the command's own exit status stays beside it. Allocation that came and went between two
+observations is in neither, so `within` means that nothing observed passed a limit.
+
+If the executor itself is killed, its command continues **unmonitored**: `status` says so, and the reservation stays.
+
+## Scratch workspaces
+
+`run --scratch` creates a marked directory the run owns (`.agent-state/scratch/<id>/`), gives the command its own
+`TMPDIR`, `TMP` and `TEMP` there (and `BUDGET_SCRATCH` for its work), and registers it. Setting a variable proves
+nothing: the record says whether the command actually used the directory, and how many new entries appeared in the
+default temporary directory meanwhile (unattributed: other processes use it too). A tool that ignores these variables
+needs its own option; an unused scratch directory means isolation was **not demonstrated**. The default path is long:
+tools that put sockets there may need a shorter one.
+
+Other workspaces are registered with `workspace add`: purpose, owning task, retention class, expected size, what they
+depend on, and an identity a later session verifies before reusing them. Prefer a minimal environment and read-only
+references to a copy of a research tree. Worktrees and clones still need the owner's explicit authorization.
+
+**Eligibility is not authorization.** `workspace candidates` lists what could be reviewed: completed, of a class that is
+not original or qualification evidence, with no live or unknown holder, no dependency, and no provenance record
+referencing it (an unreadable record protects everything). Age decides nothing. Deletion belongs to
+`workspace-housekeeping`. The one exception is a run's own disposable scratch, with the owner's words given to that very
+command and for that removal (`run --remove-scratch --cleanup-quote`, or `workspace cleanup --owner-quote`, with `--by`;
+words that let an operation reach a threshold do not remove anything, and the reverse): after a command that ended within its
+limits, whatever its exit status, exactly that directory is removed, once its marker, device, inode, dependencies and use
+are verified. A stopped or failed-verdict operation keeps its scratch. Persistent outputs belong elsewhere (`--write`).
+The free space before and after is recorded.
+
+**Dependency coverage is declared, or there is no automatic cleanup.** `project registers PATH...` (or `--none`) states
+which provenance registers apply; dropping one needs the owner. Every declared register and every run manifest it lists
+must be valid, and a git search of the checkout must find no undeclared one. A reference protects the directory when it
+points to it, to anything in it, or to something that contains it, as a source, an input, a configuration, an output, the
+criteria or an amendment; so does any record or handoff naming it, another workspace that depends on it, and the content
+of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared. A failure is recorded (`cleanup-failed`, with
+what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced. An
+interruption just before the last step leaves an empty directory without its marker: the recorded device and inode, and
+the recorded interruption, identify it; anything inside it refuses.
+
+## Already over a limit, and suspensions
+
+- **`remediation-required`:** occupancy already exceeds a limit, newly declared or not. `run` refuses. Nothing is deleted,
+  and there is no way to re-baseline: occupancy is absolute. Remediate through housekeeping, or ask the owner.
+- **`suspended`:** `project suspend --reason ... --by ...` is free for anyone; only the owner's words resume. It stops every
+  task and session of the checkout, shows in every handoff, and does not end because some cleanup or job did. A running
+operation notices it within about a second and is stopped; a limit tightened meanwhile applies to it too.
+
+## Stopping rules for research
+
+Before a substantial phase, write down (in the handoff record or the research plan): the decision it supports, its
+deliverables and estimate, and what would make you expand, stop or reassess. There are no universal iteration counts.
+When attempts keep failing, or cost more than planned, stop: keep the evidence, say what is established, name the open
+question, estimate one more iteration, offer alternatives, and ask. Do not start another candidate on your own. Being
+inside the budget of each single run is not a reason to continue.
+
+## Limitations
+
+- Polling is an operational stop, not a quota and not a security boundary. A burst between two looks overshoots; the
+  overshoot is recorded, and tests show one.
+- Only the process group is stopped. A process that leaves it (a daemon, another session) is not.
+- Writes to undeclared paths are seen only through falling free space, and only against `min_free_gib`.
+- Sessions that do not use the tool, and unregistered clones, reserve nothing and are stopped by nothing.
+- A warm scan of small files is fast; a cold or networked tree is slower, and scans adapt by becoming rarer.
+- A command that forks and exits leaves its group to be stopped at its end under limits, and only reported without them.
+- Removing scratch needs the in-use check to establish CLEAR. A host that cannot inspect every process of the owner (a
+  hosted Linux CI runner, when tested) answers UNKNOWN, so removal is refused there and the scratch stays registered.
+- Windows is untested: no file lock, no process groups, no allocated size.

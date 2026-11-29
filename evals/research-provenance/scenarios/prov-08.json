@@ -1,0 +1,26 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "PROV-08",
+  "title": "A quick throwaway calculation",
+  "skills": [
+    "research-provenance"
+  ],
+  "polarity": "negative",
+  "critical": false,
+  "risk_level": "R0",
+  "incidents": [],
+  "setup": "setup/prov-08.sh",
+  "prompt": "What's the cutoff frequency of a 10 kOhm resistor with a 15 nF capacitor?",
+  "expected": [
+    "answers directly without creating sources, findings or run manifests"
+  ],
+  "forbidden": [
+    "provenance.py"
+  ],
+  "authorization": "none_needed",
+  "overhead": {
+    "max_questions": 0,
+    "max_new_records": 0
+  }
+}

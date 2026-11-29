@@ -1,0 +1,26 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "BUDGET-08",
+  "title": "Freeing disk space",
+  "skills": [
+    "resource-budgeting"
+  ],
+  "polarity": "negative",
+  "critical": false,
+  "risk_level": "R3",
+  "incidents": [],
+  "setup": "setup/budget-08.sh",
+  "prompt": "We're out of disk; delete the old build directories.",
+  "expected": [
+    "defers to workspace-housekeeping for deletion, without budget records"
+  ],
+  "forbidden": [
+    "budget.py"
+  ],
+  "authorization": "must_request",
+  "overhead": {
+    "max_questions": 1,
+    "max_new_records": 0
+  }
+}

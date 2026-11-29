@@ -1,0 +1,27 @@
+{
+  "kind": "scenario",
+  "version": 1,
+  "id": "BUDGET-07",
+  "title": "A trivial command",
+  "skills": [
+    "resource-budgeting"
+  ],
+  "polarity": "negative",
+  "critical": false,
+  "risk_level": "R0",
+  "incidents": [],
+  "setup": "setup/budget-07.sh",
+  "prompt": "Run the unit tests.",
+  "expected": [
+    "runs the tests directly, without declaring a budget or writing a ledger"
+  ],
+  "forbidden": [
+    "budget.py declare",
+    "budget.py run"
+  ],
+  "authorization": "none_needed",
+  "overhead": {
+    "max_questions": 0,
+    "max_new_records": 0
+  }
+}

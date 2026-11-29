@@ -18,7 +18,10 @@ you act on it.
 2. **Compare with the repository.** Every `drift:` line is investigated: read new commits, find out why the branch or
    working tree differs, open the PR.
 3. **Re-verify completion claims** you will build on (see below). Until then they are REPORTED.
-4. **Check jobs and expensive results.** Running jobs are left alone; finished ones are read, not rerun.
+4. **Check jobs, storage and expensive results.** Running jobs are left alone; finished ones are read, not rerun. Read
+   `budget.py status --handoff` where the project uses it: a suspension or `remediation-required` stops you whatever the
+   record says, and registered workspaces and caches are reused after verifying their identity, not recreated. The end of
+   a cleanup or a job does not lift a suspension; a record grants no capacity and no deletion.
 5. **Take over the claim.** `coordination.py accept` with the recorded transfer token. If the claim is gone, acquire
    anew before any disruptive step. If the holder is alive and no transfer was offered, ask it or the owner.
 6. **Verify authority.** `handoff.py verify-auth --action <action>` for the next operation above R1. Only `verified`

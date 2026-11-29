@@ -8,38 +8,48 @@
       "copies": [
         "skills/development-coordination/references/operational-core.md",
         "skills/agent-handoff/references/operational-core.md",
-        "skills/instruction-governance/references/operational-core.md"
+        "skills/instruction-governance/references/operational-core.md",
+        "skills/research-provenance/references/operational-core.md",
+        "skills/resource-budgeting/references/operational-core.md"
       ]
     },
     {
       "source": "skills/workspace-housekeeping/scripts/path_in_use.py",
       "copies": [
-        "skills/development-coordination/scripts/path_in_use.py"
+        "skills/development-coordination/scripts/path_in_use.py",
+        "skills/resource-budgeting/scripts/path_in_use.py"
       ]
     },
     {
       "source": "scripts/operational_records.py",
       "copies": [
-        "skills/agent-handoff/scripts/operational_records.py"
+        "skills/agent-handoff/scripts/operational_records.py",
+        "skills/research-provenance/scripts/operational_records.py",
+        "skills/resource-budgeting/scripts/operational_records.py"
       ]
     },
     {
       "source": "operational/formats.json",
       "copies": [
-        "skills/agent-handoff/references/formats.json"
+        "skills/agent-handoff/references/formats.json",
+        "skills/research-provenance/references/formats.json",
+        "skills/resource-budgeting/references/formats.json"
       ]
     },
     {
       "source": "operational/fixtures/authorization-runtime.json",
       "copies": [
-        "skills/agent-handoff/references/authorization-runtime.json"
+        "skills/agent-handoff/references/authorization-runtime.json",
+        "skills/research-provenance/references/authorization-runtime.json",
+        "skills/resource-budgeting/references/authorization-runtime.json"
       ]
     },
     {
       "source": "operational/process_identity.py",
       "copies": [
         "skills/agent-handoff/scripts/process_identity.py",
-        "skills/development-coordination/scripts/process_identity.py"
+        "skills/development-coordination/scripts/process_identity.py",
+        "skills/resource-budgeting/scripts/process_identity.py"
       ]
     },
     {
@@ -53,6 +63,12 @@
       "source": "operational/instructions.md",
       "copies": [
         "skills/instruction-governance/references/instructions.md"
+      ]
+    },
+    {
+      "source": "skills/workspace-housekeeping/scripts/artifact_ops.py",
+      "copies": [
+        "skills/resource-budgeting/scripts/artifact_ops.py"
       ]
     }
   ]

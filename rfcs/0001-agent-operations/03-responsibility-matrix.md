@@ -80,9 +80,9 @@ Each skill names its siblings by name and states a minimum fallback for when a s
 
 | | |
 |---|---|
-| **Owns** | Run manifests; exploratory, confirmatory and qualification purposes; output classes declared at creation; freezing criteria before results; sealed held-out data; amendment records; numerical metadata; negative results; recording consumption |
+| **Owns** | The research register: preserved original sources with their identity, origin, revision and digest, and findings with their evidence class (measured, documented, inferred, hypothetical), basis, limitations and contradictions; run manifests; exploratory, confirmatory and qualification purposes; output classes declared at creation; freezing criteria before results; sealed held-out data and independent qualification; amendment records; numerical metadata; negative results and rejected approaches; lineage; safe reuse of earlier research; retention classes and retirement records; recording each run's consumption in its manifest |
 | **Does not own** | Whether frozen files may be deleted, moved or compressed (`workspace-housekeeping`); thresholds and authorization of spending (`resource-budgeting`); domain gates (`circuit-to-dsp`, `spice-circuit-modeling`, `bbd-modeling`) |
-| **Triggers** | Before a run whose result may be cited; before changing acceptance criteria or frozen evidence; before citing a result; when an experiment fails |
+| **Triggers** | Collecting or relying on an original source (schematic, datasheet, measurement); before a run whose result may be cited; before changing acceptance criteria or frozen evidence; before citing or reusing a result; when an experiment fails or two sources disagree |
 | **Inputs** | Committed source, configuration, inputs, toolchain identity, criteria |
 | **Produces** | Run manifests; amendment records |
 | **References** | `resource-budgeting`, `workspace-housekeeping`, domain skills |
@@ -91,8 +91,8 @@ Each skill names its siblings by name and states a minimum fallback for when a s
 
 | | |
 |---|---|
-| **Owns** | The budget file and its thresholds, which classify operations (at or above a threshold is R2); estimates with low and high values and their basis; money for CI, kept apart from billed and elapsed minutes; cumulative accounting of related operations so that splitting a task cannot circumvent a threshold; stop conditions and the material-overrun rule; respect for standing authorized workflows; CI hygiene (concurrency groups, path filters, caching, matrix size); local versus remote execution choices |
-| **Does not own** | Storage retention and cleanup (`workspace-housekeeping`); recording actual consumption (`research-provenance` records it; this skill compares it with the estimate) |
+| **Owns** | The budget file and its thresholds, which classify operations (at or above a threshold is R2); declared task budgets; estimates with low and high values and their basis; the task ledger, cumulative across related operations and agent sessions, so that splitting a task cannot circumvent a threshold; measuring the commands it runs (elapsed and CPU time, disk growth), with unknown kept unknown; money for CI, kept apart from billed and elapsed minutes; inference spending as reported; long-running job visibility; the project storage record, reservations, live headroom and growth enforcement, scratch registration, remediation and suspension states; stop conditions, hard stops and the material-overrun rule; respect for standing authorized workflows; CI hygiene (concurrency groups, path filters, caching, matrix size); local versus remote execution choices |
+| **Does not own** | Storage retention and cleanup (`workspace-housekeeping`); a run's own manifest (`research-provenance` records the run's consumption there; this skill ingests it once into the ledger and compares it with the estimate) |
 | **Triggers** | Before launching compute, paid CI, an API batch, paid GPU, a large download or upload, or anything adding persistent storage; before changing CI triggers or matrix; when a job passes its estimate |
 | **Inputs** | The budget file; pilot measurements; providers' current price lists; existing run manifests (to find a run that already answers the question) |
 | **Produces** | An estimate; the classification; an R2 request where needed; stop conditions; estimate versus actual |
@@ -126,7 +126,7 @@ paid GPU, USD 2 incremental paid CI, USD 5 API, 20 GiB persistent storage and 5 
 
 | | |
 |---|---|
-| **Owns** | Preservation and backups; preserved binaries; retention classes; deletion manifests and pre-deletion revalidation; the build-directory limit; worktree and duplicate-checkout policy and removal (plain removal, never forced); the authoritative in-use check `scripts/path_in_use.py`; storage accounting |
+| **Owns** | Every deletion, including the one path that removes a run's own scratch; bounded absence, reference and counting checks; preservation and backups; preserved binaries; retention classes; deletion manifests and pre-deletion revalidation; the build-directory limit; worktree and duplicate-checkout policy and removal (plain removal, never forced); the authoritative in-use check `scripts/path_in_use.py`; storage accounting |
 | **Does not own (after this RFC)** | Claims and coordination (`development-coordination`); creating provenance and amending criteria (`research-provenance`); promotion of builds (`release-governance`) |
 | **Triggers** | Unchanged |
 

@@ -41,6 +41,7 @@ MANIFEST = "operational/copies.json"
 APPROVED = {                                                   # source -> its designated destination in a skill
     "operational/core.md": "references/operational-core.md",
     "skills/workspace-housekeeping/scripts/path_in_use.py": "scripts/path_in_use.py",
+    "skills/workspace-housekeeping/scripts/artifact_ops.py": "scripts/artifact_ops.py",
     "scripts/operational_records.py": "scripts/operational_records.py",
     "operational/formats.json": "references/formats.json",
     "operational/fixtures/authorization-runtime.json": "references/authorization-runtime.json",
@@ -499,7 +500,7 @@ def self_test() -> list[str]:
         source.write_bytes(b"Revision: 1\n\xff\xfe\n")
         expect("source not UTF-8", ["not UTF-8"], structural=True)
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        shutil.rmtree(base)
     return failures
 
 

@@ -22,8 +22,8 @@ document use placeholders and are illustrations, not test fixtures.
 - [Handoff record](#handoff-record)
 - [Generated copies of shared files](#generated-copies-of-shared-files)
 - [Canonical policy blocks](#canonical-policy-blocks)
-- [Run manifest (proposal, Phase 2)](#run-manifest-proposal-phase-2)
-- [Amendment record (proposal, Phase 2)](#amendment-record-proposal-phase-2)
+- [Run manifest (proposal, Phase 2)](#run-manifest-phase-2)
+- [Amendment record (proposal, Phase 2)](#amendment-record-phase-2-documented-procedure)
 - [Resource budget](#resource-budget)
 - [Artifact provenance manifest (proposal, Phase 3)](#artifact-provenance-manifest-proposal-phase-3)
 - [Release decision record (proposal, Phase 3)](#release-decision-record-proposal-phase-3)
@@ -61,6 +61,9 @@ Every record carries `kind` and `version` (JSON) or a `Version:` header line (Ma
   claims/stale/     claims archived after expiry with a dead holder, kept until reviewed
   handoffs/<branch>.md
   handoffs/history/ superseded handoff records, kept until reviewed
+  budget/<task>.<digest>.json   task ledgers (resource-budgeting), mode 0600, with a <ledger>.lock beside each
+  budget/project.json           the project storage record (primary checkout only)
+  scratch/<id>/                 marked, run-owned scratch
 ```
 
 - **Sandbox-compatible exclusion.** The agent creates `.agent-state/.gitignore` containing `*` before writing anything
@@ -453,9 +456,14 @@ The audit tool changes nothing outside the markers, refuses to write when marker
 unbalanced or when the file changed since the audit, and writes only the exact diff the owner approved
 ([requirements](03-responsibility-matrix.md#instruction-governance)).
 
-## Run manifest (proposal, Phase 2)
+## Run manifest (Phase 2)
 
-Owner: `research-provenance`. One per run, written **before** the run starts and completed when it ends.
+Owner: `research-provenance`. One per run, written **before** the run starts and completed when it ends. The normative
+definition is `run` version 1 in `operational/formats.json`; the sketch below is the original proposal. As implemented:
+`created` is required and `started` and `ended` optional; `toolchain` is a list of `"name version"` strings;
+`numerics` is free text; `cost` uses the budget dimensions (hours, GiB, USD), each a number or null for unknown; a
+qualification run lists the findings it decides in `qualifies`; inputs reference a registered source by ID or a path,
+with a digest and a role.
 
 ```json
 {
@@ -486,7 +494,12 @@ A qualification run requires a clean, committed source and frozen criteria. An e
 as such, and keeps *unknown* provenance even if its code is committed later. Failed and aborted runs keep their
 manifests.
 
-## Amendment record (proposal, Phase 2)
+**Amendment (revision 10):** outputs may carry a `retention` class; the register keeps a digest of what `start` wrote
+(`start_sha256`) and of the finished manifest (`finish_sha256`), and `retired` outputs; criteria may name their amendment
+record; a finished qualification carries `integrity` and, when it is not intact, the verdict that was reported. Operations
+carry `exit_code` and `resource_verdict` apart, `process_group`, the basis of each value, and corrections with both.
+
+## Amendment record (Phase 2, documented procedure)
 
 Owner: `research-provenance` (criteria and frozen evidence) and `release-governance` (release gates).
 
@@ -505,9 +518,19 @@ Applies to: runs started after this amendment's commit
 Earlier runs keep their original criteria and verdicts; any re-evaluation is labelled as such.
 ```
 
+## Research register (Phase 2)
+
+Owner: `research-provenance`. One per project, committed with its research (default `research/provenance.json`):
+`research` version 1 in `operational/formats.json`. It lists **sources** (ID, title, type, origin, revision, retrieval
+time, SHA-256, the read-only preserved copy or null) and **findings** (ID, statement, class: measured, documented,
+inferred or hypothetical; basis; status: open, accepted, rejected or superseded; the evidence label; limitations;
+contradictions and their resolution; the reason when rejected or superseded), and indexes the run manifests. The class
+says what kind of basis a finding has; the label says whether the recording agent checked it.
+
 ## Resource budget
 
-Owner: `resource-budgeting` (Phase 2; this format is a proposal until then). Thresholds are configurable and
+Owner: `resource-budgeting` (Phase 2): `budget` version 1 in `operational/formats.json`, with an optional dated
+`prices` list for CI (USD per billed minute per runner type, and whether public repositories are free). Thresholds are configurable and
 owner-approved. **The `per_operation` values below are the owner's initial workspace values, not universal
 defaults.** `material_overrun` (1.25) is approved as a material-deviation threshold that requires reassessment; it
 never permits exceeding an authorized hard limit.
@@ -547,6 +570,19 @@ Design requirements (D9):
   actuals exceed the high estimate by the material-overrun factor, or would cross a threshold, the job stops or the
   agent seeks authorization. The factor triggers reassessment; it is never permission to exceed an authorized hard
   limit on spending, compute, storage or execution time.
+
+**The task ledger** (`ledger` version 1, Phase 2) is private: `.agent-state/budget/`, one file per task (by default
+the branch). It holds the declared soft `limits` and `hard` limits, the authorization references recorded when a
+limit was raised (structural status only), and the operations: estimate, actuals per dimension (a number, or null
+for unknown; a missing dimension does not apply), an evidence label per value, status, and the process identity of a
+running job. Verdicts: within, unknown, reassess, needs-authorization, hard-stop
+([resource-budgeting](../../skills/resource-budgeting/references/ledger.md)).
+
+**The project record** (revision 10) is a `ledger` with three optional parts, so earlier ledgers keep their meaning:
+`storage` (owner-declared limits, registered roots, declared provenance registers, the last full occupancy), `workspaces`
+and `moratorium`. Operations may carry `storage` (baseline, end, observed peak and growth, volumes, the monitor's own
+overhead, limit and stop threshold, overshoot), `reserved_bytes`, `stop_reason` and `executor`
+([storage](../../skills/resource-budgeting/references/storage.md)).
 
 ## Artifact provenance manifest (proposal, Phase 3)
 

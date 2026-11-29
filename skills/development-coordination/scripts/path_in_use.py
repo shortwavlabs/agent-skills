@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/path_in_use.py (sha256 2e075ddd32f353e3fba0981bf323fd46bbf3b41ec9cea2a4497a0b4f52240082). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/path_in_use.py (sha256 60bceb8c004a6aeeb41760013fd537eb5a7585a80d3d0c6da1c52704ad5bd53c). Do not edit this copy: change the source and regenerate.
 """Is any process using a path? Run it immediately before removing a worktree or checkout, or deleting a directory.
 
     python3 path_in_use.py <path>      exit 0 CLEAR, 1 IN USE, 2 UNKNOWN
@@ -307,7 +307,7 @@ def self_test() -> list[str]:
             if c.poll() is None:
                 c.kill()
                 c.wait()
-        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(root)
     return failures
 
 

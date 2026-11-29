@@ -56,16 +56,29 @@ squash-merged pinned to its tested head, with Tier 0 and Tier 1 passing. The ado
 
 | PR | Content | Base |
 |---|---|---|
-| 2a | `research-provenance`: run manifests, purposes, criteria freeze, amendments, numerical metadata, negative results, output classes at creation | 1a (or the last Phase 1 branch) |
-| 2b | `resource-budgeting`: thresholds as classification, estimates with uncertainty, money for CI, cumulative related operations, stop conditions, standing workflows, CI hygiene; `budget_check.py`. Settles how related operations are identified | 2a |
+| 2a | `research-provenance`: the research register (preserved sources, classified findings, contradictions), run manifests, purposes, criteria freeze, independence, amendments, numerical metadata, negative results, output classes at creation | `main` after Phase 1 |
+| 2b | `resource-budgeting`: thresholds as classification, declared task budgets, the cumulative task ledger, estimates with uncertainty, measured and reported actuals, money for CI, stop conditions and hard stops, standing workflows, CI hygiene; `budget.py`. Related operations share a task ID (by default the branch) | 2a |
+
+**One PR (owner, 2026-11-28):** 2a and 2b are sequential checkpoints of one Phase 2 draft PR, not one PR each.
+The design is in the [RFC](README.md#phase-2-owner-instructions-and-design-revision-9).
 
 **Exit:** as Phase 1, plus one real experiment run under both skills, with its manifest and estimate-versus-actual
 reviewed by the owner.
 
+**Status (2026-11-28):** both skills implemented in one draft PR, with Tier 0 and Tier 1 passing and targeted
+mutation testing. The exit run is done: a real SPICE simulation of a private product's deck, read-only, run from a
+scratch repository under both skills. Its records (register, manifest, ledger, estimate versus actual) went to the
+owner privately, not into this repository. The owner reviews them and declares the exit.
+
+**Amendment (2026-11-28, revision 10):** storage governance, bounded scratch, verification integrity and retention, with
+an audit of the first version, in the same draft PR. Its demonstration is synthetic and retained
+(`evals/demos/storage_stop.py`); it qualifies no real research workload.
+
 ### Phase 2 plan (minimal, 2026-11-28)
 
 Useful operational skills, not a governance platform. Standard library, deterministic tests, mutation checks, no paid
-evaluations, one draft PR each.
+evaluations. This first plan is superseded where the revision 9 design differs (one PR; `budget.py` measures and
+keeps the ledger).
 
 1. **2a `research-provenance`.**
    - `run_manifest.py start` writes the run manifest (document 05) **before** a run: purpose, source commit and dirty

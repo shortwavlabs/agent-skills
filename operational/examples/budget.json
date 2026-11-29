@@ -1,0 +1,29 @@
+{
+  "kind": "budget",
+  "version": 1,
+  "scope": "workspace",
+  "approved": {
+    "by": "github:example-owner",
+    "ref": "ops/budget.json@0123456789abcdef0123456789abcdef01234567"
+  },
+  "per_operation": {
+    "cpu_hours": 8,
+    "wall_hours": 2,
+    "paid_gpu_usd": 0,
+    "ci_usd": 2,
+    "api_usd": 5,
+    "storage_gib": 20,
+    "network_gib": 5
+  },
+  "material_overrun": 1.25,
+  "prices": {
+    "as_of": "<the date the owner read the price list>",
+    "source": "<the provider's price page>",
+    "ci_usd_per_minute": {
+      "linux": 0.006,
+      "windows": 0.01,
+      "macos": 0.062
+    },
+    "public_repositories_free": true
+  }
+}
