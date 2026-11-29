@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation, in review). Revision 10 (Phase 2 amendment: storage governance and verification integrity, in review) |
+| **Status** | Revision 5 approved by the owner, with all 14 decisions and the Phase 1a and Phase 1b review decisions recorded (2026-11-27). Phases 1a (#19) and 1b (#20) merged. Revision 6 (Phase 1c design, accepted with the corrections of the Phase 1c review, 2026-11-28). Revision 7 (Phase 1d design, accepted 2026-11-28). **Phase 1 complete (2026-11-28):** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) merged. Revision 8 (release-workflow requirements recorded). Revision 9 (Phase 2 design and implementation) and revision 10 (Phase 2 amendment: storage governance and verification integrity), accepted 2026-11-29 after independent review. **Phase 2 complete (2026-11-29):** #23 and #24 merged; [exit record](07-roadmap.md#phase-2-exit-2026-11-29). Nothing is installed globally or adopted by a product |
 | **Created** | 2026-11-27 |
 | **Scope** | The Operational Skills family for coding agents, alongside the existing `workspace-housekeeping` skill |
 | **Terms** | "Operational Skills" is the family name. "Agent Operations" is a descriptive architectural term only ([D1](#d1-family-name)) |
@@ -653,3 +653,4 @@ These are implementation details within the approved design, to be settled in th
 | 8 | 2026-11-28 | Requirements recorded, no design accepted: the release workflows (signing onboarding, commercial release preparation, the publication boundary, the pilot) in RFC 0002, and what they need from `release-governance` |
 | 9 | 2026-11-28 | Phase 2 design, in review: the owner's instructions for `research-provenance` and `resource-budgeting`, the research register and run manifest, the task ledger, unknown consumption per dimension, one executor, one draft PR |
 | 10 | 2026-11-28 | Phase 2 amendment, in review: storage governance, bounded scratch, verification integrity, retention classes, and an audit of the first Phase 2 version (I11, I12) |
+| 11 | 2026-11-29 | Phase 2 exit recorded with the owner's approval: the accepted revision and its CI evidence, what is implemented, demonstrated, partially tested and deferred, and that nothing is installed or adopted. Rows 9 and 10 keep the status they had when written |
