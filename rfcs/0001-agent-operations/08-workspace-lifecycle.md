@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). 4a is accepted and merged ([traceability](09-phase-4a-traceability.md)); 4b (5.5) is in review; 4c to 4f are not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
+| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). 4a is accepted and merged ([traceability](09-phase-4a-traceability.md)); 4b (5.5) is accepted and merged (#30); 4c (4.3, 4.4) is in review; 4d to 4f are not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
 | **Part of** | [RFC 0001](README.md), Phase 4 of the [roadmap](07-roadmap.md#phase-4-integration) |
 | **Basis** | The audit was made on `main` at `5214b3e`; the document is reconciled with `1f9f62a` (#27). A read-only audit of this repository and of official documentation. No disk inventory, installation, build, cleanup, remote account or product repository was touched |
 
@@ -312,6 +312,10 @@ scan. Sizes only when asked, through `artifact_ops.measure`, with an entry and t
 If any of these is not established, **the query is not run**: the result is "unknown, would need running X". Unknown is an
 acceptable result. **An allowlist is not a sandbox:** it limits what this skill asks for, not what the tool does. Nothing here
 confines a process, and no claim of confinement is made.
+
+**As implemented in 4c** (`inventory.py`, in review; corrected after the reviews of `4aa33b4` and `f47d44a`): the git index is read as one of the project's own records. Presence protects;
+absence says nothing about HEAD or history (F1). No class is lowered to 5 or 6, and reuse needs facts that hold now, not a registration, a marker's text or the caller's word (F2).
+Reads, listings and measurements, entry by entry, stay on verified mounts (F3). Output is private by default, and registers and records are used only in their expected form (F4). Item 5 (documented defaults) is left to the ecosystem references. Home and parent configuration, run manifests and documents are not read.
 
 ### 4.4 Reuse compatibility
 

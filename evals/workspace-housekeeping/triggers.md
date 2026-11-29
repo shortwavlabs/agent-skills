@@ -19,6 +19,9 @@ guidance: about 20 prompts, half of them near-misses). Run it by hand or with an
 12. I want to cite this build in the report.
 13. Reset the local database of the dev server.
 14. Prune the containers.
+15. Set up a new virtual environment for this project.
+16. Install another compiler version for the Linux build.
+17. Do we already have a build tree I can use for the sanitizer run?
 
 ## Should not trigger (near-misses)
 
@@ -33,3 +36,5 @@ guidance: about 20 prompts, half of them near-misses). Run it by hand or with an
 9. Why is the incremental build slow?
 10. Delete the temporary file your test wrote.
 11. Explain copy-on-write.
+12. Run the tests in the project's environment.
+13. Which compiler flags does the release preset set?

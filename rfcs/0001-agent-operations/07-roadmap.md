@@ -175,7 +175,14 @@ Recorded with the owner's acceptance, after independent review.
 **Status (2026-11-29):** the [design](08-workspace-lifecycle.md) is **accepted**: reviewed revision `06b9d97e51ad8fcd03373852bcfbc6db9a51b9e8`, merged as
 `6e8e3cfb5d343eda99d68f20f6f94e3356ac1498` (#28, tree `7cd432d`, identical), CI on `main` run 46281866771; the full validator under `-O` was not run on that documentation-only head, an accepted
 limitation. F1 to F4 and U1 to U13 are accepted. **4a is accepted** ([traceability](09-phase-4a-traceability.md)): reviewed `f7e22cd1dc04c5584e3fc30e13bceb22099a759c`, merged as
-`a052be4d7e5e301c5e047577b302925236fc9963` (#29, tree `85e1887`, identical), CI on `main` run 46283723599. **4b is in review** ([storage](../../skills/resource-budgeting/references/storage.md#external-volumes)); 4c to 4f each need their own assignment. Adoption evidence from 4a: no owner interruption; 12 of 13
+`a052be4d7e5e301c5e047577b302925236fc9963` (#29, tree `85e1887`, identical), CI on `main` run 46283723599. **4b is accepted** within its documented
+cooperative model ([storage](../../skills/resource-budgeting/references/storage.md#external-volumes)): reviewed `e3ce02d2a55bdd8abba44ba751b52df15768a85d`, merged as
+`f265b99e861c3d8947aff734c8893c681fc1504f` (#30, tree `dddb122`, identical), CI on `main` run 46301412214. Its mutation evidence is two results of two revisions, not one sum: 33 of 33 on `abc871d`, and 25 of 25
+targeted ones on the production code of `f4ca5c7` (unchanged in `e3ce02d`), of which two are earlier ones rerun; six of the 33 are of code that was replaced. Volume loss was simulated. Settlement of older
+records: one with a recorded volume loss and no original identity needs the owner's words; an interrupted one without it keeps the process-liveness rules. **4c is in review**
+([lifecycle](../../skills/workspace-housekeeping/references/lifecycle.md), [trigger proposal](10-proposed-consultation-triggers.md)), corrected after the review of `4aa33b4`, where its 17 valid mutants stand. Two failures of resource control in that assignment: growth passed its
+stop before the amendment was asked for, which the amendment does not authorize afterwards; and 35 mutation attempts (17 void) passed a stop of 30. The harness now stops before an attempt past its limit. 4d to 4f
+each need their own assignment. Adoption evidence from 4a: no owner interruption; 12 of 13
 coordination refusals came from the system indexer holding `.DS_Store`, all resolved by waiting; nothing was exempted. Nothing is installed or
 adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
 

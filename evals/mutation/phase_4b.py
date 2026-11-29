@@ -73,8 +73,10 @@ M = [
 ]
 
 
-def main() -> int:
-    chosen = [m for m in M if not sys.argv[1:] or any(f in m[1] for f in sys.argv[1:])]
+def main(labels=None, before=None) -> int:
+    """`before(label)` is asked before each attempt; when it says no, nothing more is launched."""
+    labels = sys.argv[1:] if labels is None else labels
+    chosen = [m for m in M if not labels or any(f in m[1] for f in labels)]
     kinds, bad, t0 = collections.Counter(), [], time.monotonic()
     for name, label, old, new in chosen:
         with tempfile.TemporaryDirectory(prefix="mutation-") as tmp:
@@ -85,8 +87,14 @@ def main() -> int:
             code, mark, tests = target.read_text().partition("\n# --- self-test")
             if code.count(old) != 1:
                 bad.append(label)
+                kinds["invalid"] += 1
                 print(f"SETUP ERROR  {label}: {code.count(old)} matches", flush=True)
                 continue
+            if before and not before(label):
+                print(f"STOPPED before  {label}: the declared attempt limit", flush=True)
+                bad += [label, *(m[1] for m in chosen[chosen.index((name, label, old, new)) + 1:])]
+                kinds["not launched"] = len(chosen) - chosen.index((name, label, old, new))
+                break
             target.write_text(code.replace(old, new) + mark + tests)
             try:
                 r = subprocess.run([sys.executable, "-B", str(skill / "scripts" / runs), "--self-test"], capture_output=True, text=True, timeout=120)

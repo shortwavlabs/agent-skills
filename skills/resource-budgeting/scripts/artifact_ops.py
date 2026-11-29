@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 115b0e50984c0ce4e1f8070d697a1a66fff45310a27bcf9f227408a734a79dc3). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 ca5f077061d49f341707875b12cf7e44d844b8c1f80b896f9bbb62010005bf76). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -57,13 +57,27 @@ class Unmeasurable(Exception):
     """A required measurement could not be obtained: the result is unknown."""
 
 
-def measure(paths) -> dict:
-    """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses.
+def measure(paths, max_entries: int | None = None, max_seconds: float | None = None, within=None) -> dict:
+    """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses, also past a limit
+    (asked before each entry is taken from a folder; it interrupts no system call) or at an entry that `within`, when given, refuses.
     A path that does not exist occupies nothing; an entry that vanishes during the walk is counted as vanished."""
     t0, seen = time.monotonic(), set()
     out = {"allocated": 0, "logical": 0, "entries": 0, "vanished": 0}
 
-    def add(st) -> bool:
+    def bounded() -> None:
+        if (max_entries is not None and out["entries"] + out["vanished"] >= max_entries) or (max_seconds is not None and time.monotonic() - t0 > max_seconds):
+            raise Unmeasurable("past the entry or time limit")
+
+    def allowed(path) -> None:
+        try:
+            if within is None or within(path):
+                return
+        except OSError:                                             # never taken for a folder that vanished
+            pass
+        raise Unmeasurable("something that is not to be measured, or cannot be asked about, is inside")
+
+    def add(path, st) -> bool:
+        allowed(path)
         out["entries"] += 1
         if not hasattr(st, "st_blocks"):
             raise Unmeasurable("this platform does not report allocated blocks")
@@ -75,34 +89,35 @@ def measure(paths) -> dict:
         return True
 
     for root in paths:
+        bounded()
         try:
             st = os.lstat(root)
         except FileNotFoundError:
             continue
         except OSError as e:
             raise Unmeasurable(f"{root}: {e.strerror}") from None
-        add(st)
+        add(root, st)
         stack = [os.fspath(root)] if stat.S_ISDIR(st.st_mode) else []
         while stack:
             top = stack.pop()
             try:
+                allowed(top)
                 with os.scandir(top) as it:
-                    entries = list(it)
+                    for entry in it:
+                        bounded()
+                        try:
+                            st = os.lstat(entry.path)
+                        except FileNotFoundError:
+                            out["vanished"] += 1
+                            continue
+                        except OSError as e:
+                            raise Unmeasurable(f"{entry.path}: {e.strerror}") from None
+                        if add(entry.path, st) and stat.S_ISDIR(st.st_mode):
+                            stack.append(entry.path)
             except FileNotFoundError:
                 out["vanished"] += 1
-                continue
             except OSError as e:
                 raise Unmeasurable(f"{top}: {e.strerror}") from None
-            for entry in entries:
-                try:
-                    st = os.lstat(entry.path)
-                except FileNotFoundError:
-                    out["vanished"] += 1
-                    continue
-                except OSError as e:
-                    raise Unmeasurable(f"{entry.path}: {e.strerror}") from None
-                if add(st) and stat.S_ISDIR(st.st_mode):
-                    stack.append(entry.path)
     out["objects"] = len(seen)
     out["seconds"] = time.monotonic() - t0
     return out
@@ -165,16 +180,16 @@ class Volumes:
     option, variable or file selects another."""
     parents = ("/Volumes", "/media", "/run/media", "/mnt")          # where volumes are mounted by convention
 
-    def mount(self, path) -> tuple[str, str, str]:
+    def mount(self, path, follow: bool = True) -> tuple[str, str, str]:
         """(which mount, its mount point, the part of its filesystem it shows) an existing path really leads into, as the system
-        resolves it. Not a comparison of device numbers: a directory mounted again elsewhere has the number of its filesystem.
+        resolves it; of a symlink itself without `follow`. Not a comparison of device numbers: a directory mounted again elsewhere has the number of its filesystem.
         Raises Unmeasurable where the platform does not say exactly that."""
         try:
             if sys.platform == "darwin":
-                point = os.fsdecode(self._attribute(path, 0x00001000))
+                point = os.fsdecode(self._attribute(path, 0x00001000, 0 if follow else 1))      # FSOPT_NOFOLLOW
                 return point, point, "/"
             if sys.platform.startswith("linux"):
-                return self._entry(path)[:3]
+                return self._entry(path, 0 if follow else os.O_NOFOLLOW)[:3]
         except (OSError, ValueError, AttributeError, IndexError) as e:
             raise Unmeasurable(f"where {path} is mounted cannot be established: {e}") from None
         raise Unmeasurable("this platform's mounts are not supported")
@@ -191,12 +206,12 @@ class Volumes:
         return "volume:" + found.lower()
 
     @staticmethod
-    def _attribute(path, which: int) -> bytes:
+    def _attribute(path, which: int, options: int = 0) -> bytes:
         """getattrlist(2) of one volume attribute, ATTR_VOL_MOUNTPOINT (a string) or ATTR_VOL_UUID: it only reads."""
         import ctypes
         libc, buf = ctypes.CDLL(None, use_errno=True), ctypes.create_string_buffer(4096)
         want = struct.pack("=HHIIIII", 5, 0, 0, 0x80000000 | which, 0, 0, 0)
-        if libc.getattrlist(os.fsencode(path), want, buf, ctypes.c_size_t(4096), ctypes.c_uint32(0)) != 0:
+        if libc.getattrlist(os.fsencode(path), want, buf, ctypes.c_size_t(4096), ctypes.c_uint32(options)) != 0:
             raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
         size, at, length = struct.unpack_from("=IiI", buf.raw)
         out = buf.raw[4:size] if which == 0x00040000 else buf.raw[4 + at:4 + at + length].rstrip(b"\0")
@@ -208,10 +223,10 @@ class Volumes:
         return str(uuid.UUID(bytes=self._attribute(path, 0x00040000)))
 
     @staticmethod
-    def _entry(path) -> tuple[str, str, str, str]:
+    def _entry(path, flags: int = 0) -> tuple[str, str, str, str]:
         """mount_entry of the mount that resolving the path really reached: never the longest matching name, which a mount over
         one of its folders, or a second one on the same point, makes wrong."""
-        fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        fd = os.open(path, os.O_PATH | os.O_CLOEXEC | flags)
         try:
             for last in (False, True):                              # older kernels can skip an entry while others change
                 try:
@@ -699,6 +714,9 @@ def self_test() -> list[str]:
         expect("the mount is the same from inside, and known at its point", VOLUMES.mount(home) == there == VOLUMES.mount(there[1]) and boundary(there[1], VOLUMES)
                and not boundary(home, VOLUMES), there)
         unknown("where nothing is", lambda: VOLUMES.mount(r + "/nowhere"))
+        os.symlink("/dev", r + "/to-dev")                           # another mount: the link itself is in this one
+        expect("a symlink's own mount", VOLUMES.mount(r + "/to-dev", False) == there != VOLUMES.mount(r + "/to-dev") == VOLUMES.mount("/dev"), VOLUMES.mount(r + "/to-dev"))
+        os.unlink(r + "/to-dev")
         platform, sys.platform = sys.platform, "other"
         try:
             got = volume_state(home, r, {"place": "local"})

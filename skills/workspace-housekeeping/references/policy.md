@@ -1,8 +1,8 @@
-# Workspace policy (revision 5)
+# Workspace policy (revision 6)
 
 This applies to every project under the workspace root and to every person or agent working there. Revision 3 added lessons from
 a real workspace cleanup; revision 4, from a storage incident and its remediation; revision 5 generalizes the policy beyond
-audio projects and macOS and consolidates it with the operational skills (RFC 0001, Phase 4a). It restates no global instruction:
+audio projects and macOS and consolidates it with the operational skills (RFC 0001, Phase 4a); revision 6 adds section 2, item 7. It restates no global instruction:
 those are the owner's, through `instruction-governance`, and apply beside it. Specifics: [macos-audio.md](macos-audio.md).
 
 **Precedence:** a project's own preservation rules (for example a protected-set file, or research freeze manifests) override this
@@ -83,6 +83,8 @@ generic policy wherever they are stricter. Between this policy and another skill
 5. A one-off experiment directory is removed once its results are written up and its cited binaries have been preserved (see 3).
 6. Shared pinned dependencies are referenced by path, never patched in place. No project may build against another project's
    build directory.
+7. **Discover before creating** another tree, environment, toolchain, dependency store, cache or copy: [lifecycle.md](lifecycle.md). Reuse needs known
+   compatibility; unknown is isolated; a duplicate needs a recorded reason. What discovery finds authorizes nothing.
 
 ## 3. Preserved binaries
 Auditions, approved and released builds, rollback targets, cited diagnostic builds.
@@ -212,7 +214,7 @@ Accepted designs (RFC 0001, document 08) that this revision only describes. **No
 
 | Increment | Until then |
 |---|---|
-| 4c: a static, read-only inventory, and "discover before creating" | Look for an existing environment, toolchain, store or tree by reading the project's own files, and ask |
+| Executable inventory queries | The static inventory says "unknown"; none is run |
 | 4d: ecosystem references | Read the tool's own documentation; treat unverified behaviour as unknown |
 | 4e: shared-location accounting, an optional class field | Classes are recorded in manifests and reports only; cross-checkout limits do not exist |
 | Canonical build-tree wording, discovery triggers | Through `instruction-governance`, separately; the current global instructions stay in force |
