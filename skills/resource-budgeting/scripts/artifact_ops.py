@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 115b0e50984c0ce4e1f8070d697a1a66fff45310a27bcf9f227408a734a79dc3). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 b522b47ef36ac51215ee691dbec8aa858a0400dcac25cd7da705a80146aa9831). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -57,14 +57,16 @@ class Unmeasurable(Exception):
     """A required measurement could not be obtained: the result is unknown."""
 
 
-def measure(paths) -> dict:
-    """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses.
+def measure(paths, max_entries: int | None = None, max_seconds: float | None = None) -> dict:
+    """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses, also past a limit.
     A path that does not exist occupies nothing; an entry that vanishes during the walk is counted as vanished."""
     t0, seen = time.monotonic(), set()
     out = {"allocated": 0, "logical": 0, "entries": 0, "vanished": 0}
 
     def add(st) -> bool:
         out["entries"] += 1
+        if (max_entries is not None and out["entries"] > max_entries) or (max_seconds is not None and time.monotonic() - t0 > max_seconds):
+            raise Unmeasurable("past the entry or time limit")
         if not hasattr(st, "st_blocks"):
             raise Unmeasurable("this platform does not report allocated blocks")
         if (st.st_dev, st.st_ino) in seen:

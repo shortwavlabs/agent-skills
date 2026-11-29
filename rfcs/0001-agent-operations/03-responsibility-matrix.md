@@ -17,7 +17,7 @@ omitted at the Phase 3 decision point.
 
 | Skill | Status | Priority | One-line responsibility |
 |---|---|---|---|
-| `workspace-housekeeping` | Exists (policy revision 5, Phase 4a) | — | Retention: what must be preserved and backed up, how storage is reclaimed, the authoritative in-use check |
+| `workspace-housekeeping` | Exists (policy revision 6, Phase 4c) | — | Retention: what must be preserved and backed up, how storage is reclaimed, the authoritative in-use check; what exists before something is created (inventory) |
 | `development-coordination` | Approved | P0 | Concurrency: who is using what, and whether a shared-state operation is safe now |
 | `agent-handoff` | Approved | P0 | Continuity: a verifiable record that lets another agent or session resume |
 | `instruction-governance` | Approved | P0 | Policy: one canonical source, audited adapters, the trust boundary, consultation triggers |

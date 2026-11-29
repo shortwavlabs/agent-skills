@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 19): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. Phase 4a is complete; 4b is in review.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 20): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. Phases 4a and 4b are complete; 4c is in review.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
 
 ## Skills
@@ -735,6 +735,7 @@ Advisory: it never builds, signs, uploads, publishes or withdraws, and it cannot
 
 Keep a workspace of many projects recoverable and lean without blocking development or losing evidence. It owns retention, preservation, backups and every
 deletion ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 4a).
+- **Discover before creating:** a static, read-only inventory of explicitly given folders (no process, no network, no secret file, nothing written) and the rows that must be known equal before something is reused.
 - **Classes by evidence:** eight storage classes; a folder's name is a hint, and unknown never means disposable. Reproducible, re-obtainable and unique are kept apart.
 - **Backups:** private, remotely verified git-bundle backups of unpublished work; an independent, restored and compared copy of what cannot be regenerated.
 - **Never publish unreviewed work**, including through "preservation" pushes.
@@ -746,9 +747,9 @@ deletion ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 4a).
 - **Checkouts:** no unauthorized worktrees or duplicate checkouts; worktrees are never force-removed.
 - **macOS and audio projects:** APFS-aware recoverable space, Restic, audition builds, in their own reference.
 
-Project-specific retention rules always take precedence. Not implemented yet: an inventory tool, ecosystem references, shared-cache accounting.
+Project-specific retention rules always take precedence. Not implemented yet: executable inventory queries, ecosystem references, shared-cache accounting.
 
-**Triggers on:** cleaning or pruning anything; removing worktrees, builds, caches, environments or research output; another clone or build tree; backing up work in
+**Triggers on:** creating an environment, toolchain, store or build tree; cleaning or pruning anything; removing worktrees, builds, caches, environments or research output; another clone or build tree; backing up work in
 progress; citing a binary or research result; reporting disk usage. Scenarios and triggers: [`evals/workspace-housekeeping/`](evals/workspace-housekeeping/).
 
 #### Structure

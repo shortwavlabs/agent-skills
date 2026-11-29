@@ -1,6 +1,6 @@
 ---
 name: workspace-housekeeping
-description: Keep a workspace of many projects recoverable and lean without blocking development or losing evidence. Covers classifying storage by evidence rather than by folder name; preserving unique evidence, cited and released builds, and local development state; private verified backups and restore checks; never publishing unreviewed work; owner-approved deletion manifests revalidated before execution; in-use checks; one canonical build tree per justified configuration; no unauthorized worktrees, clones or duplicate checkouts; and honest storage figures. Use before creating clones, worktrees or another persistent build tree; before switching branches in a shared checkout; before deleting, moving or archiving builds, caches, environments, research output or preserved binaries; before cleaning or pruning anything; when backing up work in progress; before citing a binary or research result; or when reporting disk usage. Not for spending limits, coordination claims or release decisions.
+description: Keep a workspace of many projects recoverable and lean without blocking development or losing evidence. Covers classifying storage by evidence rather than by folder name; preserving unique evidence, cited and released builds, and local development state; private verified backups and restore checks; never publishing unreviewed work; owner-approved deletion manifests revalidated before execution; in-use checks; one canonical build tree per justified configuration; no unauthorized worktrees, clones or duplicate checkouts; and honest storage figures. Use before creating clones, worktrees, environments, toolchains or another build tree; before switching branches in a shared checkout; before deleting, moving or archiving builds, caches, environments, research output or preserved binaries; before cleaning or pruning anything; when backing up work in progress; before citing a binary or research result; or when reporting disk usage. Not for spending limits, coordination claims or release decisions.
 ---
 
 # Workspace Housekeeping
@@ -11,16 +11,18 @@ small, without losing evidence and without getting in the way of development. It
 
 - The full policy, storage classes and deletion rules: [references/policy.md](references/policy.md).
 - Commands and verification recipes: [references/procedures.md](references/procedures.md).
+- Before creating anything, and what its record needs: [references/lifecycle.md](references/lifecycle.md).
 - macOS, APFS, Restic and audio projects (audition builds, plug-in bundles): [references/macos-audio.md](references/macos-audio.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
   (a generated copy; do not edit it).
+- What already exists, statically and read-only: [scripts/inventory.py](scripts/inventory.py).
 - The in-use check: [scripts/path_in_use.py](scripts/path_in_use.py). Measuring, counting and searching without
   overclaiming, and removing a run's own scratch: [scripts/artifact_ops.py](scripts/artifact_ops.py).
 
 ## When to use it, and when not
 
 Use it before any cleanup, deletion, move, archiving, backup, worktree or checkout operation; before creating another
-persistent build tree or copy of a project; before citing a binary or research result; and when reporting disk usage.
+persistent build tree, environment, toolchain, dependency store, cache or copy of a project; before citing a binary or research result; and when reporting disk usage.
 
 Do **not** use it for routine edits, test-fixture teardown, or temporary files your own task created and that are
 demonstrably disposable (R0). It is not a budget (`resource-budgeting`), a claim (`development-coordination`) or a release
@@ -48,7 +50,9 @@ decision (`release-governance`).
    only when the project is idle.
 10. **One canonical build tree per justified configuration,** reused across branches; another persistent one needs a
     recorded reason and an end condition, inside the owner's current limit ([policy](references/policy.md#2-builds)).
-11. **Archival integrity is not reproducibility,** and a commit made afterwards is preservation, not provenance.
+11. **Discover before creating.** Look for what exists, reuse it only where every row of compatibility is known equal, isolate
+    where it is unknown, and create with a recorded reason ([lifecycle](references/lifecycle.md)). Discovery authorizes nothing.
+12. **Archival integrity is not reproducibility,** and a commit made afterwards is preservation, not provenance.
 
 ## Classify by evidence
 
@@ -65,6 +69,13 @@ decision (`release-governance`).
 
 When in doubt, the higher protection. Anything cited, committed, registered, released or of unknown origin moves up.
 Details, and how the older class names map: [policy](references/policy.md#4-storage-classes).
+
+## Before creating
+
+An environment, toolchain, dependency store, build tree, cache or copy: run `inventory.py` on the project folder once, read what it could not establish,
+then reuse, isolate or create as in [lifecycle](references/lifecycle.md#discover-before-creating). It starts no process, reads only named files and variables, opens no
+secret file, writes nothing and searches nothing. Never start an installer or a version manager to find out what is there. Not needed for using what the project already uses,
+or for a temporary file.
 
 ## Workflow
 
@@ -91,6 +102,7 @@ Details, and how the older class names map: [policy](references/policy.md#4-stor
 
 ```bash
 H=skills/workspace-housekeeping/scripts             # or this skill's installed scripts/ folder
+python3 $H/inventory.py PROJECT [--also FOLDER] [--need KIND.ROW=VALUE] [--sizes]     # JSON; exit 0, or 2 not inspected
 python3 $H/path_in_use.py PATH                      # exit 0 CLEAR, 1 IN USE, 2 UNKNOWN
 python3 $H/artifact_ops.py measure PATH...          # allocated and logical bytes, each inode once; unreadable is UNKNOWN
 python3 $H/artifact_ops.py count MANIFEST           # entries, paths, objects, digests and bytes kept apart
@@ -113,7 +125,7 @@ of the volumes of registered locations and refuses when one is absent, wrong or 
 If a sibling is not installed: keep the stricter reading, delete nothing that is not your own demonstrably disposable
 temporary file, and ask the owner.
 
-**Accepted design, not implemented** (do not act as if it were): a static inventory, ecosystem references,
+**Accepted design, not implemented** (do not act as if it were): ecosystem references, executable inventory queries,
 shared-cache accounting, a storage-class field. No scheduled or automatic cleanup exists or is planned by this skill.
 
 ## Pitfalls
@@ -121,6 +133,7 @@ shared-cache accounting, a storage-class field. No scheduled or automatic cleanu
 | Mistake | Correction |
 |---|---|
 | "It is in `cache/`, so it can go" | Establish the class; a name is a hint |
+| "There is already an environment, so I can use it" | Existence is not compatibility: every row known equal, else isolate |
 | "No references found" from a search that could not have found them | `references`, `unreferenced` with a passing control; otherwise UNKNOWN |
 | Counting entries as files, or clones and hard links as separate space | Name what is counted; allocated size is an upper bound on recovery |
 | A pipe, `\|\| true` or `ignore_errors` around a deletion | Check its own status; stop everything that depends on it |

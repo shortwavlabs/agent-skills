@@ -146,7 +146,8 @@ moved or remounted; the final values are unknown and the verdict is never `withi
 disconnected volume is **not claimed to be preserved**. Between two checks a change, or a write to the wrong place, is not prevented, and one that is undone is not seen.
 
 The reservation stays until `settle`. An operation keeps the volumes **it began on** (`guarded`); those must be verified again, or the owner settles it. What was
-registered at the same path since settles nothing, and neither does an operation recorded before this without the owner's words. Live processes are never settled.
+registered at the same path since settles nothing. An earlier operation with a recorded volume loss and no such record needs the owner's words; an earlier
+interrupted one without it keeps the rules for its processes only. Live processes are never settled.
 
 A `--write` path where volumes are mounted by convention (`/Volumes`, `/media`, `/run/media`, `/mnt`) with nothing mounted there **refuses, registered or not, with or
 without limits**. Other unregistered paths of a task without limits are not checked: ordinary work needs no registration.
