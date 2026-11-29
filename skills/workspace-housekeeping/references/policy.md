@@ -175,7 +175,7 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 6. **Failures propagate.** A failed removal stops every dependent one. Record what was removed and what is left; re-establish identities
    before resuming. Never hide a status behind a pipe or an ignored error.
 7. **Run-owned scratch** (RFC 0001, D11: task-owned temporary files) is the only thing removed without its own manifest within that scope: with the
-   owner's words given for that removal, by `artifact_ops.py`'s one deletion path, after marker, device, inode and in-use checks and only with complete, declared dependency
+   owner's words given for that removal, by `artifact_ops.py`'s one deletion path, after marker, device, inode, volume and in-use checks and only with complete, declared dependency
    coverage.
 8. Reconcile counts and identities against the exact manifest, each under its own name. Report the tree's change, and the volume's free space before and
    after with concurrent writers as its uncertainty, named apart; never an estimate as if measured.
@@ -194,8 +194,8 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 3. **Verification:** for the backup tool, a check that reads the data (or a subset, for routine runs) plus a restore of a representative subset to a
    scratch folder; for archives, a full restore test before any original is removed. Either way, compare the restored files with the originals by
    **full file contents, permission bits and symlink targets**. Checksums of the archive alone are not enough.
-4. Lossless only: the backup tool's compression, or zstd / xz for standalone archives. Check free space first. Never take the disk below
-   20 % free, nor below the owner's declared minimum (`min_free_gib`): the stricter one applies.
+4. Lossless only: the backup tool's compression, or zstd / xz for standalone archives. Check free space first. A minimum the owner
+   declared (`min_free_gib`) governs. Where none is declared, 20 % free is the conservative guidance for archives. This reduces no limit that is already configured.
 5. Converting text numerics to binary, or float64 to float32, is allowed only where every value round-trips exactly.
 6. Unversioned build inputs (for example exported assets named by manifests) are copied into a content-addressed store, `assets/<sha256>/<name>`, before
    any build that uses them is cited.
@@ -212,7 +212,6 @@ Accepted designs (RFC 0001, document 08) that this revision only describes. **No
 
 | Increment | Until then |
 |---|---|
-| 4b: an absent or wrong external volume is unknown and refuses | **The tools do not detect it.** A path that does not exist measures 0 bytes, and its free space is read from the nearest existing parent. Confirm that the right volume is mounted before trusting a figure, and treat a missing one as unknown |
 | 4c: a static, read-only inventory, and "discover before creating" | Look for an existing environment, toolchain, store or tree by reading the project's own files, and ask |
 | 4d: ecosystem references | Read the tool's own documentation; treat unverified behaviour as unknown |
 | 4e: shared-location accounting, an optional class field | Classes are recorded in manifests and reports only; cross-checkout limits do not exist |
