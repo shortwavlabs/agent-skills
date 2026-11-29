@@ -49,6 +49,9 @@ operational-skills initiative is complete:
 - installing the operational skills;
 - sudo configuration, OS accounts and GitHub credentials.
 
+**Phase 1 complete (2026-11-28).** 1a (#19), 1b (#20), 1c (#21) and 1d (#22) are merged into `main`, each
+squash-merged pinned to its tested head, with Tier 0 and Tier 1 passing. The adoption items above remain deferred.
+
 ## Phase 2: evidence and cost
 
 | PR | Content | Base |
@@ -90,6 +93,11 @@ new ones.
 |---|---|---|
 | 3a | `release-governance`: build classes, candidates, gates and waivers, artifact manifest, decision record, rollback | 2a |
 | 3b | `technical-debt-management`, **only if** the decision point below says so | 3a |
+
+**Requirements recorded for 3a (2026-11-28):** the release workflows of
+[RFC 0002](../0002-composable-workflows/01-release-workflows.md) need 3a's candidates, gates and publication approval
+binding, and 2b's cost estimates. The workflows themselves are designed and implemented under RFC 0002, and qualified
+with its pilot. This roadmap's phases are unchanged.
 
 **Decision point (D3):** if handoff limitations, release known-issues and the domain skills' existing registers already
 cover enough, `technical-debt-management` is not implemented.
