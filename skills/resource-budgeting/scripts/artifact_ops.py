@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 b522b47ef36ac51215ee691dbec8aa858a0400dcac25cd7da705a80146aa9831). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 875fef31776d58f6dbf50bcbf94c05ecc45acd8cf357797d03092f5662559fc6). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -57,8 +57,9 @@ class Unmeasurable(Exception):
     """A required measurement could not be obtained: the result is unknown."""
 
 
-def measure(paths, max_entries: int | None = None, max_seconds: float | None = None) -> dict:
-    """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses, also past a limit.
+def measure(paths, max_entries: int | None = None, max_seconds: float | None = None, enter=None) -> dict:
+    """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses, also past a limit
+    or at a folder that `enter`, when given, refuses.
     A path that does not exist occupies nothing; an entry that vanishes during the walk is counted as vanished."""
     t0, seen = time.monotonic(), set()
     out = {"allocated": 0, "logical": 0, "entries": 0, "vanished": 0}
@@ -88,6 +89,8 @@ def measure(paths, max_entries: int | None = None, max_seconds: float | None = N
         while stack:
             top = stack.pop()
             try:
+                if enter is not None and not enter(top):
+                    raise Unmeasurable("a folder that is not measured is inside")
                 with os.scandir(top) as it:
                     entries = list(it)
             except FileNotFoundError:

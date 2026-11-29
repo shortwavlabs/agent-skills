@@ -3,8 +3,8 @@
 
     inventory.py PROJECT... [--also FOLDER]... [--need KIND.ROW=VALUE|n/a]... [--sizes]
     inventory.py --self-test
-Exit: 0 an inventory was made, its unknowns listed in it; 2 a given folder could not be inspected. JSON on standard output: for
-reading, kept nowhere, authorizing nothing (no reuse, creation or cleanup).
+Exit: 0 an inventory was made, its unknowns listed in it; 2 a given folder could not be inspected. JSON on standard output: private
+by default (paths and names can be sensitive), kept nowhere, authorizing nothing (no reuse, creation or cleanup).
 
 Reads only: named configuration and lock files of the given folders, as data; the project's own records (project record, declared
 registers, release records, handoffs) and git index; marker files of first-level folders; the location variables named below. A configured
@@ -13,8 +13,9 @@ is started (there are no executable queries), nothing is written, no network is 
 reported by existence at most, and the environment is never listed. Values are shown only in the shape of a plain version, name or path, and
 whatever looks like a secret is withheld; a short secret used as a folder name cannot be recognized. The rest is unknown, with the reason.
 
-A class is a proposal from evidence, never from a name. Reuse is "compatible" only when every row that applies is known equal. Not a
-compatibility solver, and not a sandbox: it limits what this tool does, nothing else. macOS and Linux. Standard library only.
+A class is proposed from evidence, never from a name, and upwards only: what would lower one is not established by reading, so it stays unknown.
+Reuse is "compatible" only when every row is known equal now. Not a compatibility solver, secret scanner or sandbox: it limits what this tool
+does, nothing else. macOS and Linux. Standard library only.
 """
 
 from __future__ import annotations
@@ -62,7 +63,8 @@ SECRET_NAME = re.compile(r"(?i)^\.env|credential|secret|token|passw|netrc|npmrc|
 MARKERS = {"pyvenv.cfg": ("environment", "python"), "CMakeCache.txt": ("build-tree", "cmake"), ".package-lock.json": ("packages", "npm")}
 NUMBER = r"v?\d+(?:\.\d+){0,3}(?:[.-]?(?:a|b|rc|alpha|beta|dev|pre|post|final)\.?\d{0,4}(?:\.\d{1,4})?)?"
 VERSION = re.compile(r"(?:(?:stable|beta|nightly)(?:-\d{4}-\d\d-\d\d)?|" + NUMBER + r"|(?=.*\d)[\d .<>=~^|*xX,-]{1,40})")
-SHAPES = {"version": VERSION, "implementation": re.compile(r"(?i)(cpython|pypy|graalpy|micropython)"), "generator": re.compile(
+ABS = re.compile(r"/[\w .+/()@-]{0,200}")
+SHAPES = {"version": VERSION, "home": ABS, "source": ABS, "compiler": ABS, "implementation": re.compile(r"(?i)(cpython|pypy|graalpy|micropython)"), "generator": re.compile(
     r"(Ninja( Multi-Config)?|(Unix|MSYS|MinGW|NMake|Borland|Watcom) Makefiles.{0,4}|Xcode|Visual Studio \d+ \d{4}( Win64)?|Green Hills MULTI)"),
     "configuration": re.compile(r"(?i)(debug|release|relwithdebinfo|minsizerel|[a-z]{1,4}san)"), "target": re.compile(r"(?i)((arm|x86|i[3-6]86|aarch64|riscv)\w{0,6};?){1,4}")}
 FACTS = {"pyvenv.cfg": {"version_info": "version", "version": "version", "implementation": "implementation", "home": "home"},
@@ -77,8 +79,13 @@ ROWS = {"toolchain": ("tool", "implementation", "version", "target", "shared"), 
         "compiler-cache": ("tool", "path-mapping", "link-mode"), "dependency-store": ("tool", "key"), "sdk": ("tool", "version"),
         "image": ("digest",), "asset": ("revision", "digests")}
 MANAGER = re.compile(r"((?:npm|pnpm|yarn|bun)@" + NUMBER + r")(?:\+.*)?")
-WORD = re.compile(r"[\w .+/:()@-]{1,200}")
-IDENTITY = re.compile(r"(?:sha256:[0-9a-f]{64}|git:[0-9a-f]{7,40}|[\w.@-]{1,40})")
+IDENTITY = re.compile(r"sha256:[0-9a-f]{64}|git:[0-9a-f]{7,40}")
+RETENTIONS = ("original", "qualification", "reference", "diagnostic", "disposable")
+REASONS = {"verified": "as registered", "absent": "its mount point is not there", "unverifiable": "it cannot be established",
+           "wrong": "another volume or an ordinary folder is there, something is mounted in between, or its path is redirected"}
+# What a file or a record said once: the same text does not show that it still holds.
+RECORDED = {"interpreter", "compiler", "implementation", "version"}
+REGISTERED = {"lock", "key", "digest", "digests"}                  # what they are found to be comes from a registration only
 WITHHELD = "<withheld>"
 SECRET_SHAPE = re.compile(r"(?i)gh[oprsu]_\w{8}|github_pat_|glpat-|npm_[a-z0-9]{12}|\bsk-[\w-]{12}|xox[abprs]-|A(?:KIA|SIA)[0-9A-Z]{12}|AIza[\w-]{12}|eyJ[\w-]{12}|"
                           r"-----BEGIN|://|[^/\s]+:[^/\s]*@|(?:token|secret|passw(?:or)?d|api[_-]?key)\s*[=:]|"
@@ -153,29 +160,38 @@ def readable(rel: str) -> bool:
 
 
 class Reader:
-    """The only place that opens a file: a named one, inside a given folder, plain, not through a link, and not too large."""
+    """The only place that opens a file: a named one, inside a given folder, plain, on a verified mount, not through a link, and not too large."""
 
     def __init__(self):
-        self.opened: list[str] = []
+        self.opened: dict[str, int] = {}
 
-    def read(self, root: str, rel: str, limit: int | None = None, declared: bool = False) -> bytes:
-        path, limit = os.path.join(root, rel), LIMITS["file"] if limit is None else limit
-        if not readable(rel) and not (declared and rel.endswith(".json") and not any(SECRET_NAME.search(p) for p in rel.split("/"))):
+    def read(self, root: str, rel: str, place, volumes, limit: int | None = None, declared: bool = False) -> bytes:
+        path, limit, parts = os.path.join(root, rel), LIMITS["file"] if limit is None else limit, rel.split("/")
+        if not readable(rel) and not (declared and rel.endswith(".json") and not any(SECRET_NAME.search(p) for p in parts)):
             raise Unknown("not a file this inventory reads")
+        state, why = place(os.path.dirname(path))
+        if state != "verified":
+            raise Unknown(f"its folder is {state}: {why}")
         try:
             st = os.lstat(path)
             if not stat.S_ISREG(st.st_mode) or os.path.realpath(path) != path:
                 raise Unknown("not a plain file there (a link is not followed)")
-            if st.st_size > limit or len(self.opened) >= LIMITS["files"]:
+            if not ops().same_volume(path, os.path.dirname(path), volumes):
+                raise Unknown("something is mounted over it")
+            if st.st_size > limit or sum(self.opened.values()) >= LIMITS["files"]:
                 raise Unknown("larger than, or past, what is read")
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
             with os.fdopen(fd, "rb") as f:
-                self.opened.append(rel)
+                label = "a declared register" if declared else rel if rel in CONFIGS or rel in LOCKS or rel.startswith((".git/", ".agent-state/budget/")) else \
+                    re.sub(r"[^/]+(?=/(?:pyvenv|CMakeCache))|[^/]+\.(?:md|json)$|(?<=ops/releases/)[^/]+", "*", rel)       # names of the owner's stay out
+                self.opened[label] = self.opened.get(label, 0) + 1
                 data = f.read(limit + 1)
         except (FileNotFoundError, NotADirectoryError):
             raise Missing("not there") from None
         except OSError as e:
             raise Unknown(f"cannot be read ({e.strerror})") from None
+        except ops().Unmeasurable:
+            raise Unknown("where it is mounted cannot be established") from None
         if len(data) > limit:
             raise Unknown("larger than what is read")
         return data
@@ -205,12 +221,13 @@ def dig(data, key: str):
     return data
 
 
-def listed(folder: str, limit: int) -> list[os.DirEntry]:
-    """One folder, not below it; Unknown when it is larger than the limit or cannot be read."""
+def listed(folder: str, limit: int, place) -> list[os.DirEntry]:
+    """One folder on a verified mount, not below it; Unknown when it is larger than the limit or cannot be read."""
     out = []
+    state, why = place(folder)
+    if state != "verified":
+        raise Unknown(f"it is {state}: {why}")
     try:
-        if os.path.realpath(folder) != folder:
-            raise Unknown("a link is not followed")
         with os.scandir(folder) as it:
             for e in it:
                 out.append(e)
@@ -223,8 +240,9 @@ def listed(folder: str, limit: int) -> list[os.DirEntry]:
     return sorted(out, key=lambda e: e.name)
 
 
-def tracked_paths(data: bytes) -> set[str]:
-    """The committed or staged paths of a git index (versions 2 and 3), or Unknown for anything else."""
+def indexed_paths(data: bytes) -> set[str]:
+    """The paths of a git index (versions 2 and 3), or Unknown for anything else. Not history: a path can be staged and not committed, or
+    committed and no longer in the index."""
     try:
         magic, version, count = struct.unpack(">4sLL", data[:12])
         if magic != b"DIRC" or version not in (2, 3) or hashlib.sha1(data[:-20]).digest() != data[-20:]:
@@ -256,23 +274,35 @@ def same(needed: str | None, found: str | None) -> str:
     return "equal" if needed == found else "unknown" if needed in found or found in needed else "differs"
 
 
-def reuse(kind: str, needed: dict, found: dict) -> dict:
-    """Compatible when every row that applies is known equal; incompatible when one is known to differ; else unknown."""
-    rows = {}
-    for row in ROWS.get(kind, ()):
-        n, f = needed.get(row), found.get(row)
-        result = "not applicable (the caller's statement)" if n == "n/a" else same(n, f)
-        rows[row] = {"needed": n, "found": f, "result": result}
+def compare(name: str, observed: str | None, caller: str | None, found: str | None) -> str:
+    """One row. What the project shows that it needs is not replaced by what the caller says, only made more precise."""
+    if caller == "n/a":
+        return "unsettled: the project needs it, the caller says it does not apply" if observed is not None else "not applicable, by the caller"
+    if observed is not None and caller is not None and caller != observed and observed not in caller.split():
+        return "unsettled: the project and the caller say different things"
+    result = same(observed if caller is None else caller, found)
+    if name in REGISTERED and result != "unknown":
+        return "as recorded, not verified now" if result == "equal" else "recorded differently, not verified now"
+    return "as recorded, not verified now" if result == "equal" and name in RECORDED else result
+
+
+def reuse(kind: str, observed: dict, caller: dict, found: dict, here: bool) -> dict:
+    """Compatible only when it is there, verified, and every row is known equal now; incompatible when one is known to differ; else unknown, with
+    what is missing. A candidate is only worth a closer look. What the caller said is not repeated."""
+    rows = {r: {"observed": observed.get(r), "caller": {None: None, "n/a": "n/a"}.get(caller.get(r), "given"), "found": found.get(r),
+                "result": compare(r, observed.get(r), caller.get(r), found.get(r))} for r in ROWS.get(kind, ())}
     results = [r["result"] for r in rows.values()]
-    state = "unknown" if not rows else "incompatible" if "differs" in results else "unknown" if "unknown" in results or "equal" not in results else "compatible"
-    return {"state": state, "rows": rows}
+    state = "unknown" if not rows or not here else "incompatible" if "differs" in results else "compatible" if set(results) == {"equal"} else "unknown"
+    missing = [r for r, x in rows.items() if x["result"] != "equal"] + ([] if here else ["that it is there, on a verified volume"])
+    candidate = here and state == "unknown" and any(x == "equal" or x.startswith("as recorded") for x in results) and not any(x.startswith("unsettled") for x in results)
+    return {"state": state, "candidate": candidate, "missing": missing, "rows": rows}
 
 
 # --- one project --------------------------------------------------------------------------------------------------
 
 class Inventory:
     def __init__(self, project: str, reader: Reader, needs: dict, volumes=None, environ=None):
-        self.root, self.reader, self.needs = os.path.realpath(project), reader, needs
+        self.root, self.reader, self.needs = project, reader, needs
         self.volumes, self.environ = volumes or ops().VOLUMES, os.environ if environ is None else environ
         self.entries: list[dict] = []
         self.unknown: list[str] = []
@@ -284,7 +314,8 @@ class Inventory:
         """(local, verified, or what it is instead; why). A registered location is judged by its record, with Phase 4b's checks."""
         held = max((x for x in self.registered if path == x[0] or path.startswith(x[0] + "/")), key=lambda x: len(x[0]), default=None)
         if held:
-            return ops().volume_state(path, self.root, held[1], self.volumes, held[2] if path == held[0] else None)
+            state = ops().volume_state(path, self.root, held[1], self.volumes, held[2] if path == held[0] else None)[0]
+            return state, REASONS[state]                           # its own reason can quote a record or an error
         try:
             if os.path.realpath(path) != path:
                 return "unverifiable", "it is reached through a link, which is not followed"
@@ -293,11 +324,25 @@ class Inventory:
             if ops().same_volume(ops().anchor(path), self.root, self.volumes):
                 return "verified", "local"
             return "unverifiable", "on another mount, and not registered"
-        except (OSError, ops().Unmeasurable) as e:
-            return "unverifiable", getattr(e, "strerror", None) or "where it is mounted cannot be established"
+        except (OSError, ValueError, ops().Unmeasurable):
+            return "unverifiable", "where it is mounted cannot be established"
+
+    def read(self, rel: str, limit: int | None = None, declared: bool = False, root: str | None = None) -> bytes:
+        return self.reader.read(root or self.root, rel, self.place, self.volumes, limit, declared)
+
+    def list(self, folder: str, limit: int):
+        return listed(folder, limit, self.place)
+
+    def present(self, rel: str):
+        path = os.path.join(self.root, rel)
+        return there(path) if self.place(os.path.dirname(path))[0] == "verified" else "unknown"
+
+    def here(self, path: str) -> bool:
+        """There, and on a verified volume, now."""
+        return self.place(path)[0] == "verified" and there(path) is True
 
     def add(self, kind: str, tool: str, path: str, how: str, found: dict | None = None, configured: bool = False, marker: str | None = None,
-            retention: str | None = None) -> dict:
+            retention: str | None = None, inode: tuple | None = None) -> dict:
         e = next((x for x in self.entries if x["path"] == path), None)
         if e is None:
             if len(self.entries) >= LIMITS["locations"]:
@@ -305,13 +350,14 @@ class Inventory:
             state, why = self.place(path)
             e = {"kind": kind, "tool": tool, "path": path, "established": [], "volume": f"{state}: {why}",
                  "exists": there(path) if state == "verified" else "unknown", "found": {}, "configured": False, "marker": None,
-                 "retention": None, "known_dependants": [], "other_dependants": "unknown"}
+                 "retention": None, "inode": None, "known_dependants": [], "other_dependants": "unknown"}
             self.entries.append(e)
         elif e["kind"] in ("unknown", "registered"):
             e.update(kind=kind, tool=tool)
         e["established"].append(how)
         e["found"].update(found or {})
         e["configured"], e["marker"], e["retention"] = e["configured"] or configured, e["marker"] or marker, e["retention"] or retention
+        e["inode"] = e["inode"] or inode
         return e
 
     def attempt(self, what: str, fn, *args, missing: bool = False):
@@ -325,53 +371,79 @@ class Inventory:
             self.unknown.append(f"{what}: {e}")
         return None
 
-    def records(self) -> None:
-        """The project's own records: what is registered, and the texts that may name a location."""
-        self.registered, self.texts, self.records_complete = [], [], True
-        data = self.attempt("project record", lambda: parse("json", self.reader.read(self.root, ".agent-state/budget/project.json")))
-        before = len(self.unknown)
+    def project_record(self, data) -> tuple[list, list, list | None]:
+        """(registered places, workspaces, declared registers) of a project record, or Unknown: no part of a malformed one is used."""
+        def path(value) -> str:
+            if not isinstance(value, str) or not value or not value.isprintable() or len(value) > 1024:
+                raise ValueError
+            return os.path.abspath(os.path.join(self.root, value))
+
+        def volume(rec):
+            if rec is not None and not (isinstance(rec, dict) and all(isinstance(v, str) for k, v in rec.items() if k != "authorization")):
+                raise ValueError
+            return rec
         try:
-            store = data["storage"] if data else {}
-            known = {x["path"]: x["volume"] for x in store.get("locations", [])}
-            spaces = [w for w in data.get("workspaces", []) if w["state"] != "removed"] if data else []
-            self.registered = [(os.path.abspath(os.path.join(self.root, p)), rec, ino) for p, rec, ino in
-                               [(r, known.get(r), None) for r in store.get("roots", [])] + [(w["path"], w.get("volume"), w.get("ino")) for w in spaces]]
-            for w in spaces:
-                e = self.add("registered", "project record", os.path.abspath(os.path.join(self.root, w["path"])), "registered workspace",
-                             retention="run-owned" if w.get("run_owned") else w["retention"])
-                if isinstance(w.get("identity"), str) and IDENTITY.fullmatch(w["identity"]):
-                    e["found"]["recorded"] = w["identity"]
+            store = data["storage"]
+            known = {path(x["path"]): volume(x["volume"]) for x in store.get("locations", [])}
+            places, spaces = [(path(r), known.get(path(r)), None) for r in store.get("roots", [])], []
+            for w in data.get("workspaces", []):
+                if w["state"] != "removed":
+                    if w["retention"] not in RETENTIONS or w.get("run_owned", False) not in (True, False):
+                        raise ValueError
+                    spaces.append({**w, "path": path(w["path"])})
+                    places.append((path(w["path"]), volume(w.get("volume")), w.get("ino")))
             declared = store.get("registers")
+            return places, spaces, None if declared is None else [path(r) for r in declared]
         except (KeyError, TypeError, AttributeError, ValueError):
-            self.unknown.append("project record: not in the expected form")
-            declared = None
+            raise Unknown("not in the expected form") from None
+
+    def records(self) -> bool:
+        """The project's own records: what is registered, and the texts that may name a location. False when the project folder itself is
+        registered on a volume that is not the one there now."""
+        self.registered, self.texts = [], []
+        record = self.attempt("project record", lambda: self.project_record(parse("json", self.read(".agent-state/budget/project.json"))))
+        before = len(self.unknown)
+        self.registered, spaces, declared = record or ([], [], None)
+        if self.place(self.root)[0] != "verified":
+            return False
+        roots = [p for p, _, _ in self.registered]
+        for w in spaces:
+            e = self.add("registered", "project record", w["path"], "registered workspace", retention="run-owned" if w.get("run_owned") else w["retention"],
+                         inode=(w.get("dev"), w.get("ino")))
+            if isinstance(w.get("identity"), str) and IDENTITY.fullmatch(w["identity"]):
+                e["found"]["recorded"] = w["identity"]
         if declared is None:
-            self.unknown.append("registers: none declared in a project record, so what they name is unknown")
-        for r in declared if isinstance(declared, list) else ():
-            rel = os.path.relpath(r, self.root) if isinstance(r, str) else ".."
-            if rel.startswith(".."):
-                self.unknown.append("a declared register lies outside the given folder: not read")
+            self.unknown.append("registers: none declared in a project record that can be used, so what they name is unknown")
+        for r in declared or ():
+            rel = os.path.relpath(r, self.root)
+            if rel.startswith("..") or not any(r.startswith(x + "/") for x in roots):
+                self.unknown.append("a declared register lies outside the given folder or every registered location: not read")
                 continue
-            self.name("register", rel, declared=True)
+            data = self.attempt("a declared register", lambda rel=rel: parse("json", self.read(rel, None, True)), missing=True)
+            if isinstance(data, dict) and data.get("kind") == "research":
+                self.texts.append(("register", json.dumps(data, ensure_ascii=False)))
+            elif data is not None:
+                self.unknown.append("a declared register: not a provenance register, so not used")
         for folder, pattern in ((".agent-state/handoffs", r".*\.md"), ("ops/releases", None)):
-            for e in self.attempt(folder, listed, os.path.join(self.root, folder), LIMITS["records"]) or ():
+            for e in self.attempt(folder, self.list, os.path.join(self.root, folder), LIMITS["records"]) or ():
                 if pattern and re.fullmatch(pattern, e.name):
                     self.name("handoff", f"{folder}/{e.name}")
                 elif not pattern and e.is_dir(follow_symlinks=False):
-                    for f in self.attempt(f"a folder of {folder}", listed, e.path, LIMITS["records"]) or ():
+                    for f in self.attempt(f"a folder of {folder}", self.list, e.path, LIMITS["records"]) or ():
                         if f.name.endswith(".json"):
                             self.name("release record", f"{folder}/{e.name}/{f.name}")
-        self.records_complete = len(self.unknown) == before and data is not None
-        self.tracked = self.attempt("git index", lambda: tracked_paths(self.reader.read(self.root, ".git/index", LIMITS["lock"])), missing=True)
+        self.records_complete = len(self.unknown) == before and record is not None
+        self.indexed = self.attempt("git index", lambda: indexed_paths(self.read(".git/index", LIMITS["lock"])), missing=True)
+        return True
 
-    def name(self, what: str, rel: str, declared: bool = False) -> None:
-        data = self.attempt(f"{what} {rel}", lambda: self.reader.read(self.root, rel, None, declared), missing=True)
+    def name(self, what: str, rel: str) -> None:
+        data = self.attempt(f"a {what}", self.read, rel, missing=True)
         if data is not None:
             self.texts.append((what, data.decode("utf-8", "replace")))
 
     def configuration(self) -> None:
         for rel, (kind, keys) in CONFIGS.items():
-            data = self.attempt(rel, lambda rel=rel, kind=kind: parse(kind, self.reader.read(self.root, rel)))
+            data = self.attempt(rel, lambda rel=rel, kind=kind: parse(kind, self.read(rel)))
             for key, target, tool in keys:
                 value, how = dig(data, key), f"configuration ({rel}{': ' + key if key else ''})"
                 if value is not None and target.startswith("pin:"):
@@ -379,13 +451,13 @@ class Inventory:
                     shown = self.attempt(how, plain, MANAGER if row == "manager" else VERSION, value)
                     if shown:
                         self.pins.append({"row": target[4:], "tool": tool, "value": shown, "from": how})
-                        self.needed.setdefault(kind_ if kind_ != "toolchain" else f"toolchain {tool}", {}).update({row: shown})
+                        self.needed.setdefault(kind_ if kind_ != "toolchain" else f"toolchain {tool}", {"tool": tool} if kind_ == "toolchain" else {}).update({row: shown})
                 elif value is not None:
                     path = self.attempt(how, plain_path, value, self.root)
                     if path:
                         self.attempt(how, self.add, target, tool, path, how, None, True)
         for rel, kind in LOCKS.items():
-            data = self.attempt(rel, self.reader.read, self.root, rel, LIMITS["lock"])
+            data = self.attempt(rel, self.read, rel, LIMITS["lock"])
             if data is not None:
                 self.locks.setdefault(kind, {})[rel] = "sha256:" + hashlib.sha256(data).hexdigest()
         for kind, found in self.locks.items():
@@ -402,9 +474,9 @@ class Inventory:
                     self.attempt(name, self.add, kind, tool, path, f"environment ({name})", None, True)
                 elif path:
                     self.unknown.append(f"variable {name}: not an absolute path: not shown")
-        self.programs = [p for p in PROGRAMS if there(os.path.join(self.root, p)) is True]
+        self.programs = [p for p in PROGRAMS if self.present(p) is True]
         self.unknown += [f"what {p} configures: it is a program, and is not run" for p in self.programs]
-        self.secrets = [p for p in SECRETS if there(os.path.join(self.root, p)) is True]
+        self.secrets = [p for p in SECRETS if self.present(p) is True]
 
     def folder(self, path: str, rel: str, given: bool) -> None:
         """One folder by its marker files; by its name only as a question. Not looked into unless its volume is verified."""
@@ -416,62 +488,67 @@ class Inventory:
         kind, tool = MARKERS[m]
         facts = {"checkout": os.path.dirname(path)}
         if m in FACTS:
-            data = self.attempt(f"{rel}/{m}", self.reader.read, path if given else self.root, m if given else f"{rel}/{m}")
+            data = self.attempt(f"{rel}/{m}", self.read, m if given else f"{rel}/{m}", None, False, path if given else None)
             if data is None:
                 self.add("unknown", "unknown", path, f"a marker file that could not be read ({m})")
                 return
             raw = dict(re.findall(r"(?m)^\s*([\w-]+)(?::\w+)?\s*=[ \t]*(\S.*?)\s*$", data.decode("utf-8", "replace")))
             facts = {}
             for key, row in FACTS[m].items():
-                value = self.attempt(f"{m}: {key}", plain, SHAPES.get(row, WORD), raw[key]) if key in raw and row not in facts else None
+                value = self.attempt(f"{m}: {key}", plain, SHAPES[row], raw[key]) if key in raw and row not in facts else None
                 if value:
                     facts[row] = value
             if kind == "environment":
                 facts["project"] = os.path.dirname(path)
                 facts["interpreter"] = " ".join(facts[x] for x in ("implementation", "version") if x in facts) or None
                 home = facts.pop("home", "")
-                if os.path.isabs(home):
+                if home:
                     e = self.add("toolchain", "python", home, "named by an environment", {x: facts[x] for x in ("implementation", "version") if x in facts}, True)
                     e["known_dependants"].append(path)
         self.add(kind, tool, path, f"marker file ({m})", facts, marker=m)
 
     def classify(self, e: dict) -> None:
-        """A proposal from evidence. Up needs one fact; down to 5 needs all of them; otherwise unknown (8)."""
+        """A proposal from evidence, upwards only: one fact protects. What would lower a class (5, 6) needs evidence that reading does not give, so it
+        stays unknown (8), with what is missing."""
         rel = os.path.relpath(e["path"], self.root)
-        inside, why, lacks = not rel.startswith(".."), [], []
-        committed = None if self.tracked is None else any(p == rel or p.startswith(rel + "/") for p in self.tracked) if inside else False
+        inside, missing, verified = not rel.startswith(".."), [], e["volume"].startswith("verified")
+        indexed = inside and self.indexed is not None and any(p == rel or p.startswith(rel + "/") for p in self.indexed)
         end = r"(?:/|(?=[`\"'\s,;:)]|\.?$|\.\s))" if re.search(r"[\d_./-]", rel) else r"(?:/|(?=[`\"']))"           # "build" alone is a word, "build/" a path
         word = re.compile(r"(?<![\w.-])(?:\./)?" + re.escape(rel) + end + "|" + re.escape(e["path"]) + r"(?![\w-])(?!\.\w)")
         named = sorted({what for what, text in self.texts if word.search(text)})
-        kind = e["kind"]
-        if committed:
-            cls, why = 1, ["committed (the git index has files there)"]
+        if indexed:
+            cls, why = 1, ["the git index has files there (staged, committed or both)"]
         elif named:
             cls, why = 3 if "release record" in named else 2, [f"named by a {x}" for x in named]
-        elif e["retention"]:
-            cls = {"original": 2, "qualification": 2, "run-owned": 7}.get(e["retention"], 8)
-            why = [f"registered, retention {e['retention']}"]
-        elif not e["volume"].startswith("verified"):
-            cls, why = 8, [f"its volume is not established ({e['volume']})"]
-        elif not inside and e["configured"]:
-            cls, why = 6, ["configured as a tool's location; what it holds was not inspected, and re-obtainability is not established"]
-        elif not inside:
-            cls, why = 8, ["nothing establishes what it is"]
+        elif e["retention"] in ("original", "qualification"):
+            cls, why = 2, [f"registered, retention {e['retention']}"]
+        elif e["retention"] == "run-owned" and self.is_recorded(e):
+            cls, why = 7, ["registered as a run's own scratch, and the recorded directory"]
         else:
-            lacks = [text for bad, text in ((not e["marker"], "no marker file says what made it"),
-                                            (committed is None, "whether it is committed is unknown"), (not self.records_complete, "the project's records were not read completely"),
-                                            (kind in ("environment", "packages") and len(self.locks.get(kind, {})) != 1, "not exactly one lock file"),
-                                            (kind == "build-tree" and e["found"].get("source") != self.root, "its source folder is not this project")) if bad]
-            cls = 8 if lacks else 5
-            why = lacks or ["marker file, inputs present, not committed, named by none of the records read", "its contents, manual changes and documents that cite it were not inspected"]
-        e.update(proposed_class=cls, evidence=why, reproducibility="inputs present" if cls == 5 else "unknown")
+            cls, why = 8, [x for x in (e["retention"] and f"registered, retention {e['retention']}: what was recorded then is not verified now",
+                                       e["configured"] and "configured as a tool's location", e["marker"] and f"marker file {e['marker']}") if x]
+            missing = [text for lacks, text in (
+                (not verified, "that its volume is verified"), (e["exists"] is not True, "that it is there"), (not e["marker"], "what made it"),
+                (inside, "whether HEAD or history holds it: the git index " + ("cannot be read" if self.indexed is None else "does not say")),
+                (inside and not self.records_complete, "what the project's records name: they were not read completely"),
+                (inside, "that its inputs are committed, its toolchain and network inputs named"), (not inside, "that it can be obtained again, which needs a network"),
+                (True, "its contents, manual changes, other dependants, and the documents that cite it")) if lacks]
+        e.update(proposed_class=cls, evidence=why, missing_for_a_lower_class=missing)
+
+    def is_recorded(self, e: dict) -> bool:
+        try:
+            st = os.lstat(e["path"])
+            return self.here(e["path"]) and (st.st_dev, st.st_ino) == e["inode"]
+        except OSError:
+            return False
 
     def run(self, also, sizes: bool) -> dict:
-        self.records()
+        if not self.records():
+            return {"project": self.root, "unknown": ["the project folder is registered, and its volume is not verified: not inspected, and not empty"]}
         self.configuration()
-        for d in self.attempt("the project folder", listed, self.root, LIMITS["entries"], missing=True) or ():
+        for d in self.attempt("the project folder", self.list, self.root, LIMITS["entries"], missing=True) or ():
             if d.is_dir(follow_symlinks=False) and d.name not in (".git", ".agent-state"):
-                self.attempt(d.name, self.folder, d.path, d.name, False)
+                self.attempt("a folder", self.folder, d.path, d.name, False)
             elif d.is_symlink() and HINTS.match(d.name):
                 self.unknown.append(f"{d.name}: a link, which is not followed")
         for path in also:
@@ -482,29 +559,28 @@ class Inventory:
                 for row in ("lock", "key", "digests", "digest"):
                     if row in ROWS.get(e["kind"], ()):
                         e["found"].setdefault(row, e["found"]["recorded"])
-            needed = {**self.needed.get(e["kind"], {}), **self.needs.get(e["kind"], {})}
-            if e["kind"] == "toolchain":
-                needed = {**self.needed.get(f"toolchain {e['tool']}", {}), **needed}
-            e["reuse"] = reuse(e["kind"], needed, {"tool": e["tool"], **e["found"]})
-            if not e["volume"].startswith("verified") and e["reuse"]["state"] == "compatible":
-                e["reuse"]["state"] = "unknown"                    # what is recorded about something that is not verified to be there
+            observed = self.needed.get(f"toolchain {e['tool']}" if e["kind"] == "toolchain" else e["kind"], {})
+            e["reuse"] = reuse(e["kind"], observed, self.needs.get(e["kind"], {}), {"tool": e["tool"], **e["found"]}, self.here(e["path"]))
             if sizes:
                 e["size"] = self.size(e, also)
-            e.pop("configured"), e.pop("marker")
+            e.pop("inode"), e.pop("marker"), e.pop("retention")
         return {"project": self.root, "pins": self.pins, "locks": self.locks, "programs_not_run": self.programs, "secret_files_not_opened": self.secrets,
                 "entries": self.entries, "unknown": sorted(set(self.unknown))}
 
     def size(self, e: dict, also) -> dict | str:
-        """Allocated bytes, only where the given folders or a registration put it in scope, and its volume is verified before and after."""
-        scope = [self.root, *also, *(x[0] for x in self.registered)]
-        if e["exists"] is not True or not any(e["path"] == x or e["path"].startswith(x + "/") for x in scope):
-            return "unknown: not there, not verified, or outside the given and registered folders"
+        """Allocated bytes, only where the given folders or a registration put it in scope, in one mount, its volume verified before and after."""
+        path, scope = e["path"], [self.root, *also, *(x[0] for x in self.registered)]
+        if not any(path == x or path.startswith(x + "/") for x in scope):
+            return "unknown: outside the given and registered folders"
         try:
-            m = ops().measure([e["path"]], LIMITS["measured"], LIMITS["seconds"])
-        except ops().Unmeasurable:
-            return "unknown: unreadable, or past the entry or time limit"
-        if self.place(e["path"])[0] != "verified":
-            return "unknown: its volume is not verified after measuring"
+            if not self.here(path):
+                return "unknown: not there, or its volume is not verified"
+            mount = self.volumes.mount(path)
+            m = ops().measure([path], LIMITS["measured"], LIMITS["seconds"], lambda x: self.volumes.mount(x) == mount)
+            if not self.here(path) or self.volumes.mount(path) != mount:
+                return "unknown: its volume is not verified after measuring"
+        except (OSError, ops().Unmeasurable):
+            return "unknown: unreadable, past the entry or time limit, or something is mounted inside"
         return {"allocated": m["allocated"], "logical": m["logical"], "entries": m["entries"]}
 
 
@@ -516,21 +592,22 @@ def inventory(projects, also=(), needs=None, sizes: bool = False, volumes=None, 
     reader = Reader()
     also = [os.path.abspath(p) for p in also]                       # as given: where a link leads is no evidence
     for given in dict.fromkeys(projects):
-        root = os.path.realpath(given)
+        root = os.path.abspath(given)
         try:
-            if ops().unmounted_folder(root, "/", vols) or not os.path.isdir(root):
+            if os.path.realpath(root) != root or ops().unmounted_folder(root, "/", vols) or not os.path.isdir(root):
                 raise OSError
             os.scandir(root).close()
-        except (OSError, ops().Unmeasurable):
-            out.append({"project": root, "unknown": ["not a readable folder, or nothing is mounted there: not inspected, and not empty"]})
+        except (OSError, ValueError, ops().Unmeasurable):
+            out.append({"project": root, "unknown": ["not a readable folder, reached through a link, or nothing is mounted there: not inspected, and not empty"]})
             good = False
             continue
         out.append(Inventory(root, reader, needs or {}, vols, environ).run(also, sizes))
+        good = good and "entries" in out[-1]
     for a in out:                                                  # what several given projects use is a known dependency, not all of them
         for e in a.get("entries", []):
             e["known_dependants"] += [b["project"] for b in out if b is not a and any(x["path"] == e["path"] for x in b.get("entries", []))]
-    return {"inventory": out, "limits": LIMITS, "files_opened": sorted(set(reader.opened)), "executable_queries": list(QUERIES),
-            "note": "discovery authorizes nothing; unknown is not empty, not disposable and not compatible; user and parent "
+    return {"inventory": out, "limits": LIMITS, "files_opened": reader.opened, "executable_queries": list(QUERIES),
+            "note": "private: do not publish or forward it without review (paths and names can be sensitive, and withholding is by shape); discovery authorizes nothing; unknown is not empty, not disposable and not compatible; user and parent "
             "configuration is not read, so what applies may differ"}, good
 
 
@@ -547,6 +624,7 @@ def main(argv=None) -> int:
     ap.add_argument("--also", action="append", default=[], metavar="FOLDER", help="an existing folder outside the projects to look at")
     ap.add_argument("--need", action="append", default=[], metavar="KIND.ROW=VALUE", help="what reuse needs; n/a: the row does not apply")
     ap.add_argument("--sizes", action="store_true", help="allocated sizes, bounded")
+    ap.error = lambda message: ap.exit(2, "error: the arguments are not valid (see --help)\n")     # argparse would repeat them
     a = ap.parse_args(argv)
     needs: dict = {}
     for x in a.need:
@@ -556,14 +634,21 @@ def main(argv=None) -> int:
             print("error: --need takes KIND.ROW=VALUE, with a row of that kind", file=sys.stderr)
             return 2
         needs.setdefault(kind, {})[row] = value
-    out, good = inventory(a.projects, a.also, needs, a.sizes)
-    print(json.dumps(clean(out), indent=1))
+    try:
+        out, good = inventory(a.projects, a.also, needs, a.sizes)
+        text = json.dumps(clean(out), indent=1)
+    except Exception as e:  # noqa: BLE001  (a traceback would repeat what was read)
+        print(f"error: no inventory could be made ({type(e).__name__})", file=sys.stderr)
+        return 2
+    print(text)
     return 0 if good else 2
 
 
 # --- self-test ----------------------------------------------------------------------------------------------------
 
 def self_test() -> list[str]:
+    import contextlib
+    import io
     import subprocess                                              # of the tests only: to watch the inventory from outside
     import tempfile
     failures: list[str] = []
@@ -604,7 +689,7 @@ def self_test() -> list[str]:
         return inventory([str(root)], [str(x) for x in also], needs, sizes, environ=environ or {}, **kw)[0]["inventory"][0]
 
     def at(found: dict, path) -> dict:
-        return next((e for e in found["entries"] if e["path"] == str(path)), {"proposed_class": None, "reuse": {"state": None}, "evidence": [], "exists": None})
+        return next((e for e in found["entries"] if e["path"] == str(path)), {"proposed_class": None, "reuse": {"state": None}, "evidence": [], "exists": None, "missing_for_a_lower_class": []})
 
     with tempfile.TemporaryDirectory() as tmp_:
         tmp = Path(os.path.realpath(tmp_))
@@ -617,42 +702,49 @@ def self_test() -> list[str]:
         root = project("classes")
         write(root, {"zeta/CMakeCache.txt": cmake(root), "cache/x": "x", "target/x": "x", ".wrangler/state/x": "x", "src/a.c": "", "build-of-docs/x": "x"})
         got = look(root)
-        expect("class: marker, inputs, nothing against it", at(got, root / "zeta")["proposed_class"] == 5 and at(got, root / "zeta")["reproducibility"] == "inputs present", got)
+        expect("class: a marker, and nothing against it, is no evidence for a lower class", at(got, root / "zeta")["proposed_class"] == 8 and
+               all(x in str(at(got, root / "zeta")["missing_for_a_lower_class"]) for x in ("history", "inputs are committed", "contents")), got)
         for name in ("cache", "target", ".wrangler", "build-of-docs"):
-            expect(f"class: {name}: a name establishes nothing", at(got, root / name)["proposed_class"] == 8 and at(got, root / name)["reproducibility"] == "unknown", at(got, root / name))
+            expect(f"class: {name}: a name establishes nothing", at(got, root / name)["proposed_class"] == 8 and "what made it" in str(at(got, root / name)["missing_for_a_lower_class"]), at(got, root / name))
         expect("class: a folder nothing points to is not listed", at(got, root / "src")["proposed_class"] is None)
         base = {".git/index": index("src/a.c", "README"), ".agent-state/budget/project.json": record(), ".agent-state/handoffs/h.md": "see zetas and beta",
                 "zeta/CMakeCache.txt": cmake(root)}
         space = {"id": "w", "path": str(root / "zeta"), "state": "retained", "retention": "reference"}
+        st = os.lstat(root / "zeta")
+        own = {**space, "run_owned": True, "retention": "disposable", "dev": st.st_dev, "ino": st.st_ino}
         for label, change, cls, why in (
-                ("the twin", {}, 5, "marker file"), ("committed", {".git/index": index("zeta/kept")}, 1, "committed"),
+                ("the twin, which the index does not name (as after a staged deletion)", {}, 8, "does not say"), ("in the index, staged or committed", {".git/index": index("zeta/kept")}, 1, "staged, committed or both"),
+                ("in a newer index of that kind", {".git/index": index("zeta/kept", version=3)}, 1, "git index"),
                 ("named by a handoff", {".agent-state/handoffs/h.md": "audition `zeta/Synth.vst3`"}, 2, "handoff"),
                 ("named by its path", {".agent-state/handoffs/h.md": f"in {root}/zeta."}, 2, "handoff"),
                 ("named by a release", {"ops/releases/1.0/release.json": json.dumps({"path": "zeta/a.pkg"})}, 3, "release"),
-                ("named by a register", {".agent-state/budget/project.json": record(registers=[str(root / "ops/reg.json")]), "ops/reg.json": '{"x": "./zeta/out"}'}, 2, "register"),
+                ("named by a register", {".agent-state/budget/project.json": record(roots=[str(root)], registers=[str(root / "ops/reg.json")]), "ops/reg.json": '{"kind": "research", "x": "./zeta/out"}'}, 2, "register"),
+                ("named by a JSON file that is no register", {".agent-state/budget/project.json": record(roots=[str(root)], registers=[str(root / "ops/reg.json")]), "ops/reg.json": '{"x": "./zeta/out"}'}, 8, "records"),
+                ("a register outside every registered location", {".agent-state/budget/project.json": record(registers=[str(root / "ops/reg.json")]), "ops/reg.json": '{"kind": "research", "x": "./zeta/out"}'}, 8, "records"),
                 ("registered, reference", {".agent-state/budget/project.json": record([space])}, 8, "registered"),
                 ("registered, qualification", {".agent-state/budget/project.json": record([{**space, "retention": "qualification"}])}, 2, "registered"),
-                ("run-owned scratch", {".agent-state/budget/project.json": record([{**space, "run_owned": True, "retention": "disposable"}])}, 7, "registered"),
-                ("another source", {"zeta/CMakeCache.txt": cmake(tmp / "other")}, 8, "source"),
-                ("no marker that can be read", {"zeta/CMakeCache.txt": b"\xff" * 8}, 8, "source"),
+                ("run-owned scratch", {".agent-state/budget/project.json": record([own])}, 7, "recorded directory"),
+                ("run-owned scratch, another directory there now", {".agent-state/budget/project.json": record([{**own, "ino": st.st_ino + 1}])}, 8, "not verified now"),
+                ("run-owned scratch, recorded without it", {".agent-state/budget/project.json": record([{**space, "run_owned": True, "retention": "disposable"}])}, 8, "not verified now"),
                 ("registers not declared", {".agent-state/budget/project.json": record(registers=None)}, 8, "records"),
                 ("an invalid record", {".agent-state/budget/project.json": "{"}, 8, "records"),
                 ("a record of another form", {".agent-state/budget/project.json": "[1]"}, 8, "records"),
                 ("a register elsewhere", {".agent-state/budget/project.json": record(registers=[str(tmp / "r.json")])}, 8, "records"),
-                ("a register with a secret's name", {".agent-state/budget/project.json": record(registers=[str(root / "ops/credentials.json")]), "ops/credentials.json": "{}"}, 8, "records"),
+                ("a register with a secret's name", {".agent-state/budget/project.json": record(registers=[str(root / "ops/credentials.json")]), "ops/credentials.json": '{"kind": "research"}'}, 8, "records"),
+                ("a retention of another form", {".agent-state/budget/project.json": record([{**space, "retention": "x"}])}, 8, "records"),
                 ("a handoff with a secret's name", {".agent-state/handoffs/api-token.md": "x"}, 8, "records"),
-                ("an index of another kind", {".git/index": index(version=4)}, 8, "committed is unknown"),
-                ("a split index", {".git/index": index("src/a.c", tail=b"link" + struct.pack(">L", 0))}, 8, "committed is unknown"),
-                ("a damaged index", {".git/index": index("src/a.c")[:-1] + b"?"}, 8, "committed is unknown"),
-                ("an index with an optional extension", {".git/index": index("src/a.c", tail=b"TREE" + struct.pack(">L", 2) + b"xx")}, 5, "marker file")):
+                ("an index of another kind", {".git/index": index("zeta/x", version=4)}, 8, "cannot be read"),
+                ("a split index", {".git/index": index("zeta/x", tail=b"link" + struct.pack(">L", 0))}, 8, "cannot be read"),
+                ("a damaged index", {".git/index": index("zeta/x")[:-1] + b"?"}, 8, "cannot be read"),
+                ("an index with an optional extension", {".git/index": index("zeta/x", tail=b"TREE" + struct.pack(">L", 2) + b"xx")}, 1, "git index")):
             for f in ("ops/releases/1.0/release.json", "ops/reg.json", ".agent-state/handoffs/api-token.md"):
                 (root / f).unlink(missing_ok=True)
             write(root, {**base, **change})
             e = at(look(root), root / "zeta")
-            expect(f"class: {label}", e["proposed_class"] == cls and why in str(e["evidence"]), e)
+            expect(f"class: {label}", e["proposed_class"] == cls and why in str(e["evidence"]) + str(e["missing_for_a_lower_class"]), e)
         write(root, base)
         os.rename(root / ".agent-state", root / "kept")
-        expect("class: no project record", at(look(root), root / "zeta")["proposed_class"] == 8)
+        expect("class: no project record", "records" in str(at(look(root), root / "zeta")["missing_for_a_lower_class"]))
         os.rename(root / "kept", root / ".agent-state")
         if os.geteuid() != 0:
             os.chmod(root / ".agent-state/handoffs/h.md", 0)
@@ -667,18 +759,33 @@ def self_test() -> list[str]:
         env = {"id": "e", "path": str(root / ".venv"), "state": "retained", "retention": "reference", "identity": digest}
         cfg = "home = /opt/python@3.12/bin\nimplementation = CPython\nversion_info = 3.12.4\n"
         need = {"environment": {"interpreter": "CPython 3.12.4"}}
-        for label, files, needs, state in (
-                ("the twin", {}, need, "compatible"), ("another lock file now", {"uv.lock": "version = 2\n"}, need, "incompatible"),
-                ("another interpreter", {".venv/pyvenv.cfg": cfg.replace("3.12.4", "3.11.9")}, need, "incompatible"),
-                ("another implementation", {".venv/pyvenv.cfg": cfg.replace("CPython", "PyPy")}, need, "incompatible"),
-                ("a pin that names no implementation", {}, {}, "unknown"), ("a partial pin", {".python-version": "3.12"}, {}, "unknown"),
-                ("a range", {}, {"environment": {"interpreter": ">=3.12"}}, "unknown"), ("no recorded identity", {".agent-state/budget/project.json": record()}, need, "unknown"),
-                ("two lock files", {"poetry.lock": "x"}, need, "unknown"), ("no version in it", {".venv/pyvenv.cfg": "home = /opt/bin\n"}, need, "unknown"),
-                ("rows that do not apply, and none known equal", {}, {"environment": dict.fromkeys(ROWS["environment"], "n/a")}, "unknown")):
-            (root / "poetry.lock").unlink(missing_ok=True)
+        for label, files, needs, state, candidate in (
+                ("equal as recorded is not verified", {}, need, "unknown", True), ("another lock file now", {"uv.lock": "version = 2\n"}, need, "unknown", True),
+                ("another interpreter", {".venv/pyvenv.cfg": cfg.replace("3.12.4", "3.11.9")}, need, "incompatible", False),
+                ("another implementation", {".venv/pyvenv.cfg": cfg.replace("CPython", "PyPy")}, need, "incompatible", False),
+                ("a pin that names no implementation", {}, {}, "unknown", True), ("the caller against the project's pin", {}, {"environment": {"interpreter": "CPython 3.11.9"}}, "unknown", False),
+                ("the caller drops a pin", {}, {"environment": {"interpreter": "n/a"}}, "unknown", False), ("the caller drops the project", {}, {"environment": {**need["environment"], "project": "n/a"}}, "unknown", False),
+                ("no recorded identity", {".agent-state/budget/project.json": record()}, need, "unknown", True)):
             write(root, {"uv.lock": lock, ".python-version": "3.12.4\n", ".venv/pyvenv.cfg": cfg, ".agent-state/budget/project.json": record([env]), **files})
             e = at(look(root, needs=needs), root / ".venv")
-            expect(f"reuse: {label}", e["reuse"]["state"] == state, e["reuse"])
+            expect(f"reuse: {label}", (e["reuse"]["state"], e["reuse"]["candidate"]) == (state, candidate) and e["reuse"]["missing"], e["reuse"])
+            if label.startswith("equal"):
+                expect("reuse: neither a registration nor a marker shows what holds now", all(e["reuse"]["rows"][x]["result"].startswith("as recorded") and x in e["reuse"]["missing"]
+                                                                                              for x in ("lock", "interpreter")), e["reuse"])
+        rows = e["reuse"]["rows"]
+        expect("reuse: what the caller said is told apart, and not repeated", rows["interpreter"]["observed"] == "3.12.4" and rows["interpreter"]["caller"] == "given" and rows["project"]["caller"] is None, rows)
+        # The rule itself, with facts that hold now: no reader here shows that for every row of a kind
+        for label, observed, caller, found, here, state in (
+                ("every row equal now", {"source": "/p", "generator": "Ninja"}, {}, {"source": "/p", "generator": "Ninja"}, True, "compatible"), ("not there", {"source": "/p", "generator": "Ninja"}, {}, {"source": "/p", "generator": "Ninja"}, False, "unknown"),
+                ("one unknown", {"source": "/p"}, {}, {"source": "/p", "generator": "Ninja"}, True, "unknown"), ("one differs", {"source": "/p", "generator": "Xcode"}, {}, {"source": "/p", "generator": "Ninja"}, True, "incompatible"),
+                ("the caller fills in what the project does not show", {"source": "/p"}, {"generator": "Ninja"}, {"source": "/p", "generator": "Ninja"}, True, "compatible"),
+                ("the caller drops a row", {"source": "/p"}, {"generator": "n/a"}, {"source": "/p", "generator": "Ninja"}, True, "unknown"),
+                ("a range", {"source": "/p", "generator": ">=1"}, {}, {"source": "/p", "generator": ">=1"}, True, "unknown"),
+                ("a part of it", {"source": "/p", "generator": "Ninja"}, {}, {"source": "/p", "generator": "Ninja Multi-Config"}, True, "unknown")):
+            ROWS["test"] = ("source", "generator")
+            got = reuse("test", observed, caller, found, here)
+            del ROWS["test"]
+            expect(f"reuse: {label}", got["state"] == state and (not got["missing"]) == (state == "compatible"), got)
         (root / "poetry.lock").unlink(missing_ok=True)
         write(root, {"uv.lock": lock, ".python-version": "3.12.4\n", ".venv/pyvenv.cfg": cfg, ".agent-state/budget/project.json": record([env])})
         got = look(root)
@@ -689,16 +796,17 @@ def self_test() -> list[str]:
         expect("reuse: another project's environment is not", e["reuse"]["state"] == "incompatible" and e["reuse"]["rows"]["project"]["result"] == "differs", e)
         tree = {"build-tree": {"generator": "Ninja", "compiler": "/usr/bin/c++", "configuration": "Release", "target": "arm64", "dependencies": "n/a"}}
         write(other, {"build/CMakeCache.txt": cmake(other)})
-        for label, change, state in (("the twin", {}, "compatible"), ("another generator", {"generator": "Xcode"}, "incompatible"),
-                                     ("another configuration", {"configuration": "Debug"}, "incompatible"), ("unknown dependencies", {"dependencies": "abc"}, "unknown")):
+        for label, change, state, candidate in (("a compiler's path is not its version", {}, "unknown", True), ("another generator", {"generator": "Xcode"}, "incompatible", False),
+                                                ("another configuration", {"configuration": "Debug"}, "incompatible", False), ("the caller drops its source", {"source": "n/a"}, "unknown", False)):
             e = at(look(other, needs={"build-tree": {**tree["build-tree"], **change}}), other / "build")
-            expect(f"reuse: build tree: {label}", e["reuse"]["state"] == state, e["reuse"])
+            expect(f"reuse: build tree: {label}", (e["reuse"]["state"], e["reuse"]["candidate"]) == (state, candidate) and "compiler" in e["reuse"]["missing"], e["reuse"])
         write(other, {"build/x": "", "rust-toolchain.toml": '[toolchain]\nchannel = "1.80.1"\n', ".cargo/config.toml": '[build]\ntarget-dir = "elsewhere"\n',
                       "package.json": '{"packageManager": "pnpm@9.1.0+sha512.abc"}'})
         got = look(other, environ={"SCCACHE_DIR": str(other / "sc"), "CARGO_TARGET_DIR": "relative"})
         expect("configuration: pins", {(x["row"], x["value"]) for x in got["pins"]} >= {("toolchain.version", "1.80.1"), ("packages.manager", "pnpm@9.1.0")}, got["pins"])
         e = at(got, other / "elsewhere")
-        expect("configuration: a location that is not there yet", e["exists"] is False and e["reuse"]["state"] == "unknown" and "target-dir" in str(e["established"]), e)
+        expect("configuration: a location that is not there yet", e["exists"] is False and e["reuse"]["state"] == "unknown" and "that it is there, on a verified volume" in e["reuse"]["missing"] and
+               e["proposed_class"] == 8 and "target-dir" in str(e["established"]), e)
         expect("configuration: a variable", "SCCACHE_DIR" in str(at(got, other / "sc").get("established")) and any("CARGO_TARGET_DIR" in x for x in got["unknown"]), got["unknown"])
         write(other, {"package.json": "{", "rust-toolchain.toml": b"\xff", ".python-version": "3.12.4\n3.11.9\n"})
         if os.geteuid() != 0:
@@ -782,10 +890,27 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
         expect("what a program or a link could tell is unknown", any("vite.config.js" in x and "not run" in x for x in shown["unknown"]) and any(x.startswith("target: a link") for x in shown["unknown"])
                and any("poetry.lock" in x and "link" in x for x in shown["unknown"]), shown["unknown"])
         home = at(shown, tmp / "cargo-home")
-        expect("a configured location elsewhere is looked at, not into", home["exists"] is True and home["proposed_class"] == 6 and "outside" in str(home.get("size")), home)
+        expect("a configured location elsewhere is looked at, not into", home["exists"] is True and home["proposed_class"] == 8 and home["configured"] and "obtained again" in str(home["missing_for_a_lower_class"])
+               and "outside" in str(home.get("size")), home)
         cli = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), str(root), "--need", f"asset.digests={key}"], capture_output=True, text=True, cwd=root, timeout=60,
                              env={**loader, "AWS_SECRET_ACCESS_KEY": key, "UV_CACHE_DIR": f"https://u:{short}@h"})
         expect("nor on the command line", cli.returncode == 0 and key not in cli.stdout + cli.stderr and short not in cli.stdout + cli.stderr, (cli.returncode, cli.stderr[-200:]))
+        odd = project("odd", files={"b/CMakeCache.txt": cmake(short, **{"CMAKE_CXX_COMPILER:FILEPATH": short})})
+        for label, spaces, kw in (("a retention", [{"id": "w", "path": "x", "state": "retained", "retention": short}], {}), ("an identity", [{"id": "w", "path": "x", "state": "retained", "retention": "reference", "identity": short}], {}),
+                                  ("a run-owned", [{"id": "w", "path": "x", "state": "retained", "retention": "reference", "run_owned": short}], {}),
+                                  ("a volume", [], {"roots": [str(tmp / "v")], "locations": [{"path": str(tmp / "v"), "volume": {"place": "external", "mount": "/", "method": "marker", "marker": f"/{short}", "id": short}}]}),
+                                  ("a register", [], {"roots": ["."], "registers": [f"{short}.json"]}), ("a list", short, {}), ("a root", [], {"roots": [{short: short}]})):
+            write(odd, {".agent-state/budget/project.json": record(spaces, **kw), f".agent-state/handoffs/{short}.md": "x", f"ops/releases/{short}/{short}.json": short, f"{short}.json": short})
+            for extra in ([], ["--need", f"asset.revision={short}"], ["--need", f"environment.interpreter={short}"], [f"--{short}"], ["--need", short])[:5 if label == "a retention" else 1]:
+                r = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), str(odd), *extra], capture_output=True, text=True, timeout=60, env={**loader, "UV_CACHE_DIR": str(tmp / "v"), "CARGO_HOME": short})
+                expect(f"free text is not repeated: {label} {extra[:1]}", short not in r.stdout + r.stderr and r.returncode == (2 if extra and extra[0] != "--need" or extra[-1:] == [short] else 0), (r.returncode, r.stdout[-200:], r.stderr))
+        real = globals()["inventory"]
+        globals()["inventory"] = lambda *a: 1 / int("0" + short)
+        with contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(io.StringIO()) as x:
+            code = main([str(odd)])
+        globals()["inventory"] = real
+        expect("an unforeseen error says only its kind", code == 2 and "ValueError" in x.getvalue() and short not in o.getvalue() + x.getvalue(), x.getvalue())
+        expect("the output says that it is private, and names no file of the owner's", "private" in seen["out"] and f"{short}.md" not in seen["out"] and ".agent-state/handoffs/*" in seen["out"], seen["out"][-300:])
         bad = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), str(tmp / key), "--need", f"asset.nothing={short}"], capture_output=True, text=True, timeout=60)
         expect("nor in an error", bad.returncode == 2 and short not in bad.stdout + bad.stderr, bad.stderr)
         for text, kept in (("/srv/work/synth-2/build_arm64", True), (digest, True), ("/x/AKIAABCDEFGHIJKLMNOP/y", False), ("a" * 20 + "1" * 20, False), ("/x/\x1b[2J", False),
@@ -814,7 +939,7 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
 
         # Bounds
         root = project("bounds", files={"build/CMakeCache.txt": cmake(tmp / "bounds"), "uv.lock": "x" * 100, **{f"d{n}/x": "" for n in range(20)}})
-        expect("bounds: the twin", at(look(root, sizes=True), root / "build")["proposed_class"] == 5 and isinstance(at(look(root, sizes=True), root / "build")["size"], dict))
+        expect("bounds: the twin", at(look(root, sizes=True), root / "build")["reuse"]["candidate"] and isinstance(at(look(root, sizes=True), root / "build")["size"], dict))
         for limit, value, why in (("entries", 5, "more than 5 entries"), ("lock", 10, "larger"), ("file", 10, "larger"), ("files", 1, "past"), ("locations", 0, "more locations")):
             old, LIMITS[limit] = LIMITS[limit], value
             got = look(root)
@@ -849,7 +974,7 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
             got = look(root, disk / "cache", sizes=True, environ=env, volumes=fake)
             e = at(got, disk / "cache")
             expect(f"volume: {label}", e["exists"] is exists and e["volume"].startswith(state) and isinstance(e["size"], dict) == (state == "verified")
-                   and (e["proposed_class"] == 6) == (state == "verified") and ("project" in e["found"]) == (state == "verified"), e)
+                   and ("project" in e["found"]) == (state == "verified"), e)
             e = at(got, disk / "free")
             expect(f"volume: {label}: an unregistered one is never established", e["exists"] == "unknown" and e["proposed_class"] == 8 and not isinstance(e["size"], dict), e)
         fake.mounts = {str(disk): "volume:disk"}
@@ -862,6 +987,49 @@ print(json.dumps({"out": text, "events": seen, "read": read, "good": good}))
         fake.mounts = {str(disk): "volume:disk"}
         expect("volume: a link given is not followed", at(look(root, link, volumes=fake), link)["exists"] == "unknown")
         expect("a folder that is not there is not empty", not inventory([str(tmp / "nowhere")], environ={})[1])
+        expect("volume: a project reached through a link is not inspected", (lambda x: not x[1] and "through a link" in str(x[0]))(inventory([str(link)], environ={})))
+        # Beneath a given folder, through a mount that is not verified: not read, not listed, not looked into, not measured (also of the same device)
+        fake.mounts = {}
+        nested = project("nested", files={".cargo/config.toml": '[build]\ntarget-dir = "there"\n', "uv.lock": "x", ".agent-state/handoffs/h.md": "see `out/`", "out/CMakeCache.txt": cmake(tmp / "nested"),
+                                          "ops/releases/1/release.json": '{"x": "out/"}', "out/sub/x": "x" * 9000, ".agent-state/budget/project.json": record(roots=["."], registers=["research/r.json"]),
+                                          "research/r.json": '{"kind": "research", "x": "out/"}', ".cargo/credentials.toml": "x"})
+        total = inventory([str(nested)], (), None, True, fake, {})[0]
+        expect("nested: the twin is read", at(total["inventory"][0], nested / "out")["proposed_class"] == 3 and isinstance(at(total["inventory"][0], nested / "out")["size"], dict) and
+               {".cargo/config.toml", "a declared register", ".agent-state/handoffs/*", "ops/releases/*/*", "*/CMakeCache.txt", ".git/index"} <= set(total["files_opened"]), total["files_opened"])
+        for where, unread in ((".cargo", ".cargo/config.toml"), ("research", "a declared register"), (".agent-state/handoffs", ".agent-state/handoffs/*"), ("ops", "ops/releases/*/*"),
+                              ("ops/releases/1", "ops/releases/*/*"), (".git", ".git/index"), (".agent-state", ".agent-state/budget/project.json"), ("out", "*/CMakeCache.txt"), ("uv.lock", "uv.lock")):
+            fake.mounts = {str(nested / where): "volume:other"}
+            got = inventory([str(nested)], (), None, False, fake, {})[0]
+            expect(f"nested: {where}: not read", unread not in got["files_opened"] and (where == "out" or any("unverifiable" in x or "mounted over" in x for x in got["inventory"][0]["unknown"])), got)
+        expect("nested: existence through it is not reported", (fake.__setattr__("mounts", {str(nested / ".cargo"): "volume:other"}), look(nested, volumes=fake)["secret_files_not_opened"])[1] == [] and
+               (fake.__setattr__("mounts", {}), look(nested, volumes=fake)["secret_files_not_opened"])[1] == [".cargo/credentials.toml"])
+        for where in ("out/sub", "out"):
+            fake.mounts = {str(nested / where): "volume:system"}
+            expect(f"nested: {where}: not measured", "unknown" in str(at(look(nested, nested / "out", sizes=True, volumes=fake), nested / "out")["size"]))
+        # Replaced around a measurement: the volume is asked just before and just after it, whatever was seen earlier
+        root, real = project("replaced", files={".agent-state/budget/project.json": record(roots=[str(disk / "cache")], locations=[{"path": str(disk / "cache"), "volume": volume}])}), ops().measure
+        steps: list = []
+        for label, before, after, sized in (("the twin", "volume:disk", "volume:disk", True), ("gone before it", "volume:x", "volume:disk", False), ("replaced during it", "volume:disk", "volume:x", False)):
+            fake.mounts = {str(disk): "volume:disk"}
+
+            def classified(self, e, real=Inventory.classify, before=before):
+                fake.mounts = {str(disk): before}                   # after everything else was seen
+                real(self, e)
+
+            def measured(*a, after=after, **k):
+                steps.append(label)
+                m = real(*a, **k)
+                fake.mounts = {str(disk): after}
+                return m
+            kept, Inventory.classify, ops().measure = Inventory.classify, classified, measured
+            e = at(look(root, sizes=True, environ=env, volumes=fake), disk / "cache")
+            Inventory.classify, ops().measure = kept, real
+            expect(f"measured: {label}", isinstance(e["size"], dict) == sized and (label in steps) == (before == "volume:disk"), e)
+        fake.mounts = {str(disk): "volume:disk"}
+        for label, ident in (("the twin", "volume:disk"), ("on another volume now", "volume:x")):          # a project folder that is itself registered
+            write(disk, {"project/.agent-state/budget/project.json": record(roots=[str(disk / "project")], locations=[{"path": str(disk / "project"), "volume": {**volume, "id": ident}}])})
+            got, good = inventory([str(disk / "project")], environ={}, volumes=fake)
+            expect(f"volume: a registered project folder, {label}", good == (label == "the twin") and ("entries" in got["inventory"][0]) == good, got)
         a, b = project("shared-a"), project("shared-b")
         out = inventory([str(a), str(b)], environ={"CCACHE_DIR": str(tmp / "cc")})[0]["inventory"]
         expect("two given projects that use one location", at(out[0], tmp / "cc")["known_dependants"] == [str(b)] and at(out[1], tmp / "cc")["known_dependants"] == [str(a)], out)

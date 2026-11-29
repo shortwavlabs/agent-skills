@@ -74,7 +74,7 @@ Details, and how the older class names map: [policy](references/policy.md#4-stor
 
 An environment, toolchain, dependency store, build tree, cache or copy: run `inventory.py` on the project folder once, read what it could not establish,
 then reuse, isolate or create as in [lifecycle](references/lifecycle.md#discover-before-creating). It starts no process, reads only named files and variables, opens no
-secret file, writes nothing and searches nothing. Never start an installer or a version manager to find out what is there. Not needed for using what the project already uses,
+secret file, writes nothing and searches nothing. Its output is private by default, and finds candidates rather than verdicts. Never start an installer or a version manager to find out what is there. Not needed for using what the project already uses,
 or for a temporary file.
 
 ## Workflow

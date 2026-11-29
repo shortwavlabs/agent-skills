@@ -313,8 +313,9 @@ If any of these is not established, **the query is not run**: the result is "unk
 acceptable result. **An allowlist is not a sandbox:** it limits what this skill asks for, not what the tool does. Nothing here
 confines a process, and no claim of confinement is made.
 
-**As implemented in 4c** (`inventory.py`, in review): the git index is read as one of the project's own records, because "committed" cannot be established otherwise
-without a process. Item 5 (documented defaults) is left to the ecosystem references. Home and parent configuration, run manifests and documents are not read.
+**As implemented in 4c** (`inventory.py`, in review; corrected after the review of `4aa33b4`): the git index is read as one of the project's own records. Presence protects;
+absence says nothing about HEAD or history (F1). No class is lowered to 5 or 6, and reuse needs facts that hold now, not a registration, a marker's text or the caller's word (F2).
+Reads, listings and measurements stay on verified mounts (F3). Output is private by default, and registers and records are used only in their expected form (F4). Item 5 (documented defaults) is left to the ecosystem references. Home and parent configuration, run manifests and documents are not read.
 
 ### 4.4 Reuse compatibility
 

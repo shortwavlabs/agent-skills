@@ -180,7 +180,9 @@ cooperative model ([storage](../../skills/resource-budgeting/references/storage.
 `f265b99e861c3d8947aff734c8893c681fc1504f` (#30, tree `dddb122`, identical), CI on `main` run 46301412214. Its mutation evidence is two results of two revisions, not one sum: 33 of 33 on `abc871d`, and 25 of 25
 targeted ones on the production code of `f4ca5c7` (unchanged in `e3ce02d`), of which two are earlier ones rerun; six of the 33 are of code that was replaced. Volume loss was simulated. Settlement of older
 records: one with a recorded volume loss and no original identity needs the owner's words; an interrupted one without it keeps the process-liveness rules. **4c is in review**
-([lifecycle](../../skills/workspace-housekeeping/references/lifecycle.md), [trigger proposal](10-proposed-consultation-triggers.md)); 4d to 4f each need their own assignment. Adoption evidence from 4a: no owner interruption; 12 of 13
+([lifecycle](../../skills/workspace-housekeeping/references/lifecycle.md), [trigger proposal](10-proposed-consultation-triggers.md)), corrected after the review of `4aa33b4`, where its 17 valid mutants stand. Two failures of resource control in that assignment: growth passed its
+stop before the amendment was asked for, which the amendment does not authorize afterwards; and 35 mutation attempts (17 void) passed a stop of 30. The harness now stops before an attempt past its limit. 4d to 4f
+each need their own assignment. Adoption evidence from 4a: no owner interruption; 12 of 13
 coordination refusals came from the system indexer holding `.DS_Store`, all resolved by waiting; nothing was exempted. Nothing is installed or
 adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
 
