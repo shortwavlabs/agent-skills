@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 a6e711d82b71d4827155c52d56844a2b8dd78c36b2d0e387d334eb8b3c390fcf). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 35f9f8163d8638a6630e18d7b63ae5c667b6c702f1e8480635f6ab5750f416f2). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -477,7 +477,8 @@
         "authorization": "obj:authorization-reference",
         "bases": "obj:dim-bases",
         "settled": "obj:settlement",
-        "volume_lost": "str"
+        "volume_lost": "str",
+        "guarded": "list:obj:storage-location"
       }
     },
     "budget-approval": {
@@ -974,6 +975,7 @@
       },
       "optional": {
         "mount": "str",
+        "root": "str",
         "method": "enum:system,marker",
         "id": "str",
         "marker": "str",

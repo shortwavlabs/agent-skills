@@ -516,6 +516,13 @@ exists after a refusal); free space never from a parent volume; volume lost duri
 final judgement; settlement before and after verification; records without identity; all existing storage tests unmodified. Volumes are simulated by
 an injected identity provider in the test process only; real disk images or external disks are not used without the owner's authorization.
 
+**Corrected by the independent review of 4b** (#30 at `abc871d`; three findings, reproduced before they were corrected):
+- **F1:** the identity is established after the **whole** sequence of final readings, free space included, and the same for the preflight and every look.
+- **F2:** "its device differs" does not establish a mount boundary, nor equal devices that nothing is mounted in between. The platform's own mount topology does;
+  where it does not say exactly one mount, the state is unverifiable. A location is checked as it was registered, in the removal paths too, not where its path leads.
+- **F3:** an operation keeps the volumes it began on. Settling it without the owner's words needs those, not what is registered at the path since.
+- **Boundary:** a declared write where volumes are mounted by convention, with nothing mounted there, refuses before the launch without limits too.
+
 ## 6. Integration with earlier operational skills
 
 ### 6.1 Who owns what

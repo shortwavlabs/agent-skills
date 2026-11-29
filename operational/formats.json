@@ -475,7 +475,8 @@
         "authorization": "obj:authorization-reference",
         "bases": "obj:dim-bases",
         "settled": "obj:settlement",
-        "volume_lost": "str"
+        "volume_lost": "str",
+        "guarded": "list:obj:storage-location"
       }
     },
     "budget-approval": {
@@ -972,6 +973,7 @@
       },
       "optional": {
         "mount": "str",
+        "root": "str",
         "method": "enum:system,marker",
         "id": "str",
         "marker": "str",

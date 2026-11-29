@@ -123,26 +123,39 @@ If the executor itself is killed, its command continues **unmonitored**: `status
 
 ## External volumes
 
-A registered location is **local** (on the checkout's own volume) or **external**. Registering an external one records the volume's identity: the
-identifier the system gives its filesystem (a read-only system call), and its mount point. Where the system gives none, `--marker` writes a file
-with a random identifier there, only with the owner's words; it counts only on a mounted volume, and is the weaker identity.
+A registered location is **local** (in the checkout's own mount) or **external**. Registering an external one records the identity of its filesystem (the
+identifier the system gives it), its mount point, and which part of the filesystem is mounted there when that is not all of it. Where the system gives no
+identifier, `--marker` writes a file with a random one there, only with the owner's words; it counts only on a mounted volume, and is the weaker identity.
+
+Which filesystem it is and how it is mounted are two questions. **Which mount a path leads into is asked of the system** (macOS: the volume's mount point;
+Linux: the mount of the open path, in the process's mount table), by read-only calls. Device numbers do not answer it: a directory mounted again elsewhere
+keeps the number of its filesystem. Where the system does not say exactly one mount, the location is unverifiable. A location is checked **as it was
+registered**: where its path leads now is no evidence for it, on the same volume either.
 
 | State | When | Then |
 |---|---|---|
 | verified | the recorded volume is mounted there now | a folder that does not exist yet is legitimately absent |
 | absent | its mount point is gone | unknown: refuse |
-| wrong | another volume, or an ordinary folder at the unmounted location; a path that now leads elsewhere | unknown: refuse |
-| unverifiable | the identity cannot be read, or is not exactly one; registered before identities were recorded | unknown: refuse |
+| wrong | another volume or part of one, or an ordinary folder, at the mount point; anything mounted in between; a redirected path | unknown: refuse |
+| unverifiable | the identity or the mount cannot be read, or is not exactly one; an external or redirected location registered before identities | unknown: refuse |
 
 Unknown is not empty: nothing is measured, no free space is read (never from a parent on another volume), nothing is created, reserved or started. The volume
-is asked again before and after each measurement, just before the start, at every look while the command runs, and before the result is judged. When it is lost, the
-command's process group is stopped (125, `volume lost`); nothing is retried, recreated, moved or remounted; the final values are unknown, the verdict is never
-`within`, and the reservation stays until `settle`, which needs the volume verified again or the owner's words. What is on a disconnected volume is
-**not claimed to be preserved**. Between two looks a write to the wrong place is not prevented.
+is asked again before the first and after the last reading (sizes, then free space) of the preflight, of every look and of the end, and just before the start. What
+was read before a failed check is neither kept nor judged. When it is lost, the command's process group is stopped (125, `volume lost`); nothing is retried, recreated,
+moved or remounted; the final values are unknown and the verdict is never `within`, whatever the command's own exit status, which is recorded beside it. What is on a
+disconnected volume is **not claimed to be preserved**. Between two checks a change, or a write to the wrong place, is not prevented, and one that is undone is not seen.
+
+The reservation stays until `settle`. An operation keeps the volumes **it began on** (`guarded`); those must be verified again, or the owner settles it. What was
+registered at the same path since settles nothing, and neither does an operation recorded before this without the owner's words. Live processes are never settled.
+
+A `--write` path where volumes are mounted by convention (`/Volumes`, `/media`, `/run/media`, `/mnt`) with nothing mounted there **refuses, registered or not, with or
+without limits**. Other unregistered paths of a task without limits are not checked: ordinary work needs no registration.
 
 While any registered volume is not verified, occupancy is unknown, so work under limits waits for it. Earlier records stay readable, unchanged.
 Local ones work; an external one refuses until it is registered again, with the owner's words (`project root PATH --owner-quote ... --by ...`), as does
-replacing a recorded identity. Not told apart: an exact clone of a disk; an earlier record of a custom mount point whose folder is on the checkout's volume.
+replacing a recorded identity. Not told apart: an exact clone of a disk; an earlier record of a custom mount point whose folder is on the checkout's volume; on
+macOS, a mount of a part of a filesystem. Not covered: what is mounted **below** a registered location (measured with it; only scratch removal refuses it), what is
+mounted over the checkout itself, and an undeclared or unwrapped write.
 
 ## Scratch workspaces
 
@@ -204,5 +217,6 @@ inside the budget of each single run is not a reason to continue.
 - A command that forks and exits leaves its group to be stopped at its end under limits, and only reported without them.
 - Removing scratch needs the in-use check to establish CLEAR. A host that cannot inspect every process of the owner (a
   hosted Linux CI runner, when tested) answers UNKNOWN, so removal is refused there and the scratch stays registered.
-- Windows is untested: no file lock, no process groups, no allocated size, no volume identity. Network filesystems give none either.
-- External volumes were tested with a stand-in, and the identity query on mounted local volumes of macOS and Linux. No disk was mounted or unplugged.
+- Windows is untested: no file lock, no process groups, no allocated size, no volume identity, no mount table. Network filesystems give no identity either.
+- A platform whose mounts are not known (neither macOS nor Linux with `/proc`) verifies no registered location, local ones included.
+- External volumes were tested with a stand-in, the Linux mount table as text, and the identity and mount queries on mounted local volumes of macOS and Linux. No disk was mounted or unplugged.

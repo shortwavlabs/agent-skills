@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 947e481289ce095d874f2367251089dec4ec59e4c32bb4de67ac679aec24aea3). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 b34afe74e7ca6583f2e0ab6978e6f0bda3d1bca684b9ab2e324143d1b718de2a). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -19,7 +19,7 @@ compression changes both. Only a change in the volume's free space measures reco
 known-positive control was found by the same search. Digests match at any abbreviation of 7 characters or more.
 
 remove_scratch() is the only code here that deletes. It removes one directory that a run created and marked, under its
-expected base, with the recorded device and inode, not in use, not protected; it follows no symlink, crosses no device,
+expected base, with the recorded device and inode, not in use, not protected; it follows no symlink, crosses no device or mount,
 changes no permission, suppresses no error, stops at the first failure and reports the partial state. Callers hold the
 owner's authorization; this function does not check it. Standard library only.
 """
@@ -146,13 +146,38 @@ class VolumeUnavailable(Unmeasurable):
         self.state = state
 
 
+def mount_entry(fdinfo: str, mountinfo: str) -> tuple[str, str, str, str]:
+    """(mount ID, mount point, the part of its filesystem it shows, source) of an open path, from Linux's fdinfo and mountinfo.
+    Raises ValueError unless the table has exactly one entry for that mount."""
+    ident = re.findall(r"^mnt_id:\s*([0-9]+)\s*$", fdinfo, re.M)
+    found = [[half.split(" ") for half in x.split(" - ", 1)] for x in mountinfo.split("\n") if x.split(" ", 1)[0] in ident]
+    if len(ident) != 1 or len(found) != 1:
+        raise ValueError("the mount table does not say which mount it is on")
+
+    def plain(x: str) -> str:
+        return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), x)
+    left, right = found[0]
+    return ident[0], plain(left[4]), plain(left[3]), right[1]
+
+
 class Volumes:
-    """How filesystems are told apart: read-only system calls. The self-tests stand in for it, in their own process; no
+    """How filesystems and mounts are told apart: read-only system calls. The self-tests stand in for it, in their own process; no
     option, variable or file selects another."""
     parents = ("/Volumes", "/media", "/run/media", "/mnt")          # where volumes are mounted by convention
 
-    def device(self, path) -> int:
-        return os.lstat(path).st_dev
+    def mount(self, path) -> tuple[str, str, str]:
+        """(which mount, its mount point, the part of its filesystem it shows) an existing path really leads into, as the system
+        resolves it. Not a comparison of device numbers: a directory mounted again elsewhere has the number of its filesystem.
+        Raises Unmeasurable where the platform does not say exactly that."""
+        try:
+            if sys.platform == "darwin":
+                point = os.fsdecode(self._attribute(path, 0x00001000))
+                return point, point, "/"
+            if sys.platform.startswith("linux"):
+                return self._entry(path)[:3]
+        except (OSError, ValueError, AttributeError, IndexError) as e:
+            raise Unmeasurable(f"where {path} is mounted cannot be established: {e}") from None
+        raise Unmeasurable("this platform's mounts are not supported")
 
     def identify(self, path) -> str:
         """The identifier the system gives the filesystem that holds the path. Raises Unmeasurable when it gives none, or not
@@ -166,19 +191,42 @@ class Volumes:
         return "volume:" + found.lower()
 
     @staticmethod
-    def _darwin(path) -> str | None:
-        """getattrlist(2) with ATTR_VOL_UUID: it only reads."""
+    def _attribute(path, which: int) -> bytes:
+        """getattrlist(2) of one volume attribute, ATTR_VOL_MOUNTPOINT (a string) or ATTR_VOL_UUID: it only reads."""
         import ctypes
-        libc, buf = ctypes.CDLL(None, use_errno=True), ctypes.create_string_buffer(64)
-        want = struct.pack("=HHIIIII", 5, 0, 0, 0x80000000 | 0x00040000, 0, 0, 0)
-        if libc.getattrlist(os.fsencode(path), want, buf, ctypes.c_size_t(64), ctypes.c_uint32(0)) != 0:
+        libc, buf = ctypes.CDLL(None, use_errno=True), ctypes.create_string_buffer(4096)
+        want = struct.pack("=HHIIIII", 5, 0, 0, 0x80000000 | which, 0, 0, 0)
+        if libc.getattrlist(os.fsencode(path), want, buf, ctypes.c_size_t(4096), ctypes.c_uint32(0)) != 0:
             raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
-        return str(uuid.UUID(bytes=buf.raw[4:20])) if struct.unpack_from("=I", buf.raw)[0] == 20 else None
+        size, at, length = struct.unpack_from("=IiI", buf.raw)
+        out = buf.raw[4:size] if which == 0x00040000 else buf.raw[4 + at:4 + at + length].rstrip(b"\0")
+        if not 12 < size < 4096 or not out:
+            raise ValueError("the system gave no such attribute")
+        return out
+
+    def _darwin(self, path) -> str:
+        return str(uuid.UUID(bytes=self._attribute(path, 0x00040000)))
+
+    @staticmethod
+    def _entry(path) -> tuple[str, str, str, str]:
+        """mount_entry of the mount that resolving the path really reached: never the longest matching name, which a mount over
+        one of its folders, or a second one on the same point, makes wrong."""
+        fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        try:
+            for last in (False, True):                              # older kernels can skip an entry while others change
+                try:
+                    return mount_entry(Path(f"/proc/self/fdinfo/{fd}").read_text(), Path("/proc/self/mountinfo").read_text(
+                        encoding="utf-8", errors="surrogateescape"))
+                except ValueError:
+                    if last:
+                        raise
+        finally:
+            os.close(fd)
 
     @classmethod
     def _linux(cls, path) -> str | None:
         """ioctl FS_IOC_GETFSUUID on the open directory (it only reads); on kernels and filesystems without it, the one name
-        in /dev/disk/by-uuid of the device that /proc/self/mountinfo gives for the path."""
+        in /dev/disk/by-uuid of the device that the mount table gives for the path."""
         import fcntl
         fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
@@ -190,15 +238,10 @@ class Volumes:
         finally:
             os.close(fd)
 
-    @staticmethod
-    def _by_uuid(path) -> str | None:
-        real, best, source = os.path.realpath(path), "", None
-        for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="surrogateescape").splitlines():
-            left, right = line.split(" - ", 1)
-            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), left.split()[4])
-            if (real == point or real.startswith(point.rstrip("/") + "/")) and len(point) >= len(best):
-                best, source = point, right.split()[1]              # a later mount on the same point hides the earlier one
-        names = [n for n in os.listdir("/dev/disk/by-uuid") if source and source.startswith("/dev/")
+    @classmethod
+    def _by_uuid(cls, path) -> str | None:
+        source = cls._entry(path)[3]
+        names = [n for n in os.listdir("/dev/disk/by-uuid") if source.startswith("/dev/")
                  and os.path.realpath(f"/dev/disk/by-uuid/{n}") == os.path.realpath(source)]
         return names[0] if len(names) == 1 else None
 
@@ -213,19 +256,13 @@ def anchor(path) -> str:
 
 
 def same_volume(a, b, volumes: Volumes) -> bool:
-    """Whether two directories are on one volume now: one device number, and one identifier where the system gives any."""
-    def ident(p):
-        try:
-            return volumes.identify(p)
-        except Unmeasurable:
-            return None
-    return volumes.device(a) == volumes.device(b) and ident(a) == ident(b)
+    """Whether two existing paths are in one mount now, with nothing mounted in between."""
+    return volumes.mount(a) == volumes.mount(b)
 
 
 def boundary(path, volumes: Volumes) -> bool:
     """Whether a filesystem is mounted exactly here."""
-    parent = os.path.dirname(path)
-    return parent == path or volumes.device(path) != volumes.device(parent)
+    return volumes.mount(path)[1] == path
 
 
 def unmounted_folder(path, home, volumes: Volumes) -> bool:
@@ -237,23 +274,22 @@ def unmounted_folder(path, home, volumes: Volumes) -> bool:
         first = os.path.join(parent, os.fspath(path)[len(parent) + 1:].split("/")[0])
         if home == first or home.startswith(first + "/"):
             return False
-        p = anchor(path)
-        while p.startswith(parent):
-            if boundary(p, volumes):
-                return False
-            p = os.path.dirname(p)
-        return True
+        point = volumes.mount(anchor(path))[1]
+        return not (point == parent or point.startswith(parent + "/"))
     return False
 
 
 def volume_state(path, home, rec: dict | None, volumes: Volumes | None = None, ino: int | None = None) -> tuple[str, str]:
-    """(verified, absent, wrong or unverifiable; why) for a registered location, or a path in it. Only verified allows
-    anything. `rec` is what was recorded at registration; without it the registration predates identities."""
+    """(verified, absent, wrong or unverifiable; why) for a registered location, or a path in it, exactly as it was registered:
+    where it leads now is no evidence for it. Only verified allows anything. `rec` is what was recorded at registration; without
+    it the registration predates identities."""
     volumes, home = volumes or VOLUMES, os.path.realpath(home)
     path = os.path.abspath(path)
     try:
+        if os.path.realpath(path) != path:
+            return ("wrong", "its path now passes through a symlink") if rec else \
+                ("unverifiable", "its path passes through a symlink, and no identity was recorded: register it again")
         if rec is None:
-            path = os.path.realpath(path)
             inside = path == home or path.startswith(home + os.sep)
             if unmounted_folder(path, home, volumes):
                 return "unverifiable", "it lies where volumes are mounted, nothing is mounted there, and no identity was recorded"
@@ -264,24 +300,23 @@ def volume_state(path, home, rec: dict | None, volumes: Volumes | None = None, i
             if not inside and ino is not None and os.lstat(path).st_ino != ino:
                 return "unverifiable", "another directory has its path, and no identity was recorded: register it again"
             return "verified", "local"
-        if os.path.realpath(path) != path:
-            return "wrong", "its path now passes through a symlink"
         if rec["place"] == "local":
             return ("verified", "local") if same_volume(anchor(path), home, volumes) else \
                 ("wrong", "a local location now leads to another volume")
         mount = rec["mount"]
-        if not (path == mount or path.startswith(mount.rstrip("/") + "/")):
-            return "wrong", "it is not under its recorded mount point"
         if not os.path.lexists(mount):
             return "absent", "its mount point is not there"
         if os.path.realpath(mount) != mount or not os.path.isdir(mount) or not boundary(mount, volumes):
             return "wrong", "an ordinary folder stands at its mount point: the volume is not mounted"
-        at = anchor(path)
-        if volumes.device(at) != volumes.device(mount):
-            return "wrong", "another filesystem is mounted inside it"
+        at, held = anchor(path), volumes.mount(mount)
+        if volumes.mount(at) != held:
+            return "wrong", "another filesystem is mounted inside it" if path.startswith(mount.rstrip("/") + "/") else \
+                "it is not under its recorded mount point"
+        if held[2] != rec.get("root", "/"):
+            return "wrong", "another part of its filesystem is mounted there"
         if rec["method"] == "marker":
             st = os.lstat(rec["marker"])
-            if not stat.S_ISREG(st.st_mode) or volumes.device(rec["marker"]) != volumes.device(mount) or st.st_size > 200:
+            if not stat.S_ISREG(st.st_mode) or volumes.mount(rec["marker"]) != held or st.st_size > 200:
                 return "unverifiable", "its marker is not a plain file on that volume"
             found = Path(rec["marker"]).read_text(encoding="utf-8").strip()
         else:
@@ -293,17 +328,16 @@ def volume_state(path, home, rec: dict | None, volumes: Volumes | None = None, i
 
 def volume_record(path, home, volumes: Volumes | None = None, marker: bool = False) -> dict:
     """What to record when an existing directory is registered. Raises VolumeUnavailable. With `marker` (the owner approved it
-    here) a volume without an identifier gets a random one in a file, which counts only with the mount boundary."""
+    here) a volume without an identifier gets a random one in a file, which counts only with the mount boundary. `root`: which
+    part of its filesystem is mounted there, where that is not all of it."""
     volumes, path, home = volumes or VOLUMES, os.path.realpath(path), os.path.realpath(home)
     try:
         if unmounted_folder(path, home, volumes):
             raise VolumeUnavailable(path, "wrong", "an ordinary folder where volumes are mounted, with nothing mounted there")
         if same_volume(path, home, volumes):
             return {"place": "local"}
-        mount = path
-        while not boundary(mount, volumes):
-            mount = os.path.dirname(mount)
-        out = {"place": "external", "mount": mount, "method": "system"}
+        _, mount, root = volumes.mount(path)
+        out = {"place": "external", "mount": mount, "method": "system", **({"root": root} if root != "/" else {})}
         try:
             return {**out, "id": volumes.identify(path)}
         except Unmeasurable as e:
@@ -313,7 +347,9 @@ def volume_record(path, home, volumes: Volumes | None = None, marker: bool = Fal
         with open(where, "x", encoding="utf-8") as f:
             f.write(token + "\n")
         return {**out, "method": "marker", "id": token, "marker": where}
-    except OSError as e:
+    except VolumeUnavailable:
+        raise
+    except (OSError, Unmeasurable) as e:
         raise VolumeUnavailable(path, "unverifiable", str(e)) from None
 
 
@@ -520,10 +556,16 @@ def scratch_problems(path: Path, base: Path, ident: str, dev: int, ino: int, pro
 
 
 def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, protect=(), use=in_use,
-                   resuming: bool = False) -> dict:
+                   resuming: bool = False, volumes: Volumes | None = None) -> dict:
     """Removes it, or says exactly why not and what is left. Never raises for a filesystem refusal, never continues
     after one: the caller must treat anything but "removed" as a failure and stop what depends on it."""
-    problems = scratch_problems(path, base, ident, dev, ino, protect, use, resuming)
+    problems, volumes = scratch_problems(path, base, ident, dev, ino, protect, use, resuming), volumes or VOLUMES
+    try:
+        held = volumes.mount(base)
+        if not problems and volumes.mount(path) != held:
+            problems = ["something is mounted over it"]
+    except (OSError, Unmeasurable) as e:
+        problems = problems or [str(e)]
     if problems:
         return {"status": "refused", "problems": problems, "removed_entries": 0}
     try:
@@ -543,6 +585,8 @@ def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, prote
             if st.st_dev != dev:
                 raise OSError(f"{entry.path} is on another device")
             if stat.S_ISDIR(st.st_mode):
+                if volumes.mount(entry.path) != held:               # also a directory of this same device, mounted here
+                    raise OSError(f"{entry.path}: something is mounted there")
                 clear(entry.path)
                 os.rmdir(entry.path)
             else:
@@ -554,7 +598,7 @@ def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, prote
         if os.path.lexists(path / MARKER):
             os.unlink(path / MARKER)
         os.rmdir(path)
-    except OSError as e:
+    except (OSError, Unmeasurable) as e:
         return {"status": "partial", "problems": [str(e)], "removed_entries": done}
     if os.path.lexists(path):
         return {"status": "partial", "problems": [f"{path} still exists after removal"], "removed_entries": done}
@@ -651,10 +695,33 @@ def self_test() -> list[str]:
         except Unmeasurable as e:
             here, seen = None, f"no identifier ({e})"
         expect("a real local location", volume_state(home, r, volume_record(home, r)) == ("verified", "local"))
+        there = VOLUMES.mount(r)
+        expect("the mount is the same from inside, and known at its point", VOLUMES.mount(home) == there == VOLUMES.mount(there[1]) and boundary(there[1], VOLUMES)
+               and not boundary(home, VOLUMES), there)
+        unknown("where nothing is", lambda: VOLUMES.mount(r + "/nowhere"))
+        platform, sys.platform = sys.platform, "other"
+        try:
+            got = volume_state(home, r, {"place": "local"})
+        finally:
+            sys.platform = platform
+        expect("a platform whose mounts are not known", got[0] == "unverifiable" and "not supported" in got[1], got)
+        # Linux's table as text, so that it is tested everywhere. 41 and 57 have one device number, and so do 41 and 58.
+        table = "22 1 8:1 / / rw shared:1 - ext4 /dev/sda1 rw\n41 22 8:17 / /mnt/Disk rw - ext4 /dev/sdb1 rw\n" \
+            "57 41 8:17 /old /mnt/Disk/cache rw - ext4 /dev/sdb1 rw\n58 41 8:17 / /mnt/Disk rw - ext4 /dev/sdb1 rw\n" \
+            "59 22 0:9 / /mnt/a\\040b rw - tmpfs tmpfs rw\n"
+        for ident, want in (("41", ("41", "/mnt/Disk", "/", "/dev/sdb1")), ("57", ("57", "/mnt/Disk/cache", "/old", "/dev/sdb1")),
+                            ("58", ("58", "/mnt/Disk", "/", "/dev/sdb1")), ("59", ("59", "/mnt/a b", "/", "tmpfs"))):
+            expect(f"mount {ident}", mount_entry(f"pos:\t0\nmnt_id:\t{ident}\n", table) == want, want)
+        for label, ident, text in (("unlisted", "mnt_id:\t99", table), ("not said", "pos:\t0", table), ("listed twice", "mnt_id:\t41", table * 2),
+                                   ("malformed", "mnt_id:\t60", "60 22 8:1 /\n"), ("no table", "mnt_id:\t41", "")):
+            try:
+                expect(f"a mount that is {label}", False, mount_entry(ident, text))
+            except ValueError:
+                pass
         points = ["/", "/System/Volumes/Preboot", "/System/Volumes/VM"]
         if os.path.exists("/proc/self/mountinfo"):
             points = [x.split()[4] for x in Path("/proc/self/mountinfo").read_text(errors="replace").splitlines()][:60]
-        good = blind = agreed = 0
+        good = blind = agreed = part = 0
         for point in dict.fromkeys(points):
             try:
                 if not os.path.isdir(point) or same_volume(point, r, VOLUMES) or not boundary(point, VOLUMES):
@@ -664,18 +731,20 @@ def self_test() -> list[str]:
                 expect(f"{point}: refused, not guessed", e.state == "unverifiable", e)
                 blind += 1
                 continue
-            except OSError:
+            except (OSError, Unmeasurable):
                 continue
+            part += "root" in real
             good += 1
             if sys.platform.startswith("linux"):                    # two independent sources, where both answer
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError, ValueError):
                     other = VOLUMES._by_uuid(point)
                     expect(f"{point}: both sources agree", not other or len(other) != 36 or real["id"] == f"volume:{other}", (real, other))
                     agreed += bool(other) and real["id"] == f"volume:{other}".lower()
             expect(f"{point}: a real other volume", volume_state(point, home, real)[0] == "verified", volume_state(point, home, real))
             expect(f"{point}: with another identity", volume_state(point, home, {**real, "id": "volume:0"})[0] == "wrong")
-        NOTES.append(f"volume identity on {sys.platform}: the temporary folder has {seen}; {good} other mounted volumes identified, "
-                     f"{blind} refused for want of an identifier" + (f", {agreed} agree with /dev/disk/by-uuid" if agreed else ""))
+            expect(f"{point}: another part of it", volume_state(point, home, {**real, "root": "/other"})[0] == "wrong")
+        NOTES.append(f"volume identity on {sys.platform}: the temporary folder has {seen}; {good} other mounts identified "
+                     f"({part} of only a part of their filesystem), {blind} refused for want of an identifier" + (f", {agreed} agree with /dev/disk/by-uuid" if agreed else ""))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             codes = main(["measure", r + "/nowhere"]), main(["measure", home])
         expect("a missing path is not 0 bytes on the command line", codes == (2, 0), codes)
@@ -808,6 +877,12 @@ def self_test() -> list[str]:
             os.chmod(p / "work" / "deep", 0o700)
             expect("an interrupted removal can be resumed", remove_scratch(p, base, "w3", dev, ino,
                    use=free)["status"] == "removed")
+        p, dev, ino = make("w6")
+        over = Volumes()                                            # something of this same device is mounted on it, or in it
+        for at, state in ((p, "refused"), (p / "work" / "deep", "partial"), (None, "removed")):
+            over.mount = lambda q, at=f"{at}/": ("2", at, "/") if f"{os.fspath(q)}/".startswith(at) else ("1", "/", "/")
+            got = remove_scratch(p, base, "w6", dev, ino, use=free, volumes=over)
+            expect(f"nothing under a mount is removed: {state}", got["status"] == state and (p / "work/deep/f").exists() == (at is not None), got)
         p, dev, ino = make("w4")
         real_rmdir = os.rmdir
 

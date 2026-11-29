@@ -365,11 +365,11 @@ def evaluate(data: dict, budget: dict | None, planned: dict | None = None, appro
 
 def locations(proj: Project, pdata: dict) -> list[tuple[Path, dict | None, dict | None]]:
     """Every registered location that may hold project storage (roots, then workspaces not yet removed), with its workspace
-    and its volume record. A recorded path is taken literally, so that a later redirection shows; an older one is resolved."""
+    and its volume record, exactly as it was registered, so that a later redirection shows."""
     known = {x["path"]: x["volume"] for x in pdata["storage"].get("locations", [])}
     out = [(r, None, known.get(r)) for r in pdata["storage"]["roots"]] + \
         [(w["path"], w, w.get("volume")) for w in pdata.get("workspaces", []) if w["state"] != "removed"]
-    return [(Path(path) if rec else proj.resolve(path), w, rec) for path, w, rec in out]
+    return [(Path(os.path.abspath(proj.root / path)), w, rec) for path, w, rec in out]
 
 
 def registered(proj: Project, pdata: dict) -> list[tuple[Path, dict | None]]:
@@ -391,8 +391,8 @@ class Guard:
     @classmethod
     def of(cls, proj: Project, pdata: dict, paths, scratch: bool = False, named=()) -> "Guard":
         """The given paths, each with the record of the closest registered location that holds it. An unregistered path is
-        not guarded: limits refuse it, and without limits nothing is judged by it. `named` are the paths as they were given:
-        one that names a registered location and now leads off its volume is refused, wherever it leads."""
+        not guarded: limits refuse it, and without limits nothing is judged by it. `named` are the paths as they were given: one
+        that names a registered location which is now redirected, or leads off its volume, is refused, wherever it leads."""
         places, entries = locations(proj, pdata), []
 
         def closest(p):
@@ -401,11 +401,20 @@ class Guard:
             held, meant = closest(p), closest(n)
             if held:
                 entries.append((p, held[1] if p == held[0] else None, held[2]))
-            if n != p and meant and meant[2] and meant != held:
-                entries.append((p, None, meant[2]))
+            if n != p and meant:
+                entries += ([(p, None, meant[2])] if meant[2] and meant != held else []) + [meant]
         if scratch:                                                 # always in the checkout, so on its volume
-            entries.append((Path(os.path.realpath(proj.root)) / ".agent-state" / "scratch", None, {"place": "local"}))
+            entries.append((scratch_base(proj), None, {"place": "local"}))
         return cls(proj, entries)
+
+    @classmethod
+    def workspace(cls, proj: Project, w: dict) -> "Guard":
+        """One workspace as it was registered, not where its path leads now."""
+        return cls(proj, [(Path(os.path.abspath(proj.root / w["path"])), w, w.get("volume"))])
+
+    def record(self) -> list[dict]:
+        """What an operation begins on, kept with it. A location registered before identities was just seen to be local."""
+        return [{"path": str(p), "volume": rec or {"place": "local"}} for p, _, rec in self.entries]
 
     def problem(self):
         """None, or the VolumeUnavailable of the first location whose volume is not verified."""
@@ -508,10 +517,11 @@ class Monitor:
     preflight showed to fit. Headroom has no such floor: other writers share it."""
 
     def __init__(self, paths, limits: dict, baseline: int, retained: int, scratch: int | None, measure, free, clock,
-                 allowance: int = 0):
+                 allowance: int = 0, verify=lambda: None):
         self.paths, self.limits, self.baseline = paths, limits, baseline
         self.retained, self.scratch = retained, scratch             # project occupancy besides this operation's growth
         self.measure, self.free, self.clock, self.allowance = measure, free, clock, allowance
+        self.verify = verify                                        # after each reading, before any of it is kept or acted on
         self.current = self.peak = baseline
         self.growth = self.logical = 0
         self.margin = limits.get("safety_margin_gib", 0)
@@ -527,9 +537,9 @@ class Monitor:
         """None, or (reason, measured, limit, threshold) when the operation must stop. Raises Unmeasurable."""
         t = self.clock()
         dt, fell = max(t - self.last_free_at, 1e-6), 0
-        hit = None
-        for p in self.volumes:
-            f = self.free(p)
+        hit, read = None, {p: self.free(p) for p in self.volumes}
+        self.verify()
+        for p, f in read.items():
             self.checks += 1
             rate = max(0, self.last_free[p] - f) / dt
             self.volumes[p][1] = min(self.volumes[p][1], f)
@@ -549,6 +559,7 @@ class Monitor:
 
     def scan(self, t: float):
         m = self.measure(self.paths)
+        self.verify()
         self.scans, self.entries, self.scan_s = self.scans + 1, self.entries + m["entries"], self.scan_s + m["seconds"]
         step = m["allocated"] - self.current
         rate = max(0, step) / max(t - self.last_scan, POLL_S)
@@ -630,7 +641,7 @@ def stop_signals():
 # --- scratch workspaces -------------------------------------------------------------------------------------------
 
 def scratch_base(proj: Project) -> Path:
-    return proj.root / ".agent-state" / "scratch"
+    return Path(os.path.realpath(proj.root)) / ".agent-state" / "scratch"
 
 
 def make_scratch(proj: Project, op: dict, task: str, purpose: str) -> dict:
@@ -646,7 +657,7 @@ def make_scratch(proj: Project, op: dict, task: str, purpose: str) -> dict:
     st = os.lstat(path)
     return {"id": ident, "path": str(path), "purpose": purpose, "retention": "disposable", "state": "active",
             "created": now(), "task": task, "operation": op["id"], "dev": st.st_dev, "ino": st.st_ino, "run_owned": True,
-            "holder": op["executor"]}
+            "holder": op["executor"], "volume": {"place": "local"}}
 
 
 def dependency_records(proj: Project, pdata: dict) -> tuple[set[str], list[tuple[str, str]], set[str]]:
@@ -768,7 +779,7 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
     """Why a workspace is not eligible for cleanup. Age is not among the reasons, for or against. `contents` compares its
     files with sources kept by digest only, which a listing does not."""
     out = []
-    lost = Guard.of(proj, pdata, [Path(os.path.realpath(w["path"]))]).problem()
+    lost = Guard.workspace(proj, w).problem()
     if lost:
         return [str(lost)]
     if w["state"] not in ("completed", "eligible", "cleanup-failed"):
@@ -811,8 +822,8 @@ def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple
         w = next((x for x in pdata.get("workspaces", []) if x["id"] == ident), None)
         if w is None:
             raise SystemExit(f"error: no workspace {ident}")
-        lost = Guard.of(proj, pdata, [Path(os.path.realpath(w["path"]))]).problem()
-        if lost:                                                    # before "already gone": what is not mounted is not gone
+        lost = Guard.workspace(proj, w).problem()
+        if lost:                                                    # before "already gone": what is not mounted, or redirected, is not gone
             return False, f"refused: {lost}"
         if w["state"] == "cleanup-failed" and not os.path.lexists(w["path"]):
             w.update(state="removed", outcome="found already gone when an interrupted removal was resumed; that removal's "
@@ -835,7 +846,7 @@ def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple
         w.update(state="cleanup-failed", outcome="removal started, not finished", authorization=approval)
         proj.save(pdata)
         result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], (),
-                                    resuming=previous == "cleanup-failed", **({"use": use} if use else {}))
+                                    resuming=previous == "cleanup-failed", volumes=proj.volumes, **({"use": use} if use else {}))
         removed = result["status"] == "removed"
         text = f"{result['status']}, {result['removed_entries']} entries" + \
             (": " + "; ".join(result["problems"]) if result["problems"] else "") + \
@@ -964,7 +975,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         executor = {"agent": "agent", "host": here["host"], "pid": os.getpid() if start else None, "process_start": start,
                     **({"boot": here["boot"]} if here["boot"] else {})}
         op = {"id": op_id, "what": what or " ".join(command)[:200], "status": "running", "started": now(), "actual": {},
-              "executor": executor, **({"authorization": approval} if approval else {})}
+              "executor": executor, **({"authorization": approval} if approval else {}),
+              **({"guarded": guard.record()} if guard and guard.entries else {})}
         if estimate:
             op["estimate"] = {"basis": basis or "not stated", **estimate}
         wall_left = None
@@ -988,25 +1000,26 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                             verdict = max(verdict, "needs-authorization", key=RANK.get)
                             why.append(f"{have / GIB:.3g} GiB free, less {(held + new_bytes) / GIB:.3g} reserved and planned, "
                                        f"would fall below the minimum {floor / GIB:.3g}")
+                if guard:
+                    guard.check()                                   # after the free space was read, before it is judged
+                if limits:
                     if RANK[verdict] >= RANK["needs-authorization"]:
                         proj.save(pdata)
                         return refuse(out, verdict, why)
                     reasons += why
-                for p in write if not limits else ():              # unregistered, so unguarded: a folder where a volume is missing
+                for p in write if not limits else ():              # declared, and known not to be there: no budget allows that
                     if ops.unmounted_folder(p, os.path.realpath(led.root), led.volumes or ops.VOLUMES):
-                        raise ops.VolumeUnavailable(p, "unverifiable", "nothing is mounted there")
-                if guard:
-                    guard.check()
+                        return refuse(out, "unknown", [f"{p} lies where volumes are mounted, and nothing is mounted there"])
                 if scratch:
                     workspace = make_scratch(proj, op, led.task, op["what"])
                     paths.append(Path(workspace["path"]))
                 base = measure(paths)
-                if guard:
-                    guard.check()
-                if limits:
+                if limits:                                          # (reads the free space it starts from)
                     monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + reserved_bytes(pdata),
                                       occ["scratch"] + reserved_bytes(pdata) if to_scratch else None, measure, free, clock,
-                                      new_bytes)
+                                      new_bytes, guard.check)
+                if guard:
+                    guard.check()
             except ops.Unmeasurable as e:
                 if workspace:                                      # created, so registered: nothing is left untracked
                     pdata.setdefault("workspaces", []).append(dict(workspace, state="interrupted"))
@@ -1086,7 +1099,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                         try:
                             hit = monitor.tick()
                         except ops.Unmeasurable as e:
-                            lost = guard.problem() if guard else None
+                            lost = e if isinstance(e, ops.VolumeUnavailable) else guard.problem() if guard else None
                             reason, code = f"volume lost: {lost}" if lost else f"monitoring unavailable: {e}", 125
                             break
                         if hit:
@@ -1235,29 +1248,28 @@ def _judge(data: dict, op: dict, op_id: str, actual: dict, monitor, hit, reason,
 
 
 def _finish_storage(s: dict, paths, monitor, measure, free, hit, reaction, self0, ops, guard=None, lost=None):
-    """The final measurements, or unknown where a volume is not verified before and after them. Returns that problem."""
-    s["end"] = s["logical_end"] = None
+    """The final measurements, sizes and then free space, or unknown where a volume is not verified before the first and after the
+    last of them: what was read in between may be another's. Returns that problem."""
+    m, last = None, {}
     lost = lost or (guard.problem() if guard else None)
     if not lost:
         with contextlib.suppress(ops.Unmeasurable):
             m = measure(paths)
-            s["end"], s["logical_end"] = m["allocated"], m["logical"]
+        for p in monitor.volumes if monitor else ():
+            with contextlib.suppress(ops.Unmeasurable):
+                last[p] = free(p)
         lost = guard.problem() if guard else None
         if lost:
-            s["end"] = s["logical_end"] = None
+            m, last = None, {}
+    end, s["logical_end"] = (m["allocated"], m["logical"]) if m else (None, None)
+    s["end"] = end
     if monitor is None:
         return lost
-    end = s["end"]
     s["observed_peak"] = None if end is None else max(monitor.peak, end)
     s["observed_growth"] = None if end is None else monitor.growth + max(0, end - monitor.current)
     s["volumes"] = []
     for p, (first, low) in monitor.volumes.items():
-        try:
-            last = None if lost else free(p)
-        except ops.Unmeasurable:
-            last = None
-        s["volumes"].append({"path": str(p), "free_start": first, "free_min": low if last is None else min(low, last),
-                             "free_end": last})
+        s["volumes"].append({"path": str(p), "free_start": first, "free_min": min(low, last.get(p, low)), "free_end": last.get(p)})
     used = _cpu(children=False)
     s["monitor"] = {"cpu_s": None if used is None or self0 is None else round(used[0] - self0[0], 4),
                     "block_in": None if used is None or self0 is None else max(0, used[1] - self0[1]),
@@ -1300,10 +1312,9 @@ def _update(led: Ledger, op_id: str, **fields) -> None:
 
 def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
     """Releases the reservation of an operation whose executor ended badly, or ended with its process group alive or unknown.
-    Only when its processes are provably gone, and a lost volume verified again; an unknown one only with the owner's words, a
-    live one never. An ended
-    operation keeps its result, verdict and termination evidence; what an interrupted one consumed stays unknown. Nothing is
-    signalled here."""
+    Only when its processes are provably gone, and the volumes it began on verified again where one was lost or it never ended; what
+    is unknown only with the owner's words, a live process never. An ended operation keeps its result, verdict and termination
+    evidence; what an interrupted one consumed stays unknown. Nothing is signalled here."""
     pi, proj = module("process_identity"), project_of(led)
     with both_locked(led, proj):
         data = led.load()
@@ -1327,9 +1338,10 @@ def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
                 raise SystemExit(f"refused: the {who} is {state} ({why}); the reservation stays counted"
                                  + ("" if state == "live" else " (the owner may settle it: --owner-quote with --by)"))
             found.append(f"{who}: {state} ({why})")
-        if "volume_lost" in op:
-            held = Guard.of(proj, proj.load(), [Path(x) for x in op.get("storage", {}).get("paths", [])]) if proj else None
-            lost = held.problem() if held and held.entries else "no registered location holds what it wrote"
+        began = op.get("guarded")                                   # as they were when it began: what is registered there now is not evidence
+        if "volume_lost" in op or (began and not ended):
+            lost = Guard(proj, [(Path(x["path"]), None, x["volume"]) for x in began]).problem() if proj and began else \
+                "the volumes it began on were not recorded with it"
             if lost and (reference is None or reference["source"] != "owner-session"):
                 raise SystemExit(f"refused: {lost}; the reservation stays counted (the owner may settle it: --owner-quote with --by)")
             found.append(f"volume: {lost}, settled by the owner" if lost else "volume: verified again")
@@ -2824,10 +2836,16 @@ def _volume_state_tests(tmp: Path, expect) -> None:
     class Fake(ops.Volumes):
         def __init__(self):
             self.mounts, self.ids, self.parents = {disk: 7}, {1: "volume:sys", 7: "volume:disk"}, (r + "/mnt",)
+            self.roots = {}                                         # the part of its filesystem a mount shows
 
         def device(self, path):
             os.lstat(path)
             return max(((m, d) for m, d in self.mounts.items() if f"{os.fspath(path)}/".startswith(m + "/")), default=("", 1))[1]
+
+        def mount(self, path):
+            self.device(path)
+            at = max((m for m in self.mounts if f"{os.fspath(path)}/".startswith(m + "/")), default="/")
+            return at, at, self.roots.get(at, "/")
 
         def identify(self, path):
             if not self.ids.get(self.device(path)):
@@ -2851,6 +2869,10 @@ def _volume_state_tests(tmp: Path, expect) -> None:
             ("not mounted: an ordinary folder", "wrong", "ordinary folder", cache, rec, {}, sys_, None),
             ("no identifier, or several", "unverifiable", "no identifier", cache, rec, ok, {}, None),
             ("another filesystem inside", "wrong", "inside it", cache, rec, {disk: 7, cache: 9}, sys_, None),
+            ("the same device mounted inside", "wrong", "inside it", cache, rec, {disk: 7, cache: 7}, sys_, None),
+            ("with the device of its parent, nothing inside", "verified", "system", cache, rec, {disk: 1}, {1: "volume:disk"}, None),
+            ("local, the same device mounted over it", "wrong", "another volume", beside, local, {disk: 7, beside: 1}, sys_, None),
+            ("earlier, the same device mounted over it", "unverifiable", "another volume", beside, None, {disk: 7, beside: 1}, sys_, ino),
             ("outside its mount", "wrong", "not under", home, rec, ok, sys_, None),
             ("its mount point is gone", "absent", "not there", f"{r}/mnt/Gone/x", {**rec, "mount": f"{r}/mnt/Gone"}, ok, sys_, None),
             ("local", "verified", "local", home, local, ok, sys_, None),
@@ -2874,6 +2896,28 @@ def _volume_state_tests(tmp: Path, expect) -> None:
     expect("a checkout that lives there is not unmounted", not ops.unmounted_folder(disk + "/x", disk + "/repo", v))
     os.symlink(cache, home + "/link")
     expect("a path that became a symlink", ops.volume_state(home + "/link", home, local, v)[0] == "wrong")
+    os.symlink(beside, home + "/alias")                             # on the same volume: where it leads is no evidence for it
+    for record, state in ((local, "wrong"), (None, "unverifiable")):
+        got = ops.volume_state(home + "/alias", home, record, v), ops.volume_state(home + "/alias/x", home, record, v)
+        expect("redirected on its own volume", got[0][0] == got[1][0] == state and ops.volume_state(beside, home, record, v)[0] == "verified", got)
+    v.mounts, v.roots = ok, {disk: "/part"}                         # a part of a filesystem, where its whole was, or another part
+    part = ops.volume_record(cache, home, v)
+    expect("the part that is mounted is recorded", part == {**rec, "root": "/part"}, part)
+    for label, roots, record, state in (("that part", {disk: "/part"}, part, "verified"), ("all of it", {}, part, "wrong"), ("a part", {disk: "/part"}, rec, "wrong"),
+                                        ("another part", {disk: "/x"}, part, "wrong"), ("all again", {}, rec, "verified")):
+        v.roots = roots
+        expect(f"mounted there: {label}", ops.volume_state(cache, home, record, v)[0] == state, ops.volume_state(cache, home, record, v))
+    v.mount = lambda path: (_ for _ in ()).throw(ops.Unmeasurable("no topology"))
+    for where, record in ((cache, rec), (home, local), (home, None)):
+        got = ops.volume_state(where, home, record, v)
+        expect("no mount topology", got == ("unverifiable", "no topology"), got)
+    try:
+        got = ops.volume_record(cache, home, v)
+    except ops.Unmeasurable as e:
+        got = e
+    expect("nothing is registered without it", isinstance(got, ops.VolumeUnavailable) and got.state == "unverifiable", repr(got))
+    del v.mount
+    expect("with it again", ops.volume_state(cache, home, rec, v)[0] == ops.volume_state(home, home, None, v)[0] == "verified")
     one = Fake()                                                # volumes of one group share a device number
     one.device, one.identify = lambda path: 1, lambda path: "volume:disk" if os.fspath(path).startswith(disk) else "volume:sys"
     expect("one device number is not one volume", not ops.same_volume(cache, home, one) and ops.same_volume(home, r, one))
@@ -2887,7 +2931,9 @@ def _volume_state_tests(tmp: Path, expect) -> None:
                                  ("gone", "unverifiable", lambda: (setattr(v, "mounts", ok), os.rename(mark["marker"], moved))),
                                  ("a symlink", "unverifiable", lambda: os.symlink(moved, mark["marker"])),
                                  ("another", "wrong", lambda: (os.remove(mark["marker"]), Path(mark["marker"]).write_text("marker:x"))),
-                                 ("again", "verified", lambda: os.replace(moved, mark["marker"]))):
+                                 ("again", "verified", lambda: os.replace(moved, mark["marker"])),
+                                 ("that something is mounted over", "unverifiable", lambda: setattr(v, "mounts", {**ok, mark["marker"]: 7})),
+                                 ("with nothing over it", "verified", lambda: setattr(v, "mounts", ok))):
         change()
         expect(f"marker {label}", ops.volume_state(cache, home, mark, v)[0] == state, ops.volume_state(cache, home, mark, v))
     v.ids = sys_
@@ -2909,6 +2955,11 @@ def _volume_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
                 self.hook()
             held = [m for m in self.mounts if str(path) == m or str(path).startswith(m + "/")]
             return self.mounts[max(held, key=len)] if held else 1
+
+        def mount(self, path):
+            self.device(path)
+            at = max((m for m in self.mounts if f"{path}/".startswith(m + "/")), default="/")
+            return at, at, "/"
 
         def identify(self, path):
             found = self.ids.get(self.device(path))
@@ -2982,7 +3033,13 @@ def _volume_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     fake.mounts = {}
     refuses("an ordinary folder at the mount point", "ordinary folder")
     refuses("with scratch", "ordinary folder", scratch=True)
+    fake.mounts = {str(disk): 7, str(disk / "cache"): 7}
+    refuses("the same device mounted inside", "inside it")
     fake.mounts = {str(disk): 7}
+    fake.mount = lambda path: (_ for _ in ()).throw(ops.Unmeasurable("simulated: no topology"))
+    refuses("no mount topology", "no topology")
+    refused("volume: nothing is registered without it", lambda: project_root(proj, [disk / "cache"], reference=quote()), "no topology")
+    del fake.mount
     fake.ids[7] = "volume:another"
     refuses("another volume there", "another volume")
     del fake.ids[7]
@@ -3076,6 +3133,132 @@ def _volume_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     fake.mounts = {str(disk): 7}
     settles(led, "during")
 
+    # Replaced while free space is read, the last reading of each sequence: final, preflight, and while it runs
+    def reads(value=None, when=lambda: flag.exists()):
+        def free(path):
+            found = ops.free_bytes(path) if value is None else value
+            if when():
+                fake.ids[7] = "volume:another"
+            return found
+        return free
+    flag.unlink()
+    out = []
+    code = start(led, disk, f"open({str(flag)!r}, 'w')", "space", out, free=reads())
+    op = find_op(led.load(), "space")
+    expect("volume: final: replaced while free space is read", code == 125 and op["status"] == "failed" and op["resource_verdict"] == "unknown" and
+           "another volume" in op["volume_lost"] and any("volume is wrong" in x for x in out), op)
+    expect("volume: final: the command's own success is kept apart", op["exit_code"] == 0 and "another volume" in op["stop_reason"], op)
+    expect("volume: final: no reading of that sequence is kept", op["storage"]["end"] is None and op["storage"]["logical_end"] is None and
+           op["actual"]["storage_gib"] is None and [v["free_end"] for v in op["storage"]["volumes"]] == [None], op["storage"])
+    expect("volume: final: and it keeps its reservation", reserved_bytes(proj.load()) == 8 * MIB)
+    fake.ids[7] = "volume:disk"
+    settles(led, "space")
+    flag.unlink()
+    expect("volume: final: the same reads, the same volume", start(led, disk, f"open({str(flag)!r}, 'w')", "same", free=reads(when=lambda: False)) == 0
+           and find_op(led.load(), "same")["resource_verdict"] == "within" and find_op(led.load(), "same")["storage"]["volumes"][0]["free_end"] > 0)
+    for label, replaced, want in (("replaced", True, 1), ("the twin", False, 4)):        # no headroom, on which volume?
+        expect(f"volume: preflight: free space of another is not judged, {label}", start(led, disk, "pass", "none", free=reads(0, lambda: replaced)) == want)
+        fake.ids[7] = "volume:disk"
+    measured: list = []
+
+    def counted(paths):
+        measured.append(1)
+        return real(paths)
+    fresh = proj.load()
+    fresh["storage"].pop("observed", None)
+    proj.save(fresh)
+    before = led.path.read_bytes()
+    code = start(led, disk, "pass", "first", measure=counted, free=reads(when=lambda: len(measured) == 3))     # the monitor's first reading
+    expect("volume: preflight: replaced at the last reading before the start", code == 1 and before == led.path.read_bytes(), code)
+    fake.ids[7] = "volume:disk"
+    expect("volume: preflight: the twin", start(led, disk, "pass", "first", measure=counted, free=reads(when=lambda: False)) == 0)
+
+    def swollen(replaced):
+        def measure(paths):
+            m = real(paths)
+            if flag.exists():
+                m["allocated"] += 512 * MIB
+                fake.ids[7] = "volume:another" if replaced else "volume:disk"
+            return m
+        return measure
+    for n, (label, kw, replaced, why, judged) in enumerate((
+            ("free space of another", {"free": reads(0)}, True, "volume lost", "unknown"),
+            ("no free space", {"free": lambda p: 0 if flag.exists() else 1 << 40}, False, "headroom", "violated"),
+            ("the size of another", {"measure": swollen(True)}, True, "volume lost", "unknown"),
+            ("growth", {"measure": swollen(False)}, False, "operation_growth", "violated"))):
+        flag.unlink(missing_ok=True)
+        if "free" in kw and replaced:
+            kw = {"free": lambda p, f=kw["free"]: f(p) if flag.exists() else 1 << 40}
+        code = start(led, disk, f"import time; open({str(flag)!r}, 'w'); time.sleep(5)", f"look-{n}", **kw)
+        op = find_op(led.load(), f"look-{n}")
+        expect(f"volume: a look: {label}", code == 125 and op["stop_reason"].startswith(why) and op["resource_verdict"] == judged, (code, op))
+        expect(f"volume: a look: {label}: what it read is kept only if it was this volume's",
+               ("limit" not in op["storage"]) == replaced and (op["storage"]["end"] is None) == replaced and
+               (op["storage"]["volumes"][0]["free_min"] == 0) == (why == "headroom"), op["storage"])
+        fake.ids[7] = "volume:disk"
+        if replaced:
+            settles(led, f"look-{n}")
+    expect("volume: a look: nothing is held any more", reserved_bytes(proj.load()) == 0)
+    flag.unlink()
+
+    # A reservation is bound to the volumes its operation began on, not to what is registered there later
+    def loses(name: str):
+        root, disk, fake, led, proj = world(name)
+        kept = disk / "cache" / "partial"
+        fake.hook = lambda: fake.mounts.clear() if kept.exists() else None
+        start(led, disk, f"import time; open({str(kept)!r}, 'w'); time.sleep(6)", "lost")
+        fake.hook, fake.mounts = None, {str(disk): 7}
+        fake.ids[7] = "volume:B"
+        project_root(proj, [disk / "cache"], reference=quote())     # B, at the same path, with the owner's words for that
+        return root, disk, fake, led, proj
+    root, disk, fake, led, proj = loses("original")
+    before = dict(find_op(led.load(), "lost"))
+    expect("volume: an operation keeps what it began on", {x["path"]: x["volume"].get("id") for x in before["guarded"]} == {str(disk / "cache"): "volume:disk"} and
+           find_op(proj.load(), "t/lost")["guarded"] == before["guarded"], before.get("guarded"))
+    expect("volume: what replaced it runs", start(led, disk, "pass", "b", out=(out := []), estimate=est("storage_gib", 0, 0)) == 0, out)
+    refused("volume: what replaced it settles nothing", lambda: settle(led, "lost"), "another volume")
+    expect("volume: the failure stays as it was, and held", find_op(led.load(), "lost") == before and reserved_bytes(proj.load()) == 8 * MIB)
+    fake.ids[7] = "volume:disk"
+    expect("volume: the original one settles it", "recorded result is kept" in settles(led, "lost") and reserved_bytes(proj.load()) == 0)
+    after = find_op(led.load(), "lost")
+    expect("volume: nothing of the failure is rewritten", {k: v for k, v in after.items() if k != "settled"} == before and
+           after["settled"]["basis"] == "volume: verified again", after)
+    root, disk, fake, led, proj = loses("words")
+    data = led.load()
+    live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    pi = module("process_identity")
+    find_op(data, "lost").update(process_group="alive", job={**find_op(data, "lost")["job"], "pid": live.pid, "process_start": pi.process_start(live.pid)})
+    led.save(data)
+    refused("volume: a live process is not settled", lambda: settle(led, "lost", quote()), "is live")
+    live.kill()
+    live.wait()
+    refused("volume: nor is another volume", lambda: settle(led, "lost"), "another volume")
+    expect("volume: the owner's words settle it", "recorded result is kept" in settles(led, "lost", quote()) and
+           "settled by the owner" in find_op(led.load(), "lost")["settled"]["basis"] and reserved_bytes(proj.load()) == 0)
+    root, disk, fake, led, proj = loses("before")                   # recorded before operations kept what they began on
+    for x, ident in ((led, "lost"), (proj, "t/lost")):
+        data = x.load()
+        del find_op(data, ident)["guarded"]
+        x.save(data)
+    fake.ids[7] = "volume:disk"
+    project_root(proj, [disk / "cache"], reference=quote())
+    refused("volume: an earlier record is not completed by guessing", lambda: settle(led, "lost"), "were not recorded")
+    expect("volume: it is readable, unchanged, and the owner settles it", any("lost" in x for x in status(led)[1]) and "guarded" not in find_op(led.load(), "lost")
+           and "recorded result is kept" in settles(led, "lost", quote()))
+    root, disk, fake, led, proj = world("interrupted")              # its executor died: nobody saw what became of the volume
+    start(led, disk, "pass", "dead")
+    for x, ident in ((led, "dead"), (proj, "t/dead")):
+        data = x.load()
+        op = find_op(data, ident)
+        for k in set(op) - {"id", "what", "started", "estimate", "executor", "job", "storage", "guarded", "reserved_bytes"}:
+            del op[k]
+        op.update(status="running", actual={}, executor=find_op(led.load(), "dead")["job"])
+        x.save(data)
+    fake.ids[7] = "volume:B"
+    refused("volume: an interrupted one is bound to it too", lambda: settle(led, "dead"), "another volume")
+    fake.ids[7] = "volume:disk"
+    expect("volume: the twin", "consumed is unknown" in settles(led, "dead") and reserved_bytes(proj.load()) == 0)
+
     # Lost between the reservation and the start: nothing is started, and the reservation stays
     root, disk, fake, led, proj = world("late")
     fake.hook = lambda: fake.mounts.clear() if proj.path.exists() and '"t/late"' in proj.path.read_text() else None
@@ -3094,10 +3277,45 @@ def _volume_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     expect("volume: no limits, not mounted", start(led, disk, "pass", "b") == 1)
     plain = Ledger(repo(disk.parent.parent, "plain"), "p")
     plain.volumes = fake
-    expect("volume: unregistered, nothing mounted: unknown", start(plain, disk, "pass", "c") == 0 and find_op(plain.load(), "c")["actual"]["storage_gib"] is None
-           and find_op(plain.load(), "c")["storage"]["baseline"] is None, plain.load()["operations"])
+    ran, alias, elsewhere = disk.parent.parent / "ran", disk.parent.parent / "alias", disk.parent.parent / "elsewhere"
+    os.symlink(disk / "cache", alias)
+    elsewhere.mkdir()
+    for n, (where, word) in enumerate(((disk / "cache", "registered nowhere"), (disk / "new" / "child", "not there yet"), (alias, "through a link"))):
+        out = []
+        code = start(plain, disk, f"open({str(ran)!r}, 'w')", f"c{n}", out, write=[elsewhere, where], measure=never)
+        expect(f"volume: declared, nothing mounted, {word}: refused", code == 1 and "nothing is mounted there" in str(out) and not ran.exists() and
+               not early and plain.load()["operations"] == [], (code, out))
+    expect("volume: declared, nothing mounted, under a project without limits: refused", start(led, disk, f"open({str(ran)!r}, 'w')", "c", write=[disk / "other"]) == 1
+           and not ran.exists())
+    expect("volume: an ordinary undeclared run is not asked", start(plain, disk, "pass", "e", write=[], estimate=None) == 0)
+    expect("volume: an ordinary declared one is measured", start(plain, disk, f"open({str(elsewhere / 'x')!r}, 'w').write('x')", "f", write=[elsewhere]) == 0 and
+           find_op(plain.load(), "f")["actual"]["storage_gib"] is not None)
+    fake.mount = lambda path: (_ for _ in ()).throw(ops.Unmeasurable("simulated: no topology"))
+    expect("volume: not known to be missing: unconstrained, not measured", start(plain, disk, "pass", "g") == 0 and find_op(plain.load(), "g")["actual"]["storage_gib"] is None
+           and find_op(plain.load(), "g")["storage"]["baseline"] is None, plain.load()["operations"])
+    del fake.mount
     fake.mounts = {str(disk): 7}
     expect("volume: unregistered, mounted: measured", start(plain, disk, "pass", "d") == 0 and find_op(plain.load(), "d")["actual"]["storage_gib"] == 0)
+
+    # A registered location is checked as it was registered: where it leads now is no evidence, on the same volume either
+    root, disk, fake, led, proj = world("redirected", {})
+    (root / "out").mkdir()
+    (root / "other").mkdir()
+    for record in (True, False):                                    # with its identity, and as it was recorded before identities
+        project_root(proj, [root / "out"])
+        if not record:
+            data = proj.load()
+            data["storage"]["locations"] = [x for x in data["storage"]["locations"] if x["path"] != str(root / "out")]
+            proj.save(data)
+        os.rename(root / "out", root / "kept")
+        os.symlink(root / "other", root / "out")
+        out = []
+        for where in (root / "out", root / "out" / "child"):
+            expect(f"volume: redirected ({record}): refused", start(led, disk, f"open({touched!r}, 'w')", "no", out, write=[where]) == 1 and
+                   "through a symlink" in str(out) and not os.path.exists(touched), out)
+        os.remove(root / "out")
+        os.rename(root / "kept", root / "out")
+        expect(f"volume: redirected ({record}): the twin", start(led, disk, "pass", f"ok-{record}", write=[root / "out"]) == 0)
 
     # Earlier records: readable, never rewritten by themselves; local ones work, external ones refuse until registered
     root, disk, fake, led, proj = world("old", register=False)
@@ -3165,8 +3383,32 @@ def _volume_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     fake.mounts[w["path"]] = 9
     done, text = cleanup(proj, w["id"], quote(), use=lambda p: (True, "CLEAR"))
     expect("volume: scratch that something is mounted over is not removed", not done and "another volume" in text and Path(w["path"]).exists(), text)
+    fake.mounts[w["path"]] = 1
+    done, text = cleanup(proj, w["id"], quote(), use=lambda p: (True, "CLEAR"))
+    expect("volume: nor one with the same device mounted over it", not done and "another volume" in text and Path(w["path"]).exists(), text)
     del fake.mounts[w["path"]]
+    for record in ("with its place", "earlier"):                    # an interrupted removal whose folder was redirected, into the checkout
+        data = proj.load()
+        data["workspaces"][-1].update(state="cleanup-failed", outcome="interrupted")
+        if record == "earlier":
+            del data["workspaces"][-1]["volume"]
+        proj.save(data)
+        base, moved = root / ".agent-state" / "scratch", root / ".agent-state" / "moved"
+        os.rename(base, moved)
+        (root / "empty").mkdir(exist_ok=True)
+        os.symlink(root / "empty", base)
+        done, text = cleanup(proj, w["id"], quote(), use=lambda p: (True, "CLEAR"))
+        expect(f"volume: redirected is not already gone, {record}", not done and "through a symlink" in text and proj.load()["workspaces"][-1]["state"] == "cleanup-failed"
+               and (moved / w["id"]).exists(), text)
+        expect(f"volume: nor eligible, {record}", "through a symlink" in str(cleanup_blockers(proj, proj.load(), proj.load()["workspaces"][-1])))
+        os.remove(base)
+        os.rename(moved, base)
     expect("volume: the twin is removed", cleanup(proj, w["id"], quote(), use=lambda p: (True, "CLEAR"))[0] and not Path(w["path"]).exists())
+    data = proj.load()
+    data["workspaces"][-1].update(state="cleanup-failed")
+    proj.save(data)
+    expect("volume: really gone is already gone", cleanup(proj, w["id"], quote()) == (True, proj.load()["workspaces"][-1]["outcome"]) and
+           proj.load()["workspaces"][-1]["state"] == "removed")
 
     # The real command line, on this machine's own volume
     r = cli(root, "project", "root", str(root))
