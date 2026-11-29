@@ -81,7 +81,7 @@ Recorded with the owner's approval, after independent review of the merged imple
 | | |
 |---|---|
 | **Accepted revision** | `main` at `aa352a8e26f30ca905c733a210cd782f5ecf46c6` (#24, tree `d3d885a`, identical to the tested head `87390c7`), on `5e11aec` (#23) |
-| **CI** | Run 46216667180 on the tested head; run 46217249760 on `main` after the merge. Linux; the validator's self-tests run normally and under `-O` |
+| **CI** | Run 46216349610 on `main` after #23; run 46216667180 on #24's tested head; run 46217249760 on `main` after #24. Linux; the validator's self-tests run normally and under `-O` |
 | **macOS** | The validator, normally and under `-O`, on the tested head |
 | **Review** | Findings F1 to F6, then the reservation-settlement issue: all corrected and accepted within the documented boundaries ([revision 10](README.md#phase-2-amendment-revision-10)) |
 
