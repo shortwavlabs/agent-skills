@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Requirements recorded (2026-11-28; release workflows and the Hexblade pilot added the same day). Not designed, not implemented |
+| **Status** | Requirements recorded (2026-11-28; release workflows and the pilot added the same day). Not designed, not implemented |
 | **Depends on** | [RFC 0001: Operational Skills](../0001-agent-operations/README.md) |
 
 Future workflows will compose skills and external tools (design, 3D, documentation) into repeatable procedures for
@@ -36,14 +36,13 @@ compatible with them; the design comes later.
 
    A separate `/publish-release` executes only the approved publication plan. Approval is bound to the exact
    artifacts, product ID, version, price, copy, assets and destinations.
-9. **Pilot:** Hexblade (EQ-06), inspired by the 1977 MXR M109 six-band graphic equalizer, is the supervised
-   end-to-end qualification project for the operational skills, these workflows and future skill authoring. Yellow
-   Punch stays the working reference for releases.
+9. **Pilot:** one new product, kept private by the owner, is the supervised end-to-end qualification project for the
+   operational skills, these workflows and future skill authoring. An already released product stays the working
+   reference for releases.
 
 In full:
 - requirements 7 and 8, with evidence and open questions: [release workflows](01-release-workflows.md);
-- requirement 9, with the product decisions, measurements and classification of findings:
-  [the Hexblade pilot](02-hexblade-pilot.md).
+- requirement 9, with its measurements and the classification of findings: [the pilot](02-pilot.md).
 
 The integration contract that workflows must honour (invocation, precedence, authority, records, portability,
 evidence) is in [`skills/instruction-governance/references/workflow-integration.md`](../../skills/instruction-governance/references/workflow-integration.md).
@@ -51,5 +50,5 @@ evidence) is in [`skills/instruction-governance/references/workflow-integration.
 ## Out of scope until this RFC is designed
 
 The design workflows themselves, the release workflows' design and implementation (in the phases their
-[requirements](01-release-workflows.md#phasing) name), Paperclip integration, provider routing, the autonomous
+[requirements](01-release-workflows.md#phasing) name), external orchestration, provider routing, the autonomous
 product-development experiment, and skill authoring: later initiatives.

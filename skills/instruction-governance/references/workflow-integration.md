@@ -1,7 +1,7 @@
 # Integration contract for composable workflows (RFC 0002)
 
 Requirements the owner approved for future composable workflows, recorded so that Phase 1 does not paint them into a
-corner. Nothing here is implemented in Phase 1d: no design workflow, no Paperclip integration, no skill authoring.
+corner. Nothing here is implemented in Phase 1d: no design workflow, no external orchestration, no skill authoring.
 
 ## Contents
 - [Approved requirements](#approved-requirements)
@@ -23,7 +23,7 @@ corner. Nothing here is implemented in Phase 1d: no design workflow, no Papercli
 6. **Knowledge development:** future skill authoring lets verified lessons become proposed skill improvements (the
    `agent-handoff` lessons and proposals section is the first input). Agents cannot weaken acceptance criteria, amend
    their own authority or adopt unreviewed policy changes.
-7. **Later initiatives,** not part of this contract yet: Paperclip integration, provider routing, and the autonomous
+7. **Later initiatives,** not part of this contract yet: external orchestration, provider routing, and the autonomous
    product-development experiment.
 
 ## The contract a workflow must honour

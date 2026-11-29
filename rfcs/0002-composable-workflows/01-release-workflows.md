@@ -38,7 +38,7 @@ mechanism.
 ## Evidence and references
 
 Implementation evidence, as named by the owner:
-- **Yellow Punch**, the existing working reference:
+- **An already released product** (private repository), the existing working reference:
   - its macOS signed release workflow and its Windows release workflow, which the owner reports as successful;
   - its macOS signing, notarization and GitHub Actions runbook;
   - its licensing architecture: Gumroad licensing research, license activation design and plan.
@@ -46,12 +46,12 @@ Implementation evidence, as named by the owner:
   - [signing and notarization](../../skills/juce-plugin/references/signing-and-notarization.md): Developer ID and
     notary credentials, Artifact Signing, GitHub OIDC federation, secrets on a free plan. Its second-product
     procedure (reusing the identities for another product) is implemented but **not yet qualified** in a signed
-    run. It and the Yellow Punch runbook share one Team notarization key across products; the owner's decision
+    run. It and the reference product's runbook share one Team notarization key across products; the owner's decision
     below (a dedicated key per product) supersedes that for new products, and the reference changes when the
     workflows are implemented;
   - [Gumroad licensing](../../skills/juce-plugin/references/gumroad-licensing.md): architecture, the Gumroad MCP
     server's tools, the entitlement table, activation accounting, tests and evidence.
-- **Shortwav Labs Marketing Studio:** local, draft-only content production and an outreach CRM that never sends.
+- **The owner's content-production and outreach tool:** local, draft-only; it never sends.
 
 ## Requirements (approved by the owner)
 
@@ -105,8 +105,7 @@ not inherently restricted to individual products: any of them can notarize for t
 
 ### B. Commercial release preparation
 
-`/prepare-release` prepares a complete commercial product release, not merely signed software artifacts. Yellow
-Punch is the historical reference implementation for licensing, distribution, visual presentation and commercial
+`/prepare-release` prepares a complete commercial product release, not merely signed software artifacts. An already released product is the historical reference implementation for licensing, distribution, visual presentation and commercial
 release.
 
 **B0. Technical release.** The candidate includes:
@@ -128,7 +127,7 @@ For operations the MCP server does not offer, including license-key configuratio
 uses supported APIs, or Computer Use as an explicitly authorized fallback. Paid distribution artifacts are never
 exposed through permanent public download URLs merely to satisfy MCP upload requirements.
 
-**B2. Licensing integration.** Study and reuse the qualified Yellow Punch licensing architecture where
+**B2. Licensing integration.** Study and reuse the reference product's qualified licensing architecture where
 appropriate. Support:
 - product-specific Gumroad product IDs;
 - license activation and verification;
@@ -163,8 +162,8 @@ The plugin does not depend on MCP at runtime and does not embed seller credentia
 - media outreach email templates;
 - a product fact sheet and the press kit documentation.
 
-All claims are grounded in verified product capabilities and approved pricing. Integrate with the existing
-Marketing Studio project where appropriate, without duplicating its outreach and campaign-management
+All claims are grounded in verified product capabilities and approved pricing. Integrate with the owner's
+existing content-production and outreach tool where appropriate, without duplicating its outreach and campaign-management
 responsibilities.
 
 **B5. Website integration.**
@@ -186,9 +185,9 @@ responsibilities.
 
 ### D. Pilot qualification
 
-- **Hexblade (EQ-06)** is the first end-to-end qualification project for these workflows, and the first
-  new-product onboarding pilot for signing.
-- **Yellow Punch** stays the existing working reference.
+- **One new product** is the first end-to-end qualification project for these workflows, and the first new-product
+  onboarding pilot for signing.
+- **An already released product** stays the existing working reference.
 - **The pilot measures:**
   - elapsed time;
   - inference costs and CI costs;
@@ -196,8 +195,7 @@ responsibilities.
   - failed attempts;
   - skill deficiencies.
 
-The pilot's product decisions, its full measurement list and how its findings are classified:
-[the Hexblade pilot](02-hexblade-pilot.md).
+Its full measurement list, and how its findings are classified: [the pilot](02-pilot.md).
 
 ## Phasing
 
@@ -214,7 +212,7 @@ or starts outside the approved phase sequence.
 | Cost estimates and limits for CI, rehearsals and inference | `resource-budgeting` (RFC 0001, Phase 2b) |
 | Verifying standing authorizations at the moment of use | `agent-handoff` (`verify-auth`) |
 | Run records for the pilot's measurements | `research-provenance` (RFC 0001, Phase 2a) |
-| Outreach and campaign management | Marketing Studio (unchanged) |
+| Outreach and campaign management | The owner's outreach tool (unchanged) |
 | The workflows that compose all of the above | This RFC, once designed |
 
 ## Open design questions
