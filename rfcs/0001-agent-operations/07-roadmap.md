@@ -74,6 +74,29 @@ owner privately, not into this repository. The owner reviews them and declares t
 an audit of the first version, in the same draft PR. Its demonstration is synthetic and retained
 (`evals/demos/storage_stop.py`); it qualifies no real research workload.
 
+### Phase 2 exit (2026-11-29)
+
+Recorded with the owner's approval, after independent review of the merged implementation.
+
+| | |
+|---|---|
+| **Accepted revision** | `main` at `aa352a8e26f30ca905c733a210cd782f5ecf46c6` (#24, tree `d3d885a`, identical to the tested head `87390c7`), on `5e11aec` (#23) |
+| **CI** | Run 46216667180 on the tested head; run 46217249760 on `main` after the merge. Linux; the validator's self-tests run normally and under `-O` |
+| **macOS** | The validator, normally and under `-O`, on the tested head |
+| **Review** | Findings F1 to F6, then the reservation-settlement issue: all corrected and accepted within the documented boundaries ([revision 10](README.md#phase-2-amendment-revision-10)) |
+
+What the evidence supports, and what it does not:
+
+| State | Capabilities |
+|---|---|
+| **Implemented, with deterministic tests** (macOS and Linux CI) | `research-provenance`: preserved sources, classified findings, run manifests, qualification and completion checks, retention and retirement. `resource-budgeting`: task and project budgets, reservations and settlement, preflight, live monitoring, final judgement, suspensions, honest accounting. `workspace-housekeeping`'s bounded checks and its one deletion path. Core revision 4 |
+| **Targeted mutation** | 84 of 84 on `51d4f7d`; for the review corrections 45 of 50 and then the 5 survivors, and 25 of 25; for settlement 18 of 18. Never one run of all 130 on the final head |
+| **Demonstrated** | The synthetic storage-stop exercise, 12 of 12 steps, macOS only, on the tree of `11baf83`. One real simulation under both skills, with the first version, before the amendment; its records are the owner's |
+| **Partially tested** | Falling headroom at run time (injection only). Removal of run-owned scratch with the real in-use check (macOS; on the hosted Linux runner it is refused as unknown). Scan cost (warm cache, small trees) |
+| **Not qualified** | Any real research workload under enforcement. Behaviour in a product repository. Tier 2 agent evaluations (not run) |
+| **Deferred or documented limitations** | Polling overshoot; unwrapped and detached processes; unregistered independent checkouts; Windows; CPU and spending limits mid-run; structured research-plan records; standing-authorization integration; an amendment tool |
+| **Not done** | Global installation, product adoption, trust policy, credentials, standing authorizations |
+
 ### Phase 2 plan (minimal, 2026-11-28)
 
 Useful operational skills, not a governance platform. Standard library, deterministic tests, mutation checks, no paid
