@@ -41,7 +41,7 @@ pip's variables [P4].
 - **An environment belongs to one project,** one interpreter and one lock file: never share it. An absolute `UV_PROJECT_ENVIRONMENT` used for several projects is overwritten by each [P2].
 - Scripts in an environment hold the absolute path of its interpreter; after a move, of a parent folder too, it is recreated [P7].
 - What is shared is the cache. uv's takes several readers and writers at once, and locks the environment it installs into [P1]. It should be on the environment's filesystem, or uv copies [P1].
-- A lock file says what was resolved, not what is installed. `uv sync` **removes** packages that are not in it; `uv run` does not [P9]. A Conda explicit list is usually for one platform; lock files for several need Conda 26.5 [P14].
+- A lock file says what was resolved, not what is installed. `uv sync` is **exact** by default: it removes what is not selected for installation (`--inexact` keeps it). `uv run` is inexact by default, exact with `--exact` [P9]. A Conda explicit list is usually for one platform; lock files for several need Conda 26.5 [P14].
 - pip uses a cached wheel of the same name and version, also one that was built where optional extensions could not be [P8]: a local wheel is not evidence of a full build.
 - Conda: hard links where possible, else copies; symlinks only with `allow_softlinks`, off by default [P13].
 
@@ -57,7 +57,7 @@ pip's variables [P4].
 
 ## Growth
 
-- Large packages (scientific, machine learning) repeat across environments. Cloned and hard-linked files count once on disk, so adding environment sizes overstates, and removing one may free little.
+- Large packages (scientific, machine learning) repeat across environments. Hard links share an inode and can be counted once. **Clones share blocks without sharing an inode,** so no inode count deduplicates them: their allocated sizes are an upper bound, and removing one may free little.
 - uv estimates what a cleanup reclaims; a preview feature accounts for hard links and clones [P1]. Neither is a measurement of the volume.
 - uv keeps old Pythons after an upgrade, because environments may use them [P5].
 - No automatic eviction is documented on the uv, pip, Poetry and Conda pages read.
@@ -70,7 +70,7 @@ pip's variables [P4].
 | `uv cache prune` | Unused entries **and all centralized project environments**; "safe to run periodically" is the vendor's word [P1] | None documented | Those environments are recreated when needed, which may download |
 | Either, with `--force` | Ignores the lock that waits (5 min) for other uv processes [P1] | — | Not used |
 | Deleting inside the uv cache | "Never safe" [P1] | — | — |
-| `uv sync` | Packages not in the lock, in the environment it targets; a system environment can break [P2][P9] | Not read [U] | Manual additions |
+| `uv sync`, `uv run --exact` | Packages not selected for installation, in the environment it targets; a system environment can break [P2][P9] | Not read [U] | Manual additions |
 | `pip cache purge`, `remove` | Everything, or a pattern [P8] | None documented | Wheels built here |
 | `poetry env remove --all` | All managed environments of the project; with `in-project`, `.venv` without any argument [P11] | None documented | — |
 | `poetry cache clear` | Packages of a cached repository [P11] | None documented | That it spares the environments in the cache folder is not stated [U] |

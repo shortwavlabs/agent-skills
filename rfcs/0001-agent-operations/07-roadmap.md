@@ -12,6 +12,7 @@ trustworthy beats numerous.
 - [Phase 2: evidence and cost](#phase-2-evidence-and-cost)
 - [Phase 3: releases and debt](#phase-3-releases-and-debt)
 - [Phase 4: integration](#phase-4-integration)
+- [After Phase 4f: documentation audit and consolidation](#after-phase-4f-documentation-audit-and-consolidation)
 - [Definition of done for every skill PR](#definition-of-done-for-every-skill-pr)
 - [Outside this roadmap](#outside-this-roadmap)
 
@@ -182,7 +183,8 @@ targeted ones on the production code of `f4ca5c7` (unchanged in `e3ce02d`), of w
 records: one with a recorded volume loss and no original identity needs the owner's words; an interrupted one without it keeps the process-liveness rules. **4c is accepted** ([lifecycle](../../skills/workspace-housekeeping/references/lifecycle.md), [trigger proposal](10-proposed-consultation-triggers.md), not applied): reviewed
 `018efa1973f58f6dc78d69a273a3d94b703e7bf1`, merged as `b38f1768f8178bbeba93b56e3ea5bed0c91c2779` (#31, tree `73e661e`, identical), CI on `main` run 46308771309. Its mutation evidence is three results of three revisions, not one sum: 17 distinct at
 `4aa33b4`, 17 at `f47d44a`, 5 at `018efa1`. Two failures of resource control in its first assignment: growth passed its stop before the amendment was asked for, which the amendment does not authorize afterwards; and 35 mutation attempts (17 void)
-passed a stop of 30. Since then the harness stops before an attempt past its limit, and the later assignments kept theirs. **4d.1 is in review** (four ecosystem references). 4d.2 to 4f
+passed a stop of 30. Since then the harness stops before an attempt past its limit, and the later assignments kept theirs. **4d.1 is accepted:** reviewed
+`c98ee748a6ab278a23adefc148b98f66e6c07c0c`, merged as `e934a1ececdf9024363b2756dc99ff840dc4fccf` (#32, tree `530e3de`, identical), CI on `main` run 46313047188. **4d.2 is in review** (the other four references, seven clarifications of 4d.1). 4e and 4f
 each need their own assignment. Adoption evidence from 4a: no owner interruption; 12 of 13
 coordination refusals came from the system indexer holding `.DS_Store`, all resolved by waiting; nothing was exempted. Nothing is installed or
 adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
@@ -199,6 +201,17 @@ Each item touches existing content and needs explicit owner approval:
   amendment record, per skill, where nothing is lost.
 - A Tier 2 run across all the skills that exist by then; prune or merge whatever the scenarios show is unused or
   overlapping.
+
+## After Phase 4f: documentation audit and consolidation
+
+Requested by the owner, 2026-11-29; recorded, not started. It comes **immediately after Phase 4f, and before skill authoring and composable workflows** (RFC 0002). It needs its own assignment, which will:
+- audit the root README against the then-current implementation, and reduce it to a concise introduction, quick start and navigation page (about 80 to 120 lines: an aim, not a gate);
+- move detailed explanation into a `guide/` subdirectory, organized around onboarding, architecture, skill catalog, governance, runtime integration, configuration, development, qualification and roadmap where useful;
+- verify commands, paths, links, skill names, platform-support claims and feature status, and remove unnecessary duplication;
+- preserve historical design decisions and qualification evidence in their existing authoritative records;
+- keep the guide explanatory: it is no further instruction hierarchy.
+
+From then on a PR updates the appropriate guide, skill reference or RFC instead of appending implementation history to the root README. Until then nothing is consolidated and no guide directory exists.
 
 ## Later: global instruction revision
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). 4a is accepted and merged ([traceability](09-phase-4a-traceability.md)); 4b (5.5) is accepted and merged (#30); 4c (4.3, 4.4) is accepted and merged (#31); 4d.1 (Rust, Python, Node, Cloudflare) is in review; 4d.2 to 4f are not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
+| **Status** | **Accepted** (2026-11-29): the owner's independent review accepted `06b9d97`, with F1 to F4 and decisions U1 to U13; merged as `6e8e3cf` (#28). 4a is accepted and merged ([traceability](09-phase-4a-traceability.md)); 4b (5.5) is accepted and merged (#30); 4c (4.3, 4.4) is accepted and merged (#31); 4d.1 (Rust, Python, Node, Cloudflare) is accepted and merged (#32); 4d.2 (native, Docker, Blender, research and AI) is in review; 4e and 4f are not started. Design only: no skill, script, format, configuration or global instruction changes with it. Implementation needs a separate assignment per increment |
 | **Part of** | [RFC 0001](README.md), Phase 4 of the [roadmap](07-roadmap.md#phase-4-integration) |
 | **Basis** | The audit was made on `main` at `5214b3e`; the document is reconciled with `1f9f62a` (#27). A read-only audit of this repository and of official documentation. No disk inventory, installation, build, cleanup, remote account or product repository was touched |
 
@@ -250,7 +250,7 @@ global virtual store stays off unless the owner wants projects to depend on the 
 | Datasets library and torch hub caches | 6 | Locations set by environment variables [R] |
 | Inference temporary files | 7 when registered scratch, else 8 | |
 
-**The references of 4d.1** replace 3.1 to 3.5 as sources: each fact there carries its page, version and date. What this matrix says and they do not, is not verified.
+**The references of 4d.1 and 4d.2** replace 3.1 to 3.9 as sources: each fact there carries its page, version and date. What this matrix says and they do not, is not verified.
 
 ## 4. Storage classification and lifecycle methodology
 

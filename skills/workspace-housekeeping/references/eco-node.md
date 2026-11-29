@@ -76,7 +76,7 @@ from it. A documented default is not this machine's setting. Creation and reuse:
 | `yarn cache clean` | The project's own cache, **even if committed**; `--mirror` the global one, `--all` both [N11] | None documented | Zero-install projects, others' installs |
 | `corepack cache clean` | All of `COREPACK_HOME` [N1] | None documented | Offline projects |
 | `playwright uninstall` / `--all` | This installation's browsers / **every installation's** [N12] | None documented | Other projects |
-| `nuxt cleanup` | `.nuxt`, **`.output`, `dist`**, `node_modules/.vite`, `node_modules/.cache` [N15b] | None documented | Build outputs; other tools' caches in `node_modules/.cache` ([Wrangler's](eco-cloudflare.md#discover) by default) |
+| `nuxt cleanup` | The **configured build directory** (`.nuxt` unless `buildDir` says otherwise), **`.output`, `dist`**, `node_modules/.vite`, `node_modules/.cache` [N15b] | None documented | Build outputs; other tools' caches in `node_modules/.cache` ([Wrangler's](eco-cloudflare.md#discover) by default) |
 | `vite build` | **Empties `build.outDir`** when it is inside the project [N14] | — | Anything kept there |
 | `nuxt build` | Recreates all of `.output` [N16] | — | Anything kept there |
 | `nvm uninstall` | Not read [U] | [U] | Projects on that version |
@@ -91,7 +91,7 @@ Copy and record an output that was deployed or cited **before** the next build. 
 | "`pnpm` is installed" from a shim that answers | It may have just downloaded it [N1] |
 | Clearing `.yarn/cache` like any cache | Check whether it is committed [N10] |
 | Pruning a pnpm store because it is "unused" | Unregistered projects are not counted [N7] |
-| Running install scripts to inspect a package | Yarn does not run third-party ones by default [N9]; pnpm asks for approval and records it in `pnpm-workspace.yaml` [N6b]: an approval is a change of the project |
+| Running install scripts to inspect a package | Yarn does not run **third-party** ones by default, but the project's own workspaces' still run [N9]; pnpm asks for approval and records it in `pnpm-workspace.yaml` [N6b]: an approval is a change of the project |
 
 ## Sources
 

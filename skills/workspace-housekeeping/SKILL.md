@@ -12,7 +12,8 @@ small, without losing evidence and without getting in the way of development. It
 - The full policy, storage classes and deletion rules: [references/policy.md](references/policy.md).
 - Commands and verification recipes: [references/procedures.md](references/procedures.md).
 - Before creating anything, and what its record needs: [references/lifecycle.md](references/lifecycle.md).
-- By ecosystem, with dated sources: [Rust](references/eco-rust.md), [Python](references/eco-python.md), [Node, Nuxt, Vite, Nitro](references/eco-node.md), [Cloudflare](references/eco-cloudflare.md).
+- By ecosystem, with dated sources: [Rust](references/eco-rust.md), [Python](references/eco-python.md), [Node, Nuxt, Vite, Nitro](references/eco-node.md), [Cloudflare](references/eco-cloudflare.md),
+  [native and Apple](references/eco-native.md), [Docker](references/eco-docker.md), [Blender](references/eco-blender.md), [research and AI](references/eco-research-ai.md).
   Read the one that applies before creating, reusing or proposing anything of it. A documented default is not this machine's setting.
 - macOS, APFS, Restic and audio projects (audition builds, plug-in bundles): [references/macos-audio.md](references/macos-audio.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
@@ -127,7 +128,7 @@ of the volumes of registered locations and refuses when one is absent, wrong or 
 If a sibling is not installed: keep the stricter reading, delete nothing that is not your own demonstrably disposable
 temporary file, and ask the owner.
 
-**Accepted design, not implemented** (do not act as if it were): the other ecosystem references, executable inventory queries,
+**Accepted design, not implemented** (do not act as if it were): executable inventory queries,
 shared-cache accounting, a storage-class field. No scheduled or automatic cleanup exists or is planned by this skill.
 
 ## Pitfalls
