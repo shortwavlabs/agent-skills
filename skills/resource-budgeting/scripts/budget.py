@@ -4,15 +4,16 @@
     budget.py declare [--limit DIM=N]... [--hard DIM=N]... [--owner-quote TEXT --by ID]
     budget.py check --estimate DIM=LOW:HIGH... --basis TEXT
     budget.py run [--op ID] [--what TEXT] [--estimate DIM=LOW:HIGH]... [--basis TEXT] [--write PATH]... [--scratch]
-                  [--remove-scratch] [--max-wall-hours H] [--none DIM]... -- COMMAND...
+                  [--remove-scratch] [--max-wall-hours H] [--none DIM]... [--owner-quote TEXT --by ID] -- COMMAND...
     budget.py record --op ID --what TEXT --set DIM=VALUE|unknown... --label L --basis TEXT [--correct REASON]
     budget.py settle --op ID            close an operation whose executor and process are provably gone
     budget.py ingest MANIFEST           a research-provenance run manifest, once
     budget.py ci --run ID [--repo OWNER/NAME]
     budget.py status [--handoff | --all]
     budget.py project init --name NAME | limit KEY=GIB... | root PATH... | measure | suspend --reason TEXT --by ID
-                      | resume | scratch-cleanup on|off          (relaxing anything: --owner-quote TEXT --by ID)
-    budget.py workspace add PATH --purpose TEXT --retention CLASS [...] | list | state ID STATE | candidates | cleanup ID
+                      | resume | registers PATH...|--none         (relaxing anything: --owner-quote TEXT --by ID)
+    budget.py workspace add PATH --purpose TEXT --retention CLASS [...] | list | state ID STATE | candidates
+                        | cleanup ID --owner-quote TEXT --by ID
     budget.py --self-test
 Task commands take --task T before them (default: the current branch). No option, environment variable or file selects
 another budget file, ledger or measurement: ops/budget.json and .agent-state/budget/ are fixed.
@@ -21,14 +22,18 @@ Verdicts (the worst wins; exit): within 0; unknown, reassess 1; needs-authorizat
 suspended 4. `run` refuses on 3 and 4, and on 1 when a required value is unknown. While a command runs: 124 stopped at
 its wall time, 125 at a storage or headroom threshold or because monitoring became unavailable, 130 interrupted.
 
-Restrictions are free; relaxations need the owner. A limit only restricts: what permits an operation at a threshold is a
-recorded owner quotation, for the dimension and amount it covers, for 24 hours. Standing references are recorded and
-never counted here: agent-handoff's verify-auth verifies them. Unknown is unknown, never zero.
+Restrictions are free; relaxations need the owner. A limit only restricts. What lets an operation at a threshold start is
+the owner's words given with that very command (--owner-quote, --by), in the session that heard them; a recorded
+quotation is history and is never counted again, by anyone. The tool cannot verify a quotation: an agent that invents one
+defeats it. Standing references are recorded and never counted here: agent-handoff's verify-auth verifies them. Unknown
+is unknown, never zero.
 
 Storage enforcement polls: it stops an ordinary growing workload near its threshold and records the overshoot. It is not
 a quota or a security boundary. A burst between polls, detached processes, undeclared paths and other sessions escape
-it. An observed peak is not an exact peak, and observed growth is a lower bound of what was written. Nothing is deleted
-except one marked run-owned scratch directory, under the owner's recorded cleanup policy, by artifact_ops.py.
+it. An observed peak is not an exact peak, and observed growth is a lower bound of what was written. After a command
+ends, its final measurements are judged too: one that passed a limit, or cannot be measured, is not a success (125), and
+the command's own exit status is kept beside that verdict. Nothing is deleted except one marked run-owned scratch
+directory, with the owner's words given to that command and complete dependency coverage, by artifact_ops.py.
 """
 
 from __future__ import annotations
@@ -67,7 +72,6 @@ FINISHED = ("completed", "failed", "stopped")
 DEFAULT_OVERRUN = 1.25           # RFC 0001 D9: the approved material-deviation factor, when no budget file says otherwise
 STANDARD_RUNNER = re.compile(r"^(ubuntu|windows|macos)-(latest|[0-9][0-9.]*)$")
 GIB = 2 ** 30
-OWNER_SESSION_HOURS = 24         # an owner quotation is this session's knowledge, not a standing grant
 OCCUPANCY_MAX_AGE_S = 3600       # a full project measurement is reused this long, plus what operations added since
 POLL_S, SCAN_MIN_S, SCAN_FACTOR = 0.25, 1.0, 20          # headroom often; directories at most about 5 % of the time
 STORAGE_GRACE_S, WALL_GRACE_S = 0.5, 5.0                 # between SIGTERM and SIGKILL
@@ -289,18 +293,6 @@ def new_op_id(data: dict, prefix: str = "op") -> str:
 
 # --- verdicts -----------------------------------------------------------------------------------------------------
 
-def covered(data: dict, dim: str) -> float:
-    """How much of a dimension the owner's recorded words cover now: that dimension, unexpired, owner-session only."""
-    stamp, best = module("operational_records").parse_timestamp, 0.0
-    for r in data["authorizations"]:
-        granted, expires = stamp(r.get("granted")), stamp(r.get("expires"))
-        if r.get("source") != "owner-session" or granted is None or granted > utc() + datetime.timedelta(minutes=5) \
-                or utc() > granted + datetime.timedelta(hours=OWNER_SESSION_HOURS) or (expires and expires <= utc()):
-            continue
-        best = max(best, r.get("covers", {}).get(dim) or 0.0)
-    return best
-
-
 def tracked(data: dict, extra: dict | None = None) -> list[str]:
     seen = set(data["limits"]) | set(data["hard"]) | set(extra or {})
     for o in data["operations"]:
@@ -309,8 +301,9 @@ def tracked(data: dict, extra: dict | None = None) -> list[str]:
     return [d for d in DIMS if d in seen]
 
 
-def evaluate(data: dict, budget: dict | None, planned: dict | None = None) -> tuple[str, dict, list[str]]:
-    """(overall verdict, per-dimension rows, reasons) for the ledger, plus an optional planned estimate."""
+def evaluate(data: dict, budget: dict | None, planned: dict | None = None, approved: bool = False) -> tuple[str, dict, list[str]]:
+    """(overall verdict, per-dimension rows, reasons) for the ledger, plus an optional planned estimate. `approved`: the
+    owner's words for this operation were given with this command. Recorded references are history and never count."""
     overrun = budget["material_overrun"] if budget else DEFAULT_OVERRUN
     thresholds = budget["per_operation"] if budget else None
     rows, reasons = {}, []
@@ -333,7 +326,7 @@ def evaluate(data: dict, budget: dict | None, planned: dict | None = None) -> tu
         elif limit is not None and total > limit:
             verdict, why = "needs-authorization", [f"{dim}: {known:g} + planned {pending + new:g} would pass the task "
                                                    f"budget {limit:g}"]
-        elif new > 0 and covered(data, dim) < total:
+        elif new > 0 and not approved:
             threshold = thresholds.get(dim) if thresholds is not None else None
             if thresholds is None:
                 verdict, why = "unknown", [f"{dim}: no budget file, so the per-operation threshold is unknown"]
@@ -379,7 +372,7 @@ def occupancy(proj: Project, pdata: dict, measure, fresh: bool = False) -> dict:
                               else max(0, s["end"] - s["baseline"]), bool(o.get("workspace"))))
         if all(g is not None for g, _ in grown):
             return dict(seen, retained=seen["retained"] + sum(g for g, _ in grown),
-                        scratch=seen["scratch"] + sum(g for g, s in grown if s))
+                        scratch=seen["scratch"] + sum(g for g, s in grown if s), estimated=True)
     places = registered(proj, pdata)
     every = measure([p for p, _ in places])
     scratch = measure([p for p, w in places if is_scratch(w)])
@@ -390,6 +383,11 @@ def occupancy(proj: Project, pdata: dict, measure, fresh: bool = False) -> dict:
                                     "entries": every["entries"] + scratch["entries"],
                                     "seconds": round(every["seconds"] + scratch["seconds"], 4)}
     return pdata["storage"]["observed"]
+
+
+def occupancy_basis(occ: dict) -> str:
+    return (f"estimated: the full measurement of {occ['at']} plus what operations recorded since; anything changed outside "
+            "this tool since then is not in it") if occ.get("estimated") else f"measured {occ['at']}"
 
 
 def reserved_bytes(pdata: dict) -> int:
@@ -417,7 +415,7 @@ def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool =
             continue
         name = key[:-4]
         if used > limits[key]:
-            worse("remediation-required", f"{name} storage {used / GIB:.3g} GiB already exceeds its limit "
+            worse("remediation-required", f"{name} storage {used / GIB:.3g} GiB ({occupancy_basis(occ)}) already exceeds its limit "
                   f"{limits[key] / GIB:.3g}: nothing is deleted or re-baselined; remediate or ask the owner")
         elif applies and used + held + new > limits[key]:
             worse("needs-authorization", f"{name} storage {used / GIB:.3g} + reserved {held / GIB:.3g} + planned "
@@ -499,33 +497,41 @@ class Monitor:
         return None
 
 
-def group_members(pgid: int) -> list[int]:
-    """Live (not zombie) processes of a process group, from ps. Empty when there are none."""
+def group_members(pgid: int) -> list[int] | None:
+    """Live (not zombie) processes of a process group, from ps. None when the listing failed or cannot be complete (it
+    must at least show this process): unknown is never an empty group."""
     try:
         r = subprocess.run(["ps", "-axo", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    out = []
-    for line in r.stdout.splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[1] == str(pgid) and not parts[2].startswith("Z"):
-            out.append(int(parts[0]))
-    return out
+        rows = [line.split() for line in r.stdout.splitlines() if line.strip()]
+        listed = {int(row[0]): (int(row[1]), row[2]) for row in rows}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+    if r.returncode != 0 or os.getpid() not in listed:
+        return None
+    return [pid for pid, (group, stat_) in listed.items() if group == pgid and not stat_.startswith("Z")]
 
 
-def stop_group(child: subprocess.Popen, grace: float) -> None:
-    """Stops this executor's own process group: SIGTERM, then SIGKILL to whatever is left, its leader or not."""
+def stop_group(child: subprocess.Popen, grace: float) -> str:
+    """Stops this executor's own process group: SIGTERM, then SIGKILL to whatever is left, its leader or not. The leader is
+    reaped last, so its group ID cannot be another's meanwhile. Returns empty, alive or unknown."""
     pgid = child.pid                                               # start_new_session made the child its group's leader
+    if child.returncode is not None and not group_members(pgid):   # already reaped: never signal a possibly reused group
+        return "unknown" if group_members(pgid) is None else "empty"
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, signal.SIGTERM)
     end = time.monotonic() + grace
-    while time.monotonic() < end and (child.poll() is None or group_members(pgid)):
+    while time.monotonic() < end and group_members(pgid) != []:    # unknown waits the whole grace
         time.sleep(0.02)
-    if child.poll() is None or group_members(pgid):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(pgid, signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         child.wait(timeout=5)
+    for _ in range(50):
+        left = group_members(pgid)
+        if not left:
+            break
+        time.sleep(0.02)
+    return "unknown" if left is None else "alive" if left else "empty"
 
 
 class Interrupted(BaseException):
@@ -571,26 +577,114 @@ def make_scratch(proj: Project, op: dict, task: str, purpose: str) -> dict:
             "holder": op["executor"]}
 
 
-def protected_paths(proj: Project, pdata: dict) -> list[str]:
-    """Paths existing records rely on: registered sources and run outputs, in every registered research register.
-    Raises Unmeasurable when a register cannot be read: an unreadable record protects everything."""
-    out, seen = [], set()
-    for base in {proj.root, *(p for p, _ in registered(proj, pdata) if p.is_dir())}:
-        for reg in (base / "research" / "provenance.json", base / "provenance.json"):
-            if not reg.exists() or reg in seen:
-                continue
-            seen.add(reg)
-            try:
-                data = module("operational_records").strict_json(reg.read_text(encoding="utf-8"))
-                top = Path(git(reg.parent, "rev-parse", "--show-toplevel") or base)
-                out += [str(top / s["preserved"]) for s in data["sources"] if s["preserved"]]
-                for ref in data["runs"]:
-                    out.append(str(top / ref["path"]))
-                    run_ = module("operational_records").strict_json((top / ref["path"]).read_text(encoding="utf-8"))
-                    out += [str(top / o["path"]) for o in run_["outputs"]]
-            except (OSError, ValueError, KeyError, TypeError) as e:
-                raise module("artifact_ops").Unmeasurable(f"{reg}: {e.__class__.__name__}") from None
+def dependency_records(proj: Project, pdata: dict, ident: str) -> tuple[list[str], list[str], set[str]]:
+    """(paths that records rely on, records naming this workspace, digests whose only copy may be anywhere), from the whole
+    authoritative scope: the registers the project declared, their run manifests, the handoff records and the registered
+    workspaces of this checkout. Raises Unmeasurable when any of it is missing, invalid, unreadable or undeclared: coverage
+    that is not established protects everything. Records outside this scope are not known to it."""
+    ops, rec = module("artifact_ops"), module("operational_records")
+
+    def fail(why: str):
+        raise ops.Unmeasurable(why)
+    declared = pdata["storage"].get("registers")
+    if declared is None:
+        fail("the project has not declared which provenance registers apply (project registers PATH... or --none)")
+    registers = {os.path.realpath(proj.resolve(r)) for r in declared}
+    found = _registers_in_checkout(proj.root)
+    if isinstance(found, str):
+        fail(found)
+    if found - registers:
+        fail("an undeclared provenance register exists: " + ", ".join(sorted(os.path.basename(os.path.dirname(x)) + "/" +
+                                                                         os.path.basename(x) for x in found - registers)))
+    paths, naming, digests = [], [], set()
+
+    def read(path: Path, kind: str) -> dict:
+        try:
+            text = path.read_text(encoding="utf-8")
+            record_ = rec.strict_json(text)
+        except (OSError, ValueError) as e:
+            fail(f"{path.name}: {e.__class__.__name__}")
+        problems = checker().check_json(record_, path.name)
+        if problems or record_.get("kind") != kind:
+            fail(f"{path.name} is not a valid {kind} record: " + "; ".join(problems[:2] or ["another kind"]))
+        if ident in text:
+            naming.append(path.name)
+        return record_
+    for r in sorted(registers):
+        data = read(Path(r), "research")
+        top = Path(git(Path(r).parent, "rev-parse", "--show-toplevel") or Path(r).parent)
+        paths += [str(top / s["preserved"]) for s in data["sources"] if s["preserved"]]
+        digests |= {s["sha256"] for s in data["sources"] if not s["preserved"]}
+        for ref in data["runs"]:
+            paths.append(str(top / ref["path"]))
+            m = read(top / ref["path"], "run")
+            for item in [*m["inputs"], *m.get("config", []), *m["outputs"], *([m["criteria"]] if "criteria" in m else []),
+                         *([m["criteria"]["amendment"]] if "amendment" in m.get("criteria", {}) else [])]:
+                if item.get("path"):
+                    paths.append(str(top / item["path"]))
+    handoffs = proj.root / ".agent-state" / "handoffs"
+    if os.path.lexists(handoffs):
+        for top, _, names in os.walk(handoffs, onerror=lambda e: fail(f"handoff records: {e.strerror}")):
+            for name in names:
+                try:
+                    if ident in (Path(top) / name).read_text(encoding="utf-8", errors="surrogateescape"):
+                        naming.append(name)
+                except OSError as e:
+                    fail(f"handoff record {name}: {e.strerror}")
+    naming += [f"workspace {w['id']}" for w in pdata.get("workspaces", []) if w["id"] != ident and w["state"] != "removed" and
+               any(ident in d for d in w.get("depends_on", []))]
+    return paths, naming, digests
+
+
+def _registers_in_checkout(root: Path) -> set[str] | str:
+    """Provenance registers git sees in the checkout (tracked or untracked, not ignored), or why that is not established.
+    A cross-check of the declaration, not an index: ignored files and other places are only covered by declaring them."""
+    def grep(*args):
+        try:
+            return subprocess.run(["git", "-C", str(root), "grep", "--untracked", *args], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+    r = grep("-l", "-z", "-E", '"kind"[[:space:]]*:[[:space:]]*"research"', "--", "*.json")
+    if r is None or r.returncode not in (0, 1):
+        return "the checkout could not be searched for registers"
+    if r.returncode == 1:
+        control = grep("-q", "-e", ".")                             # the same search must be able to find something
+        return set() if control is not None and control.returncode == 0 else \
+            "the search for registers has no known positive here, so an empty result establishes nothing"
+    out = set()
+    for name in filter(None, r.stdout.split("\0")):
+        path = os.path.realpath(root / name)
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return f"{name} may be a register and cannot be read"
+        if isinstance(data, dict) and data.get("kind") == "research" and isinstance(data.get("sources"), list):
+            out.add(path)
     return out
+
+
+def _holds_digest(path: str, digests: set[str]) -> bool:
+    """Whether a file in the workspace is the content of a source kept by digest only. Raises Unmeasurable."""
+    ops = module("artifact_ops")
+    if not digests:
+        return False
+    if ops.measure([path])["logical"] > 2 * GIB:
+        raise ops.Unmeasurable("sources kept by digest only exist, and this workspace is too large to compare with them")
+    for top, _, names in os.walk(path, onerror=lambda e: (_ for _ in ()).throw(ops.Unmeasurable(str(e.strerror)))):
+        for name in names:
+            f = os.path.join(top, name)
+            if os.path.islink(f):
+                continue
+            try:
+                h = hashlib.sha256()
+                with open(f, "rb") as fh:
+                    for block in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(block)
+            except OSError as e:
+                raise ops.Unmeasurable(f"{name}: {e.strerror}") from None
+            if h.hexdigest() in digests:
+                return True
+    return False
 
 
 def cleanup_blockers(proj: Project, pdata: dict, w: dict) -> list[str]:
@@ -609,40 +703,50 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict) -> list[str]:
             out.append(f"its holder is {state} ({why})")
     try:
         real = os.path.realpath(w["path"])
-        for p in protected_paths(proj, pdata):
-            if os.path.realpath(p) == real or os.path.realpath(p).startswith(real + os.sep):
-                out.append(f"a provenance record references {os.path.basename(p)}")
+        paths, naming, digests = dependency_records(proj, pdata, w["id"])
+        for p in sorted({os.path.realpath(x) for x in paths}):
+            if p == real or p.startswith(real + os.sep) or real.startswith(p + os.sep):
+                out.append(f"a provenance record references {os.path.basename(p)}" +
+                           (", which contains it" if real.startswith(p + os.sep) else ""))
+        out += [f"{n} names it" for n in sorted(set(naming))]
+        if not out and _holds_digest(w["path"], digests):
+            out.append("it holds the content of a source kept by digest only")
     except module("artifact_ops").Unmeasurable as e:
-        out.append(f"references cannot be established: {e}")
+        out.append(f"dependency coverage is not established: {e}")
     return out
 
 
-def cleanup(proj: Project, ident: str, use=None) -> tuple[bool, str]:
-    """Removes one run-owned disposable scratch directory under the owner's recorded policy. The record is set to
-    cleanup-failed before the first deletion, so an interruption stays discoverable."""
+def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple[bool, str]:
+    """Removes one run-owned disposable scratch directory, with the owner's words given to this command. The record is set
+    to cleanup-failed before the first deletion, so an interruption stays discoverable and resumable."""
     ops = module("artifact_ops")
     with proj.locked():
         pdata = proj.load()
         w = next((x for x in pdata.get("workspaces", []) if x["id"] == ident), None)
         if w is None:
             raise SystemExit(f"error: no workspace {ident}")
+        if w["state"] == "cleanup-failed" and not os.path.lexists(w["path"]):
+            w.update(state="removed", outcome="found already gone when an interrupted removal was resumed; that removal's "
+                                              "counts were not recorded")
+            pdata["storage"].pop("observed", None)
+            proj.save(pdata)
+            return True, w["outcome"]
         why = cleanup_blockers(proj, pdata, w)
-        if not pdata["storage"].get("scratch_cleanup"):
-            why.append("the owner has not recorded a scratch-cleanup policy: eligibility is not authorization")
+        if approval is None or approval.get("source") != "owner-session":
+            why.append("the owner's words were not given with this command (--owner-quote, --by): eligibility is not "
+                       "authorization, and a recorded quotation is not either")
+        else:
+            check_reference(approval)
         if not w.get("run_owned") or w["retention"] != "disposable":
             why.append("only a run's own disposable scratch is removed here; anything else goes through "
                        "workspace-housekeeping and an owner-approved manifest")
         if why:
             return False, "refused: " + "; ".join(why)
-        try:
-            protect = protected_paths(proj, pdata)
-        except ops.Unmeasurable as e:
-            return False, f"refused: {e}"
         previous = w["state"]
-        w.update(state="cleanup-failed", outcome="removal started, not finished")
+        w.update(state="cleanup-failed", outcome="removal started, not finished", authorization=approval)
         proj.save(pdata)
-        result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], protect,
-                                    **({"use": use} if use else {}))
+        result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], (),
+                                    resuming=previous == "cleanup-failed", **({"use": use} if use else {}))
         removed = result["status"] == "removed"
         text = f"{result['status']}, {result['removed_entries']} entries" + \
             (": " + "; ".join(result["problems"]) if result["problems"] else "") + \
@@ -679,7 +783,6 @@ def declare(led: Ledger, limits: dict, hard: dict, reference: dict | None) -> li
             raise SystemExit(f"needs-authorization: raising {', '.join(raised)} needs the owner's words in this session "
                              "(--owner-quote with --by)")
         if reference is not None:
-            reference["covers"] = {d: max(limits.get(d, 0), hard.get(d, 0)) for d in {**limits, **hard}}
             notes.append(add_reference(data, reference))
         data["limits"].update(limits)
         data["hard"].update(hard)
@@ -689,15 +792,19 @@ def declare(led: Ledger, limits: dict, hard: dict, reference: dict | None) -> li
     return notes
 
 
-def add_reference(data: dict, reference: dict) -> str:
+def check_reference(reference: dict) -> None:
     problems, c = [], checker()
     c.check_object(reference, "authorization-reference", "authorization", problems)
     if problems:
         raise SystemExit("error: " + "; ".join(problems))
+
+
+def add_reference(data: dict, reference: dict) -> str:
+    check_reference(reference)
     data["authorizations"].append(reference)
     if reference["source"] != "owner-session":
         return "recorded, never counted here: agent-handoff's verify-auth verifies a standing reference"
-    return f"recorded for {OWNER_SESSION_HOURS} h, for the stated dimensions and amounts only: a quotation this tool cannot verify"
+    return "recorded as history: a quotation this tool cannot verify, and which permits nothing in a later command or session"
 
 
 def refuse(out, verdict: str, reasons) -> int:
@@ -709,9 +816,11 @@ def refuse(out, verdict: str, reasons) -> int:
 
 def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str | None = None, estimate=None,
         basis: str | None = None, write=(), max_wall_hours: float | None = None, none=(), scratch: bool = False,
-        remove_scratch: bool = False, out=print, measure=None, free=None, clock=time.monotonic) -> int:
-    """Executes COMMAND as one operation: refuses, reserves, measures, monitors, stops, settles. `measure`, `free` and
-    `clock` exist for the self-test; nothing on the command line reaches them."""
+        remove_scratch: bool = False, approval: dict | None = None, out=print, measure=None, free=None,
+        clock=time.monotonic) -> int:
+    """Executes COMMAND as one operation: refuses, reserves, measures, monitors, stops, judges, settles. `approval` is the
+    owner's words given with this command. `measure`, `free` and `clock` exist for the self-test; nothing on the command
+    line reaches them."""
     ops, pi = module("artifact_ops"), module("process_identity")
     measure, free = measure or ops.measure, free or ops.free_bytes
     estimate, budget, proj = estimate or {}, led.budget(), project_of(led)
@@ -719,9 +828,15 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
     monitor = workspace = None
     with both_locked(led, proj):
         data, pdata = led.load(), proj.load() if proj else None
-        verdict, rows, reasons = evaluate(data, budget, estimate or None)
+        if approval is not None:
+            need_owner("this operation", approval)
+            check_reference(approval)
+        verdict, rows, reasons = evaluate(data, budget, estimate or None, approval is not None)
         if RANK[verdict] >= RANK["needs-authorization"]:
             return refuse(out, verdict, reasons)
+        if remove_scratch and approval is None:
+            return refuse(out, "needs-authorization", ["removing scratch needs the owner's words with this command "
+                                                       "(--owner-quote, --by); a recorded quotation is not authority"])
         blind = [d for d, r in rows.items() if r["hard"] is not None and r["unknown"]]
         blind += [f"{d} (no estimate)" for d in data["hard"] if d in ("wall_hours", "cpu_hours", "storage_gib")
                   and d not in estimate and d not in none]
@@ -756,7 +871,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         executor = {"agent": "agent", "host": here["host"], "pid": os.getpid() if start else None, "process_start": start,
                     **({"boot": here["boot"]} if here["boot"] else {})}
         op = {"id": op_id, "what": what or " ".join(command)[:200], "status": "running", "started": now(), "actual": {},
-              "executor": executor}
+              "executor": executor, **({"authorization": approval} if approval else {})}
         if estimate:
             op["estimate"] = {"basis": basis or "not stated", **estimate}
         wall_left = None
@@ -771,7 +886,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                     occ = occupancy(proj, pdata, measure)
                     verdict, why = project_verdict(pdata, occ, new_bytes, to_scratch)
                     held = reserved_bytes(pdata)
-                    for p in {ops.existing(x) for x in (paths or [scratch_base(proj)])}:
+                    for p in {ops.existing(x) for x in paths + ([scratch_base(proj)] if scratch else [])}:
                         have, floor = free(p), limits.get("min_free_gib", 0) + limits.get("safety_margin_gib", 0)
                         if "min_free_gib" in limits and have <= floor:
                             verdict = max(verdict, "hard-stop", key=RANK.get)
@@ -800,7 +915,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                     return refuse(out, "unknown", [f"a required measurement is unavailable: {e}"])
                 base = None
             op["storage"] = {"paths": [str(p) for p in paths], "baseline": base["allocated"] if base else None,
-                             "limitations": STORAGE_LIMITATIONS}
+                             "limitations": STORAGE_LIMITATIONS,
+                             **({"occupancy_basis": occupancy_basis(occ)} if occ else {})}
         if workspace:
             op["workspace"] = workspace["id"]
             pdata.setdefault("workspaces", []).append(workspace)
@@ -821,7 +937,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         temp0, temp_mtime = _temp_entries(), os.stat(tmp).st_mtime_ns
     usage0, self0, t0 = _cpu(children=True), _cpu(children=False), time.monotonic()
     reason = hit = None
-    reaction, leftover, code = None, False, 127
+    reaction, leftover, code, group, stamp = None, False, 127, "empty", _stamp(proj)
     try:
         child = subprocess.Popen(command, start_new_session=True, env=env)
     except OSError as e:
@@ -840,12 +956,25 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                     if left is not None and left <= 0:
                         reason, code = "wall time", 124
                         break
-                    step = POLL_S if monitor else left
+                    step = POLL_S if monitor else 1.0 if proj else left
                     try:
                         code = child.wait(timeout=step if left is None or step is None else min(step, left))
                         break
                     except subprocess.TimeoutExpired:
                         pass
+                    if proj and _stamp(proj) != stamp:             # another session changed the project record
+                        stamp = _stamp(proj)
+                        try:
+                            current = proj.load()
+                        except (SystemExit, OSError):
+                            reason, code = "monitoring unavailable: the project record cannot be read", 125
+                            break
+                        if "moratorium" in current:
+                            reason, code = "suspended", 125
+                            break
+                        if monitor:
+                            monitor.limits = {k: v * GIB for k, v in current["storage"]["limits"].items()}
+                            monitor.margin = monitor.limits.get("safety_margin_gib", 0)
                     if monitor:
                         try:
                             hit = monitor.tick()
@@ -862,17 +991,18 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             raise
         finally:
             elapsed = time.monotonic() - t0
-            if child.poll() is None:
+            if child.returncode is None:
                 reason = reason or "executor error"
             if reason:
                 t1 = time.monotonic()
-                stop_group(child, STORAGE_GRACE_S if code == 125 else WALL_GRACE_S)
+                group = stop_group(child, STORAGE_GRACE_S if code == 125 else WALL_GRACE_S)
                 reaction = time.monotonic() - t1
                 elapsed = time.monotonic() - t0
-            elif group_members(child.pid):
-                leftover = True
-                if monitor:                                        # unmonitored writers of our own group do not outlive it
-                    stop_group(child, STORAGE_GRACE_S)
+            else:
+                left_ = group_members(child.pid)
+                leftover, group = bool(left_), "unknown" if left_ is None else "alive" if left_ else "empty"
+                if leftover and monitor:                           # unmonitored writers of our own group do not outlive it
+                    group = stop_group(child, STORAGE_GRACE_S)
     else:
         elapsed = time.monotonic() - t0
     cpu = _cpu(children=True)
@@ -891,12 +1021,18 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         actual[dim] = 0.0 if dim in none else None                     # unmeasured stays unknown, unless declared none
         if dim in none:
             labels[dim] = "INFERRED"
-    status = "stopped" if reason else ("completed" if code == 0 else "failed")
-    fields = {"status": status, "ended": now(), "actual": actual, "labels": labels,
-              **({"stop_reason": reason} if reason else {}), **({"leftover_processes": True} if leftover else {}),
-              **({"storage": op["storage"]} if "storage" in op else {})}
+    exit_code = child.returncode if child is not None else None    # the command's own; the verdict is kept apart from it
     with both_locked(led, proj):
         data = led.load()
+        judged, why = _judge(data, op, op_id, actual, monitor, hit, reason, group)
+        if judged in ("violated", "unknown") and not reason:
+            code = 125
+        status = "stopped" if reason else "completed" if code == 0 else "failed"
+        fields = {"status": status, "ended": now(), "actual": actual, "labels": labels, "resource_verdict": judged,
+                  "process_group": group, **({"exit_code": exit_code} if exit_code is not None else {}),
+                  **({"stop_reason": reason or "; ".join(why)} if reason or why else {}),
+                  **({"leftover_processes": True} if leftover else {}),
+                  **({"storage": op["storage"]} if "storage" in op else {})}
         find_op(data, op_id).update(fields)
         led.save(data)
         if proj:
@@ -905,7 +1041,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={})
             if workspace:
                 w = next(x for x in pdata["workspaces"] if x["id"] == workspace["id"])
-                w.update(state="interrupted" if reason else "completed",
+                w.update(state="interrupted" if reason or code == 125 else "completed",
                          unattributed_temp_entries=len(_temp_entries() - temp0))
                 try:
                     used = os.stat(Path(w["path"]) / "tmp").st_mtime_ns != temp_mtime
@@ -914,19 +1050,75 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 except OSError as e:
                     w["isolation"] = f"unknown: its temporary directory cannot be read ({e.strerror})"
             proj.save(pdata)
-    out(f"{op_id}: {status} (exit {code}) in {elapsed:.1f} s" + (f", stopped: {reason}" if reason else ""))
+    out(f"{op_id}: {status} (command exit {exit_code}, resource verdict {judged}) in {elapsed:.1f} s"
+        + (f", stopped: {reason}" if reason else ""))
+    for text in why:
+        out(f"  {text}")
+    if group != "empty":
+        out(f"  note: this operation's process group is {group}: it is not established that all its processes ended")
     if hit:
         s = op["storage"]
         out(f"  measured {hit[1]} bytes, declared limit {hit[2]}, stop threshold {hit[3]}, overshoot {s.get('overshoot')}, "
             f"stopped in {reaction:.2f} s; partial output is kept")
     if leftover:
         out("  note: processes of this operation's group outlived its command" + (" and were stopped" if monitor else ""))
-    if workspace and remove_scratch:
-        removed, text = cleanup(proj, workspace["id"])
+    if workspace and remove_scratch and (reason or code == 125):
+        out(f"  scratch {workspace['id']}: kept, the operation did not end within its limits")
+    elif workspace and remove_scratch:
+        removed, text = cleanup(proj, workspace["id"], approval)
         out(f"  scratch {workspace['id']}: {text}")
         if not removed and code == 0:
             return 1                                               # a cleanup that did not happen is not a success
     return code
+
+
+def _stamp(proj: Project | None):
+    """Identity of the project record as it is now, to notice another session's change."""
+    try:
+        st = os.stat(proj.path) if proj else None
+        return None if st is None else (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return "missing"
+
+
+def _judge(data: dict, op: dict, op_id: str, actual: dict, monitor, hit, reason, group: str) -> tuple[str, list[str]]:
+    """The resource verdict from the final measurements: what was observed to pass a limit, or could not be established.
+    A command's own success is not compliance. Allocation that came and went between two looks is in neither."""
+    task = {k: data[k].get("storage_gib") for k in ("limits", "hard") if "storage_gib" in data[k]}
+    if monitor is None and not task:
+        return "unconstrained", []
+    s, why, unknown = op.get("storage", {}), [], []
+
+    def passed(name: str, value, limit) -> None:
+        if "limit" not in s:                                       # the first limit passed; every one is in the reasons
+            s["limit"], s["overshoot"] = int(limit), int(value - limit)
+        why.append(f"{name}: observed {value / GIB:.4g} GiB against a limit of {limit / GIB:.4g}; whatever came and went between "
+                   "observations is not in it")
+
+    if monitor is not None:
+        if s.get("end") is None:
+            unknown.append("the final measurement is unavailable: compliance is not established")
+        if group != "empty":
+            unknown.append(f"the process group is {group}: something may still be writing")
+        most = max([monitor.peak] + ([s["end"]] if s.get("end") is not None else [])) - monitor.baseline
+        for key, start in (("operation_growth_gib", 0), ("retained_gib", monitor.retained), ("scratch_gib", monitor.scratch)):
+            if key in monitor.limits and start is not None and most > 0 and start + most > monitor.limits[key]:
+                passed(key[:-4], start + most, monitor.limits[key])
+        if "min_free_gib" in monitor.limits:
+            for v in s.get("volumes", []):
+                if v["free_end"] is None:
+                    unknown.append("a volume's final free space is unavailable: compliance is not established")
+                elif v["free_min"] < monitor.limits["min_free_gib"]:
+                    why.append(f"headroom: {v['free_min'] / GIB:.4g} GiB was observed free, below the minimum "
+                               f"{monitor.limits['min_free_gib'] / GIB:.4g} (other writers share the volume)")
+    for kind, limit in task.items():
+        if "storage_gib" not in actual or actual["storage_gib"] is None:
+            unknown.append("the task's storage use is unknown: compliance is not established")
+            continue
+        used = sum(o["actual"].get("storage_gib") or 0 for o in data["operations"] if o["status"] in FINISHED and o["id"] != op_id)
+        if used + actual["storage_gib"] > limit:
+            why.append(f"task storage: {used + actual['storage_gib']:.4g} GiB against its {'hard limit' if kind == 'hard' else 'budget'} {limit:g}")
+    return "violated" if why else "unknown" if unknown else "within", why + unknown
 
 
 def _finish_storage(s: dict, paths, monitor, measure, free, hit, reaction, self0, ops) -> None:
@@ -1000,6 +1192,8 @@ def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
             h = op.get(who)
             state, why = pi.liveness(h.get("pid"), h.get("process_start"), h.get("host"), h.get("boot")) if h else \
                 ("unknown", "not recorded")
+            if who == "job" and state == "dead" and "rebooted" not in why and group_members(h["pid"]) != []:
+                state, why = "unknown", "its process group is not established to be empty"
             if state == "live" or (state != "dead" and (reference is None or reference["source"] != "owner-session")):
                 raise SystemExit(f"refused: the {who} is {state} ({why}); the reservation stays counted"
                                  + ("" if state == "live" else " (the owner may settle it: --owner-quote with --by)"))
@@ -1021,10 +1215,29 @@ def settle(led: Ledger, op_id: str, reference: dict | None = None) -> str:
     return f"settled: {op_id} (what it consumed is unknown)"
 
 
-def record(led: Ledger, op_id: str, what: str, values: dict, label: str, basis: str, correct: str | None = None) -> None:
-    """Records actuals measured or reported elsewhere. A measured value is never overwritten; another known value changes
-    only with a reason, and the history is kept."""
-    proj = project_of(led)
+def note_change(op: dict, dim: str, after, label, basis: str, reason: str) -> None:
+    """Keeps what a value was, how it was known and why it changed (or was not changed)."""
+    entry = {"dim": dim, "before": op["actual"].get(dim), "after": after, "reason": reason, "at": now()}
+    for key, value in (("before_label", op.get("labels", {}).get(dim)), ("after_label", label),
+                       ("before_basis", op.get("bases", {}).get(dim) or op.get("basis")), ("after_basis", basis)):
+        if value:
+            entry[key] = value
+    op.setdefault("corrections", []).append(entry)
+
+
+def set_value(op: dict, dim: str, value, label: str | None, basis: str) -> None:
+    op["actual"][dim] = value
+    op.setdefault("labels", {}).pop(dim, None)
+    if value is not None and label:
+        op["labels"][dim] = label
+    op.setdefault("bases", {})[dim] = basis
+
+
+def record(led: Ledger, op_id: str, what: str, values: dict, label: str, basis: str, correct: str | None = None) -> list[str]:
+    """Records actuals measured or reported elsewhere. A measured value is never changed. The same value again changes
+    nothing, neither its label nor its basis. Anything else that is already known changes only with a reason, and the value,
+    label and basis it had are kept. Returns notes."""
+    proj, notes = project_of(led), []
     with led.locked():
         data = led.load()
         op = find_op(data, op_id)
@@ -1034,24 +1247,26 @@ def record(led: Ledger, op_id: str, what: str, values: dict, label: str, basis: 
         if op["status"] == "running":
             raise SystemExit(f"error: {op_id} is running; settle it or wait")
         for dim, value in values.items():
-            before = op["actual"].get(dim)
-            if before is not None and before != value:
-                if op.get("labels", {}).get(dim) == "VERIFIED":
-                    raise SystemExit(f"error: {dim} of {op_id} was measured; a measured value is not overwritten")
-                if not correct:
-                    raise SystemExit(f"error: {dim} of {op_id} is already {before:g}; changing it needs --correct REASON")
-                op.setdefault("corrections", []).append({"dim": dim, "before": before, "after": value, "reason": correct,
-                                                         "at": now()})
-            op["actual"][dim] = value
-            op.setdefault("labels", {}).pop(dim, None)
-            if value is not None:
-                op["labels"][dim] = label
-        op["basis"] = basis
+            before, held = op["actual"].get(dim), op.get("labels", {}).get(dim)
+            if before is None:
+                if dim in op["actual"] and value is not None:
+                    note_change(op, dim, value, label, basis, correct or "unknown until now")
+                set_value(op, dim, value, label, basis)
+            elif before == value and (label == held or not correct):
+                notes.append(f"{dim} of {op_id} is already {value:g} ({held or 'no label'}): its label and basis are kept")
+            elif held == "VERIFIED":
+                raise SystemExit(f"error: {dim} of {op_id} was measured; a measured value is not overwritten")
+            elif not correct:
+                raise SystemExit(f"error: {dim} of {op_id} is already {before:g}; changing it needs --correct REASON")
+            else:
+                note_change(op, dim, value, label, basis, correct)
+                set_value(op, dim, value, label, basis)
         if op["status"] == "planned":
             op["status"] = "completed"
         if proj:
             data["project"] = proj.load()["project"]
         led.save(data)
+    return notes
 
 
 def ingest(led: Ledger, manifest_path: Path) -> str:
@@ -1078,9 +1293,12 @@ def ingest(led: Ledger, manifest_path: Path) -> str:
             op["estimate"] = manifest["estimate"]
         for dim, value in manifest["cost"].items():
             if dim in DIMS and op["actual"].get(dim) is None:
-                op["actual"][dim] = value
-                if value is not None:
-                    op.setdefault("labels", {})[dim] = "REPORTED"
+                set_value(op, dim, value, "REPORTED", f"run manifest {manifest['id']}")
+            elif dim in DIMS and value is not None and value != op["actual"][dim] and not any(
+                    c["dim"] == dim and c.get("after_basis") == f"run manifest {manifest['id']}: {value:g}"
+                    for c in op.get("corrections", [])):
+                note_change(op, dim, op["actual"][dim], op.get("labels", {}).get(dim), f"run manifest {manifest['id']}: {value:g}",
+                            "conflicting value not adopted; the earlier one is kept")
         for key in ("started", "ended"):
             if manifest.get(key) and key not in op:
                 op[key] = manifest[key]
@@ -1097,11 +1315,15 @@ def ci(led: Ledger, run_id: str, repo: str | None = None, *, gh=None) -> tuple[f
     if repo is None:
         raise SystemExit("error: give --repo OWNER/NAME")
     info, jobs = gh(f"repos/{repo}"), gh(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&filter=all")
+    attempts = (gh(f"repos/{repo}/actions/runs/{run_id}") or {}).get("run_attempt")
     value, basis = None, ""
-    if info is None or jobs is None:
+    seen = {j.get("run_attempt") for j in (jobs or {}).get("jobs", [])}
+    if info is None or jobs is None or type(attempts) is not int:
         basis = "GitHub could not be read: unknown"
     elif jobs.get("total_count", 0) > len(jobs.get("jobs", [])):
         basis = "more than 100 jobs: unknown"
+    elif seen != set(range(1, attempts + 1)):
+        basis = f"jobs of attempts {sorted(x for x in seen if x)} were listed, of {attempts}: the others are unknown, not free"
     else:
         minutes, unknown = {}, []
         for job in jobs.get("jobs", []):
@@ -1143,9 +1365,15 @@ def ci(led: Ledger, run_id: str, repo: str | None = None, *, gh=None) -> tuple[f
                                       "status": "completed", "actual": {}}
         if op not in data["operations"]:
             data["operations"].append(op)
-        op["actual"]["ci_usd"] = value
-        op["labels"] = {"ci_usd": "INFERRED"} if value is not None else {}
-        op["basis"] = basis
+        before = op["actual"].get("ci_usd")
+        if before is not None and (value is None or value < before):
+            note_change(op, "ci_usd", before, "INFERRED", basis, f"a later reading gave {'unknown' if value is None else f'{value:g}'}: "
+                        "attempts are only ever added, so the earlier value is kept")
+            value, basis = before, f"kept from an earlier reading ({op.get('bases', {}).get('ci_usd', op.get('basis', ''))}); " + basis
+        elif before != value or "ci_usd" not in op["actual"]:
+            if "ci_usd" in op["actual"]:
+                note_change(op, "ci_usd", value, "INFERRED", basis, "a later reading counted more")
+            set_value(op, "ci_usd", value, "INFERRED", basis)
         led.save(data)
     return value, basis
 
@@ -1177,8 +1405,8 @@ def project_lines(proj: Project, measure=None) -> tuple[str, list[str]]:
         try:
             occ = occupancy(proj, pdata, measure or ops.measure)
             proj.save(pdata)
-            text = f"retained {occ['retained'] / GIB:.4g} GiB, scratch {occ['scratch'] / GIB:.4g} GiB (measured {occ['at']}, " \
-                   "allocated: an upper bound)"
+            text = f"retained {occ['retained'] / GIB:.4g} GiB, scratch {occ['scratch'] / GIB:.4g} GiB allocated, an upper bound " \
+                   f"on what deletion frees ({occupancy_basis(occ)})"
         except ops.Unmeasurable as e:
             occ, text = None, f"occupancy UNKNOWN ({e})"
     verdict, why = project_verdict(pdata, occ, scratch=True)
@@ -1230,6 +1458,9 @@ def status(led: Ledger, handoff: bool = False) -> tuple[str, list[str]]:
             remains = f"{limit - r['known']:g} at most" if limit is not None else "no limit declared"
             lines.append(f"- {dim}: spent {spent}; limit {limit if limit is not None else 'none'}; remains {remains}")
         lines += ["- " + x.strip() for x in plines + jobs]
+        quoted = len(data["authorizations"]) + (len(proj.load()["authorizations"]) if proj else 0)
+        if quoted:
+            lines.append(f"- {quoted} recorded authorization reference(s): history, not authority; ask the owner again")
         lines.append(f"- verdict: {verdict} (budget.py status --task {led.task}); this grants no capacity and no deletion")
         return verdict, lines
     lines.append(f"task {led.task}: {verdict}" + ("" if budget else " (no budget file: per-operation thresholds unknown)"))
@@ -1292,20 +1523,33 @@ def project_root(proj: Project, paths) -> None:
         proj.save(pdata)
 
 
-def project_switch(proj: Project, what: str, on: bool, reason: str = "", by: str = "", reference: dict | None = None) -> None:
-    """Suspending, and turning cleanup off, are free; resuming, and turning it on, need the owner."""
+def project_switch(proj: Project, on: bool, reason: str = "", by: str = "", reference: dict | None = None) -> None:
+    """Suspending is free; resuming needs the owner."""
     with proj.locked():
         pdata = proj.load()
-        if what == "moratorium" and on:
+        if on:
             pdata.setdefault("moratorium", {"reason": reason, "declared": now(), "by": by})
         else:
-            if (what == "moratorium") != on:
-                add_reference(pdata, need_owner("resuming the project" if what == "moratorium" else
-                                                "allowing scratch cleanup", reference))
-            if what == "moratorium":
-                pdata.pop("moratorium", None)
-            else:
-                pdata["storage"]["scratch_cleanup"] = on
+            add_reference(pdata, need_owner("resuming the project", reference))
+            pdata.pop("moratorium", None)
+        proj.save(pdata)
+
+
+def project_registers(proj: Project, paths, reference: dict | None = None) -> None:
+    """Declares the provenance registers that apply (none, explicitly, with an empty list). Adding one is free; leaving out a
+    declared one needs the owner."""
+    with proj.locked():
+        pdata = proj.load()
+        real = []
+        for p in paths:
+            q = os.path.realpath(p)
+            if not os.path.isfile(q):
+                raise SystemExit(f"error: {p} is not a file")
+            real.append(q)
+        dropped = [x for x in pdata["storage"].get("registers", []) if x not in real]
+        if dropped:
+            add_reference(pdata, need_owner("no longer considering a declared register", reference))
+        pdata["storage"]["registers"] = real
         proj.save(pdata)
 
 
@@ -1386,7 +1630,7 @@ def main(argv=None) -> int:
     c = sub.add_parser("check")
     c.add_argument("--estimate", action="append", default=[], required=True)
     c.add_argument("--basis", required=True)
-    r = sub.add_parser("run")
+    r = owner(sub.add_parser("run"))
     r.add_argument("--op")
     r.add_argument("--what")
     r.add_argument("--estimate", action="append", default=[])
@@ -1420,7 +1664,9 @@ def main(argv=None) -> int:
     x.add_argument("--reason", required=True)
     x.add_argument("--by", required=True)
     owner(pj.add_parser("resume"))
-    owner(pj.add_parser("scratch-cleanup")).add_argument("switch", choices=["on", "off"])
+    x = owner(pj.add_parser("registers"))
+    x.add_argument("paths", nargs="*")
+    x.add_argument("--none", action="store_true", help="no provenance register applies to this project")
     ws = sub.add_parser("workspace").add_subparsers(dest="sub", required=True)
     x = ws.add_parser("add")
     x.add_argument("path")
@@ -1435,7 +1681,7 @@ def main(argv=None) -> int:
     x = ws.add_parser("state")
     x.add_argument("id")
     x.add_argument("state")
-    ws.add_parser("cleanup").add_argument("id")
+    owner(ws.add_parser("cleanup")).add_argument("id")
     a = ap.parse_args(argv)
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel") or Path.cwd())
     task = a.task or git(root, "symbolic-ref", "--short", "-q", "HEAD")
@@ -1473,9 +1719,10 @@ def main(argv=None) -> int:
                 ap.error("give the command after --")
             return run(led, command, op_id=a.op, what=a.what, estimate=parse(a.estimate, True), basis=a.basis,
                        write=a.write, max_wall_hours=a.max_wall_hours, none=a.none, scratch=a.scratch,
-                       remove_scratch=a.remove_scratch)
+                       remove_scratch=a.remove_scratch, approval=reference_from(a, f"operation of task {task}"))
         elif a.cmd == "record":
-            record(led, a.op, a.what, parse(a.set, False), a.label, a.basis, a.correct)
+            for n in record(led, a.op, a.what, parse(a.set, False), a.label, a.basis, a.correct):
+                print("note:", n)
             print(f"recorded: {a.op}")
         elif a.cmd == "settle":
             print(settle(led, a.op, reference_from(a, f"settle {a.op}")))
@@ -1528,11 +1775,13 @@ def project_main(a, proj: Project, led: Ledger) -> int:
         elif a.sub == "root":
             project_root(proj, a.paths)
         elif a.sub == "suspend":
-            project_switch(proj, "moratorium", True, a.reason, a.by)
+            project_switch(proj, True, a.reason, a.by)
         elif a.sub == "resume":
-            project_switch(proj, "moratorium", False, reference=ref)
-        elif a.sub == "scratch-cleanup":
-            project_switch(proj, "cleanup", a.switch == "on", reference=ref)
+            project_switch(proj, False, reference=ref)
+        elif a.sub == "registers":
+            if bool(a.paths) == a.none:
+                raise SystemExit("error: name the registers that apply, or --none")
+            project_registers(proj, a.paths, ref)
         elif a.sub == "measure":
             with proj.locked():
                 pdata = proj.load()
@@ -1544,7 +1793,7 @@ def project_main(a, proj: Project, led: Ledger) -> int:
     elif a.sub == "state":
         workspace_state(proj, a.id, a.state)
     elif a.sub == "cleanup":
-        removed, text = cleanup(proj, a.id)
+        removed, text = cleanup(proj, a.id, reference_from(a, f"remove scratch {a.id}"))
         print(text)
         return 0 if removed else 1
     verdict, lines = project_lines(proj)
@@ -1623,19 +1872,23 @@ def self_test() -> list[str]:
         refused("unknown limit", lambda: declare(led, {"cpu_hours": None}, {}, None), "cannot be unknown")
         refused("budget above its hard limit", lambda: declare(led, {"api_usd": 1}, {"api_usd": 0.1}, None), "cannot exceed")
         refused("malformed reference", lambda: declare(led, {"cpu_hours": 3}, {}, dict(quote(), level="R3")), "not one of")
-        expect("the owner raises", "cannot verify" in declare(led, {"cpu_hours": 10}, {}, quote())[0])
-        expect("covered by the owner's words", evaluate(led.load(), led.budget(), est("cpu_hours", 8, 9))[0] == "within")
+        expect("the owner raises", "permits nothing" in declare(led, {"cpu_hours": 10}, {}, quote())[0])
+        verdict, _, _ = evaluate(led.load(), led.budget(), est("cpu_hours", 8, 9))
+        expect("a recorded quotation is not authority", verdict == "needs-authorization", verdict)
+        expect("the owner's words with the command are", evaluate(led.load(), led.budget(), est("cpu_hours", 8, 9), True)[0] == "within")
+        expect("but they pass no limit", evaluate(led.load(), led.budget(), est("cpu_hours", 9, 11), True)[0] == "needs-authorization")
         data = led.load()
-        data["authorizations"][0]["granted"] = "2020-01-01T00:00:00Z"
-        expect("an old quotation covers nothing", evaluate(data, led.budget(), est("cpu_hours", 8, 9))[0] == "needs-authorization")
+        data["hard"]["cpu_hours"] = 10
+        led.save(data)
+        big = dict(estimate={**est("cpu_hours", 0, 8), **est("wall_hours", 0, 0.1)}, basis="p")
+        expect("run at a threshold needs the words now", go(led, op_id="big", **big) == 3)
+        expect("run with them starts", go(led, op_id="big", approval=quote(), **big) == 0 and
+               find_op(led.load(), "big")["authorization"]["quote"] == "yes")
+        refused("a standing reference does not start it", lambda: go(led, op_id="big2", approval=standing, **big), "owner's words")
         data = led.load()
-        data["authorizations"][0]["expires"] = "2020-01-01T00:00:00Z"
-        expect("an expired reference covers nothing", evaluate(data, led.budget(), est("cpu_hours", 8, 9))[0] == "needs-authorization")
-        data = led.load()
-        data["limits"]["api_usd"] = 50
-        expect("another dimension is not covered", evaluate(data, led.budget(), est("api_usd", 5, 6))[0] == "needs-authorization")
-        data["authorizations"][0].update(covers={"cpu_hours": 8.5})
-        expect("not beyond the covered amount", evaluate(data, led.budget(), est("cpu_hours", 8, 9))[0] == "needs-authorization")
+        del data["hard"]["cpu_hours"]
+        data["operations"] = []
+        led.save(data)
         expect("lowering is free", declare(led, {"cpu_hours": 3}, {}, None) == [])
         many = {**Ledger(root, "many").empty(), "operations": [
             {"id": f"o{i}", "what": "part", "status": "completed", "actual": {"cpu_hours": 4}} for i in range(2)]}
@@ -1654,7 +1907,13 @@ def self_test() -> list[str]:
         refused("a known value is not silently changed", lambda: record(led, "inf", "i", {"api_usd": 0.0}, "REPORTED", "b"),
                 "--correct")
         record(led, "inf", "inference", {"api_usd": 0.5}, "REPORTED", "page", "the page was updated")
-        expect("a correction keeps history", find_op(led.load(), "inf")["corrections"][0]["before"] == 0.4)
+        c = find_op(led.load(), "inf")["corrections"][-1]
+        expect("a correction keeps value, label and basis", (c["before"], c["after"], c["before_label"], c["before_basis"], c["after_basis"],
+               c["reason"]) == (0.4, 0.5, "REPORTED", "usage page", "page", "the page was updated"), c)
+        held = find_op(led.load(), "inf")
+        notes = record(led, "inf", "inference", {"api_usd": 0.5}, "INFERRED", "weaker")
+        expect("the same value again weakens nothing", find_op(led.load(), "inf") == held and "kept" in notes[0], notes)
+        refused("a known value does not become unknown", lambda: record(led, "inf", "i", {"api_usd": None}, "REPORTED", "b"), "--correct")
         record(led, "dl", "download", {"network_gib": None}, "REPORTED", "size not shown")
         verdict, rows, _ = evaluate(led.load(), led.budget())
         expect("an undeclared dimension does not poison", verdict == "within" and rows["network_gib"]["unknown"] == 1, verdict)
@@ -1677,6 +1936,10 @@ def self_test() -> list[str]:
         expect("both identities recorded", op["job"]["pid"] > 0 and op["executor"]["pid"] == os.getpid(), op)
         refused("a measured value is not overwritten", lambda: record(led, "m", "m", {"wall_hours": 0.0}, "REPORTED", "b", "why"),
                 "not overwritten")
+        same = find_op(led.load(), "m")
+        record(led, "m", "m", {"wall_hours": same["actual"]["wall_hours"]}, "INFERRED", "weaker")
+        expect("nor relabelled", find_op(led.load(), "m") == same)
+        expect("the command's exit and the verdict are kept apart", (same["exit_code"], same["resource_verdict"]) == (0, "unconstrained"), same)
         data = led.load()
         find_op(data, "m")["actual"]["api_usd"] = 0.0
         led.save(data)
@@ -1728,7 +1991,27 @@ def self_test() -> list[str]:
         expect("the whole group stops", code == 124 and size > 0 and grand.stat().st_size == size, (code, size))
         expect("an unrelated process survives", other.poll() is None)
         op = find_op(Ledger(root, "grand").load(), "g")
-        expect("stop reason recorded", op["status"] == "stopped" and op["stop_reason"] == "wall time", op)
+        expect("stop reason recorded", op["status"] == "stopped" and op["stop_reason"] == "wall time" and op["process_group"] == "empty", op)
+        real_run = subprocess.run
+
+        def no_ps(args, *a_, **kw):
+            if args and args[0] == "ps" and "-axo" in args:
+                raise OSError("no process listing")
+            return real_run(args, *a_, **kw)
+        grand.write_text("")
+        subprocess.run = no_ps
+        try:
+            expect("a failed listing is unknown, not empty", group_members(os.getpid()) is None)
+            globals()["WALL_GRACE_S"] = 0.3
+            code = go(Ledger(root, "grand"), code_text, op_id="g2", max_wall_hours=0.8 / 3600)
+            globals()["WALL_GRACE_S"] = grace
+        finally:
+            subprocess.run = real_run
+        size = grand.stat().st_size
+        time.sleep(0.2)
+        op = find_op(Ledger(root, "grand").load(), "g2")
+        expect("an unlistable group is still killed, and not called empty", grand.stat().st_size == size and op["process_group"] == "unknown",
+               (size, op["process_group"]))
 
         # --- the monitor, with an injected filesystem and clock ---
         state = {"t": 0.0, "alloc": 0, "free": 100 * MIB, "fail": False}
@@ -1860,6 +2143,19 @@ def self_test() -> list[str]:
                free=lambda p: MIB) == 4)
         expect("planned growth into the minimum refuses", go(a, op_id="low2", estimate=three, basis="p", write=[data_dir],
                free=lambda p: 4 * MIB) == 3)
+        calls.clear()
+        code = go(a, "pass", op_id="nofinal", estimate=three, basis="p", write=[data_dir], measure=failing_later)
+        op = find_op(a.load(), "nofinal")
+        expect("no final measurement, no compliance", (code, op["exit_code"], op["resource_verdict"], op["status"]) ==
+               (125, 0, "unknown", "failed"), op)
+        with proj.locked():
+            pdata = proj.load()
+            for o in pdata["operations"]:
+                o.pop("storage", None)
+            proj.save(pdata)
+        tight = lambda p: MIB if ".agent-state" in str(p) else 10 ** 12  # noqa: E731
+        expect("the scratch directory's volume is checked too", go(a, op_id="vol", estimate=three, basis="p", write=[data_dir],
+               scratch=True, free=tight) == 4)
         burst = data_dir / "burst.bin"
         project_limit(proj, {"operation_growth_gib": 3 * MIB / GIB}, None)
         code = go(a, f"import time,os\nopen({str(burst)!r},'wb').write(os.urandom(8*2**20))\ntime.sleep(30)", op_id="burst",
@@ -1889,13 +2185,22 @@ def self_test() -> list[str]:
             proj.save(pdata)
         expect("cleanup lowers occupancy, not history", low < 6 * MIB and find_op(proj.load(), "branch-a/burst")["storage"] ==
                find_op(before, "branch-a/burst")["storage"])
-        project_switch(proj, "moratorium", True, "owner stop", "github:example-owner")
+        project_switch(proj, True, "owner stop", "github:example-owner")
         quiet.clear()
         expect("a moratorium stops every task", go(Ledger(root, "new-session"), op_id="s") == 4 and any("suspended" in q for q in quiet))
         expect("and shows in a handoff", any("owner stop" in x for x in status(Ledger(root, "new-session"), handoff=True)[1]))
-        refused("only the owner resumes", lambda: project_switch(proj, "moratorium", False), "relaxes")
-        project_switch(proj, "moratorium", False, reference=quote())
+        refused("only the owner resumes", lambda: project_switch(proj, False), "relaxes")
+        project_switch(proj, False, reference=quote())
         expect("resumed by the owner", go(Ledger(root, "new-session"), op_id="s2", estimate=three, basis="p", write=[data_dir]) == 0)
+        pdata = proj.load()
+        expect("a reused measurement says it is an estimate", "estimated" in occupancy_basis(dict(occupancy(proj, pdata, ops.measure), estimated=True))
+               and "measured" in occupancy_basis(occupancy(proj, pdata, ops.measure, fresh=True)))
+        later = threading.Timer(0.6, lambda: project_switch(proj, True, "stop now", "t"))
+        later.start()
+        code = go(a, "import time; time.sleep(30)", op_id="suspended-mid", estimate=three, basis="p", write=[data_dir])
+        later.join()
+        expect("a suspension reaches a running operation", code == 125 and find_op(a.load(), "suspended-mid")["stop_reason"] == "suspended", code)
+        project_switch(proj, False, reference=quote())
         saved = proj.path.read_bytes()
         proj.path.unlink()
         refused("a missing project record is not unlimited", lambda: go(a, op_id="gone"), "missing")
@@ -1920,26 +2225,34 @@ def self_test() -> list[str]:
 
         # --- scratch workspaces ---
         use_tmp = "import tempfile,os; open(os.path.join(tempfile.mkdtemp(),'f'),'w').write('x')"
-        code = go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True, remove_scratch=True)
-        w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "sc")
-        expect("no policy: scratch kept, failure visible", code == 1 and w["state"] == "completed" and Path(w["path"]).exists(), (code, w))
-        expect("isolation demonstrated by use", w["isolation"] == "demonstrated" and w["temp_entries_seen"] == 1, w)
-        refused("a cleanup policy needs the owner", lambda: project_switch(proj, "cleanup", True), "relaxes")
-        project_switch(proj, "cleanup", True, reference=quote())
         free_use = lambda p: (True, "CLEAR")  # noqa: E731
-        expect("cleanup under the policy", cleanup(proj, w["id"], use=free_use)[0] and not Path(w["path"]).exists())
-        expect("the disposition is recorded", next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])["state"] == "removed")
+        expect("removing scratch needs the owner's words now", go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True,
+               remove_scratch=True) == 3)
+        code = go(a, use_tmp, op_id="sc", estimate=three, basis="p", scratch=True)
+        w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "sc")
+        expect("isolation demonstrated by use", code == 0 and w["isolation"] == "demonstrated" and w["temp_entries_seen"] == 1, w)
+        expect("eligible or not, unauthorized is refused", "eligibility is not" in cleanup(proj, w["id"], None, use=free_use)[1])
+        expect("undeclared dependency scope refuses", "not declared" in cleanup(proj, w["id"], quote(), use=free_use)[1] and Path(w["path"]).exists())
+        refused("naming nothing is not declaring none", lambda: project_main(type("A", (), {"cmd": "project", "sub": "registers", "paths": [],
+                "none": False, "owner_quote": None})(), proj, a), "--none")
+        project_registers(proj, [])
+        (root / "readme.txt").write_text("something to find")
+        expect("a historical or standing reference is refused", "recorded quotation" in cleanup(proj, w["id"], dict(quote(), source="standing"),
+               use=free_use)[1])
+        expect("cleanup with the owner's words", cleanup(proj, w["id"], quote(), use=free_use)[0] and not Path(w["path"]).exists())
+        x = next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])
+        expect("the disposition is recorded", x["state"] == "removed" and x["authorization"]["quote"] == "yes", x)
         for name, text, want in (("ok", use_tmp, 0), ("bad", use_tmp + "; raise SystemExit(5)", 5)):
-            code = go(a, text, op_id=f"rm-{name}", estimate=three, basis="p", scratch=True, remove_scratch=True)
+            code = go(a, text, op_id=f"rm-{name}", estimate=three, basis="p", scratch=True, remove_scratch=True, approval=quote())
             x = next(x for x in proj.load()["workspaces"] if x.get("operation") == f"rm-{name}")
             gone = code == want and x["state"] == "removed" and not Path(x["path"]).exists() and "free space" in x["outcome"]
             kept_ = code == (want or 1) and x["state"] == "completed" and Path(x["path"]).exists() and \
                 "not established as unused" in x["outcome"]        # this host cannot inspect every process: refusing is right
             expect(f"run-owned scratch after a command that ended ({name}): removed, or refused as unestablished", gone or kept_,
-                   (x["outcome"], code, x["state"]))
+                   (x.get("outcome"), code, x["state"]))
             NOTES.append(f"run-owned scratch ({name}), real in-use check on {sys.platform}: " + ("removed" if gone else x["outcome"]))
         code = go(a, "import time; time.sleep(30)", op_id="rm-cut", estimate=three, basis="p", scratch=True, remove_scratch=True,
-                  max_wall_hours=0.3 / 3600)
+                  approval=quote(), max_wall_hours=0.3 / 3600)
         x = next(x for x in proj.load()["workspaces"] if x.get("operation") == "rm-cut")
         expect("a stopped command keeps its scratch", code == 124 and x["state"] == "interrupted" and Path(x["path"]).exists(), x)
         code = go(a, "import os,shutil; shutil.rmtree(os.environ['TMPDIR'])", op_id="gone-tmp", estimate=three, basis="p", scratch=True)
@@ -1961,48 +2274,104 @@ def self_test() -> list[str]:
         code = go(a, "pass", op_id="idle", estimate=three, basis="p", scratch=True)
         w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "idle")
         expect("an unused scratch demonstrates nothing", code == 0 and w["isolation"].startswith("not demonstrated"), w)
+        blocked = lambda: "; ".join(cleanup_blockers(proj, proj.load(), next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])))  # noqa: E731
+        expect("nothing blocks it", blocked() == "", blocked())
         workspace_state(proj, w["id"], "active")
-        expect("an active workspace is refused", not cleanup(proj, w["id"], use=free_use)[0] and Path(w["path"]).exists())
+        expect("an active workspace is refused", not cleanup(proj, w["id"], quote(), use=free_use)[0] and Path(w["path"]).exists())
         workspace_state(proj, w["id"], "completed")
-        expect("use not established is refused", not cleanup(proj, w["id"], use=lambda p: (False, "UNKNOWN"))[0])
+        expect("use not established is refused", not cleanup(proj, w["id"], quote(), use=lambda p: (False, "UNKNOWN"))[0])
         refused("an outcome is not set by hand", lambda: workspace_state(proj, w["id"], "removed"), "not set by hand")
         with proj.locked():
             pdata = proj.load()
-            next(x for x in pdata["workspaces"] if x["id"] == w["id"]).update(state="completed", created="2020-01-01T00:00:00Z",
-                                                                           depends_on=["run pending verification"])
+            next(x for x in pdata["workspaces"] if x["id"] == w["id"]).update(created="2020-01-01T00:00:00Z", depends_on=["pending run"])
             proj.save(pdata)
-        expect("age does not override a dependency", "depends on" in cleanup(proj, w["id"], use=free_use)[1])
+        expect("age does not override a dependency", "depends on" in cleanup(proj, w["id"], quote(), use=free_use)[1])
         with proj.locked():
             pdata = proj.load()
             next(x for x in pdata["workspaces"] if x["id"] == w["id"]).pop("depends_on")
             proj.save(pdata)
         kept = Path(w["path"]) / "work" / "cited.raw"
         kept.write_text("evidence")
-        (data_dir / "runs").mkdir()
-        (data_dir / "runs" / "r.json").write_text(json.dumps({"outputs": [{"path": str(kept)}]}))
-        (data_dir / "provenance.json").write_text(json.dumps({"sources": [], "runs": [{"path": "research/runs/r.json"}]}))
-        expect("a referenced artifact is not eligible", any("a provenance record references" in x for x in
-               cleanup_blockers(proj, proj.load(), next(x for x in proj.load()["workspaces"] if x["id"] == w["id"]))))
-        expect("a referenced artifact is refused", "references" in cleanup(proj, w["id"], use=free_use)[1] and kept.exists())
-        (data_dir / "provenance.json").write_text("{")
-        expect("an unreadable record protects everything", "cannot be established" in cleanup(proj, w["id"], use=free_use)[1])
-        (data_dir / "provenance.json").unlink()
-        expect("another class is not removed here", "workspace-housekeeping" in cleanup(proj, wid, use=free_use)[1] and external.exists())
+        inside = os.path.relpath(kept, root)
+        run_rec = {"kind": "run", "version": 1, "id": "20261128T120000Z-r", "purpose": "exploratory", "question": "q",
+                   "created": "2026-11-28T12:00:00Z", "source": {"repository": "r", "commit": None, "dirty": None, "verified": False},
+                   "command": ["x"], "inputs": [], "outputs_class": "evidence", "toolchain": [], "status": "planned", "outputs": [], "cost": {}}
+        reg = root / "elsewhere" / "evidence.json"
+        (reg.parent / "runs").mkdir(parents=True)
+
+        def records(**extra) -> None:
+            (reg.parent / "runs" / "r.json").write_text(json.dumps({**run_rec, **extra}))
+            reg.write_text(json.dumps({"kind": "research", "version": 1, "project": "p", "sources": [], "findings": [],
+                                       "runs": [{"id": run_rec["id"], "path": "elsewhere/runs/r.json"}]}))
+        records()
+        expect("an undeclared register elsewhere is noticed", "undeclared provenance register" in blocked(), blocked())
+        project_registers(proj, [reg])
+        expect("a declared one with no reference does not block", blocked() == "", blocked())
+        digest_ = {"path": inside, "sha256": "0" * 64}
+        for label, extra in (("an input", {"inputs": [dict(digest_, role="input")]}), ("a configuration", {"config": [digest_]}),
+                             ("an output", {"outputs": [digest_]}),
+                             ("an encompassing directory", {"inputs": [{"path": ".agent-state", "sha256": "0" * 64, "role": "input", "tree": True}]}),
+                             ("the directory itself", {"inputs": [{"path": os.path.relpath(w["path"], root), "sha256": "0" * 64, "role": "input"}]})):
+            records(**extra)
+            expect(f"a reference as {label} protects it", "references" in blocked() and not cleanup(proj, w["id"], quote(), use=free_use)[0]
+                   and kept.exists(), blocked())
+        records(question=f"uses {w['id']}")
+        expect("a record naming it protects it", "names it" in blocked(), blocked())
+        records(status="nonsense")
+        expect("an invalid manifest establishes nothing", "not established" in blocked(), blocked())
+        (reg.parent / "runs" / "r.json").unlink()
+        expect("nor a missing one", "not established" in blocked(), blocked())
+        records()
+        data_ = json.loads(reg.read_text())
+        data_["sources"] = [{"id": "S1", "title": "t", "type": "other", "origin": "o", "revision": None, "retrieved": "2026-11-28T12:00:00Z",
+                             "sha256": hashlib.sha256(b"evidence").hexdigest(), "preserved": None}]
+        reg.write_text(json.dumps(data_))
+        expect("the only bytes of a digest-only source protect it", "digest only" in blocked(), blocked())
+        records()
+        hand = root / ".agent-state" / "handoffs"
+        hand.mkdir()
+        (hand / "x.md").write_text(f"artifact {w['path']}")
+        expect("a handoff record naming it protects it", "x.md names it" in blocked(), blocked())
+        (hand / "x.md").unlink()
+        reg.write_text("{")
+        expect("an unreadable register protects everything", "not established" in blocked(), blocked())
+        records()
+        refused("leaving out a declared register needs the owner", lambda: project_registers(proj, []), "relaxes")
+        expect("another class is not removed here", "workspace-housekeeping" in cleanup(proj, wid, quote(), use=free_use)[1] and external.exists())
         if not (hasattr(os, "geteuid") and os.geteuid() == 0):
             os.chmod(kept.parent, 0o500)
-            done, text = cleanup(proj, w["id"], use=free_use)
+            done, text = cleanup(proj, w["id"], quote(), use=free_use)
             state_ = next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])
             expect("a cleanup failure is recorded, not hidden", not done and state_["state"] == "cleanup-failed" and
                    "partial" in state_["outcome"], (text, state_))
             os.chmod(kept.parent, 0o700)
-            expect("and can be resumed after the cause is fixed", cleanup(proj, w["id"], use=free_use)[0] and not Path(w["path"]).exists())
+        real_rmdir = os.rmdir
+
+        def stuck(target, *args, **kw):
+            if os.fspath(target) == w["path"]:
+                raise OSError("simulated interruption")
+            return real_rmdir(target, *args, **kw)
+        os.rmdir = stuck
+        try:
+            done, text = cleanup(proj, w["id"], quote(), use=free_use)
+        finally:
+            os.rmdir = real_rmdir
+        expect("interrupted at its last step, it stays discoverable", not done and Path(w["path"]).exists() and
+               next(x for x in proj.load()["workspaces"] if x["id"] == w["id"])["state"] == "cleanup-failed", text)
+        expect("and can be finished", cleanup(proj, w["id"], quote(), use=free_use)[0] and not Path(w["path"]).exists())
+        with proj.locked():
+            pdata = proj.load()
+            next(x for x in pdata["workspaces"] if x["id"] == w["id"]).update(state="cleanup-failed", outcome="removal started, not finished")
+            proj.save(pdata)
+        expect("a removal that finished unrecorded is not guessed", "already gone" in cleanup(proj, w["id"], quote(), use=free_use)[1])
         code = go(a, "import time; time.sleep(30)", op_id="cut", estimate=three, basis="p", scratch=True, max_wall_hours=0.3 / 3600)
         w = next(x for x in proj.load()["workspaces"] if x.get("operation") == "cut")
         expect("an interrupted workspace is kept", code == 124 and w["state"] == "interrupted" and
-               not cleanup(proj, w["id"], use=free_use)[0] and Path(w["path"]).exists(), (code, w["state"]))
+               not cleanup(proj, w["id"], quote(), use=free_use)[0] and Path(w["path"]).exists(), (code, w["state"]))
         _, lines = status(Ledger(root, "resumed"), handoff=True)
         expect("a resumed session sees workspaces and obligations", any("external cache" in x for x in lines) and
-               any("[interrupted" in x for x in lines) and any("no deletion" in x for x in lines), lines)
+               any("[interrupted" in x for x in lines) and any("no deletion" in x for x in lines) and
+               any("history, not authority" in x for x in lines), lines)
 
         # --- the production command line: a real writer, real limits, no way around them ---
         root = repo(tmp, "cli")
@@ -2028,10 +2397,17 @@ def self_test() -> list[str]:
         led = Ledger(root, "main")
         op = find_op(led.load(), "grow")
         size = (out_dir / "grow.bin").stat().st_size if (out_dir / "grow.bin").exists() else 0
+        fast = cli(root, "run", "--op", "fast", "--write", "out", "--estimate", f"storage_gib=0:{2 * MIB / GIB}", "--basis", "p", "--", py, "-c",
+                   "import os; open('out/fast.bin','wb').write(os.urandom(8*2**20))")
+        op_ = find_op(Ledger(root, "main").load(), "fast")
+        expect("a limit passed before the first look is not a success", fast.returncode == 125 and (op_["exit_code"], op_["status"],
+               op_["resource_verdict"]) == (0, "failed", "violated") and op_["storage"]["overshoot"] >= 2 * MIB and
+               (out_dir / "fast.bin").stat().st_size == 8 * MIB and op_["storage"]["observed_peak"] >= 8 * MIB, (fast.stdout, fast.stderr))
+        (out_dir / "fast.bin").unlink()
         expect("a real growing writer is stopped", r.returncode == 125 and op["stop_reason"] == "operation_growth" and
                0 < size < 15 * MIB, (r.returncode, r.stdout, r.stderr, size))
         expect("its storage is recorded", op["storage"]["end"] >= size and op["storage"]["observed_peak"] >= size, op["storage"])
-        expect("it does not restart", [o["id"] for o in led.load()["operations"]] == ["compliant", "grow"])
+        expect("it does not restart", [o["id"] for o in led.load()["operations"]] == ["compliant", "grow", "fast"])
         expect("unrelated process and file unaffected", other.poll() is None and keep.read_text() == "unrelated")
         for extra in (["--budget", "x"], ["--ledger-dir", "x"]):
             expect(f"no {extra[0]} override", cli(root, *extra, "status").returncode == 2)
@@ -2066,6 +2442,12 @@ def self_test() -> list[str]:
         refused("a live job is not settled", lambda: settle(led, "dead"), "is live")
         refused("not even with the owner's words", lambda: settle(led, "dead", quote()), "is live")
         expect("its reservation still counts", reserved_bytes(Project(root).load()) > 0)
+        real_group = globals()["group_members"]
+        globals()["group_members"] = lambda pgid: None
+        real_live = pi.liveness
+        pi.liveness = lambda *a_, **k: ("dead", "gone")
+        refused("an unestablished process group is not settled", lambda: settle(led, "dead"), "not established to be empty")
+        globals()["group_members"], pi.liveness = real_group, real_live
         os.killpg(job["job"]["pid"], signal.SIGKILL)
         for _ in range(100):
             if pi.liveness(job["job"]["pid"], job["job"]["process_start"], job["job"]["host"])[0] == "dead":
@@ -2104,19 +2486,34 @@ def self_test() -> list[str]:
         ingest(led2, manifest)
         op = find_op(led2.load(), "20261128T130000Z-measured")
         expect("ingest keeps measured values", op["actual"] == {"wall_hours": 0.1, "cpu_hours": 0.2}, op)
+        ingest(led2, manifest)
+        op = find_op(led2.load(), "20261128T130000Z-measured")
+        expect("and keeps the conflicting one as history, once", [(c["before"], c["before_label"]) for c in op["corrections"]] ==
+               [(0.1, "VERIFIED")] and "0.9" in op["corrections"][0]["after_basis"], op.get("corrections"))
         manifest.write_text(json.dumps(dict(m, kind="claim")))
         refused("not a manifest", lambda: ingest(led2, manifest), "not a valid run manifest")
         asked = []
 
-        def fake(visibility, jobs):
-            return lambda path: asked.append(path) or ({"visibility": visibility} if path.count("/") == 2 else
-                                                       {"total_count": len(jobs), "jobs": jobs})
-        job = lambda labels, secs, status="completed": {"name": "j", "labels": labels, "status": status,  # noqa: E731
+        def fake(visibility, jobs, attempts=1):
+            return lambda path: asked.append(path) or ({"visibility": visibility} if path.count("/") == 2 else {"run_attempt": attempts}
+                                                       if "/jobs" not in path else {"total_count": len(jobs), "jobs": jobs})
+        job = lambda labels, secs, status="completed", attempt=1: {"name": "j", "labels": labels, "status": status, "run_attempt": attempt,  # noqa: E731
                                                         "started_at": "2026-11-28T12:00:00Z",
                                                         "completed_at": f"2026-11-28T12:{secs // 60:02d}:{secs % 60:02d}Z"}
         value, basis = ci(led2, "1", "o/r", gh=fake("private", [job(["ubuntu-latest"], 61), job(["macos-15"], 30)]))
         expect("private priced", value == round(2 * 0.006 + 1 * 0.062, 4), (value, basis))
-        expect("every attempt is read", "filter=all" in asked[-1], asked)
+        expect("every attempt is read", any("filter=all" in x for x in asked), asked)
+        two = [job(["macos-15"], 300), job(["macos-15"], 300, attempt=2)]
+        value, basis = ci(led2, "20", "o/r", gh=fake("private", two, 2))
+        expect("every attempt is billed", value == round(10 * 0.062, 4), (value, basis))
+        value, basis = ci(led2, "21", "o/r", gh=fake("private", two[1:], 2))
+        expect("a missing attempt is unknown, not free", value is None and "unknown, not free" in basis, basis)
+        value, _ = ci(led2, "20", "o/r", gh=lambda path: None)
+        op = find_op(led2.load(), "ci-20")
+        expect("a failed reading discards nothing", value == op["actual"]["ci_usd"] == 0.62 and op["labels"]["ci_usd"] == "INFERRED" and
+               op["corrections"][-1]["before"] == 0.62, op)
+        ci(led2, "20", "o/r", gh=fake("private", two[:1]))
+        expect("nor a lower one", find_op(led2.load(), "ci-20")["actual"]["ci_usd"] == 0.62)
         expect("public free", ci(led2, "2", "o/r", gh=fake("public", [job(["macos-15"], 600)]))[0] == 0.0)
         value, basis = ci(led2, "3", "o/r", gh=fake("private", [job(["ubuntu-24.04-16core"], 60)]))
         expect("larger runner unknown", value is None and "not a standard runner" in basis, basis)

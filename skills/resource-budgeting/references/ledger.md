@@ -50,7 +50,7 @@ verdicts are computed per dimension, then the worst wins:
 1. **hard-stop:** the known sum already reaches the hard limit.
 2. **needs-authorization:** known + planned (the high estimates of planned and running operations, plus the one being
    checked) would pass the hard limit or the task budget; or that total, over the task's related operations, reaches
-   the owner's per-operation threshold and the owner's recorded words do not cover it.
+   the owner's per-operation threshold and the owner's words were not given with this command.
 3. **reassess:** an operation's actual passed the overrun factor (budget file; 1.25 by default, RFC 0001 D9) times
    its high estimate.
 4. **unknown:** a limited or estimated dimension has unknown values, or no budget file gives the threshold.
@@ -73,12 +73,14 @@ limit. Declaring or lowering a value only restricts, so it is free, and it permi
 needs the owner's words, and so does reaching a threshold:
 
 - `--owner-quote "yes, up to 8 CPU hours" --by github:<owner>`: the owner's words in this session (an
-  `owner-session` reference). It counts for the dimensions and amounts of that `declare`, for 24 hours, and not after
-  its expiry. The tool cannot verify a quotation; another session asks again, per the core;
+  `owner-session` reference). On `declare` it allows that raise; on `run` (`--owner-quote --by`) it lets that one operation
+  reach a threshold, and passes no limit. It is recorded as history and never counted again: not later, not by another
+  session, not by the same one. The tool cannot verify a quotation: an agent that invents one defeats it;
 - `--standing ops/authorizations.json@<commit>#<id> --by github:<owner>`: recorded, and never counted here: only
   `handoff.py verify-auth --aspect spend ...` verifies a standing entry, at the moment of use.
 
-Within the covered amount, operations are not re-asked one by one.
+A raised limit stays raised, and permits nothing by itself. The session that heard the owner states the words with each
+operation they cover; any other session asks the owner again.
 
 ## Several sessions, one task
 
@@ -88,8 +90,11 @@ reservation and, for wall time, its cap, so concurrent runs cannot together pass
 hard-limited dimension refuses the next run. A running operation records its executor's and its process's identity
 (host, boot, PID, start time); `status` says live, dead, unknown or UNMONITORED (the executor is gone, the process is
 not), so a later session sees a job another started and leaves it alone. `settle` closes one only when both are
-provably gone, an unknown one only with the owner's words, and a live one never; what it consumed stays unknown. `record` never overwrites a measured value, and changes a reported one
-only with `--correct REASON`, keeping the history.
+provably gone and its process group is established to be empty, an unknown one only with the owner's words, and a live
+one never; what it consumed stays unknown. `record` never changes a measured value. The same value again changes
+nothing, neither its label nor its basis. Anything else already known changes only with `--correct REASON`, and the value,
+label and basis it had are kept. A conflicting run manifest, or a CI reading that is lower or fails, is kept as history
+and not adopted.
 
 ## What it does not do
 

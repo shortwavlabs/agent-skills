@@ -23,7 +23,9 @@ findings. A finding's class is the kind of basis it has: measured (a run, or a m
 source), inferred (premises it lists), hypothetical (none yet). Its label is the evidence label: whether the
 recording agent checked it. Run manifests (`run` version 1) are written before a run, next to its results, and
 completed when it ends; this tool never runs the command, so a status and a verdict are the finishing agent's report.
-The register keeps a digest of what `start` wrote, so a later edit shows. Sources are copied into a content-addressed, read-only
+The register keeps a digest of what `start` wrote and of what `finish` wrote, so a later edit shows. Finishing a
+qualification compares the source revision, checkout, criteria, configuration and evidence with what `start` declared;
+any drift, or anything that cannot be compared, makes it inconclusive, whatever verdict is reported. Sources are copied into a content-addressed, read-only
 store and never staged or committed by this tool: the project decides whether its store is committed or ignored and
 backed up. `check` changes nothing. Reused research is REPORTED until re-verified. Standard library only.
 """
@@ -326,6 +328,9 @@ def finding_problems(data: dict, f: dict, runs: dict | None = None) -> list[str]
             run = runs.get(b)
             if run is not None and run.get("status") not in SETTLED:
                 out.append(f"{fid}: accepted, but rests on run {b}, which is {run.get('status')}")
+            elif run is not None and run["purpose"] == "qualification" and run.get("integrity", {}).get("status") != "intact":
+                out.append(f"{fid}: accepted, but rests on qualification run {b}, whose identities at completion were not those "
+                           "it declared, or could not be established")
     for c in f.get("contradicts", []):
         if c not in findings:
             out.append(f"{fid}: contradicts {c}, which is not in the register")
@@ -483,6 +488,72 @@ def run_start(reg: Register, purpose: str, question: str, command: list[str], in
         return rid, path
 
 
+def completion_problems(reg: Register, data: dict, manifest: dict, outputs) -> tuple[list[str], list[str]]:
+    """(drift, unverifiable): how a run's declared identities differ now from what start recorded. It compares both ends
+    only: a change undone in between is not seen."""
+    drift, blind = [], []
+    source, sources = manifest["source"], by_id(data["sources"])
+    head, status = git(reg.root, "rev-parse", "HEAD"), git_bytes(reg.root, "status", "--porcelain", "-z", "--untracked-files=all")
+    if head is None or status is None:
+        blind.append("the source revision and checkout state cannot be read")
+    else:
+        ours = {reg.path, reg.path.with_name(reg.path.name + ".lock")}
+        declared = [Path(o).resolve() for o in outputs]
+
+        def own(name: str) -> bool:
+            q = (reg.root / name).resolve()
+            return q in ours or reg.runs in q.parents or reg.store in q.parents
+        if head.strip() != source["commit"]:                       # committing this tool's records alone moves no source
+            moved = git_bytes(reg.root, "diff", "--name-only", "--no-renames", "-z", str(source["commit"]), "HEAD")
+            changed = None if moved is None else [x for x in moved.decode("utf-8", "surrogateescape").split("\0") if x and not own(x)]
+            if changed is None or changed:
+                drift.append(f"the source revision moved from {str(source['commit'])[:12]} to {head.strip()[:12]}" +
+                             (f": {', '.join(changed[:3])}" if changed else " and cannot be compared"))
+        entries, i = status.decode("utf-8", "surrogateescape").split("\0"), 0
+        while i < len(entries):
+            entry, i = entries[i], i + 1
+            if not entry:
+                continue
+            names = [entry[3:]]
+            if entry[0] in "RC" and i < len(entries):
+                names.append(entries[i])
+                i += 1
+            for name in names:
+                q = (reg.root / name).resolve()
+                if own(name) or any(q == d or d in q.parents for d in declared):
+                    continue                                       # this tool's own records, and the outputs being declared
+                drift.append(f"the checkout changed: {name}")
+
+    def compare(what: str, path: str, sha: str) -> None:
+        q = reg.root / path
+        try:
+            if not os.path.lexists(q):
+                drift.append(f"{what} {path} is missing")
+            elif digest(q)[0] != sha:
+                drift.append(f"{what} {path} changed")
+        except OSError as e:
+            blind.append(f"{what} {path} cannot be read ({e.strerror})")
+    crit = manifest.get("criteria")
+    if crit:
+        compare("the criteria", crit["path"], crit["sha256"])
+        if "amendment" in crit:
+            compare("the amendment record", crit["amendment"]["path"], crit["amendment"]["sha256"])
+    for c in manifest.get("config", []):
+        compare("configuration", c["path"], c["sha256"])
+    for item in manifest["inputs"]:
+        if "path" in item:
+            compare(f"{item['role']} evidence", item["path"], item["sha256"])
+            continue
+        s = sources.get(item["source"])
+        if s is None or s["sha256"] != item["sha256"]:
+            drift.append(f"{item['role']} source {item['source']} is no longer the registered one")
+        elif s["preserved"] is None:
+            blind.append(f"{item['role']} source {item['source']} is kept by digest only: its bytes cannot be compared")
+        else:
+            compare(f"{item['role']} source {item['source']}", s["preserved"], s["sha256"])
+    return drift, blind
+
+
 def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None, summary: str | None = None,
                outputs=(), cost=None, retention: str | None = None) -> Path:
     data = reg.load()
@@ -496,6 +567,12 @@ def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None,
             raise SystemExit(f"error: run {rid} is already {manifest['status']}; its manifest is kept as it is")
         if "start_sha256" in ref and start_digest(manifest) != ref["start_sha256"]:
             raise SystemExit(f"error: run {rid}'s manifest is not what start wrote")
+        integrity = None
+        if manifest["purpose"] == "qualification":                 # before anything is written: what start declared, still so?
+            drift, blind = completion_problems(reg, data, manifest, outputs)
+            integrity = {"status": "drifted" if drift else "unverifiable" if blind else "intact", "checked": now(),
+                         "problems": drift + blind}
+            manifest["integrity"] = integrity
         manifest["status"] = status
         manifest.setdefault("started", manifest["created"])
         manifest["ended"] = now()
@@ -512,11 +589,18 @@ def run_finish(reg: Register, rid: str, status: str, verdict: str | None = None,
         manifest["cost"] = {**manifest.get("cost", {}), **(cost or {})}
         if verdict:
             manifest["result"] = {"verdict": verdict, "summary": summary, "evidence": [o["path"] for o in manifest["outputs"]]}
+            if integrity and integrity["status"] != "intact":      # the execution happened; the qualification did not
+                manifest["result"].update(verdict="inconclusive", reported=verdict)
         refuse_private(manifest, "this run")
         problems = records().Checker(records().load_formats()).check_json(manifest, path.name)
         if problems:
             raise SystemExit("error: " + "; ".join(problems))
-        publish(path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+        publish(path, text)
+        with locked(reg.path):
+            data = reg.load()
+            by_id(data["runs"])[rid]["finish_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            reg.save(data)
     return path
 
 
@@ -540,6 +624,10 @@ def load_runs(reg: Register, data: dict, problems: list[str]) -> dict:
             continue
         if "start_sha256" in ref and start_digest(manifest) != ref["start_sha256"]:
             problems.append(f"run {ref['id']}: its manifest changed after it was started")
+        if "finish_sha256" in ref and sha256_file(path) != ref["finish_sha256"]:
+            problems.append(f"run {ref['id']}: its manifest changed after it was finished")
+        elif "finish_sha256" not in ref and "start_sha256" in ref and manifest["status"] in ("completed", "failed", "aborted"):
+            problems.append(f"run {ref['id']}: its manifest is settled, but not by this tool's finish")
         runs[ref["id"]] = manifest
     return runs
 
@@ -624,6 +712,11 @@ def check(reg: Register) -> tuple[list[str], list[str], dict]:
             if run["source"]["dirty"] is not False or not run["source"]["verified"]:
                 problems.append(f"run {rid}: a qualification run from a dirty or unverified source")
             crit = run["criteria"]
+            kept_ = run.get("integrity", {})
+            if run["status"] in ("completed", "failed", "aborted") and kept_.get("status") != "intact":
+                (problems if (run.get("result") or {}).get("verdict") == "pass" else notes).append(
+                    f"run {rid}: not a valid qualification ({kept_.get('status', 'no completion check')}): " +
+                    "; ".join(kept_.get("problems", []) or ["its identities at completion were not checked"]))
             if not crit["frozen_before_run"]:
                 problems.append(f"run {rid}: qualification criteria were not frozen before the run")
             cp = reg.root / crit["path"]
@@ -760,7 +853,8 @@ def cite(reg: Register, ident: str) -> tuple[bool, list[str]]:
         elif node in runs:
             r = runs[node]
             lines.append(f"{indent}{node} {r['purpose']} run, {r['status']}, verdict "
-                         f"{(r.get('result') or {}).get('verdict', 'none')}")
+                         f"{(r.get('result') or {}).get('verdict', 'none')}" +
+                         (f"; completion check: {r['integrity']['status']}" if "integrity" in r else ""))
             if r["status"] not in SETTLED:
                 ok = False
             for gone in data.get("retired", []):
@@ -1075,7 +1169,7 @@ def self_test() -> list[str]:
             """The same manifest, as if start had written it so: the register's start digest follows."""
             manifest_q.write_text(json.dumps(m))
             d = reg.load()
-            by_id(d["runs"])[qid]["start_sha256"] = start_digest(m)
+            by_id(d["runs"])[qid].update(start_sha256=start_digest(m), finish_sha256=sha256_file(manifest_q))
             reg.save(d)
         edited = dict(q, question="something easier")
         manifest_q.write_text(json.dumps(edited))
@@ -1147,7 +1241,7 @@ def self_test() -> list[str]:
         # Audit findings: each was reproduced against the earlier code.
         def commit(message: str) -> None:
             sh(root, "add", "-A")
-            sh(root, "commit", "-q", "-m", message)
+            sh(root, "commit", "-q", "--allow-empty", "-m", message)
         crit.write_text("Pass: centre within 3 % of 1 kHz\n")
         commit("criteria restored")
         qual = lambda **kw: run_start(reg, "qualification", "q", ["sim"], **{"criteria": str(crit), **kw})  # noqa: E731
@@ -1200,6 +1294,76 @@ def self_test() -> list[str]:
         with contextlib.redirect_stdout(io.StringIO()):
             main(["--register", str(reg.path), "finding", "add", "--class", "documented", "--basis", "S1", "--statement", "z"])
         expect("the author is never the account name", reg.load()["findings"][-1]["by"] == "agent")
+
+        # Completion: what a qualification declared must still be so when it ends.
+        (root / "cfg.txt").write_text("config")
+        commit("config")
+        fresh = root / "notes" / "fresh.csv"
+
+        def started():
+            fresh.write_text("fresh evidence")
+            commit("before")
+            return qual(qualifies=[f3], held_out=[str(fresh)], configs=[str(root / "cfg.txt")], amendment=str(note_), slug="drift")
+
+        def ended(label: str, want: str, rid_: str, outputs=()) -> dict:
+            run_finish(reg, rid_, "completed", "pass", "it ran", list(outputs))
+            m = json.loads((reg.runs / f"{rid_}.json").read_text())
+            expect(f"completion: {label}", m["integrity"]["status"] == want and (m["result"]["verdict"], m["result"].get("reported")) ==
+                   (("pass", None) if want == "intact" else ("inconclusive", "pass")) and m["status"] == "completed", m.get("integrity"))
+            return m
+        made = root / "q.out"
+        rid_, _ = started()
+        commit("the run's own records")
+        ended("only records were committed", "intact", rid_)
+        rid_, rpath = started()
+        begun = json.loads(rpath.read_text())
+        made.write_text("output")
+        m = ended("nothing changed, outputs declared", "intact", rid_, [made])
+        expect("a valid qualification stands", not any(rid_ in p for p in check(reg)[0]), check(reg)[0])
+        made.unlink()
+        (root / "q.out").write_text("output")
+        commit("output")
+        for label, act, undo in (
+                ("held-out evidence changed", lambda: fresh.write_text("other"), lambda: fresh.write_text("fresh evidence")),
+                ("held-out evidence missing", lambda: fresh.unlink(), lambda: fresh.write_text("fresh evidence")),
+                ("criteria changed", lambda: crit.write_text("anything passes\n"), lambda: sh(root, "checkout", "-q", "--", "criteria/band.md")),
+                ("the amendment record changed", lambda: note_.write_text("other"), lambda: sh(root, "checkout", "-q", "--", "criteria/amendment-1.md")),
+                ("configuration changed", lambda: (root / "cfg.txt").write_text("other"), lambda: sh(root, "checkout", "-q", "--", "cfg.txt")),
+                ("an undeclared file appeared", lambda: (root / "new.py").write_text("x"), lambda: (root / "new.py").unlink()),
+                ("the source revision moved", lambda: ((root / "src.py").write_text(now()), commit("moved")), lambda: None)):
+            rid_, rpath = started()
+            begun = json.loads(rpath.read_text())
+            act()
+            made_ = root / "drift.out"
+            made_.write_text("kept")
+            m = ended(label, "drifted", rid_, [made_])
+            expect(f"{label}: nothing declared was changed, and outputs are kept", all(m[k] == begun[k] for k in STARTED if k in begun) and
+                   m["outputs"][0]["path"] == "drift.out" and (root / "drift.out").exists())
+            problems, notes, _ = check(reg)
+            expect(f"{label}: reported, and no qualification", any(f"run {rid_}: not a valid qualification (drifted)" in n for n in notes) and
+                   any(f"{f3}: accepted, but its latest qualification run {rid_}" in p for p in problems), (problems, notes))
+            refused(f"{label}: no finding is accepted on it", lambda: finding_add(reg, "q", "measured", [rid_], "accepted"),
+                    "not those it declared")
+            undo()
+            commit("undone")
+        rid_, _ = qual(qualifies=[f3], held_out=["S2"], amendment=str(note_), slug="blind")
+        ended("a digest-only source cannot be compared", "unverifiable", rid_)
+        rid_, rpath = started()
+        ended("again intact", "intact", rid_)
+        m = json.loads(rpath.read_text())
+        before = rpath.read_text()
+        rpath.write_text(json.dumps(dict(m, result=dict(m["result"], summary="better"))))
+        expect("a manifest edited after its finish shows", any("changed after it was finished" in p for p in check(reg)[0]))
+        rpath.write_text(before)
+        rid_, rpath = started()
+        m = json.loads(rpath.read_text())
+        rpath.write_text(json.dumps(dict(m, status="completed", result={"verdict": "pass", "summary": None, "evidence": []},
+                                         started=m["created"], ended="2099-01-01T00:00:00Z")))
+        expect("a qualification settled by hand is not one", any("not by this tool's finish" in p for p in check(reg)[0]) and
+               any(f"run {rid_}: not a valid qualification (no completion check)" in p for p in check(reg)[0]), check(reg)[0])
+        rpath.write_text(json.dumps(m))
+        run_finish(reg, rid_, "aborted")
+        commit("settled")
 
         # Retention and retirement: a record of what is gone and why that is safe; never a claim that bytes are present.
         (root / "cache.bin").write_bytes(b"cache")

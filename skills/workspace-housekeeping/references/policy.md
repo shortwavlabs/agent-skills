@@ -140,8 +140,8 @@ manifests) override this generic policy wherever they are stricter.
 6. **Failures propagate.** A failed removal stops every dependent one. Record what was removed and what is left;
    re-establish identities before resuming. Never hide a status behind a pipe or an ignored error.
 7. **Run-owned scratch** (RFC 0001, D11: task-owned temporary files) is the only thing removed without its own manifest:
-   under a policy the owner recorded, by `artifact_ops.py`'s one deletion path, after marker, device, inode, reference
-   and in-use checks.
+   with the owner's words given for that removal, by `artifact_ops.py`'s one deletion path, after marker, device, inode
+   and in-use checks and only with complete, declared dependency coverage.
 8. Reconcile counts and identities against the exact manifest, each under its own name. Report measured recovery (free
    space before and after, with concurrent writers as its uncertainty), never an estimate as if measured.
 

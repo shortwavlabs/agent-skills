@@ -495,7 +495,9 @@ as such, and keeps *unknown* provenance even if its code is committed later. Fai
 manifests.
 
 **Amendment (revision 10):** outputs may carry a `retention` class; the register keeps a digest of what `start` wrote
-(`start_sha256`) and `retired` outputs; criteria may name their amendment record.
+(`start_sha256`) and of the finished manifest (`finish_sha256`), and `retired` outputs; criteria may name their amendment
+record; a finished qualification carries `integrity` and, when it is not intact, the verdict that was reported. Operations
+carry `exit_code` and `resource_verdict` apart, `process_group`, the basis of each value, and corrections with both.
 
 ## Amendment record (Phase 2, documented procedure)
 
@@ -577,7 +579,7 @@ running job. Verdicts: within, unknown, reassess, needs-authorization, hard-stop
 ([resource-budgeting](../../skills/resource-budgeting/references/ledger.md)).
 
 **The project record** (revision 10) is a `ledger` with three optional parts, so earlier ledgers keep their meaning:
-`storage` (owner-declared limits, registered roots, the last full occupancy, the scratch-cleanup policy), `workspaces`
+`storage` (owner-declared limits, registered roots, declared provenance registers, the last full occupancy), `workspaces`
 and `moratorium`. Operations may carry `storage` (baseline, end, observed peak and growth, volumes, the monitor's own
 overhead, limit and stop threshold, overshoot), `reserved_bytes`, `stop_reason` and `executor`
 ([storage](../../skills/resource-budgeting/references/storage.md)).

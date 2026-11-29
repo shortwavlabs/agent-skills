@@ -295,8 +295,10 @@ def in_use(path) -> tuple[bool, str]:
     return verdict == module.CLEAR, lines[-1] if lines else "no report"
 
 
-def scratch_problems(path: Path, base: Path, ident: str, dev: int, ino: int, protect=(), use=in_use) -> list[str]:
-    """Why this directory may not be removed as that run's scratch; empty when every check passed."""
+def scratch_problems(path: Path, base: Path, ident: str, dev: int, ino: int, protect=(), use=in_use,
+                     resuming: bool = False) -> list[str]:
+    """Why this directory may not be removed as that run's scratch; empty when every check passed. `resuming`: a record
+    says an earlier removal of this very directory was interrupted, so it may be empty and have lost its marker."""
     out = []
     try:
         st = os.lstat(path)
@@ -312,12 +314,15 @@ def scratch_problems(path: Path, base: Path, ident: str, dev: int, ino: int, pro
         marker = json.loads((path / MARKER).read_text(encoding="utf-8"))
         if not isinstance(marker, dict) or marker.get("id") != ident:
             out.append("its marker names another workspace")
+    except FileNotFoundError:
+        if not resuming or out or os.listdir(path):      # interrupted just before its rmdir: emptied, and the same inode
+            out.append("it has no marker: not established as run-owned scratch")
     except (OSError, ValueError) as e:
         out.append(f"its marker cannot be read ({e.__class__.__name__}): not established as run-owned scratch")
     real = os.path.realpath(path)
     for p in protect:
         q = os.path.realpath(p)
-        if q == real or q.startswith(real + os.sep):
+        if q == real or q.startswith(real + os.sep) or real.startswith(q + os.sep):
             out.append(f"a record references {p}")
     if not out:
         clear, report = use(path)
@@ -326,10 +331,11 @@ def scratch_problems(path: Path, base: Path, ident: str, dev: int, ino: int, pro
     return out
 
 
-def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, protect=(), use=in_use) -> dict:
+def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, protect=(), use=in_use,
+                   resuming: bool = False) -> dict:
     """Removes it, or says exactly why not and what is left. Never raises for a filesystem refusal, never continues
     after one: the caller must treat anything but "removed" as a failure and stop what depends on it."""
-    problems = scratch_problems(path, base, ident, dev, ino, protect, use)
+    problems = scratch_problems(path, base, ident, dev, ino, protect, use, resuming)
     if problems:
         return {"status": "refused", "problems": problems, "removed_entries": 0}
     try:
@@ -357,7 +363,8 @@ def remove_scratch(path: Path, base: Path, ident: str, dev: int, ino: int, prote
 
     try:
         clear(os.fspath(path))
-        os.unlink(path / MARKER)
+        if os.path.lexists(path / MARKER):
+            os.unlink(path / MARKER)
         os.rmdir(path)
     except OSError as e:
         return {"status": "partial", "problems": [str(e)], "removed_entries": done}
@@ -568,6 +575,28 @@ def self_test() -> list[str]:
             os.chmod(p / "work" / "deep", 0o700)
             expect("an interrupted removal can be resumed", remove_scratch(p, base, "w3", dev, ino,
                    use=free)["status"] == "removed")
+        p, dev, ino = make("w4")
+        real_rmdir = os.rmdir
+
+        def stuck(target, *args, **kw):
+            if os.fspath(target) == os.fspath(p):
+                raise OSError("simulated interruption")
+            return real_rmdir(target, *args, **kw)
+        os.rmdir = stuck
+        try:
+            got = remove_scratch(p, base, "w4", dev, ino, use=free)
+        finally:
+            os.rmdir = real_rmdir
+        expect("interrupted between the marker and the directory", got["status"] == "partial" and p.exists() and not os.listdir(p), got)
+        again = lambda **kw: remove_scratch(p, base, "w4", kw.pop("dev", dev), kw.pop("ino", ino), use=free, **kw)["status"]  # noqa: E731
+        (p / "new").write_text("appeared since")
+        expect("an unmarked directory that holds something is refused", again(resuming=True) == "refused" and (p / "new").exists())
+        (p / "new").unlink()
+        expect("nor another directory", again(resuming=True, ino=ino + 1) == "refused" and p.exists())
+        expect("nor without a recorded interruption", again() == "refused" and p.exists())
+        expect("the recorded, emptied directory can be finished", again(resuming=True) == "removed")
+        p, dev, ino = make("w5")
+        expect("an encompassing reference is refused", remove_scratch(p, base, "w5", dev, ino, protect=[base], use=free)["status"] == "refused")
         clear, report = in_use(d) if (HERE / "path_in_use.py").exists() else (False, "UNKNOWN")
         expect("in-use check reports a verdict", "CLEAR" in report or "IN USE" in report or "UNKNOWN" in report, report)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

@@ -31,7 +31,8 @@ described in [storage](storage.md). CPU and spending limits are checked before a
 
 ## GitHub Actions
 
-`budget.py ci --run ID [--repo OWNER/NAME]` reads the jobs of every attempt (`.../jobs?filter=all`) and the
+`budget.py ci --run ID [--repo OWNER/NAME]` reads the jobs of every attempt (`.../jobs?filter=all`; an attempt whose jobs
+are not listed is unknown, not free), the number of attempts and the
 repository's visibility, then:
 - rounds each job's duration up to the minute, by runner type (standard `ubuntu-*`, `windows-*`, `macos-*` labels);
 - prices billed minutes from the budget file's dated `prices`, or 0 for a public repository when the price list says

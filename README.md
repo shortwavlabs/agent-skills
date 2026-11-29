@@ -675,7 +675,7 @@ Skills skill ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 2b).
 - **Live storage enforcement:** free space and growth watched while a command runs; its process group is stopped near a
   declared limit or when it can no longer be measured. Overshoot and the monitor's own cost are recorded. Not a quota.
 - **Bounded scratch:** marked, run-owned, with its own temporary directory; eligibility kept apart from authorization;
-  verified cleanup; `remediation-required` and owner suspensions.
+  verified cleanup with the owner's words; `remediation-required` and owner suspensions.
 - **A cumulative ledger** per task (by default, per branch), shared across operations and agent sessions, private and
   written atomically under a lock.
 - **Measured and reported actuals:** elapsed and CPU time and disk growth of commands it runs (stopped at the hard

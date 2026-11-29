@@ -89,7 +89,8 @@ never deletes.
 - **Changing frozen criteria is R3** (core): a committed amendment record citing the owner's approval (`--amendment`);
   earlier verdicts stand.
 - **Records are meant to be committed:** no account names, no home-directory paths (refused, and reported by `check`).
-- **A status and a verdict are the finishing agent's report:** this tool did not run the command.
+- **A status and a verdict are the finishing agent's report:** this tool did not run the command. Finishing a
+  qualification does re-check what `start` declared; drift makes it inconclusive, whatever is reported.
 - **Spending:** a run's estimate and cost belong in its manifest. Whether it may run is `resource-budgeting`'s call;
   its ledger ingests the manifest once.
 

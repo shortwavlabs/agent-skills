@@ -77,21 +77,22 @@ def main() -> int:
         r = budget("workspace", "cleanup", w["id"])
         step("7a", "an interrupted workspace is not eligible", r.returncode == 1 and "interrupted" in r.stdout and Path(w["path"]).exists())
         budget("workspace", "state", w["id"], "eligible")
+        undeclared = budget("workspace", "cleanup", w["id"], *OWNER)
+        budget("project", "registers", "--none")
         listed = budget("workspace", "candidates")
         r = budget("workspace", "cleanup", w["id"])
-        step("7b", "eligible is not authorized", w["id"] in listed.stdout and r.returncode == 1 and "policy" in r.stdout and Path(w["path"]).exists())
-        refused = budget("project", "scratch-cleanup", "on")
-        allowed = budget("project", "scratch-cleanup", "on", *OWNER)
+        step("7b", "eligible is not authorized, and undeclared dependencies refuse", w["id"] in listed.stdout and r.returncode == 1 and
+             "owner's words" in r.stdout and undeclared.returncode == 1 and "not declared" in undeclared.stdout and Path(w["path"]).exists())
         stuck = Path(w["path"]) / "work" / "stuck"
         stuck.mkdir()
         (stuck / "f").write_text("x")
         os.chmod(stuck, 0o500)
-        r = budget("workspace", "cleanup", w["id"])
+        r = budget("workspace", "cleanup", w["id"], *OWNER)
         state = project()["workspaces"][0]
-        step("8a", "a cleanup that cannot finish says so", refused.returncode == 3 and allowed.returncode == 0 and r.returncode == 1 and
+        step("8a", "a cleanup that cannot finish says so", r.returncode == 1 and
              state["state"] == "cleanup-failed" and (stuck / "f").exists(), state.get("outcome", ""))
         os.chmod(stuck, 0o700)
-        r = budget("workspace", "cleanup", w["id"])
+        r = budget("workspace", "cleanup", w["id"], *OWNER)
         state = project()["workspaces"][0]
         step("8b", "resumed, verified and recorded", r.returncode == 0 and state["state"] == "removed" and not Path(w["path"]).exists(), state["outcome"])
         r = budget("status", "--handoff")

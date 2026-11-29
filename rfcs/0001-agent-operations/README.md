@@ -469,16 +469,23 @@ are the owner's (REPORTED); their figures and projects are not recorded here. Th
 - **Priority 2, one project budget:** a record in the primary checkout, for every branch, session and authorized worktree;
   absolute occupancy that cannot be re-baselined; reservations taken under its lock; `remediation-required`; suspensions.
 - **Priority 3, bounded scratch:** marked run-owned directories whose isolation is shown by use; registered workspaces;
-  eligibility apart from authorization; one deletion path, under the owner's recorded policy.
+  eligibility apart from authorization; one deletion path, with the owner's words for that removal and complete, declared
+  dependency coverage.
 - **Priority 4, verification integrity:** core revision 4, and bounded absence, reference and counting checks in
   `workspace-housekeeping`.
 - **Priority 5, retention:** classes on outputs, and retirement records that never claim bytes are present.
-- **Rule:** restrictions are free, relaxations need the owner's words, for a dimension, an amount and 24 hours.
+- **Rule:** restrictions are free, relaxations need the owner's words, given with the command they apply to. A recorded
+  quotation is history, never authority (Phase 1's semantics).
 - **Audit of the first Phase 2 version:** 16 distinct defects reproduced against it and fixed (two by source inspection, two
   by not being refused), and four more fixed without a prior reproduction (command-line overrides, the label of clamped
   growth, a failed run's evidence, a child that ignored SIGTERM). Its tests and 64 mutants had not seen them. The owner
   asked for corrections from an earlier list; that list was not found in the implementing session's log, the two pull
   requests or the repository, so this audit covers the same four areas and may not match it.
+
+**Independent review (2026-11-29), findings F1 to F6, each reproduced and corrected:** a command that ends before the next
+look is judged by its final measurements; a qualification re-checks its declared identities when it finishes; cleanup needs
+declared, complete dependency coverage; recorded quotations are never counted; values keep their evidence; an unavailable
+process listing is unknown; a suspension reaches running operations.
 
 **Decisions taken here, for review:** additive optional fields of `ledger`, `run`, `research` version 1 instead of a new
 format; polling instead of privileged quotas; fixed file locations instead of overrides; a run's own scratch under D11's

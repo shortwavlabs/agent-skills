@@ -82,7 +82,9 @@ or unknown counts until `settle`, which refuses while its executor or its proces
 With any limit declared, `run` needs the paths the command writes to (`--write`, or `--scratch`), each under a
 registered root or workspace, and a storage estimate with its basis (a pilot, a measured rate, a scaling model). It
 measures occupancy (reusing a full measurement for up to an hour, plus what operations added since), headroom and the
-paths' baseline, and refuses when a limit is or would be passed, or when **any** of those measurements is unavailable.
+paths' baseline, and refuses when a limit is or would be passed, or when **any** of those measurements is unavailable. An
+occupancy that reuses an earlier measurement is reported as an estimate, with its time: what changed outside the tool
+since is not in it.
 
 ## While it runs
 
@@ -98,14 +100,21 @@ paths' baseline, and refuses when a limit is or would be passed, or when **any**
 ## When it stops
 
 The executor stops **its own process group** (SIGTERM, then SIGKILL after 0.5 s), including children that ignore
-SIGTERM or outlive their parent. It records the reason, the measurements, the overshoot and the reaction time, settles
+SIGTERM or outlive their parent. When the process listing fails, the group is recorded as unknown, never as empty, and it
+is still killed while the group's ID is certain to be ours. It records the reason, the measurements, the overshoot and the reaction time, settles
 the operation and its reservation, keeps partial output, and never restarts.
 
 | Exit | Reason |
 |---|---|
 | 124 | wall time |
-| 125 | `operation_growth`, `retained`, `scratch`, `headroom`, or `monitoring unavailable` |
+| 125 | `operation_growth`, `retained`, `scratch`, `headroom`, `monitoring unavailable`, `suspended`, or judged so at the end |
 | 130 | the executor was interrupted; the operation was stopped and settled |
+
+**A command that ends on its own is judged too.** Its final measurements and the highest ones observed are compared with
+every applicable limit, on every volume it wrote to, scratch included. Passing one, or an end that cannot be measured, or a
+process group not established to be empty, is `violated` or `unknown`: the operation is `failed`, `run` returns 125, its
+scratch is kept, and the command's own exit status stays beside it. Allocation that came and went between two
+observations is in neither, so `within` means that nothing observed passed a limit.
 
 If the executor itself is killed, its command continues **unmonitored**: `status` says so, and the reservation stays.
 
@@ -125,19 +134,29 @@ references to a copy of a research tree. Worktrees and clones still need the own
 **Eligibility is not authorization.** `workspace candidates` lists what could be reviewed: completed, of a class that is
 not original or qualification evidence, with no live or unknown holder, no dependency, and no provenance record
 referencing it (an unreadable record protects everything). Age decides nothing. Deletion belongs to
-`workspace-housekeeping`. The one exception is a run's own disposable scratch, under a policy the owner recorded
-(`project scratch-cleanup on --owner-quote ...`): `run --remove-scratch` (after a command that ended, whatever its exit;
-a stopped one keeps its scratch) or `workspace cleanup` then removes exactly that directory after verifying its marker,
-device, inode, references and use. Persistent outputs belong elsewhere (`--write`). The free space before and after is
-recorded. A failure is recorded (`cleanup-failed`, with
-what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced.
+`workspace-housekeeping`. The one exception is a run's own disposable scratch, with the owner's words given to that very
+command (`run --remove-scratch` or `workspace cleanup`, with `--owner-quote --by`): after a command that ended within its
+limits, whatever its exit status, exactly that directory is removed, once its marker, device, inode, dependencies and use
+are verified. A stopped or failed-verdict operation keeps its scratch. Persistent outputs belong elsewhere (`--write`).
+The free space before and after is recorded.
+
+**Dependency coverage is declared, or there is no automatic cleanup.** `project registers PATH...` (or `--none`) states
+which provenance registers apply; dropping one needs the owner. Every declared register and every run manifest it lists
+must be valid, and a git search of the checkout must find no undeclared one. A reference protects the directory when it
+points to it, to anything in it, or to something that contains it, as a source, an input, a configuration, an output, the
+criteria or an amendment; so does any record or handoff naming it, another workspace that depends on it, and the content
+of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared. A failure is recorded (`cleanup-failed`, with
+what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced. An
+interruption just before the last step leaves an empty directory without its marker: the recorded device and inode, and
+the recorded interruption, identify it; anything inside it refuses.
 
 ## Already over a limit, and suspensions
 
 - **`remediation-required`:** occupancy already exceeds a limit, newly declared or not. `run` refuses. Nothing is deleted,
   and there is no way to re-baseline: occupancy is absolute. Remediate through housekeeping, or ask the owner.
 - **`suspended`:** `project suspend --reason ... --by ...` is free for anyone; only the owner's words resume. It stops every
-  task and session of the checkout, shows in every handoff, and does not end because some cleanup or job did.
+  task and session of the checkout, shows in every handoff, and does not end because some cleanup or job did. A running
+operation notices it within about a second and is stopped; a limit tightened meanwhile applies to it too.
 
 ## Stopping rules for research
 
@@ -153,7 +172,7 @@ inside the budget of each single run is not a reason to continue.
   overshoot is recorded, and tests show one.
 - Only the process group is stopped. A process that leaves it (a daemon, another session) is not.
 - Writes to undeclared paths are seen only through falling free space, and only against `min_free_gib`.
-- Sessions that do not use the tool reserve nothing and are stopped by nothing.
+- Sessions that do not use the tool, and unregistered clones, reserve nothing and are stopped by nothing.
 - A warm scan of small files is fast; a cold or networked tree is slower, and scans adapt by becoming rarer.
 - A command that forks and exits leaves its group to be stopped at its end under limits, and only reported without them.
 - Removing scratch needs the in-use check to establish CLEAR. A host that cannot inspect every process of the owner (a

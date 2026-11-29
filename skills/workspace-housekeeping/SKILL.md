@@ -28,7 +28,7 @@ without losing evidence or getting in the way of development:
 4. **Project-specific retention rules come first**: protected sets, freeze manifests, "never delete" records.
 5. **Manifest-driven destructive operations.** Nothing is deleted or moved except through a written, owner-approved
    manifest, revalidated against the filesystem immediately before execution. One exception: a run's own disposable
-   scratch, under a policy the owner recorded ([policy](references/policy.md), section 6).
+   scratch, with the owner's words for that removal ([policy](references/policy.md), section 6).
 6. **No unauthorised worktrees or duplicate checkouts.** One checkout per project. Agents do not create worktrees
    (including tool-managed `.claude/worktrees/`), clones or copies without explicit authorisation.
 7. **Do not interrupt or needlessly block development.**

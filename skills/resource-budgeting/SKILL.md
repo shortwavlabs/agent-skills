@@ -33,12 +33,14 @@ Do **not** use it for a command that takes seconds and costs nothing, for deleti
 3. **Cumulative, across sessions.** Related operations share one ledger (by default, per branch), so splitting work
    into small runs or handing it to another session cannot circumvent a limit.
 4. **Limits restrict; they never permit.** At or above the owner's per-operation threshold, counted over the task's
-   related operations, work is R2. What permits it is the owner's words, for that dimension and amount, for 24 hours.
+   related operations, work is R2. What permits it is the owner's words, given with that command, in the session that
+   heard them. A recorded quotation is history: it permits nothing later, for anyone.
    Without a budget file, thresholds are unknown.
 5. **Restrictions are free; relaxations need the owner.** That holds for every limit, minimum, suspension and cleanup
    policy. The 1.25 overrun factor means reassess, never "allowed to pass a hard limit".
-6. **Watch while it runs.** Storage-heavy work declares what it writes and is monitored; it stops near its threshold, when
-   headroom falls, or when it can no longer be measured. Polling is not a quota: the overshoot is recorded.
+6. **Watch while it runs, and judge at the end.** Storage-heavy work declares what it writes and is monitored; it stops near its threshold, when
+   headroom falls, or when it can no longer be measured. Its final measurements are judged too: a command that exits 0
+   past a limit, or whose end cannot be measured, is not a success. Polling is not a quota: overshoot is recorded.
 7. **A limit violation is not permission to delete.** Eligibility, authorization and deletion are three things.
 8. **Money, not minutes, for CI.** Billed minutes per runner type, priced from a dated price list, kept apart from
    elapsed time.
@@ -71,14 +73,15 @@ python3 $B status --handoff                        # lines for a handoff record'
 | remediation-required | Registered storage already exceeds a project limit; nothing is deleted or re-baselined | 4 |
 | suspended | The owner (or anyone protecting the project) stopped it; only the owner resumes | 4 |
 
-`run` refuses on 3 and 4, and on 1 when a value it needs is unknown. Running: 124 wall time, 125 storage, headroom or
-lost monitoring, 130 interrupted. The budget file is the owner's `ops/budget.json`; ledgers are private, in
+`run` refuses on 3 and 4, and on 1 when a value it needs is unknown. Running: 124 wall time; 125 storage, headroom, lost
+monitoring, a suspension, or a limit found passed (or unestablished) at the end; 130 interrupted. The command's own exit
+status is recorded apart (`exit_code`, `resource_verdict`). The budget file is the owner's `ops/budget.json`; ledgers are private, in
 `.agent-state/budget/`. No option or environment variable selects other files or measurements.
 
 ## Rules for the agent
 
 - **Never quote the owner without their words.** `--owner-quote` records what the owner said in this session; the tool
-  cannot verify it, and another session asks again. A standing cost-only entry is verified with
+  cannot verify it, it counts for that command only, and another session asks again. A standing cost-only entry is verified with
   `handoff.py verify-auth --aspect spend ...` at the moment of use; it is never counted here.
 - **Estimate storage from something:** a pilot, a measured rate, a comparable run. Elapsed time, summed durations, CPU
   time and parallel time are four different numbers.

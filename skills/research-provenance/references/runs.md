@@ -45,7 +45,14 @@ An exploratory run from a dirty tree keeps unknown provenance even if its code i
 summary, and cost per dimension as a number or `unknown` (stored as `null`, never as zero). A finished manifest is
 never rewritten by the tool: a second `finish` is refused. The register keeps a digest of everything `start` wrote, so a
 later edit of the question, inputs, criteria or estimate is reported. Status and verdict are the finishing agent's
-report: this tool did not run the command.
+report: this tool did not run the command. The register also keeps a digest of the finished manifest.
+
+**Finishing a qualification compares both ends.** The source revision (commits of this tool's own records alone move no
+source), the checkout (its records and the declared outputs apart), the criteria and their amendment, the configuration,
+and every input and held-out file or preserved source must be what `start` declared. Otherwise the run, its original
+identities, its outputs and its real status are kept, `integrity` says `drifted` or `unverifiable`, the verdict becomes
+`inconclusive` with the reported one beside it, and no accepted finding may rest on it. A change undone in between is not
+seen. A source kept by digest only cannot be compared.
 
 `outputs_class` says how outputs are kept: `evidence` (frozen; `check` reports a missing or changed output),
 `expensive-reproducible` or `disposable-cache` (`workspace-housekeeping` decides their retention).
@@ -71,6 +78,10 @@ recursively, by digest) and reports every qualification input whose digest appea
 ```text
 problem: run 20261128T140000Z-qual is not independent of F5: input notes/band.cir was used to derive it
 ```
+
+**What this does not show.** Digest lineage catches reuse of the same bytes. It does not establish scientific
+independence: re-encoded or derived data, shared assumptions, the same unit or instrument, and knowledge carried by the
+person or agent are not in it.
 
 Use held-out evidence: a measurement taken for qualification, a SPICE reference frozen before fitting, another unit.
 Mark it `--held-out` so the role is visible.

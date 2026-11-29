@@ -339,7 +339,8 @@
         "path": "str"
       },
       "optional": {
-        "start_sha256": "sha256"
+        "start_sha256": "sha256",
+        "finish_sha256": "sha256"
       }
     },
     "run-source": {
@@ -435,6 +436,9 @@
         "verdict": "enum:pass,fail,inconclusive",
         "summary": "str?",
         "evidence": "list:str"
+      },
+      "optional": {
+        "reported": "enum:pass,fail,inconclusive"
       }
     },
     "operation": {
@@ -460,7 +464,12 @@
         "executor": "obj:holder-identity",
         "workspace": "str",
         "corrections": "list:obj:correction",
-        "leftover_processes": "bool"
+        "leftover_processes": "bool",
+        "exit_code": "int",
+        "resource_verdict": "enum:within,violated,unknown,unconstrained",
+        "process_group": "enum:empty,alive,unknown",
+        "authorization": "obj:authorization-reference",
+        "bases": "obj:dim-bases"
       }
     },
     "budget-approval": {
@@ -534,7 +543,8 @@
         "volumes": "list:obj:volume-observation",
         "monitor": "obj:monitor-overhead",
         "limitations": "list:str",
-        "counted": "bool"
+        "counted": "bool",
+        "occupancy_basis": "str"
       }
     },
     "occupancy": {
@@ -569,7 +579,8 @@
         "outcome": "str",
         "temp_entries_seen": "count",
         "unattributed_temp_entries": "count",
-        "isolation": "str"
+        "isolation": "str",
+        "authorization": "obj:authorization-reference"
       },
       "cases": {
         "state": {
@@ -599,8 +610,8 @@
         "roots": "list:str"
       },
       "optional": {
-        "scratch_cleanup": "bool",
-        "observed": "obj:occupancy"
+        "observed": "obj:occupancy",
+        "registers": "list:str"
       }
     },
     "correction": {
@@ -611,7 +622,11 @@
       },
       "optional": {
         "before": "qty?",
-        "after": "qty?"
+        "after": "qty?",
+        "before_label": "label",
+        "after_label": "label",
+        "before_basis": "str",
+        "after_basis": "str"
       }
     },
     "retirement": {
@@ -624,6 +639,24 @@
         "authorization": "str",
         "basis": "enum:demonstrated,backup,accepted-loss,disposable",
         "evidence": "str"
+      }
+    },
+    "dim-bases": {
+      "optional": {
+        "cpu_hours": "str",
+        "wall_hours": "str",
+        "storage_gib": "str",
+        "network_gib": "str",
+        "ci_usd": "str",
+        "api_usd": "str",
+        "paid_gpu_usd": "str"
+      }
+    },
+    "integrity": {
+      "required": {
+        "status": "enum:intact,drifted,unverifiable",
+        "checked": "timestamp",
+        "problems": "list:str"
       }
     }
   },
@@ -775,7 +808,8 @@
         "started": "timestamp?",
         "ended": "timestamp?",
         "result": "obj:run-result",
-        "note": "str"
+        "note": "str",
+        "integrity": "obj:integrity"
       },
       "cases": {
         "purpose": {
