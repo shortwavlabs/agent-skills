@@ -172,6 +172,9 @@ Recorded with the owner's acceptance, after independent review.
 
 ## Phase 4: integration
 
+**Status (2026-11-29):** [design and gap analysis](08-workspace-lifecycle.md) proposed for independent review. It covers every item below and adds the owner's
+workstream on build, dependency, cache and environment lifecycles. Nothing is implemented.
+
 Each item touches existing content and needs explicit owner approval:
 - **`workspace-housekeeping` integration** per the [overlap table](03-responsibility-matrix.md#overlaps-with-workspace-housekeeping),
   including the manifest scope from D11 (deliberate cleanup, destructive operations and evidence-sensitive deletion;
