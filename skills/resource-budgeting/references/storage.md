@@ -7,6 +7,7 @@
 - [Before launch](#before-launch)
 - [While it runs](#while-it-runs)
 - [When it stops](#when-it-stops)
+- [External volumes](#external-volumes)
 - [Scratch workspaces](#scratch-workspaces)
 - [Already over a limit, and suspensions](#already-over-a-limit-and-suspensions)
 - [Stopping rules for research](#stopping-rules-for-research)
@@ -109,7 +110,7 @@ the operation and its reservation, keeps partial output, and never restarts.
 | Exit | Reason |
 |---|---|
 | 124 | wall time |
-| 125 | `operation_growth`, `retained`, `scratch`, `headroom`, `monitoring unavailable`, `suspended`, or judged so at the end |
+| 125 | `operation_growth`, `retained`, `scratch`, `headroom`, `monitoring unavailable`, `volume lost`, `suspended`, or judged so at the end |
 | 130 | the executor was interrupted; the operation was stopped and settled |
 
 **A command that ends on its own is judged too.** Its final measurements and the highest ones observed are compared with
@@ -119,6 +120,29 @@ scratch is kept, and the command's own exit status stays beside it. Allocation t
 observations is in neither, so `within` means that nothing observed passed a limit.
 
 If the executor itself is killed, its command continues **unmonitored**: `status` says so, and the reservation stays.
+
+## External volumes
+
+A registered location is **local** (on the checkout's own volume) or **external**. Registering an external one records the volume's identity: the
+identifier the system gives its filesystem (a read-only system call), and its mount point. Where the system gives none, `--marker` writes a file
+with a random identifier there, only with the owner's words; it counts only on a mounted volume, and is the weaker identity.
+
+| State | When | Then |
+|---|---|---|
+| verified | the recorded volume is mounted there now | a folder that does not exist yet is legitimately absent |
+| absent | its mount point is gone | unknown: refuse |
+| wrong | another volume, or an ordinary folder at the unmounted location; a path that now leads elsewhere | unknown: refuse |
+| unverifiable | the identity cannot be read, or is not exactly one; registered before identities were recorded | unknown: refuse |
+
+Unknown is not empty: nothing is measured, no free space is read (never from a parent on another volume), nothing is created, reserved or started. The volume
+is asked again before and after each measurement, just before the start, at every look while the command runs, and before the result is judged. When it is lost, the
+command's process group is stopped (125, `volume lost`); nothing is retried, recreated, moved or remounted; the final values are unknown, the verdict is never
+`within`, and the reservation stays until `settle`, which needs the volume verified again or the owner's words. What is on a disconnected volume is
+**not claimed to be preserved**. Between two looks a write to the wrong place is not prevented.
+
+While any registered volume is not verified, occupancy is unknown, so work under limits waits for it. Earlier records stay readable, unchanged.
+Local ones work; an external one refuses until it is registered again, with the owner's words (`project root PATH --owner-quote ... --by ...`), as does
+replacing a recorded identity. Not told apart: an exact clone of a disk; an earlier record of a custom mount point whose folder is on the checkout's volume.
 
 ## Scratch workspaces
 
@@ -180,4 +204,5 @@ inside the budget of each single run is not a reason to continue.
 - A command that forks and exits leaves its group to be stopped at its end under limits, and only reported without them.
 - Removing scratch needs the in-use check to establish CLEAR. A host that cannot inspect every process of the owner (a
   hosted Linux CI runner, when tested) answers UNKNOWN, so removal is refused there and the scratch stays registered.
-- Windows is untested: no file lock, no process groups, no allocated size.
+- Windows is untested: no file lock, no process groups, no allocated size, no volume identity. Network filesystems give none either.
+- External volumes were tested with a stand-in, and the identity query on mounted local volumes of macOS and Linux. No disk was mounted or unplugged.

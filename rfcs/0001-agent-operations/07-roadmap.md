@@ -174,7 +174,9 @@ Recorded with the owner's acceptance, after independent review.
 
 **Status (2026-11-29):** the [design](08-workspace-lifecycle.md) is **accepted**: reviewed revision `06b9d97e51ad8fcd03373852bcfbc6db9a51b9e8`, merged as
 `6e8e3cfb5d343eda99d68f20f6f94e3356ac1498` (#28, tree `7cd432d`, identical), CI on `main` run 46281866771; the full validator under `-O` was not run on that documentation-only head, an accepted
-limitation. F1 to F4 and U1 to U13 are accepted. **4a is in review** ([traceability](09-phase-4a-traceability.md)); 4b to 4f each need their own assignment. Nothing is installed or
+limitation. F1 to F4 and U1 to U13 are accepted. **4a is accepted** ([traceability](09-phase-4a-traceability.md)): reviewed `f7e22cd1dc04c5584e3fc30e13bceb22099a759c`, merged as
+`a052be4d7e5e301c5e047577b302925236fc9963` (#29, tree `85e1887`, identical), CI on `main` run 46283723599. **4b is in review** ([storage](../../skills/resource-budgeting/references/storage.md#external-volumes)); 4c to 4f each need their own assignment. Adoption evidence from 4a: no owner interruption; 12 of 13
+coordination refusals came from the system indexer holding `.DS_Store`, all resolved by waiting; nothing was exempted. Nothing is installed or
 adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
 
 Each item touches existing content and needs explicit owner approval:

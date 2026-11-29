@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implementation in review (2026-11-29). Design: [08](08-workspace-lifecycle.md), accepted |
+| **Status** | Phase 4a accepted (2026-11-29): `f7e22cd`, merged as `a052be4` (#29). Rows changed since are marked. Design: [08](08-workspace-lifecycle.md) |
 | **From** | `workspace-housekeeping` at `6e8e3cf`: `SKILL.md`, policy revision 4, procedures |
 | **To** | `SKILL.md`, policy revision 5, procedures, `macos-audio.md`, generated operational core |
 
@@ -40,7 +40,7 @@ same requirement, possibly reworded for projects other than audio. **Stricter** 
 | 4.3 to 4.6 | Frozen evidence and amendments; frozen caches; failed experiments; sealed data | 5.3 to 5.6 | Kept; amendments described by `research-provenance`, and no amendment means no change |
 | 4.7, 4.8 | Retention classes; scratch is inventory | 5.7, 5.8 | Kept |
 | 5.1 to 5.3, 5.5, 5.6 | Independent backups, private only, verification, lossless conversion, content-addressed inputs | 7.1 to 7.3, 7.5, 7.6, macos-audio | Kept; Restic stays the approved mechanism, its commands moved |
-| 5.4 | Never below 20 % free | 7.4 | Stricter: also never below the declared minimum |
+| 5.4 | Never below 20 % free | 7.4 | Phase 4a kept the stricter of 20 % and the declared minimum; **since 4b, by the accepted design (C4):** a declared minimum governs, 20 % is archive guidance where none is declared. No configured limit is reduced |
 | 6.1 | Manifest fields | 6.1 | Stricter: class evidence, dependants |
 | 6.2 | Never in a manifest | 6.2 | Stricter: unknown, published, rollback targets, unexported state, another project's infrastructure |
 | 6.3, 6.4, 6.6, 6.7, 6.8 | Backup or twin first; recovery measured; failures propagate; run-owned scratch; reconcile counts | 6.3, 6.4, 6.6, 6.7, 6.8 | Kept |
@@ -53,7 +53,7 @@ same requirement, possibly reworded for projects other than audio. **Stricter** 
 |---|---|---|
 | Principles 1 to 9 | Principles 1, 3, 5 to 9, 11 | Kept; 2, 4 and 10 are new (evidence over names; three kinds; build trees) |
 | Workflow 1 to 7 | Workflow 1 to 7 | Kept; five classes become eight, mapped in policy 4 |
-| Thirteen pitfalls | Pitfalls table | Kept (two merged); "preservation pushes publish" is principle 1 |
+| Twelve pitfalls | Pitfalls table | Kept (two merged); "preservation pushes publish" is principle 1 |
 | Description: audio plug-ins, APFS, at most three build directories | Description: any workspace | Generalized; the limit is in policy 2.3, APFS in macos-audio |
 
 ## Procedures
@@ -71,12 +71,12 @@ same requirement, possibly reworded for projects other than audio. **Stricter** 
 | C1 | Policy 4.1 maps the eight classes onto the existing words; no value renamed, no field added (U3 is 4e) |
 | C2 | Policy 4, 5.2: names are hints |
 | C3 | Policy 0.2, 4.4: re-obtainable apart from reproducible |
-| C4 | Policy 7.4: **stricter than the design's resolution** (the stricter of 20 % and the declared minimum), because the assignment allows no weakening; the owner may choose the design's wording |
+| C4 | Policy 7.4: the design's resolution since 4b, by the owner's decision (4a kept the stricter of the two) |
 | C5 | Policy 0.10, 6.8: two changes, named apart |
 | C6 | Policy 2.1 to 2.3: the accepted direction beside the limit in force; the canonical block is unchanged |
 | C7 | Policy 0.5, 6.1: D11 |
 | C8 | Policy 6.5, SKILL workflow 6 |
-| C9 | **Not corrected:** described as a current limitation (SKILL, policy 9); the correction is 4b |
+| C9 | Not corrected in 4a (described as a limitation); corrected in 4b |
 | C10 | Unchanged; documented in the design |
 
 ## New text

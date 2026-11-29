@@ -98,9 +98,9 @@ python3 $H/artifact_ops.py references TARGET... --root DIR... --control FILE:TOK
 python3 $H/artifact_ops.py unreferenced MANIFEST... --candidate PATH...
 ```
 
-**Known limitation, not corrected yet (accepted for Phase 4b):** a path that does not exist measures 0 bytes, and free space
-is read from its nearest existing parent. For a location on an external volume, confirm yourself that **that volume** is
-mounted there before trusting any figure. A missing one is unknown, not empty.
+A path that is not there is UNKNOWN to `measure`, not 0 bytes: it may be on a volume that is not mounted. `resource-budgeting` records the identity
+of the volumes of registered locations and refuses when one is absent, wrong or unverifiable. For anything unregistered, confirm yourself that
+**that volume** is mounted before trusting a figure, and before deleting because something "is gone".
 
 ## Composition
 
@@ -113,7 +113,7 @@ mounted there before trusting any figure. A missing one is unknown, not empty.
 If a sibling is not installed: keep the stricter reading, delete nothing that is not your own demonstrably disposable
 temporary file, and ask the owner.
 
-**Accepted design, not implemented** (do not act as if it were): volume identity, a static inventory, ecosystem references,
+**Accepted design, not implemented** (do not act as if it were): a static inventory, ecosystem references,
 shared-cache accounting, a storage-class field. No scheduled or automatic cleanup exists or is planned by this skill.
 
 ## Pitfalls

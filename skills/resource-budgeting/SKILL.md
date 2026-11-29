@@ -74,7 +74,7 @@ python3 $B status --handoff                        # lines for a handoff record'
 | suspended | The owner (or anyone protecting the project) stopped it; only the owner resumes | 4 |
 
 `run` refuses on 3 and 4, and on 1 when a value it needs is unknown. Running: 124 wall time; 125 storage, headroom, lost
-monitoring, a suspension, or a limit found passed (or unestablished) at the end; 130 interrupted. The command's own exit
+monitoring, a lost volume, a suspension, or a limit found passed (or unestablished) at the end; 130 interrupted. The command's own exit
 status is recorded apart (`exit_code`, `resource_verdict`). The budget file is the owner's `ops/budget.json`; ledgers are private, in
 `.agent-state/budget/`. No option or environment variable selects other files or measurements.
 

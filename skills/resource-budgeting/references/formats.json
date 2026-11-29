@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 57e612d17a575df8e4d33de2180d82a2e64ca52201abded54cde69c38725ac38). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 a6e711d82b71d4827155c52d56844a2b8dd78c36b2d0e387d334eb8b3c390fcf). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -476,7 +476,8 @@
         "process_group": "enum:empty,alive,unknown",
         "authorization": "obj:authorization-reference",
         "bases": "obj:dim-bases",
-        "settled": "obj:settlement"
+        "settled": "obj:settlement",
+        "volume_lost": "str"
       }
     },
     "budget-approval": {
@@ -587,7 +588,8 @@
         "temp_entries_seen": "count",
         "unattributed_temp_entries": "count",
         "isolation": "str",
-        "authorization": "obj:authorization-reference"
+        "authorization": "obj:authorization-reference",
+        "volume": "obj:volume-record"
       },
       "cases": {
         "state": {
@@ -618,7 +620,11 @@
       },
       "optional": {
         "observed": "obj:occupancy",
-        "registers": "list:str"
+        "registers": "list:str",
+        "locations": "list:obj:storage-location"
+      },
+      "unique": {
+        "locations": "path"
       }
     },
     "correction": {
@@ -960,6 +966,45 @@
         "id": "slug",
         "target": "str",
         "action": "enum:withdraw,restore"
+      }
+    },
+    "volume-record": {
+      "required": {
+        "place": "enum:local,external"
+      },
+      "optional": {
+        "mount": "str",
+        "method": "enum:system,marker",
+        "id": "str",
+        "marker": "str",
+        "recorded": "timestamp",
+        "authorization": "obj:authorization-reference"
+      },
+      "cases": {
+        "place": {
+          "external": {
+            "required": {
+              "mount": "str",
+              "method": "enum:system,marker",
+              "id": "str",
+              "recorded": "timestamp"
+            }
+          }
+        },
+        "method": {
+          "marker": {
+            "required": {
+              "marker": "str",
+              "authorization": "obj:authorization-reference"
+            }
+          }
+        }
+      }
+    },
+    "storage-location": {
+      "required": {
+        "path": "str",
+        "volume": "obj:volume-record"
       }
     }
   },

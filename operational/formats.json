@@ -474,7 +474,8 @@
         "process_group": "enum:empty,alive,unknown",
         "authorization": "obj:authorization-reference",
         "bases": "obj:dim-bases",
-        "settled": "obj:settlement"
+        "settled": "obj:settlement",
+        "volume_lost": "str"
       }
     },
     "budget-approval": {
@@ -585,7 +586,8 @@
         "temp_entries_seen": "count",
         "unattributed_temp_entries": "count",
         "isolation": "str",
-        "authorization": "obj:authorization-reference"
+        "authorization": "obj:authorization-reference",
+        "volume": "obj:volume-record"
       },
       "cases": {
         "state": {
@@ -616,7 +618,11 @@
       },
       "optional": {
         "observed": "obj:occupancy",
-        "registers": "list:str"
+        "registers": "list:str",
+        "locations": "list:obj:storage-location"
+      },
+      "unique": {
+        "locations": "path"
       }
     },
     "correction": {
@@ -958,6 +964,45 @@
         "id": "slug",
         "target": "str",
         "action": "enum:withdraw,restore"
+      }
+    },
+    "volume-record": {
+      "required": {
+        "place": "enum:local,external"
+      },
+      "optional": {
+        "mount": "str",
+        "method": "enum:system,marker",
+        "id": "str",
+        "marker": "str",
+        "recorded": "timestamp",
+        "authorization": "obj:authorization-reference"
+      },
+      "cases": {
+        "place": {
+          "external": {
+            "required": {
+              "mount": "str",
+              "method": "enum:system,marker",
+              "id": "str",
+              "recorded": "timestamp"
+            }
+          }
+        },
+        "method": {
+          "marker": {
+            "required": {
+              "marker": "str",
+              "authorization": "obj:authorization-reference"
+            }
+          }
+        }
+      }
+    },
+    "storage-location": {
+      "required": {
+        "path": "str",
+        "volume": "obj:volume-record"
       }
     }
   },
