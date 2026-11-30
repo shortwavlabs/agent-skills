@@ -56,19 +56,21 @@ operation that declares it begins and ends, and by `project measure`, one after 
 | Operations of two projects overlapped | Each project is charged for what it observed, so **the same growth can be charged twice**. No sum over projects exists |
 
 The charge is not a bound: with other writers, and with what comes and goes between two observations, it may be larger or smaller than what the project added. It is conservative in one
-sense only: growth while the project's operations were at work is not left uncharged because someone else may have caused it. A peak between two observations meets the operation's limits and is not charged.
+sense only: growth while the project's operations were at work is not left uncharged because someone else may have caused it. A peak between two observations meets the operation's growth limit and is not charged.
 
-**Limits.** Writing there needs a declaration (`--write`). The estimate is reserved; the operation's growth limit applies to all it declared together (each inode once) and to each part alone; the charge counts as retained
-storage; headroom applies on its volume. Growth in an undeclared shared location is seen only as falling free space.
+**Limits.** Writing there needs a declaration (`--write`). The estimate is reserved, less what is charged under it meanwhile. The operation's growth limit applies to all it declared together (each inode once) and to each part
+alone. The accumulated charge counts as retained storage, so shrinkage hides none of it, and every operation is judged at its end by the project's accounting as it is then. Headroom applies on its volume. Growth in an undeclared
+shared location is seen only as falling free space.
 
 ## Paths that overlap
 
 | Case | Rule |
 |---|---|
-| Registered twice, or under another name (link, case, second mount) | One entry, by resolved path, device and inode |
+| Registered twice, or under another name (link, case, second mount) | One entry, by resolved path, device and inode. Writing there: links resolve to it, another name of it is refused |
 | Shared inside a private location | Left out of private occupancy |
 | Private inside a shared location | **Refused:** one path has one accounting |
 | Shared inside shared | Each without the other; writing inside declares the innermost one |
+| Something else mounted in it, a folder or a file | Unknown, until it is unmounted or registered: each reading stays on the location's own mount |
 | A file with hard links in both | In both figures. Both say so; they are neither added nor subtracted |
 | Clones, compression, sparse files | Allocated size as the filesystem reports it; shared clone blocks may be in several figures |
 
@@ -107,6 +109,8 @@ headroom, shared and external ones included, and it is read only on the verified
 
 Claims, project records and reservations end at a checkout. **Nothing here sees or prevents** what another checkout, another user, a daemon or an unwrapped command does to a shared location: no limit holds
 over several projects together, two of them can fill one disk, and each one's own headroom minimum is all that stops it. Native limits of a tool, where it has them, are the owner's to set.
+
+**One version.** An earlier runtime keeps these records and enforces nothing in them. Agents that cooperate on a project use the same pinned revision; mixed versions are not qualified.
 
 ## Before and after
 

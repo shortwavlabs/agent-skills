@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 70d327065006d0bf72ff35f4b34c1ab50bb011b5b1990c52618defbc1112667f). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 4d5990e0edcdd90af73758ea16bb063cf0345f77960da8f799ff166b7a277bce). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -468,6 +468,7 @@
         "storage": "obj:storage-observation",
         "stop_reason": "str",
         "reserved_bytes": "count",
+        "reserved_charged": "count",
         "executor": "obj:holder-identity",
         "workspace": "str",
         "corrections": "list:obj:correction",
@@ -556,7 +557,8 @@
         "counted": "bool",
         "occupancy_basis": "str",
         "shared": "list:obj:shared-observation",
-        "combined_growth": "count?"
+        "combined_growth": "count?",
+        "combined_peak": "count?"
       }
     },
     "occupancy": {

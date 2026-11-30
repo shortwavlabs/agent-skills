@@ -4,6 +4,9 @@ artifact_ops.py where it is marked so.
 
     python3 evals/mutation/phase_4e.py --log FILE --limit N [LABEL-FRAGMENT...]      exit 0 only when every selected mutant was detected
 
+"c:" are those of the review corrections, run by themselves; four earlier ones of code that the corrections replaced went with it. The results of
+the first campaign (35) stand at 8bf153a.
+
 Not run in CI. Uses the harness of phase_4b.py, with the gates of phase_4c.py: nothing is mutated unless both unmutated self-tests pass, every
 attempt is written to the log before it is launched, and none is launched past the limit. Detections are counted by kind; a mutant that
 does not apply is invalid, never a detection. Some mutants of phase_4b.py name code that this phase replaced; their results stand at its revisions.
@@ -40,12 +43,8 @@ harness.M = [
     (B, "an ended one is never at work", 'or (unresolved(o) and o.get("process_group") != "empty"))', ")"),
     (B, "settling knows what it did", "                        observe(pdata, s, None, mirror[\"id\"])\n", "                        pass\n"),
     (B, "the charge is not retained storage", '(("retained_gib", occ["retained"] + charge, True)', '(("retained_gib", occ["retained"], True)'),
-    (B, "an unknown charge permits", '                    if "retained_gib" in limits and charges(pdata)[1]:\n', "                    if False:\n"),
     (B, "the parts are added", "max(now_[k] - self.first[k] for k in now_)", "sum(now_[k] - self.first[k] for k in now_ if k is not None)"),
     (B, "only the growth of all together", "max(now_[k] - self.first[k] for k in now_)", "now_[None] - self.first[None]"),
-    (B, "a linked file is counted twice", "m = self.measure(paths, exclude=without, also=also)", "m = self.measure(paths, exclude=without, also=set())"),
-    (B, "a size that mixes them is recorded", '    s.update(end=read.get("") if s["end"] is not None else None,', "    s.update("),
-    (B, "what was read before the loss is kept", "    read, growth = {} if lost else declared.now,", "    read, growth = declared.now,"),
     (B, "gone is empty", '                    state, why = "absent", f"the directory of this shared', '                    continue\n                    state, why = "absent", f"the directory of this shared'),
     (B, "replaced is the same", '                    if os.lstat(p).st_ino == w["ino"]:', "                    if os.lstat(p):"),
     (B, "its place is not kept with the operation", "x if \"ino\" in x else None, x[\"volume\"]", "None, x[\"volume\"]"),
@@ -54,6 +53,24 @@ harness.M = [
     (B, "a class makes it eligible", "    if w.get(\"storage_class\") in CLASSES[:5]:", "    if False:"),
     (B, "a workspace takes it along", 'lies_in(s["path"], w["path"])]', "False]"),
     (B, "carved out of a shared one unverified", "if x not in shared and x[\"path\"] in inner(pdata, s[\"path\"])]", "if False]"),
+    (B, "c: the accounting at the end is not asked", "retained = retained_now(proj, pdata, measure) if monitor and not lost else None", "retained = None"),
+    (B, "c: only for what declared it", "retained_now(proj, pdata, measure) if monitor and not lost else None", "retained_now(proj, pdata, measure) if monitor and declared and not lost else None"),
+    (B, "c: an estimate is a verdict", '        if occ.get("estimated") and occ["retained"] + charge > limit:', "        if False:"),
+    (B, "c: measured before it is said to have ended", '            mirror.update(status="stopped", **', '            mirror.update(**'),
+    (B, "c: the projection is a verdict", '("retained_gib", monitor.retained, own)', '("retained_gib", monitor.retained, max(own, most))'),
+    (B, "c: a charge is counted beside its reservation", 'used = min(left, remaining(o)) ', 'used = 0 '),
+    (B, "c: the floor is its own reservation", "new_bytes, guard.check, (lambda: declared.pool) if declared else None)", "new_bytes, guard.check)"),
+    (B, "c: what grows there is scratch", '"scratch_gib": m.get("private", grown)}', '"scratch_gib": grown}'),
+    (B, "c: a level that is reached hides it", '    if unknown and hard and RANK[verdict] < RANK["needs-authorization"]:', "    if False:"),
+    (B, "c: an unknown verdict starts", '                    if verdict == "unknown" or RANK[verdict]', "                    if RANK[verdict]"),
+    (B, "c: a reassessment level refuses", 'worse("unknown" if hard else "reassess",', 'worse("unknown",'),
+    (B, "c: logical sizes of everything", 'self.logical = self.logical if name else m["logical"]', 'self.logical = (self.logical or 0) + m["logical"]'),
+    (B, "c: the highest is the end", 'combined_peak=None if most is None else max(0, most))', 'combined_peak=None if most is None else max(0, growth))'),
+    (B, "c: on any mount", "                return volumes.mount(x, False) == held\n", "                return True\n"),
+    (B, "c: gone is a mount", "                if not os.path.lexists(x):\n                    return True\n", ""),
+    (B, "c: unasked is the same mount", "                if last:\n                    raise\n", "                if last:\n                    return True\n"),
+    (B, "c: another name is accepted", "                if inside != top and top not in inside.parents and lies_in(inside, top):", "                if False:"),
+    (B, "c: what was not observed is not said", '            missed.append(f"not observed', '            str(f"not observed'),
 ]
 
 if __name__ == "__main__":

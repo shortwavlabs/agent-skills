@@ -466,6 +466,7 @@
         "storage": "obj:storage-observation",
         "stop_reason": "str",
         "reserved_bytes": "count",
+        "reserved_charged": "count",
         "executor": "obj:holder-identity",
         "workspace": "str",
         "corrections": "list:obj:correction",
@@ -554,7 +555,8 @@
         "counted": "bool",
         "occupancy_basis": "str",
         "shared": "list:obj:shared-observation",
-        "combined_growth": "count?"
+        "combined_growth": "count?",
+        "combined_peak": "count?"
       }
     },
     "occupancy": {

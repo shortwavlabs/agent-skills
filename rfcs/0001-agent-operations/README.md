@@ -766,3 +766,4 @@ These are implementation details within the approved design, to be settled in th
 | 22 | 2026-11-29 | Phase 4c accepted. Phase 4d.1 in review: references for Rust, Python, Node (Nuxt, Vite, Nitro) and Cloudflare, each fact with its page, version and date; documentation only |
 | 23 | 2026-11-29 | Phase 4d.1 accepted. Phase 4d.2 in review: references for native, Docker, Blender, research and AI; seven clarifications of 4d.1; a documentation consolidation milestone after 4f |
 | 24 | 2026-11-29 | Phase 4d.2 accepted. Phase 4e in review: project-local accounting of shared locations, the optional storage class, the shared and external storage reference, two errata |
+| 25 | 2026-11-29 | Phase 4e corrected after its independent review: results judged by the accounting at the end (F1), figures of one scope (F2), shared readings on their own mount (F3), versions not mixed (F4) |

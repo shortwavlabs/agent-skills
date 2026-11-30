@@ -83,7 +83,8 @@ STORAGE_LIMITATIONS = ["polled: growth between two observations is not seen unti
                        "free space is shared with every other writer on the volume"]
 SHARED_LIMITATIONS = ["a shared location has other writers: what this operation really added to it is unknown",
                       "a file with several hard links can be in the private and in each shared figure: they are neither added nor subtracted",
-                      "combined_growth is the largest growth of everything declared together, each inode once, or of any part alone; not a size"]
+                      "combined_growth (at the end) and combined_peak (the highest observed) are the largest growth of everything declared together, each "
+                      "inode once, or of any part alone: not a size, and not what was charged"]
 CLASSES = ("1-source", "2-evidence", "3-release", "4-state", "8-unknown", "6-dependency", "5-intermediate", "7-scratch")    # most protected first
 ROLES = ("workspaces", "builds", "dependencies", "scratch", "research", "models")
 _modules: dict = {}
@@ -403,6 +404,44 @@ def lies_in(path, top) -> bool:
     return False
 
 
+def another_name(pdata: dict, write) -> str | None:
+    """Why a declared path is refused: it leads into or around a shared location by identity and not by name, so that the location's volume,
+    directory and size would be checked under one name and written under another."""
+    for p in write:
+        for s in shared_of(pdata):
+            for inside, top in ((Path(p), Path(s["path"])), (Path(s["path"]), Path(p))):
+                if inside != top and top not in inside.parents and lies_in(inside, top):
+                    return f"{p} is another name of the shared location {s['path']}, or of what holds it: declare it by its registered path"
+    return None
+
+
+def read_shared(measure, volumes, path: str, without, **kw) -> dict:
+    """One shared location, on the mount it stands on and no other: anything mounted in it that is not carved out, a folder or a file, makes it
+    unmeasurable. An entry that is gone when its mount is asked for holds nothing of another one."""
+    ops = module("artifact_ops")
+    volumes = volumes or ops.VOLUMES
+    try:
+        held = volumes.mount(path)
+    except OSError as e:
+        raise ops.Unmeasurable(f"{path}: {e.strerror}") from None
+
+    def within(x) -> bool:
+        for last in (False, True):
+            try:
+                return volumes.mount(x, False) == held
+            except (OSError, ops.Unmeasurable):
+                if not os.path.lexists(x):
+                    return True
+                if last:
+                    raise
+    try:
+        return measure([path], exclude=without, within=within, **kw)
+    except ops.VolumeUnavailable:
+        raise
+    except ops.Unmeasurable as e:
+        raise ops.Unmeasurable(f"{path}: {e}") from None
+
+
 def not_shared(pdata: dict, path) -> None:
     for s in shared_of(pdata):
         if lies_in(path, s["path"]):
@@ -445,7 +484,11 @@ def observe(pdata: dict, s: dict, value: int | None, ident: str | None = None, b
     if value is not None and last is not None:
         kind = "shrunk" if value < last else "charged" if others or not begins else "unattributed"
         s[kind] += abs(value - last)
-        added = value - last if kind == "charged" else 0
+        added = left = value - last if kind == "charged" else 0
+        for o in sorted((o for o in pdata["operations"] if o["id"] in others or (o["id"] == ident and not begins)), key=lambda o: o["id"] != ident):
+            used = min(left, remaining(o))                          # its own first, then those at work in the order they began
+            left -= used
+            o.update({"reserved_charged": o.get("reserved_charged", 0) + used} if used else {})
     if ident and ident not in s["unknown"] and (not others if value is None else last is None and not begins):
         s["unknown"].append(ident)
     if value is not None or not others:                             # another one's interval goes on, and its end will cover this one
@@ -471,33 +514,52 @@ def charges(pdata: dict) -> tuple[int, list[str]]:
 
 
 class Declared:
-    """Everything one operation declared as written, in one pass: its private paths, and each shared location apart, each inode once
-    within each. `allocated` is a growth since the first pass, not a size: the largest of any part alone and of all of them together
-    (each inode once over all), so that what shrinks hides nothing that grew."""
+    """Everything one operation declared as written, in one pass: its private paths, and each shared location apart and on its mount, each inode
+    once within each. Three figures that are never one another: `allocated` is a growth since the first pass, not a size (the largest of any part
+    alone and of all of them together, each inode once over all, so that what shrinks hides nothing that grew); `private` is that of the private paths;
+    `consumed` is what `retained_gib` would be compared with, beyond its start, if it were observed now: a projection, kept nowhere."""
 
-    def __init__(self, measure, private: list, pdata: dict, shared: list[dict]):
-        self.measure, self.private = measure, private
+    def __init__(self, measure, private: list, proj: Project, pdata: dict, shared: list[dict]):
+        self.measure, self.private, self.volumes = measure, private, proj.volumes
         self.parts = [("", private, [x for p in private for x in inner(pdata, p)])] + \
             [(s["path"], [s["path"]], inner(pdata, s["path"])) for s in shared]
-        self.first, self.now, self.peak = None, {}, {}
+        self.first, self.now, self.peak, self.logical = None, {}, {}, None
+        self.start, self.seen, self.ident = {}, {}, None
+
+    def follow(self, pdata: dict, ident: str, new: int = 0) -> None:
+        """What was charged and observed since it began, by the record as it is now, whoever observed it; and the reservations that cover growth there:
+        its own (`new`), and those of the operations that were at work when it began or began since."""
+        some, ops = [s for s in shared_of(pdata) if any(s["path"] == x[0] for x in self.parts)], pdata["operations"]
+        ids, others = [o["id"] for o in ops], {i for s in some for i in at_work(pdata, s["path"], ident)}
+        if self.ident is None:
+            self.ident, self.own, self.start = ident, new, {s["path"]: s["charged"] for s in some}
+            self.held = sum(remaining(o) for o in ops if o["id"] in others)
+        self.pool = self.own + self.held + sum(o.get("reserved_bytes", 0) for o in (ops[ids.index(ident) + 1:] if ident in ids else ())
+                                               if any(x["path"] in self.start for x in o.get("storage", {}).get("shared", [])))
+        for s in some:
+            last = s["last"]["allocated"]
+            self.seen[s["path"]] = (s["charged"] - self.start[s["path"]], self.seen.get(s["path"], (0, 0))[1] if last is None else last)
 
     def __call__(self, _=None) -> dict:
-        also, failed, out = set(), None, {"logical": 0, "entries": 0, "seconds": 0.0, "new": 0}
-        self.now = {}
+        also, failed, out = set(), None, {"entries": 0, "seconds": 0.0, "new": 0}
+        self.now, self.logical = {}, None
         for name, paths, without in self.parts:
             try:
-                m = self.measure(paths, exclude=without, also=also)
+                m = read_shared(self.measure, self.volumes, name, without, also=also) if name else self.measure(paths, exclude=without, also=also)
             except module("artifact_ops").Unmeasurable as e:
                 failed = failed or e
                 continue
             self.now[name] = m["allocated"]
+            self.logical = self.logical if name else m["logical"]
             self.peak[name] = max(self.peak.get(name, 0), m["allocated"])
             out = {k: v + m[k] for k, v in out.items()}
         if failed:
             raise failed
         now_ = {**self.now, None: out["new"]}
         self.first = self.first or now_
-        return {**out, "allocated": max(now_[k] - self.first[k] for k in now_)}
+        private = self.now[""] - self.first[""]
+        return {**out, "logical": self.logical, "allocated": max(now_[k] - self.first[k] for k in now_), "private": private,
+                "consumed": private + sum(charged + max(0, self.now[path] - last) for path, (charged, last) in self.seen.items())}
 
 
 class Guard:
@@ -570,25 +632,33 @@ def is_scratch(w: dict | None) -> bool:
     return w is not None and w["retention"] in ("diagnostic", "disposable")
 
 
+def estimated(pdata: dict) -> dict | None:
+    """A recent full measurement, plus what operations added since, never minus what they removed; None where that is not known."""
+    seen = pdata["storage"].get("observed")
+    stamp = module("operational_records").parse_timestamp
+    if not seen or not 0 <= (utc() - stamp(seen["at"])).total_seconds() < OCCUPANCY_MAX_AGE_S:
+        return None
+    grown = []
+    for o in pdata["operations"]:
+        s = o.get("storage")
+        if o["status"] in FINISHED and s and not s.get("counted"):
+            grown.append((None if s.get("end") is None or s.get("baseline") is None
+                          else max(0, s["end"] - s["baseline"]), bool(o.get("workspace"))))
+    if any(g is None for g, _ in grown):
+        return None
+    return dict(seen, retained=seen["retained"] + sum(g for g, _ in grown), scratch=seen["scratch"] + sum(g for g, s in grown if s), estimated=True)
+
+
 def occupancy(proj: Project, pdata: dict, measure, fresh: bool = False) -> dict:
-    """Allocated bytes of everything registered, each inode once. A recent full measurement is reused, plus what
-    operations added since, never minus what they removed. Raises Unmeasurable: also when the volume of any registered
-    location is not verified, before and after measuring, because what is not there now would count as nothing."""
+    """Allocated bytes of everything registered, each inode once. A recent full measurement is reused (`estimated`). Raises
+    Unmeasurable: also when the volume of any registered location is not verified, before and after measuring, because what is
+    not there now would count as nothing."""
     guard, out = Guard.everything(proj, pdata), carved(proj, pdata)
     guard.entries += [(Path(s["path"]), s, s["volume"]) for s in out]
     guard.check()
-    seen = pdata["storage"].get("observed")
-    stamp = module("operational_records").parse_timestamp
-    if seen and not fresh and 0 <= (utc() - stamp(seen["at"])).total_seconds() < OCCUPANCY_MAX_AGE_S:
-        grown = []
-        for o in pdata["operations"]:
-            s = o.get("storage")
-            if o["status"] in FINISHED and s and not s.get("counted"):
-                grown.append((None if s.get("end") is None or s.get("baseline") is None
-                              else max(0, s["end"] - s["baseline"]), bool(o.get("workspace"))))
-        if all(g is not None for g, _ in grown):
-            return dict(seen, retained=seen["retained"] + sum(g for g, _ in grown),
-                        scratch=seen["scratch"] + sum(g for g, s in grown if s), estimated=True)
+    recent = None if fresh else estimated(pdata)
+    if recent:
+        return recent
     places = registered(proj, pdata)
     without = {"exclude": [s["path"] for s in out]} if out else {}
     every = measure([p for p, _ in places], **without)
@@ -611,7 +681,30 @@ def occupancy_basis(occ: dict) -> str:
 def reserved_bytes(pdata: dict) -> int:
     """What operations may still add (a settled one keeps what it had reserved, as history). A running operation counts
     whoever holds it, and so does an ended one whose process group is alive or unknown, until it is settled."""
-    return sum(o.get("reserved_bytes", 0) for o in pdata["operations"] if holding(o))
+    return sum(remaining(o) for o in pdata["operations"] if holding(o))
+
+
+def remaining(o: dict) -> int:
+    """What is left of a reservation: an increase that was charged under it is in the charge, and is not counted twice."""
+    return max(0, o.get("reserved_bytes", 0) - o.get("reserved_charged", 0))
+
+
+def retained_now(proj: Project, pdata: dict, measure):
+    """What `retained_gib` is compared with at an operation's end, by the record as it is now, under its lock: private occupancy plus the accumulated
+    charge, and no reservation. None where it does not apply, (used, charge, limit), or why it is not established. Only a measurement, never an
+    estimate, says that it was passed."""
+    if "retained_gib" not in pdata["storage"]["limits"] or not shared_of(pdata):
+        return None
+    limit, (charge, unknown) = pdata["storage"]["limits"]["retained_gib"] * GIB, charges(pdata)
+    if unknown:
+        return f"the budget charge for shared locations is unknown: {', '.join(unknown)}"
+    try:
+        occ = estimated(pdata) or occupancy(proj, pdata, measure, True)
+        if occ.get("estimated") and occ["retained"] + charge > limit:
+            occ = occupancy(proj, pdata, measure, True)
+    except module("artifact_ops").Unmeasurable as e:
+        return f"retained storage cannot be established: {e}"
+    return occ["retained"] + charge, charge, limit
 
 
 def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool = False) -> tuple[str, list[str]]:
@@ -630,9 +723,10 @@ def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool =
         why.append(text)
         verdict = max(verdict, v, key=RANK.get)
 
-    if unknown and ("retained_gib" in limits or "reassess_gib" in limits):
-        worse("unknown", f"the budget charge for shared locations is unknown: not observed throughout, or not to its end: {', '.join(unknown)}. Only the "
-              "owner re-bases it (project shared PATH --rebase REASON)")
+    hard = "retained_gib" in limits
+    if unknown and (hard or "reassess_gib" in limits):
+        worse("unknown" if hard else "reassess", f"the budget charge for shared locations is unknown: not observed throughout, or not to its end: {', '.join(unknown)}. "
+              + ("" if hard else "Whether the reassessment level is reached is not established. ") + "Only the owner re-bases it (project shared PATH --rebase REASON)")
     for key, used, applies in (("retained_gib", occ["retained"] + charge, True), ("scratch_gib", occ["scratch"], scratch)):
         if key not in limits:
             continue
@@ -647,6 +741,8 @@ def project_verdict(pdata: dict, occ: dict | None, new: int = 0, scratch: bool =
         worse("needs-authorization", f"planned growth {new / GIB:.3g} GiB would pass the per-operation limit")
     if "reassess_gib" in limits and occ["retained"] + charge + held + new >= limits["reassess_gib"]:
         worse("reassess", f"retained storage {(occ['retained'] + charge + held + new) / GIB:.3g} GiB reaches the reassessment level")
+    if unknown and hard and RANK[verdict] < RANK["needs-authorization"]:
+        verdict = "unknown"                                         # a reassessment level that is reached does not hide it
     return verdict, why
 
 
@@ -659,11 +755,14 @@ class Monitor:
     preflight showed to fit. Headroom has no such floor: other writers share it."""
 
     def __init__(self, paths, limits: dict, baseline: int, retained: int, scratch: int | None, measure, free, clock,
-                 allowance: int = 0, verify=lambda: None):
+                 allowance: int = 0, verify=lambda: None, pool=None):
         self.paths, self.limits, self.baseline = paths, limits, baseline
         self.retained, self.scratch = retained, scratch             # project occupancy besides this operation's growth
         self.measure, self.free, self.clock, self.allowance = measure, free, clock, allowance
         self.verify = verify                                        # after each reading, before any of it is kept or acted on
+        self.pool = pool or (lambda: allowance)                     # the reservations that retained growth may come under
+        self.used = {"operation_growth_gib": 0, "retained_gib": 0, "scratch_gib": 0}
+        self.private = 0                                            # the highest observed growth of its own paths
         self.current = self.peak = baseline
         self.growth = self.logical = 0
         self.margin = limits.get("safety_margin_gib", 0)
@@ -692,32 +791,36 @@ class Monitor:
                 if f <= threshold:
                     hit = hit or ("headroom", f, int(self.limits["min_free_gib"]), int(threshold))
         self.last_free_at = t
-        room = min([self.limits[k] - used for k, used in (("operation_growth_gib", self.current - self.baseline),
-                    ("retained_gib", self.retained + self.current - self.baseline)) if k in self.limits], default=math.inf)
+        room = min([self.limits[k] - start - self.used[k] for k, start in (("operation_growth_gib", 0), ("retained_gib", self.retained))
+                    if k in self.limits], default=math.inf)
         quick = fell >= max(room / 4, 1 << 20) and t - self.last_scan >= POLL_S
         if force or hit or quick or t - self.last_scan >= self.interval:
             hit = self.scan(t) or hit
         return hit
 
+    def uses(self, m: dict) -> dict:
+        """What a measurement says of each limit, beyond its start. Only an operation that declared a shared location has several figures (Declared)."""
+        grown = m["allocated"] - self.baseline
+        return {"operation_growth_gib": grown, "retained_gib": m.get("consumed", grown), "scratch_gib": m.get("private", grown)}
+
     def scan(self, t: float):
         m = self.measure(self.paths)
         self.verify()
         self.scans, self.entries, self.scan_s = self.scans + 1, self.entries + m["entries"], self.scan_s + m["seconds"]
-        step = m["allocated"] - self.current
-        rate = max(0, step) / max(t - self.last_scan, POLL_S)
+        step, before, self.used = m["allocated"] - self.current, self.used, self.uses(m)
+        since, self.private = max(t - self.last_scan, POLL_S), max(self.private, self.used["scratch_gib"])
         self.interval = max(SCAN_MIN_S, SCAN_FACTOR * m["seconds"])
         self.growth += max(0, step)
         self.current, self.logical = m["allocated"], m["logical"]
         self.peak = max(self.peak, self.current)
         self.last_scan, self.free_at_scan = t, dict(self.last_free)
-        grown = self.current - self.baseline
-        for key, start in (("operation_growth_gib", 0), ("retained_gib", self.retained), ("scratch_gib", self.scratch)):
+        for key, start, allowance in (("operation_growth_gib", 0, self.allowance), ("retained_gib", self.retained, self.pool()), ("scratch_gib", self.scratch, self.allowance)):
             if key in self.limits and start is not None:
-                value, last = start + grown, self.limits[key] - self.margin
+                value, last, rate = start + self.used[key], self.limits[key] - self.margin, max(0, self.used[key] - before[key]) / since
                 if value + rate * (self.interval + STORAGE_GRACE_S) >= last:
                     self.interval = max(POLL_S, SCAN_FACTOR * m["seconds"])          # close: look as often as affordable
-                threshold = max(last - rate * (self.interval + STORAGE_GRACE_S), min(start + self.allowance, last))
-                if grown > 0 and (value > threshold or value >= last):
+                threshold = max(last - rate * (self.interval + STORAGE_GRACE_S), min(start + allowance, last))
+                if self.used[key] > 0 and (value > threshold or value >= last):
                     return key[:-4], value, int(self.limits[key]), int(max(0, threshold))
         return None
 
@@ -1100,6 +1203,9 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             verdict, why = project_verdict(pdata, None if limits else {"retained": 0, "scratch": 0})
             if verdict == "suspended":
                 return refuse(out, verdict, why)
+            alias = another_name(pdata, write)                      # before anything is measured or asked under another name
+            if alias:
+                return refuse(out, "unknown", [alias])
             shared = touched(pdata, write)
             also = [Path(s["path"]) for s in shared if Path(s["path"]) not in write]
             guard = Guard.of(proj, pdata, write + also, scratch, named + also)     # first: nothing below may act on an unverified volume
@@ -1139,7 +1245,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
         if limits or write or scratch:
             try:
                 if shared:                                          # observed first, so that what is charged by now is judged below
-                    whole = declared = Declared(measure, private, pdata, shared)
+                    whole = declared = Declared(measure, private, proj, pdata, shared)
                     try:
                         base = declared()
                     except ops.Unmeasurable:
@@ -1147,6 +1253,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                             raise
                     guard.check()
                     begun = begin(pdata, shared, declared.now, f"{led.task}/{op_id}")
+                    declared.follow(pdata, f"{led.task}/{op_id}", new_bytes)
                 if limits:
                     occ = occupancy(proj, pdata, measure)
                     verdict, why = project_verdict(pdata, occ, new_bytes, to_scratch)
@@ -1163,12 +1270,9 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 if guard:
                     guard.check()                                   # after the free space was read, before it is judged
                 if limits:
-                    if RANK[verdict] >= RANK["needs-authorization"]:
+                    if verdict == "unknown" or RANK[verdict] >= RANK["needs-authorization"]:
                         proj.save(pdata)
                         return refuse(out, verdict, why)
-                    if "retained_gib" in limits and charges(pdata)[1]:
-                        proj.save(pdata)
-                        return refuse(out, "unknown", why)
                     reasons += why
                 for p in write if not limits else ():              # declared, and known not to be there: no budget allows that
                     if ops.unmounted_folder(p, os.path.realpath(led.root), led.volumes or ops.VOLUMES):
@@ -1181,9 +1285,10 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                         declared.first = None
                 base = whole(paths) if base is None or scratch else base
                 if limits:                                          # (reads the free space it starts from)
-                    monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + charges(pdata)[0] + reserved_bytes(pdata),
+                    held = reserved_bytes(pdata) - (declared.held if declared else 0)      # what those may add there is in what is observed there
+                    monitor = Monitor(paths, limits, base["allocated"], occ["retained"] + charges(pdata)[0] + held,
                                       occ["scratch"] + reserved_bytes(pdata) if to_scratch else None, whole, free, clock,
-                                      new_bytes, guard.check)
+                                      new_bytes, guard.check, (lambda: declared.pool) if declared else None)
                 if guard:
                     guard.check()
             except ops.Unmeasurable as e:
@@ -1257,6 +1362,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                         if monitor:
                             monitor.limits = {k: v * GIB for k, v in current["storage"]["limits"].items()}
                             monitor.margin = monitor.limits.get("safety_margin_gib", 0)
+                        if declared:
+                            declared.follow(current, f"{led.task}/{op_id}")
                     lost = guard.problem() if guard else None
                     if lost:
                         reason, code = f"volume lost: {lost}", 125
@@ -1301,6 +1408,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
     with contextlib.ExitStack() as held:
         if declared:                                                # a shared location is observed in the order of the project lock
             held.enter_context(both_locked(led, proj))
+            with contextlib.suppress(SystemExit, OSError):
+                declared.follow(proj.load(), f"{led.task}/{op_id}")
             declared.now = {}
         if "storage" in op:
             lost = _finish_storage(op["storage"], paths, monitor, whole, free, hit, reaction, self0, ops, guard, lost)
@@ -1315,10 +1424,25 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 labels[dim] = "INFERRED"
         if not declared:
             held.enter_context(both_locked(led, proj))
-        data = led.load()
-        judged, why = _judge(data, op, op_id, actual, monitor, hit, reason, group, lost)
         if declared:
             _shared_end(op["storage"], declared, lost)
+        data, pdata, unread, retained = led.load(), None, None, None
+        if proj:                                                    # the accounting first, so that it is what the result is judged by
+            try:
+                pdata = proj.load()
+            except (SystemExit, OSError) as e:
+                unread = e
+                retained = f"the project record cannot be read: {e}"
+        if pdata:
+            for x in op["storage"]["shared"] if declared else ():   # its mirror still says it runs
+                s = next((s for s in shared_of(pdata) if s["path"] == x["path"]), None)
+                if s:
+                    x["overlaps"] = overlapped(pdata, s, f"{led.task}/{op_id}", x["overlaps"])
+                    x["charge_added"] += observe(pdata, s, x["end"], f"{led.task}/{op_id}")
+            mirror = find_op(pdata, f"{led.task}/{op_id}")
+            mirror.update(status="stopped", **({"storage": dict(op["storage"])} if "storage" in op else {}))      # ended, so that what is measured now counts it
+            retained = retained_now(proj, pdata, measure) if monitor and not lost else None
+        judged, why = _judge(data, op, op_id, actual, monitor, hit, reason, group, lost, retained)
         if judged in ("violated", "unknown") and not reason:
             code = 125
         status = "stopped" if reason else "completed" if code == 0 else "failed"
@@ -1330,15 +1454,12 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                   **({"storage": op["storage"]} if "storage" in op else {})}
         find_op(data, op_id).update(fields)
         led.save(data)
+        if unread:
+            raise unread
         if proj:
-            pdata = proj.load()
-            for x in op["storage"]["shared"] if declared else ():   # its mirror still says it runs
-                s = next((s for s in shared_of(pdata) if s["path"] == x["path"]), None)
-                if s:
-                    x["overlaps"] = overlapped(pdata, s, f"{led.task}/{op_id}", x["overlaps"])
-                    x["charge_added"] += observe(pdata, s, x["end"], f"{led.task}/{op_id}")
-            mirror = find_op(pdata, f"{led.task}/{op_id}")
-            mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels")}, actual={})
+            mirror.update({k: v for k, v in fields.items() if k not in ("actual", "labels", "storage")}, actual={})
+            if "storage" in op:
+                mirror["storage"] = {**op["storage"], **({"counted": True} if mirror["storage"].get("counted") else {})}
             if workspace:
                 w = next(x for x in pdata["workspaces"] if x["id"] == workspace["id"])
                 w.update(state="interrupted" if reason or code == 125 or group != "empty" else "completed",
@@ -1350,8 +1471,6 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 except OSError as e:
                     w["isolation"] = f"unknown: its temporary directory cannot be read ({e.strerror})"
             proj.save(pdata)
-            if declared:
-                led.save(data)                                      # with what only the project record could tell
     out(f"{op_id}: {status} (command exit {exit_code}, resource verdict {judged}) in {elapsed:.1f} s"
         + (f", stopped: {reason}" if reason else ""))
     for text in why:
@@ -1364,7 +1483,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
             f"recreated. It keeps its reservation until it is settled (budget.py settle --op {op_id})")
     if hit:
         s = op["storage"]
-        out(f"  measured {hit[1]} bytes, declared limit {hit[2]}, stop threshold {hit[3]}, overshoot {s.get('overshoot')}, "
+        projected = declared and hit[0] == "retained"               # private storage, plus what would be charged if it were observed then
+        out(f"  {'projected' if projected else 'measured'} {hit[1]} bytes, declared limit {hit[2]}, stop threshold {hit[3]}, overshoot {s.get('overshoot')}, "
             f"stopped in {reaction:.2f} s; partial output is kept")
     if leftover:
         out("  note: processes of this operation's group outlived its command" + (" and were stopped" if monitor else ""))
@@ -1387,9 +1507,10 @@ def _stamp(proj: Project | None):
         return "missing"
 
 
-def _judge(data: dict, op: dict, op_id: str, actual: dict, monitor, hit, reason, group: str, lost=None) -> tuple[str, list[str]]:
+def _judge(data: dict, op: dict, op_id: str, actual: dict, monitor, hit, reason, group: str, lost=None, retained=None) -> tuple[str, list[str]]:
     """The resource verdict from the final measurements: what was observed to pass a limit, or could not be established.
-    A command's own success is not compliance. Allocation that came and went between two looks is in neither."""
+    A command's own success is not compliance. Allocation that came and went between two looks is in neither. `retained`: what the project's
+    accounting says at the end (retained_now); what the monitor projected for it meanwhile is not a verdict."""
     task = {k: data[k].get("storage_gib") for k in ("limits", "hard") if "storage_gib" in data[k]}
     if monitor is None and not task and not lost:
         return "unconstrained", []
@@ -1406,10 +1527,18 @@ def _judge(data: dict, op: dict, op_id: str, actual: dict, monitor, hit, reason,
             unknown.append("the final measurement is unavailable: compliance is not established")
         if group != "empty":
             unknown.append(f"the process group is {group}: something may still be writing")
-        most = max([monitor.peak] + ([s["end"]] if s.get("end") is not None else [])) - monitor.baseline
-        for key, start in (("operation_growth_gib", 0), ("retained_gib", monitor.retained), ("scratch_gib", monitor.scratch)):
-            if key in monitor.limits and start is not None and most > 0 and start + most > monitor.limits[key]:
-                passed(key[:-4], start + most, monitor.limits[key])
+        end = s.get("end") if "shared" not in s or s.get("combined_growth") is None else s["combined_growth"]
+        most = max([monitor.peak] + ([end] if end is not None else [])) - monitor.baseline
+        own = max([monitor.private] + ([s["end"] - s["baseline"]] if s.get("end") is not None else []))      # of its private paths
+        for key, start, grown in (("operation_growth_gib", 0, most), ("retained_gib", monitor.retained, own), ("scratch_gib", monitor.scratch, own)):
+            if key in monitor.limits and start is not None and grown > 0 and start + grown > monitor.limits[key]:
+                passed(key[:-4], start + grown, monitor.limits[key])
+        if isinstance(retained, str):
+            unknown.append(f"{retained}: compliance is not established")
+        elif retained and retained[0] > retained[2]:
+            s.setdefault("limit", int(retained[2]))
+            s.setdefault("overshoot", int(retained[0] - retained[2]))
+            why.append(f"retained: {retained[0] / GIB:.4g} GiB by the project's accounting, {retained[1] / GIB:.4g} of it the budget charge for shared locations, against a limit of {retained[2] / GIB:.4g}")
         if "min_free_gib" in monitor.limits:
             for v in s.get("volumes", []):
                 if v["free_end"] is None:
@@ -1462,17 +1591,17 @@ def _finish_storage(s: dict, paths, monitor, measure, free, hit, reaction, self0
             lows = [v["free_min"] for v in s["volumes"]]
             s["overshoot"] = max(0, hit[2] - min(lows))
         else:
-            s["overshoot"] = None if end is None else max(0, hit[1] + (end - monitor.current) - hit[2])
+            s["overshoot"] = None if end is None else int(max(0, hit[1] + monitor.uses(m)[hit[0] + "_gib"] - monitor.used[hit[0] + "_gib"] - hit[2]))
     return lost
 
 
 def _shared_end(s: dict, declared: Declared, lost) -> None:
     """Replaces the growths an operation was judged by with what may be recorded as sizes: its private paths, and each shared location apart.
     Nothing read before a lost volume is kept."""
-    read, growth = {} if lost else declared.now, s.pop("observed_peak", s["end"])
-    s.update(end=read.get("") if s["end"] is not None else None, combined_growth=None if growth is None else max(0, growth))
-    if s["end"] is None:
-        s["logical_end"] = None
+    read, growth, most = {} if lost else declared.now, s["end"], s.pop("observed_peak", s["end"])
+    s.pop("observed_growth", None)                                  # a sum of increases of a growth has no meaning of its own
+    s.update(end=read.get("") if growth is not None else None, combined_growth=None if growth is None else max(0, growth),
+             combined_peak=None if most is None else max(0, most))
     for x in s["shared"]:
         x["end"] = read.get(x["path"])
         x["increase"] = None if x["end"] is None or x["baseline"] is None else max(0, declared.peak[x["path"]] - x["baseline"])
@@ -1971,9 +2100,10 @@ def project_shared(proj: Project, path, reference: dict | None, marker: bool = F
                                  [rec, *(x for x in some if x is not s and any(lies_in(x["path"], y["path"]) for y in [rec, *outer]))]])
             try:
                 guard.check()
-                before = [measure([x["path"]], exclude=inner(pdata, x["path"]))["allocated"] for x in outer]
-                value = measure([real], exclude=inner(pdata, real))["allocated"]
-                after = [measure([x["path"]], exclude=[real, *inner(pdata, x["path"])])["allocated"] for x in outer]
+                mount = (proj.volumes or ops.VOLUMES).mount                # (what stands on another mount was never part of the outer one)
+                before = [read_shared(measure, proj.volumes, x["path"], inner(pdata, x["path"]) + ([real] if mount(real) != mount(x["path"]) else []))["allocated"] for x in outer]
+                value = read_shared(measure, proj.volumes, real, inner(pdata, real))["allocated"]
+                after = [read_shared(measure, proj.volumes, x["path"], [real, *inner(pdata, x["path"])])["allocated"] for x in outer]
                 guard.check()
             except ops.Unmeasurable as e:
                 raise SystemExit(f"refused: a baseline needs a complete measurement: {e}") from None
@@ -1996,15 +2126,19 @@ def project_shared(proj: Project, path, reference: dict | None, marker: bool = F
         return text
 
 
-def project_observe(proj: Project, pdata: dict, measure) -> None:
-    """An observation of every shared location that can be measured now; the others stay as they were, and status says why."""
+def project_observe(proj: Project, pdata: dict, measure) -> list[str]:
+    """An observation of every shared location that can be measured now. The others stay as they were: why is returned."""
+    missed = []
     for s in shared_of(pdata):
         guard = Guard(proj, [(Path(x["path"]), x, x["volume"]) for x in shared_of(pdata) if lies_in(x["path"], s["path"])])
-        with contextlib.suppress(module("artifact_ops").Unmeasurable):
+        try:
             guard.check()
-            value = measure([s["path"]], exclude=inner(pdata, s["path"]))["allocated"]
+            value = read_shared(measure, proj.volumes, s["path"], inner(pdata, s["path"]))["allocated"]
             guard.check()
             observe(pdata, s, value, begins=True)
+        except module("artifact_ops").Unmeasurable as e:
+            missed.append(f"not observed, its last reading is kept: {e}")
+    return missed
 
 
 def project_switch(proj: Project, on: bool, reason: str = "", by: str = "", reference: dict | None = None) -> None:
@@ -2295,8 +2429,9 @@ def project_main(a, proj: Project, led: Ledger) -> int:
             with proj.locked():
                 pdata = proj.load()
                 pdata["storage"].pop("observed", None)
-                project_observe(proj, pdata, module("artifact_ops").measure)
+                missed = project_observe(proj, pdata, module("artifact_ops").measure)
                 proj.save(pdata)
+            print("\n".join(missed), end="\n" * bool(missed))
     elif a.sub == "add":
         print("workspace:", workspace_add(proj, led, a.path, a.purpose, a.retention, a.depends_on, a.identity,
                                           a.expected_gib, a.state, a.marker, reference_from(a, "workspace add"), a.storage_class))
@@ -3738,10 +3873,20 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     class Fake(ops.Volumes):
         def __init__(self, disk):
             self.parents, self.disk, self.ident, self.mounted = (os.path.dirname(disk),), disk, "volume:disk", True
+            self.others, self.going, self.unasked = set(), set(), set()      # other mounts; entries that go when asked for; that cannot be asked for
 
         def mount(self, path, follow=True):
-            os.lstat(path)
-            at = self.disk if self.mounted and f"{path}/".startswith(self.disk + "/") else "/"
+            path = os.fspath(path)
+            if path in self.going:
+                os.remove(path)
+            try:
+                os.lstat(path)
+            except OSError as e:                                    # as the real one says it
+                raise ops.Unmeasurable(f"where {path} is mounted cannot be established: {e}") from None
+            if path in self.unasked:
+                raise ops.Unmeasurable(f"where {path} is mounted cannot be established")
+            some = self.others | ({self.disk} if self.mounted else set())
+            at = max((x for x in some if f"{path}/".startswith(x + "/")), key=len, default="/")
             return at, at, "/"
 
         def identify(self, path):
@@ -3807,6 +3952,12 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
         except SystemExit as e:
             return str(e.code)
 
+    def tried(fn) -> str:
+        try:
+            return str(fn())
+        except (SystemExit, Exception) as e:  # noqa: BLE001
+            return repr(e)
+
     def at_once(led, where, during, op="a", code="pass", hold=0, **kw):
         """An operation that runs until `during` has been done while it is at work, and then `hold` seconds, unless it ends before."""
         ready, done, got = led.root.parent / f"{op}-ready", led.root.parent / f"{op}-done", []
@@ -3834,8 +3985,8 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     os.symlink(cache, root.parent / "alias")
     put(cache, 1)
     before = rec(proj)
-    for name in (cache, root.parent / "alias"):
-        project_shared(proj, name, quote())
+    texts = [tried(lambda n=name: project_shared(proj, n, quote())) for name in (cache, root.parent / "alias")]
+    check("registering it again changes nothing", all("already registered" in x for x in texts) and rec(proj) == before, texts)
     real_stat = os.stat
     other = root.parent / "second-mount"                            # another name with the same identity, as a second mount gives
     other.mkdir()
@@ -3880,6 +4031,7 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
            [x["path"] for x in find_op(led.load(), "n")["storage"]["shared"]] == [str(inside / "nested")])
     code = start(led, root, grows(inside / "nested" / "y", 2), "r")
     op = find_op(led.load(), "r")["storage"]
+    check("writing around them declares what they hold", [x["path"] for x in op.get("shared", [])] == [str(inside), str(inside / "nested")], op)
     check("writing around them declares both", code == 0 and [x["path"] for x in op["shared"]] == [str(inside), str(inside / "nested")] and
            [mib(x["increase"]) for x in op["shared"]] == [0, 2.0] and mib(op["end"] - op["baseline"]) == 0 and mib(op["combined_growth"]) == 2.0, op)
     check("a hard link is in both figures", mib(rec(proj)["last"]["allocated"]) == 7.0 and abs(occupancy(proj, proj.load(), ops.measure, fresh=True)["retained"] - private) < MIB / 4)
@@ -3982,6 +4134,156 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     flag = cache / "flag"
     code = start(led, cache, f"import time; open({str(flag)!r}, 'w'); time.sleep(5)", "room", free=lambda p: 0 if flag.exists() and str(p) == str(cache) else 1 << 40, **some)
     check("the headroom of its volume stops it while it runs", code == 125 and find_op(led.load(), "room")["stop_reason"] == "headroom" and counts(proj)[0] == 7.0, (code, counts(proj)))
+
+    # Retained: what was charged, whatever shrank beside it, whoever observed it, and whatever the monitor knew when it began
+    def limited(name: str, retained: float, caches: int = 1, **more):
+        root, cache, led, proj = world(name, {"retained_gib": retained * MIB / GIB, **{k: v * MIB / GIB for k, v in more.items()}})
+        some = [cache] + [cache.parent / f"cache-{n}" for n in range(1, caches)]
+        for c in some[1:]:
+            c.mkdir()
+            put(c, 8, "seed")
+            project_shared(proj, c, quote())
+        second = Ledger(root, "u")
+        second.volumes = led.volumes
+        return root, some, led, proj, second
+
+    def verdict(led, op: str) -> str:
+        return find_op(led.load(), op)["resource_verdict"]
+    for retained, code, judged in ((6, 125, "violated"), (9, 0, "within")):
+        root, c, led, proj, second = limited(f"offset-{retained}", retained, 3)
+        got = start(led, c, f"import os; os.remove({str(c[2] / 'seed')!r}); {grows(c[0] / 'a', 4)}; {grows(c[1] / 'b', 4)}", out=(out := []), estimate=need(4))
+        op = find_op(led.load(), "o")
+        check(f"retained {retained}: growths are not offset by shrinkage elsewhere", (got, op["resource_verdict"], op["exit_code"]) == (code, judged, 0) and
+              [counts(proj, n)[0] for n in range(3)] == [4.0, 4.0, 0] and ("by the project's accounting" in str(out)) == (code > 0), (op, out))
+        check(f"retained {retained}: growth, task storage and charge are three figures", mib(op["storage"]["combined_growth"]) == mib(op["actual"]["storage_gib"] * GIB) == 4.0)
+
+        def observed(*change) -> None:
+            with proj.locked():
+                for do in change:
+                    do()
+                    data = proj.load()
+                    project_observe(proj, data, ops.measure)
+                    proj.save(data)
+        root, c, led, proj, second = limited(f"observed-{retained}", retained)
+        kept = c[0] / "kept"
+        got = at_once(led, c, lambda: (observed(lambda: put(c[0], 4, "kept"), lambda: kept.unlink()), put(c[0], 4)), estimate=need(5))
+        check(f"retained {retained}: what was observed and charged meanwhile", (got, verdict(led, "a")) == (code, judged) and counts(proj) == (8.0, 0, 4.0) and
+              mib(seen(led, "a")["charge_added"]) == 4.0, (got, counts(proj), find_op(led.load(), "a")))
+        root, c, led, proj, second = limited(f"snapshot-{retained}", retained)
+        got = at_once(led, root / "out", lambda: start(second, c, f"{grows(c[0] / 'x', 4)}; {grows(c[0] / 'y', 3.5)}", "b", estimate=need(4)), estimate=need(1))
+        check(f"retained {retained}: one that overlapped, and declared nothing there", (got, verdict(led, "a"), verdict(second, "b")) == (code, judged, judged), find_op(led.load(), "a"))
+    back = "import os, signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: (os.remove({0!r}), sys.exit())); {1}; time.sleep(6)"
+    root, c, led, proj, second = limited("peak", 5)
+    got = start(led, root / "out", back.format(str(root / "out" / "p"), grows(root / "out" / "p", 8)), "private", estimate=need(1))
+    check("retained: a peak of private storage is a violation", got == 125 and verdict(led, "private") == "violated" and find_op(led.load(), "private")["stop_reason"] == "retained")
+    got = start(led, c, back.format(str(c[0] / "p"), grows(c[0] / "p", 8)), "there", out := [], estimate=need(1))
+    op = find_op(led.load(), "there")
+    check("retained: a projection stops, and is no verdict: what came and went was not charged", got == 125 and (op["status"], op["stop_reason"], op["resource_verdict"]) == ("stopped", "retained", "within")
+          and counts(proj)[0] == 0 and "projected" in str(out), (op, out))
+    root, c, led, proj, second = limited("estimate", 8)
+    start(led, root / "out", grows(root / "out" / "gone", 5), "p", estimate=need(5.5))
+    (root / "out" / "gone").unlink()
+    got = start(led, [root / "out", *c], f"{grows(c[0] / 'a', 4)}; {grows(root / 'out' / 'kept', 1)}", estimate=need(2))
+    data = proj.load()
+    check("retained: an estimate alone is no verdict", got == 0 and verdict(led, "o") == "within" and data["storage"]["observed"]["retained"] < 2 * MIB, find_op(led.load(), "o"))
+    check("retained: what that measurement holds is not added again", find_op(data, "t/o")["storage"].get("counted") and occupancy(proj, data, ops.measure)["retained"] == data["storage"]["observed"]["retained"])
+
+    # A reservation and what was charged under it are not counted twice; two that keep to their estimates disturb neither
+    for retained, code in ((9.5, 0), (7.5, 3)):
+        root, c, led, proj, second = limited(f"reserved-{retained}", retained)
+        got, held = [], []
+        ran = at_once(led, c, lambda: (put(c[0], 4), got.append(start(second, c, grows(c[0] / "b", 1), "b", estimate=need(3))), held.append(reserved_bytes(proj.load()))), estimate=need(5))
+        check(f"reserved {retained}: the next one", (ran, got[0], verdict(led, "a")) == (0, code, "within") and counts(proj)[0] == (4.0 if code else 5.0), (ran, got, counts(proj)))
+        check(f"reserved {retained}: what is left of it", held[0] == MIB if code else held[0] < 1.1 * MIB and find_op(proj.load(), "t/a")["reserved_bytes"] == 5 * MIB, held)
+    root, c, led, proj, second = limited("floor", 8)
+    ran = at_once(led, c, lambda: got.append(start(second, c, grows(c[0] / "b", 5), "b", estimate=need(5))), hold=2.5, estimate=need(1))
+    check("reserved: a fast one inside its own estimate stops no other", ran == 0 and got[-1] == 0 and verdict(led, "a") == verdict(second, "b") == "within", find_op(led.load(), "a"))
+    root, c, led, proj, second = limited("scratch", 64, scratch_gib=2)
+    got = start(led, c, f"{grows(c[0] / 'b', 5)}; import time; time.sleep(1.5)", estimate=need(1), scratch=True)
+    check("what grows there is not scratch", got == 0 and verdict(led, "o") == "within", find_op(led.load(), "o"))
+
+    # An incomplete charge: status, launch and result agree on what each limit means
+    for label, some, agreed in (("retained", {"retained_gib": 64}, ("unknown", 1, "unknown")), ("reassess", {"reassess_gib": 64}, ("reassess", 0, "within")),
+                                ("both", {"retained_gib": 64, "reassess_gib": 0.001}, ("unknown", 1, "unknown")), ("neither", {"operation_growth_gib": 64}, ("within", 0, "within"))):
+        root, cache, led, proj = world(f"open-{label}", {k: v * MIB / GIB for k, v in some.items()})
+
+        def opened() -> None:
+            data = proj.load()
+            data["storage"]["shared"][0]["unknown"] = ["t/x"]
+            proj.save(data)
+        at_once(led, root / "out", opened, estimate=need(1))
+        got = (project_lines(proj)[0], start(led, root / "out", "pass", "b", out := [], estimate=need(1)), verdict(led, "a"))
+        check(f"incomplete, {label}", got == agreed and ("not established" in str(out)) == (label == "reassess") and ("not observed throughout" in str(out)) == (label != "neither"), (got, out))
+
+    # What an operation records: private sizes of one scope, each location apart, and growth at the end and at its highest under two names
+    root, cache, led, proj = world("figures")
+    put(root / "out", 1)
+    code = start(led, [root / "out", cache], f"{grows(root / 'out' / 'x', 1)}; {grows(cache / 'y', 4)}; import time; time.sleep(3.0); os.remove({str(cache / 'y')!r}); os.remove({str(root / 'out' / 'x')!r})")
+    op, own = find_op(led.load(), "o"), ops.measure([root / "out"])
+    check("figures: private, allocated and logical, of one scope", code == 0 and (op["storage"]["end"], op["storage"]["logical_end"]) == (own["allocated"], own["logical"]) and
+          "logical" not in str(op["storage"]["shared"]), op["storage"])
+    check("figures: growth at the end, its highest, and the charge", (mib(op["storage"]["combined_growth"]), mib(op["actual"]["storage_gib"] * GIB), mib(op["storage"]["combined_peak"]), counts(proj)[0],
+          mib(seen(led, "o")["increase"])) == (0, 0, 5.0, 0, 4.0), op)
+    check("figures: no sum of increases of a growth", not {"observed_peak", "observed_growth"} & set(op["storage"]) and "highest single-operation peak none" in "\n".join(project_lines(proj)[1]))
+
+    # Its own mount and no other: folders and files mounted in it, and another name of it
+    root, cache, led, proj = world("mounts")
+    fake, asked = led.volumes, []
+    (cache / "disk").mkdir()
+    put(cache / "disk", 3)
+    put(cache, 1, "file")
+    os.symlink(cache / "disk", cache / "link")
+
+    def unheard(p) -> int:
+        asked.append(str(p))
+        return 1 << 40
+    check("mounts: nothing else mounted, the twin", start(led, cache, "pass", "twin") == 0 and counts(proj) == (0, 4.0, 0), counts(proj))
+    first = rec(proj)
+    for label, what in (("folder", cache / "disk"), ("file", cache / "file")):
+        fake.others = {str(what)}
+        put(cache, 1)
+        check(f"mounts: {label}: refused", start(led, cache, "pass", "no", out := []) == 1 and "is not to be measured" in str(out), out)
+        data = proj.load()
+        check(f"mounts: {label}: not observed, and said", "not to be measured" in str(project_observe(proj, data, ops.measure)) and data["storage"]["shared"][0] == first)
+        no(f"mounts: {label}: not re-based", lambda: project_shared(proj, cache, quote(), rebase="x"), "complete measurement")
+        check(f"mounts: {label}: no free space of another", start(led, what / "x" if what.is_dir() else what, "pass", "no", out := [], free=unheard) == 1 and asked == [], (out, asked))
+        fake.others = set()
+    (cache.parent / "new" / "disk").mkdir(parents=True)
+    fake.others = {str(cache.parent / "new" / "disk")}
+    no("mounts: nor registered around one", lambda: project_shared(proj, cache.parent / "new", quote()), "complete measurement")
+    fake.others = {str(cache / "disk")}
+    check("mounts: other work goes on", start(led, root / "out", "pass", "m") == 0)
+    project_shared(proj, cache / "disk", quote())
+    check("mounts: registered, it is carved out of the outer one, whose own files are read", mib(rec(proj)["last"]["allocated"]) == 6.0 and counts(proj) == (0, 4.0, 1.0) and mib(rec(proj, 1)["baseline"]) == 3.0,
+          proj.load()["storage"]["shared"])
+    check("mounts: and both can be declared", start(led, [cache, cache / "disk"], grows(cache / "disk" / "y", 2), "ok") == 0 and (counts(proj), counts(proj, 1)) == ((0, 4.0, 1.0), (2.0, 0, 0)), (counts(proj), counts(proj, 1)))
+    here = put(cache, 1, "here")
+    code = at_once(led, cache, lambda: fake.others.add(str(here)), "meanwhile", hold=3)
+    check("mounts: mounted meanwhile is unknown", code == 125 and seen(led, "meanwhile")["end"] is None and rec(proj)["unknown"] == ["t/meanwhile"], find_op(led.load(), "meanwhile"))
+    fake.others.discard(str(here))
+    project_shared(proj, cache, quote(), rebase="nothing is mounted there now")
+    put(cache, 0.1, "brief")
+    fake.going = {str(cache / "brief")}
+    check("mounts: an entry that goes meanwhile is no mount", start(led, cache, "pass", "brief") == 0 and not (cache / "brief").exists())
+    fake.going, fake.unasked = set(), {str(here)}
+    check("mounts: one that cannot be asked about is unknown", start(led, cache, "pass", "no", out := []) == 1 and "is mounted cannot be established" in str(out), out)
+    fake.unasked = set()
+    second_name = cache.parent / "second"
+    second_name.mkdir()
+    real_stat, walked, out = os.stat, [], []
+    os.stat = lambda p, *a, **k: real_stat(cache if str(p) == str(second_name) else p, *a, **k)
+    try:
+        got = tried(lambda: start(led, second_name / "x", "pass", "no", out, measure=lambda *a, **k: walked.append(a), free=unheard)), str(out), list(walked), list(asked)
+    finally:
+        os.stat = real_stat
+    check("mounts: another name is refused before anything is read", got[0] == "1" and "another name" in got[1] and got[2:] == ([], []), got)
+    os.stat = lambda p, *a, **k: real_stat(cache.parent if str(p) == str(second_name) else p, *a, **k)
+    try:
+        got = start(led, second_name, "pass", "no", out := []), str(out)
+    finally:
+        os.stat = real_stat
+    check("mounts: so is one of what holds it", got[0] == 1 and "another name" in got[1], got)
+    check("mounts: its registered name, the twin", start(led, cache / "x", "pass", "canonical") == 0)
 
     # Unknown: not measured, not there, interrupted, or gone meanwhile; never zero, never refunded, never filled in
     def blind(path):
@@ -4157,7 +4459,8 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     # Earlier records, and the command line
     root, cache, led, proj = world("earlier", register=False)
     start(led, root / "out", "pass", "a")
-    check("an earlier record is readable and unchanged by this", "shared" not in proj.load()["storage"] and not {"shared", "combined_growth"} & set(find_op(led.load(), "a")["storage"])
+    check("an earlier record is readable and unchanged by this", "shared" not in proj.load()["storage"] and not {"shared", "combined_growth", "combined_peak"} & set(find_op(led.load(), "a")["storage"])
+           and "reserved_charged" not in proj.path.read_text()
            and "shared" not in "\n".join(project_lines(proj)[1]))
     r = cli(root, "project", "shared", str(cache))
     check("the command line asks for the words", r.returncode == 3 and "owner's words" in r.stderr, r.stderr)
