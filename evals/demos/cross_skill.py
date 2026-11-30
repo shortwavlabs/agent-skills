@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Cross-skill scenarios (RFC 0001, Phase 4f): the operational skills' own command lines together, in synthetic temporary checkouts.
+
+    python3 evals/demos/cross_skill.py --self-test        exit 0 when every step held
+
+Refusals have a twin. It shows composition, not what unit tests show; nothing real is read, and its "owner" is a fixture. Run by validate_skills.py.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TOOL = {p.stem: p for p in Path(__file__).resolve().parents[2].glob("skills/*/scripts/*.py") if (p.parents[1] / "references/operational-core.md").exists()}
+LIBRARIES = {"process_identity", "authorization", "github_facts"}
+OWNER = ["--owner-quote", "a fixture, not an owner's words", "--by", "github:example-owner"]
+done: list[tuple[bool, str]] = []
+
+
+def step(what: str, ok, detail="") -> None:
+    done.append((bool(ok), f"{what}: {str(detail)[-300:]}"))
+
+
+class Checkout:
+    def __init__(self, tmp: Path, name: str):
+        self.root = tmp / name
+        (self.root / "out").mkdir(parents=True)
+        (self.root / "README").write_text("x\n")
+        (self.root / ".gitignore").write_text(".agent-state/\nout/\n")
+        self.git("init", "-q")
+        self.commit()
+        for a in (("init", "--name", name), ("registers", "--none"), ("root", "."), ("limit", "retained_gib=0.25")):
+            self.call("budget", "project", *a)
+
+    def git(self, *a):
+        subprocess.run(["git", "-c", "user.email=a@example.invalid", "-c", "user.name=a", *a], cwd=self.root, capture_output=True, stdin=subprocess.DEVNULL)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+
+    def call(self, tool: str, *a) -> tuple[int, str]:
+        r = subprocess.run([sys.executable, "-B", str(TOOL[tool]), *map(str, a)], cwd=self.root, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def run(self, op: str, code: str = "pass", *a, task="t"):
+        return self.call("budget", "--task", task, "run", "--op", op, "--estimate", "storage_gib=0:0.004", "--basis", "p", *(a or ("--write", "out")), "--", sys.executable, "-c", code)
+
+    def scratch(self) -> dict:
+        self.run("s", "import os, pathlib; pathlib.Path(os.environ['BUDGET_SCRATCH'], 'made').write_text('x')", "--scratch")
+        return self.project()["workspaces"][-1]
+
+    def project(self) -> dict:
+        return json.loads((self.root / ".agent-state/budget/project.json").read_text())
+
+    def entry(self, rel: str, *a) -> dict:
+        out = json.loads(self.call("inventory", ".", *a)[1])
+        return next((e for e in out["inventory"][0]["entries"] if e["path"] == str(self.root / rel)), {"reuse": {}})
+
+    def says(self, w: dict) -> str:
+        return next((x for x in self.call("budget", "--task", "t", "status")[1].splitlines() if w["id"] in x and "workspace" in x), "")
+
+    def handoff(self) -> str:
+        return self.call("budget", "--task", "t", "status", "--handoff")[1]
+
+
+def scenarios(tmp: Path) -> None:
+    c = Checkout(tmp, "reuse")                                      # housekeeping: existing is not compatible, unknown is isolated
+    (c.root / "build").mkdir()
+    (c.root / "build/CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={c.root}\nCMAKE_GENERATOR:INTERNAL=Ninja\n")
+    (c.root / "build/a.pkg").write_text("x")
+    before = sorted(map(str, c.root.rglob("*")))
+    e, x = (c.entry("build", "--need", f"build-tree.generator={g}") for g in ("Ninja", "Xcode"))
+    step("reuse: the tree is found; unknown rows are listed, and it is not compatible", e["reuse"].get("state") == "unknown" and "compiler" in e["reuse"]["missing"], e)
+    step("reuse: a known difference is incompatible; nothing was made", x["reuse"].get("state") == "incompatible" and sorted(map(str, c.root.rglob("*"))) == before, x)
+    step("release: the twin, named by no record, is of an unknown class", e.get("proposed_class") == 8, e)
+    (c.root / "ops/releases/1.0").mkdir(parents=True)
+    r = c.call("release", "manifest", "--out", "ops/releases/1.0/candidate.json", "--subject", "pkg=build/a.pkg", "--class", "audition", "--product", "demo", "--version", "1.0",
+               "--build-command", "make", "--configuration", "r", "--builder", "agent", "--tool", "cc=1", "--repository", "github.com/example/demo")
+    step("release: what a candidate names is class 3 for housekeeping", r[0] == 0 and c.entry("build").get("proposed_class") == 3, r)
+
+    c, store = Checkout(tmp, "shared"), tmp / "store"               # budgeting, housekeeping's rule, handoff and coordination
+    store.mkdir()
+    step("shared: registering needs the owner", c.call("budget", "project", "shared", store)[0] == 3 and "shared" not in c.project()["storage"])
+    step("shared: the twin", c.call("budget", "project", "shared", store, *OWNER)[0] == 0)
+    r = c.run("grow", f"import os; f = open({str(store / 'x')!r}, 'wb'); f.write(os.urandom(2 * 2**20)); f.flush(); os.fsync(f.fileno())", "--write", store)
+    step("shared: charged, and in no private total", r[0] == 0 and c.project()["storage"]["shared"][0]["charged"] >= 2**21 > c.project()["storage"]["observed"]["retained"], r)
+    step("shared: the handoff has the charge, the unknown cause, and no authority", all(x in c.handoff() for x in ("budget charge 0.00", "causal contribution unknown", "grants no capacity and no deletion")), c.handoff())
+    claim = ("acquire", "--scope", "resource=store", "--intent", "x", "--ttl", "5")
+    step("shared: a claim by name excludes another session of this checkout", c.call("coordination", *claim)[0] == 0 and c.call("coordination", *claim)[0] == 1)
+    step("shared: and none of another checkout", Checkout(tmp, "other").call("coordination", *claim)[0] == 0)
+
+    c = Checkout(tmp, "scratch")                                    # budgeting's one removal, housekeeping's in-use check, provenance
+    w = c.scratch()
+    r = c.call("budget", "workspace", "cleanup", w["id"])
+    step("scratch: eligible is not authorized", "eligible for cleanup review (eligibility is not authorization)" in c.says(w) and r[0] == 1 and "owner's words" in r[1] and Path(w["path"]).exists(), r)
+    (c.root / "research").mkdir()
+    (c.root / "data.txt").write_text("measured\n")
+    c.call("provenance", "source", "add", "data.txt", "--type", "measurement", "--title", "t", "--origin", "o")
+    r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
+    step("evidence: an undeclared register protects everything", r[0] == 1 and "undeclared provenance register" in r[1], r)
+    c.call("budget", "project", "registers", "research/provenance.json")
+    c.commit()
+    step("evidence: the twin, declared and naming nothing of it", "not eligible" not in c.says(w), c.says(w))
+    rid = (c.call("provenance", "run", "start", "--purpose", "exploratory", "--question", "q", "--", "true")[1].split() + [""] * 2)[1]
+    c.call("provenance", "run", "finish", rid, "--status", "failed", "--summary", "s", "--output", os.path.relpath(Path(w["path"]) / "work/made", c.root))
+    r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
+    step("evidence: a failed run's output is protected, from the owner's words too", "a provenance record references" in c.says(w) and r[0] == 1 and Path(w["path"]).exists(), r)
+    c = Checkout(tmp, "removal")
+    w = c.scratch()
+    r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
+    gone = not Path(w["path"]).exists()
+    step("scratch: the twin: removed with the words, or refused where not every process can be seen", r[0] == 0 if gone else r[0] == 1 and "UNKNOWN" in r[1], r)
+    print(f"NOTE: scratch removal on {sys.platform}: " + ("removed" if gone else "refused, not every process can be seen"))
+
+    c = Checkout(tmp, "suspended")                                  # a suspension is the project's, whoever asks
+    step("suspended: the twin runs", c.run("ok")[0] == 0)
+    c.call("budget", "project", "suspend", "--reason", "the owner paused it", "--by", "github:example-owner")
+    r = c.run("no"), c.run("no", task="u"), c.call("budget", "project", "resume")
+    step("suspended: no task starts, none resumes it, and the handoff says so", [x[0] for x in r] == [4, 4, 3] and "suspended" in c.handoff(), r)
+    step("suspended: the owner does", c.call("budget", "project", "resume", *OWNER)[0] == 0 and c.run("again")[0] == 0)
+
+
+def platforms(tmp: Path) -> None:
+    """Document 08, section 10 A: only the platform's name and the file lock are replaced: this shows the notice, and nothing about another platform."""
+    code = "import sys, runpy, argparse, ctypes, shutil, socket, subprocess, tempfile, urllib.request, uuid\nif sys.platform != sys.argv[1]: sys.modules['fcntl'] = None\nsys.platform = sys.argv[1]\nsys.argv = sys.argv[2:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+    for name in sorted(set(TOOL) - LIBRARIES):
+        said = [subprocess.run([sys.executable, "-B", "-c", code, p, str(TOOL[name]), "--help"], cwd=tmp, capture_output=True, text=True, stdin=subprocess.DEVNULL).stderr for p in ("win32", sys.platform)]
+        step(f"platform: {name} says where it is unsupported", "unsupported and untested on win32" in said[0] and "unsupported" not in said[1], said)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="cross-skill-") as t:
+        for part in (scenarios, platforms):
+            try:
+                part(Path(os.path.realpath(t)))
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                step(f"EXCEPTION in {part.__name__}", False, repr(e))
+    bad = [text for ok, text in done if not ok]
+    print("\n".join(["FAIL: " + x for x in bad] + [f"cross-skill scenarios ({sys.platform}): {len(done) - len(bad)} of {len(done)} steps held"]))
+    sys.exit(1 if bad else 0)

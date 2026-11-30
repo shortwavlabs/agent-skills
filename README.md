@@ -18,8 +18,24 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 24): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. Phases 4a to 4c are complete; 4d.1 is complete; 4d.2 is in review.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 27): the operational family below. Phases 1 to 3a are complete, 3b is omitted; of Phase 4, 4a to 4e are complete and 4f is in review ([acceptance and platforms](rfcs/0001-agent-operations/11-phase-4-exit.md)). Nothing is adopted globally or by a product.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
+
+## Operational Skills
+
+Cooperative rules and tools for coding agents that share checkouts. Each owns its decisions and points to the others; a record in one is never authority in another. They see what uses them, and confine nothing.
+
+| Skill | Owns |
+|---|---|
+| [development-coordination](skills/development-coordination/SKILL.md) | Claims and activity in a checkout |
+| [agent-handoff](skills/agent-handoff/SKILL.md) | Handing work over, checking authorizations at resume |
+| [instruction-governance](skills/instruction-governance/SKILL.md) | Canonical instructions, trust policy |
+| [research-provenance](skills/research-provenance/SKILL.md) | Sources, runs, findings, retirement |
+| [resource-budgeting](skills/resource-budgeting/SKILL.md) | Limits, reservations, monitoring, shared accounting, scratch |
+| [release-governance](skills/release-governance/SKILL.md) | Candidates, decisions, publication |
+| [workspace-housekeeping](skills/workspace-housekeeping/SKILL.md) | Discovery, classes, reuse, preservation, every deletion |
+
+Platforms: macOS (local) and Linux (hosted CI; scratch removal not qualified there); **Windows is unsupported.** This says nothing about audio plug-ins.
 
 ## Skills
 
@@ -762,11 +778,13 @@ skills/workspace-housekeeping/
 ├── scripts/
 │   ├── path_in_use.py          Is any process using a path? Working directories and open files of every process,
 │   │                           explicit visibility, CLEAR / IN USE / UNKNOWN; self-test covers git worktree removal
+│   ├── inventory.py            Static, read-only inventory of given folders
 │   └── artifact_ops.py         Measure, count and search without overclaiming; removes only a run's own marked scratch
 └── references/
-    ├── policy.md               The full workspace policy (revision 5)
+    ├── policy.md               The full workspace policy (revision 6)
     ├── procedures.md           WIP snapshots, bundle backups and remote verification, whole-tree digests,
     │                           restore verification, removing worktrees, pre-deletion revalidation
+    ├── lifecycle.md, shared-and-external.md, eco-*.md   Before creating; shared storage; eight ecosystems
     ├── macos-audio.md          Audition builds and plug-in bundles, Restic, APFS clones, macOS details
     └── operational-core.md     Generated copy of operational/core.md (do not edit)
 ```

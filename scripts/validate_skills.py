@@ -333,7 +333,7 @@ def check_operational(problems: list[str], skills: list[Path]) -> int:
 
 def run_self_tests(problems: list[str]) -> list[str]:
     ran = []
-    for script in [*sorted(SKILLS.glob("*/scripts/*.py")), *REPO_SCRIPTS]:
+    for script in [*sorted(SKILLS.glob("*/scripts/*.py")), *REPO_SCRIPTS, EVALS / "demos" / "cross_skill.py"]:
         if "--self-test" not in script.read_text(encoding="utf-8", errors="replace"):
             continue
         for flags in ([], ["-O"]):

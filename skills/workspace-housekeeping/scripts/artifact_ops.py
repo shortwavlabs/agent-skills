@@ -975,4 +975,6 @@ def self_test() -> list[str]:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main())

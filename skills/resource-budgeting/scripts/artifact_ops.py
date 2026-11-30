@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 f52a7670c8280e9544e5e1c8bee347b3e44d455c595e748d7c3b0e6b8097f7dc). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 766fe3c3a61ba1e8982dcef4d338e953c78f49473b59ceeed2bf904b2831e987). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -976,4 +976,6 @@ def self_test() -> list[str]:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main())

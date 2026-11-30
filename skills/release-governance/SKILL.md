@@ -97,7 +97,7 @@ It never builds, signs, uploads, publishes, withdraws or deletes. `authorize` re
 - **`agent-handoff`, `instruction-governance`**: authorization and its trust policy. Standing references are not counted here;
   a handoff links `release.json` and never carries its approvals.
 - **`development-coordination`**: two sessions preparing one release take a claim. `workspace-housekeeping` preserves the candidate's bytes:
-  a rollback target whose bytes are gone is not a target.
+  a rollback target whose bytes are gone is not a target. A run's scratch is no place for them: its removal does not read these records.
 
 If a sibling is not installed: ask the owner before any cost or external step, and keep every candidate's files.
 
