@@ -1150,10 +1150,11 @@ elif action == "accept":
 elif action == "check":
     r = c.activity_check(repo, session=args.get("session"), holder_pid=me)
 elif action == "renew-loop":                          # renews as its parent's session (automatic holder resolution)
-    print("{}", flush=True)
-    out = []
-    for _ in range(40):
+    out, deadline = [], time.monotonic() + 30             # until the claim has been gone a few times, however long the release takes
+    while out.count("missing") < 5 and time.monotonic() < deadline:
         out.append(c.renew(repo, args["id"], args["session"], 30)["status"])
+        if len(out) == 1:
+            print("{}", flush=True)                        # one renewal is done: now the release may come, among the next ones
         time.sleep(0.01)
     r = {"status": out}
 print(json.dumps(r), flush=True)
@@ -1487,7 +1488,6 @@ def self_test() -> list[str]:
                "refused")
         loop = agent(root, "renew-loop", child=True, id=cid, session=token)
         loop[0].stdout.readline()
-        time.sleep(0.3)
         rel = release(root, cid, token, holder_pid=me)
         renewed = reply(loop)["status"]
         if rel["status"] != "released" or (root / STATE / "claims" / f"{cid}.json").exists():
