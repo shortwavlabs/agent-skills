@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 27): the operational family below. Phases 1 to 3a are complete, 3b is omitted; of Phase 4, 4a to 4e are complete and 4f is in review ([acceptance and platforms](rfcs/0001-agent-operations/11-phase-4-exit.md)). Nothing is adopted globally or by a product.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 28): the operational family below. Phases 1 to 3a are complete, 3b is omitted; Phase 4's increments are merged and one correction is in review ([acceptance and platforms](rfcs/0001-agent-operations/11-phase-4-exit.md)). Nothing is adopted globally or by a product.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
 
 ## Operational Skills

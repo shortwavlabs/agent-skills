@@ -78,7 +78,8 @@ harness.M = [
     (B, "d: not established is merely unread", "raise ops.NotWithin(str(e)) from None", "raise"),
 ]
 
-if __name__ == "__main__":
+
+def gated() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", required=True, type=Path)
     ap.add_argument("--limit", required=True, type=int)
@@ -96,4 +97,8 @@ if __name__ == "__main__":
         r = subprocess.run([sys.executable, "-B", str(harness.SKILL / "scripts" / script), "--self-test"], capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit("an unmutated self-test fails: nothing was mutated\n" + r.stdout[-500:])
-    sys.exit(harness.main(a.labels, before))
+    return harness.main(a.labels, before)
+
+
+if __name__ == "__main__":
+    sys.exit(gated())

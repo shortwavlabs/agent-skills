@@ -222,7 +222,13 @@ which provenance registers apply; dropping one needs the owner. Every declared r
 must be valid, and a git search of the checkout must find no undeclared one. A reference protects the directory when it
 points to it, to anything in it, or to something that contains it, as a source, an input, a configuration, an output, the
 criteria or an amendment; so does any record or handoff naming it, another workspace that depends on it, and the content
-of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared. **Release records are not read:** look in `ops/releases` first. A failure is recorded (`cleanup-failed`, with
+of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared.
+
+**Release records protect before any retention or words.** Listing and removal ask the same: every valid record of `release-governance` (manifests of any class, releases, plans), what it names (subjects, gates, evidence, copy, assets), the records it
+needs, followed, and what it knows by digest only (dependencies, and what is gone from its path), compared with the scratch's files and folders. Read: `ops/releases`, every JSON file there being a record or named by one; manifests and plans anywhere in the
+checkout (JSON files, ignored ones too; files of any name that git does not ignore); the scratch itself; the tips of all refs, not followed. Missing, changed, invalid, unreadable, a link there, or a `git` complaint: coverage is not established, and nothing is
+eligible (an example record in a checkout is a record). The removal asks again after the in-use check, holding `release.py`'s lock. **Not seen:** ignored files of other names outside the scratch, history that no ref holds, other checkouts, nested
+repositories, a changed file by its old digest. **Not excluded:** `release.py manifest` and `open` take no lock, so a record made after the last question; finish a release before cleaning up, under a claim. A failure is recorded (`cleanup-failed`, with
 what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced. An
 interruption just before the last step leaves an empty directory without its marker: the recorded device and inode, and
 the recorded interruption, identify it; anything inside it refuses.
