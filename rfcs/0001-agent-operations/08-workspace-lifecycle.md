@@ -267,6 +267,7 @@ global virtual store stays off unless the owner wants projects to depend on the 
 | 7 | Registered temporary scratch | run-owned scratch | `disposable`, run-owned | — | The existing path, with the owner's words |
 | 8 | **Unknown or unclassified** | unknown | no home at registration | — | Nobody. Classify first |
 
+The columns map names and classify nothing (owner, 2026-11-30): a registration or a retention establishes no class, and what is not established is 8.
 The class is a **separate, optional, backward-compatible field** (U3: accepted, with 4e; about 0.5 KB in five places), not new
 values of the retention enum: values of merged formats do not change, and records without it stay valid.
 "Redundant" stays a relation (an identical preserved twin), not a class.

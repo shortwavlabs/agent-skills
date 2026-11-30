@@ -118,12 +118,15 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 | 7 | Registered temporary scratch | none (run-owned) | `disposable` |
 | 8 | Unknown or unclassified | unknown | none |
 
+   **The last column is guidance, not a classification.** A retention says how long something is meant to be kept; it is no evidence that it can be made again, or thrown away. What is registered, with whatever retention, and not classified is 8. Class 5 needs the evidence of item 4; class 7 is a run's
+   own scratch, with its record, marker, directory and volume verified; protected evidence has its higher class. Registering lowers nothing.
 2. **"Redundant" is a relation,** not a class: an entry with a verified identical twin in the preserved set keeps its class, and
    the twin is named. Manifests that use the older names stay valid and are read through this table; where it is ambiguous,
    the higher protection applies.
 3. **Moving up is free, moving down needs evidence.** A project record can hold a class beside the retention (`--storage-class`, optional): no class is no statement, and lowering a recorded one needs the owner. An entry moves up when it is committed; when a document, manifest, register,
-   release record or handoff names it; when it holds data not derivable from committed inputs; or when nobody can say what wrote it. `workspace candidates` is a proposal: it offers nothing that git tracks, that a record it reads names, or that holds or lies in what is registered
-   to be kept, whatever its own retention says (`resource-budgeting`, storage reference, with what it does not see). What nothing speaks against is offered on a declared retention only: still unknown until someone classifies it.
+   release record or handoff names it; when it holds data not derivable from committed inputs; or when nobody can say what wrote it. `workspace candidates` is a proposal: it offers only a run's own established
+   scratch, and none that git tracks, that holds a repository, that a record it reads names, or that holds or lies in what is registered to be kept (`resource-budgeting`, storage reference, with what it does not see). Everything else registered is shown by `status` and waits for classification and a manifest
+   (section 6); a recorded class 5, 6 or 7 is a statement and does not replace either.
 4. **How a regeneration claim is established:**
 
 | Level | Means | Enough for |

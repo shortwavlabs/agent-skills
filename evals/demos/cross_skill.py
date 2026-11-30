@@ -143,7 +143,8 @@ def scenarios(tmp: Path) -> None:
     for n in names:
         (c.root / "out" / n).mkdir()
         (c.root / "out" / n / "f").write_text("x")
-        c.call("budget", "workspace", "add", c.root / "out" / n, "--purpose", n, "--retention", "qualification" if n == "kept" else "disposable")
+        c.call("budget", "workspace", "add", c.root / "out" / n, "--purpose", n, "--retention", "qualification" if n == "kept" else "disposable",
+               *(("--storage-class", "5-intermediate") if n == "plain" else ()))
     for x in c.project()["workspaces"]:
         c.call("budget", "workspace", "state", x["id"], "completed")
     w = c.scratch()
@@ -154,14 +155,21 @@ def scenarios(tmp: Path) -> None:
     (c.root / ".agent-state/handoffs/h.md").write_text(f"the only take is in {c.root}/out/named/f\n")
     classes, offered = {n: c.entry(f"out/{n}").get("proposed_class") for n in names}, c.call("budget", "workspace", "candidates")[1]
     step("listing: the inventory finds classes 1, 1, 2, 2 and unknown", list(classes.values()) == [1, 1, 2, 2, 8], classes)
-    step("listing: only the last is offered", [n for n in names if f"] {n}:" in offered] == ["plain"] and w["id"] not in offered, offered)
+    said = c.call("budget", "--task", "t", "status")[1]
+    step("listing: none is offered, whatever was declared, and each is still shown with its reason", "no workspace is eligible" in offered and all(f"] {n}: not eligible: " in said for n in names) and
+         "class is not established" in next(x for x in said.splitlines() if "] plain:" in x), (offered, said))
     r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
     step("listing: the owner's words for a cleanup do not remove a scratch that git tracks", r[0] == 1 and "git tracks files in it" in r[1] and (Path(w["path"]) / "work/made").exists(), r)
     c.git("rm", "-q", "-r", "--cached", "-f", "out", ".agent-state")
     c.git("commit", "-qm", "z")
     (c.root / ".agent-state/handoffs/h.md").unlink()
     offered = c.call("budget", "workspace", "candidates")[1]
-    step("listing: the twin: all but the evidence, when nothing protects them", [n for n in names if f"] {n}:" in offered] == ["committed", "staged", "named", "plain"] and w["id"] in offered, offered)
+    step("listing: the twin: only a run's own scratch, class 7, when nothing protects anything", offered.count("\n") == 1 and w["id"] in offered and c.entry(os.path.relpath(w["path"], c.root)).get("proposed_class") == 7, offered)
+    other = c.scratch("other")
+    subprocess.run(["git", "init", "-q", "dep"], cwd=Path(w["path"]) / "work", capture_output=True)
+    offered, r = c.call("budget", "workspace", "candidates")[1], c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
+    step("listing: a scratch with a repository in it is not offered or removed, an unrelated one is offered", w["id"] not in offered and other["id"] in offered and r[0] == 1 and "it holds a repository" in r[1] and
+         (Path(w["path"]) / "work/made").exists(), (offered, r))
 
     c = Checkout(tmp, "suspended")                                  # a suspension is the project's, whoever asks
     step("suspended: the twin runs", c.run("ok")[0] == 0)

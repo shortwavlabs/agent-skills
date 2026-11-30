@@ -207,9 +207,9 @@ Other workspaces are registered with `workspace add`: purpose, owning task, rete
 depend on, and an identity a later session verifies before reusing them. Prefer a minimal environment and read-only
 references to a copy of a research tree. Worktrees and clones still need the owner's explicit authorization.
 
-**Eligibility is not authorization.** `workspace candidates` lists what could be reviewed: completed, of a class that is
-not original or qualification evidence, with no live or unknown holder, no dependency, and no record
-referencing it (an unreadable record protects everything). Age decides nothing. It is a proposal for review, and what nothing speaks against is on it by its declared retention: not thereby known to be disposable. Deletion belongs to
+**Eligibility is not authorization.** `workspace candidates` lists only a run's own scratch, established as such: its record, its marker, the recorded directory (device and inode) directly in the scratch folder, its volume; completed, or with its removal interrupted; with no live or unknown holder, no
+dependency, no record referencing it (an unreadable record protects everything), and no repository in it. Age decides nothing. Every other registered workspace is shown by `status` with its reason: what nobody classified is unknown, and a registration, a retention or a recorded class 5, 6 or 7 establishes
+nothing (`workspace-housekeeping`: classify, then its manifest). Deletion belongs to
 `workspace-housekeeping`. The one exception is a run's own disposable scratch, with the owner's words given to that very
 command and for that removal (`run --remove-scratch --cleanup-quote`, or `workspace cleanup --owner-quote`, with `--by`;
 words that let an operation reach a threshold do not remove anything, and the reverse): after a command that ended within its
@@ -224,9 +224,10 @@ points to it, to anything in it, or to something that contains it, as a source, 
 criteria or an amendment; so does any record or handoff naming it, another workspace that depends on it, and the content
 of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared.
 
-**No registration or retention overrides evidence**, in the listing or the removal. Not eligible is what git tracks: files in the index (staged or committed) or the last commit of any repository that the workspace lies in, or is, in this checkout or elsewhere; what
+**No registration or retention overrides evidence**, in the listing or the removal. Not eligible is what git tracks: files in the index (staged or committed) or the last commit of any repository that the workspace lies in, in this checkout or elsewhere; what is a repository itself, which is not asked; what
 a handoff or another record read here names by path, relative to the checkout or in full, whatever the case: itself, something in it, or a folder that contains it below the checkout or a registered root; and what holds, or lies in, a registered location kept as original,
-qualification, or of class 1 to 4 or 8 (a class on the whole checkout excepted). Unreadable, or a folder of handoffs that is a link: not established. **Not asked:** repositories further down in it (a scratch with a clone, unpushed commits included, can be removed), other branches and history, other checkouts, a path by another name (a link, a
+qualification, or of class 1 to 4 or 8 (a class on the whole checkout excepted). Unreadable, or a folder of handoffs that is a link: not established. A scratch that holds a repository (`.git`, `.hg`, `.svn` or `.jj`, a folder or a file, at any depth, or a bare one's `HEAD`, `objects` and `refs`) is not
+eligible, whatever its state: nothing in it is asked, followed or run, so a fetched dependency protects it too. **Not asked:** other branches and history, other checkouts, a path by another name (a link, a
 variable). It reports too much rather than too little: an old handoff that names a path keeps protecting it.
 
 **Release records protect before any retention or words.** Listing and removal ask the same: every valid record of `release-governance` (manifests of any class, releases, plans), what it names (subjects, gates, evidence, copy, assets), the records it
