@@ -431,7 +431,7 @@ because someone else may have caused them.
 its observed growth counts for the per-operation limit, the project's charge counts for the retained limit, and headroom applies. Growth
 in an undeclared shared location stays a documented limitation, seen only as falling free space.
 
-**As implemented in 4e** (in review; corrected after the review of `8bf153a`), where the rules above left a choice:
+**As implemented in 4e** (in review; corrected after the reviews of `8bf153a` and `bf52143`), where the rules above left a choice:
 - The charge is made of intervals between observations at the beginning and end of operations and at `project measure`, in the order of the project lock: it does not depend on when a monitor happens to look. A peak in between counts for the
   operation's own limit only.
 - An operation's growth limit applies to everything it declared together, each inode once, and to each part alone; the two are not added.
@@ -439,8 +439,8 @@ in an undeclared shared location stays a documented limitation, seen only as fal
 - A shared location that is gone or replaced is unknown, also on a verified volume: it was registered existing, so absence is not emptiness. An absent one blocks work that declares it, and work whose private occupancy contains it.
 - Registration, re-basing and lowering a recorded class need the owner's words. Nothing is registered or re-based while an operation may be at work.
 - Growth, charge and retained consumption are three figures (F1). At its end every limited operation of a project with shared locations is judged by the project's accounting as it is then, under the lock: an overlapping one's charge included, a
-  monitor's projection not. What is charged under a reservation is taken off it, whoever wrote. An incomplete charge refuses under `retained_gib` and is a note under `reassess_gib` alone.
-- Recorded sizes are private, allocated and logical alike; growth at the end and at its highest have two names (F2). A shared reading stays on its mount, and a written path must use the registered name (F3).
+  monitor's projection not, and an estimate only while every registered private volume is verified (F1a). What is charged under a reservation is taken off it, whoever wrote. An incomplete charge refuses under `retained_gib` and is a note under `reassess_gib` alone.
+- Recorded sizes are private, allocated and logical alike; growth at the end and at its highest have two names (F2). A shared reading stays on its mount, and a written path must use the registered name (F3). A mount in it that is met and not established refuses the operation with or without limits (F3a).
 - Earlier runtimes keep the new fields and enforce none of them (F4).
 
 ### 5.3 Ownership, active use and protection

@@ -5,7 +5,8 @@ artifact_ops.py where it is marked so.
     python3 evals/mutation/phase_4e.py --log FILE --limit N [LABEL-FRAGMENT...]      exit 0 only when every selected mutant was detected
 
 "c:" are those of the review corrections, run by themselves; four earlier ones of code that the corrections replaced went with it. The results of
-the first campaign (35) stand at 8bf153a.
+the first campaign (35) stand at 8bf153a. "d:" are those of the last boundary corrections, again by themselves; one of "c:" went with the code they
+replaced. The results of "c:" (18) stand at bf52143.
 
 Not run in CI. Uses the harness of phase_4b.py, with the gates of phase_4c.py: nothing is mutated unless both unmutated self-tests pass, every
 attempt is written to the log before it is launched, and none is launched past the limit. Detections are counted by kind; a mutant that
@@ -68,9 +69,13 @@ harness.M = [
     (B, "c: the highest is the end", 'combined_peak=None if most is None else max(0, most))', 'combined_peak=None if most is None else max(0, growth))'),
     (B, "c: on any mount", "                return volumes.mount(x, False) == held\n", "                return True\n"),
     (B, "c: gone is a mount", "                if not os.path.lexists(x):\n                    return True\n", ""),
-    (B, "c: unasked is the same mount", "                if last:\n                    raise\n", "                if last:\n                    return True\n"),
     (B, "c: another name is accepted", "                if inside != top and top not in inside.parents and lies_in(inside, top):", "                if False:"),
     (B, "c: what was not observed is not said", '            missed.append(f"not observed', '            str(f"not observed'),
+    (B, "d: an estimate stands on nothing", "        occ = occupancy(proj, pdata, measure)                       # an estimate", "        occ = estimated(pdata) or occupancy(proj, pdata, measure, True)  #"),
+    (B, "d: only a limit refuses it at once", "if limits or isinstance(e, ops.NotWithin):  #", "if limits:  #"),
+    (B, "d: only a limit refuses it", "if limits or workspace or isinstance(e, ops.NotWithin):", "if limits or workspace:"),
+    (B, "d: what cannot be read hides it", "failed = e if failed is None or isinstance(e, ops.NotWithin) else failed", "failed = failed or e"),
+    (B, "d: not established is merely unread", "raise ops.NotWithin(str(e)) from None", "raise"),
 ]
 
 if __name__ == "__main__":

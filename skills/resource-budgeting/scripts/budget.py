@@ -422,24 +422,24 @@ def read_shared(measure, volumes, path: str, without, **kw) -> dict:
     volumes = volumes or ops.VOLUMES
     try:
         held = volumes.mount(path)
-    except OSError as e:
-        raise ops.Unmeasurable(f"{path}: {e.strerror}") from None
+    except (OSError, ops.Unmeasurable) as e:
+        raise ops.NotWithin(f"{path}: {e}") from None
 
     def within(x) -> bool:
         for last in (False, True):
             try:
                 return volumes.mount(x, False) == held
-            except (OSError, ops.Unmeasurable):
+            except (OSError, ops.Unmeasurable) as e:
                 if not os.path.lexists(x):
                     return True
                 if last:
-                    raise
+                    raise ops.NotWithin(str(e)) from None
     try:
         return measure([path], exclude=without, within=within, **kw)
     except ops.VolumeUnavailable:
         raise
     except ops.Unmeasurable as e:
-        raise ops.Unmeasurable(f"{path}: {e}") from None
+        raise (ops.NotWithin if isinstance(e, ops.NotWithin) else ops.Unmeasurable)(f"{path}: {e}") from None
 
 
 def not_shared(pdata: dict, path) -> None:
@@ -541,13 +541,13 @@ class Declared:
             self.seen[s["path"]] = (s["charged"] - self.start[s["path"]], self.seen.get(s["path"], (0, 0))[1] if last is None else last)
 
     def __call__(self, _=None) -> dict:
-        also, failed, out = set(), None, {"entries": 0, "seconds": 0.0, "new": 0}
+        ops, also, failed, out = module("artifact_ops"), set(), None, {"entries": 0, "seconds": 0.0, "new": 0}
         self.now, self.logical = {}, None
         for name, paths, without in self.parts:
             try:
                 m = read_shared(self.measure, self.volumes, name, without, also=also) if name else self.measure(paths, exclude=without, also=also)
-            except module("artifact_ops").Unmeasurable as e:
-                failed = failed or e
+            except ops.Unmeasurable as e:
+                failed = e if failed is None or isinstance(e, ops.NotWithin) else failed     # a known boundary is not hidden by what cannot be read
                 continue
             self.now[name] = m["allocated"]
             self.logical = self.logical if name else m["logical"]
@@ -699,7 +699,7 @@ def retained_now(proj: Project, pdata: dict, measure):
     if unknown:
         return f"the budget charge for shared locations is unknown: {', '.join(unknown)}"
     try:
-        occ = estimated(pdata) or occupancy(proj, pdata, measure, True)
+        occ = occupancy(proj, pdata, measure)                       # an estimate too stands on the volumes of everything it is of
         if occ.get("estimated") and occ["retained"] + charge > limit:
             occ = occupancy(proj, pdata, measure, True)
     except module("artifact_ops").Unmeasurable as e:
@@ -1248,8 +1248,8 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                     whole = declared = Declared(measure, private, proj, pdata, shared)
                     try:
                         base = declared()
-                    except ops.Unmeasurable:
-                        if limits:
+                    except ops.Unmeasurable as e:
+                        if limits or isinstance(e, ops.NotWithin):  # something else is mounted there: no limit is needed to refuse that
                             raise
                     guard.check()
                     begun = begin(pdata, shared, declared.now, f"{led.task}/{op_id}")
@@ -1295,7 +1295,7 @@ def run(led: Ledger, command: list[str], *, op_id: str | None = None, what: str 
                 if workspace:                                      # created, so registered: nothing is left untracked
                     pdata.setdefault("workspaces", []).append(dict(workspace, state="interrupted"))
                     proj.save(pdata)
-                if limits or workspace:
+                if limits or workspace or isinstance(e, ops.NotWithin):
                     return refuse(out, "unknown", [f"a required measurement is unavailable: {e}"])
                 base, begun = None, begun or begin(pdata, shared, {}, f"{led.task}/{op_id}")
             op["storage"] = {"paths": [str(p) for p in paths], "baseline": None if base is None else declared.now[""] if declared else base["allocated"],
@@ -3952,6 +3952,13 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
         except SystemExit as e:
             return str(e.code)
 
+    def blind(path):
+        def measure(paths, **kw):
+            if any(str(p) == str(path) for p in paths):
+                raise ops.Unmeasurable("simulated: unreadable")
+            return ops.measure(paths, **kw)
+        return measure
+
     def tried(fn) -> str:
         try:
             return str(fn())
@@ -4188,6 +4195,26 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     check("retained: an estimate alone is no verdict", got == 0 and verdict(led, "o") == "within" and data["storage"]["observed"]["retained"] < 2 * MIB, find_op(led.load(), "o"))
     check("retained: what that measurement holds is not added again", find_op(data, "t/o")["storage"].get("counted") and occupancy(proj, data, ops.measure)["retained"] == data["storage"]["observed"]["retained"])
 
+    for label, age, more in (("a recent estimate below the limit", 0, 0), ("one that is too old", 7200, 0), ("one above the limit", 0, 100)):
+        for stays in (True, False):                                 # another private volume, of no path that the operation declares
+            root, c, led, proj, second = limited(f"volume-{age}-{more}-{stays}", 50)
+            other = root.parent / "mnt" / "Disk" / "data"
+            other.mkdir()
+            project_root(proj, [other])
+            start(led, root / "out", "pass", "first", estimate=need(1))
+
+            def changes() -> None:
+                data = proj.load()
+                last = data["storage"]["observed"]
+                last["retained"] += more * MIB
+                last["at"] = (utc() - datetime.timedelta(seconds=age)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                proj.save(data)
+                led.volumes.mounted = stays
+            got = at_once(led, root / "out", changes, estimate=need(1))
+            op = find_op(led.load(), "a")
+            check(f"retained: {label} stands on its volumes, {'the twin' if stays else 'one gone'}", (got, op["resource_verdict"], op["exit_code"]) == ((0, "within", 0) if stays else (125, "unknown", 0)) and
+                  ("its volume is" in op.get("stop_reason", "")) != stays and "volume_lost" not in op, op)
+
     # A reservation and what was charged under it are not counted twice; two that keep to their estimates disturb neither
     for retained, code in ((9.5, 0), (7.5, 3)):
         root, c, led, proj, second = limited(f"reserved-{retained}", retained)
@@ -4285,13 +4312,27 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     check("mounts: so is one of what holds it", got[0] == 1 and "another name" in got[1], got)
     check("mounts: its registered name, the twin", start(led, cache / "x", "pass", "canonical") == 0)
 
+    # No limit is needed to refuse a mount that is not established; what merely cannot be read stays recorded as unknown
+    root, cache, led, proj = world("unlimited", {})
+    fake = led.volumes
+    (cache / "disk").mkdir()
+    (cache / "sub").mkdir()
+    for path in (cache / "disk", cache / "sub", cache):
+        put(path, 0.1, "file")
+    os.symlink(cache / "disk", cache / "link")
+    for label, others, unasked in (("folder", {cache / "disk"}, set()), ("file", {cache / "file"}, set()), ("deeper file", {cache / "sub" / "file"}, set()), ("not established", set(), {cache / "file"})):
+        for scratch in (False, True):
+            fake.others, fake.unasked, first = {str(x) for x in others}, {str(x) for x in unasked}, proj.path.read_bytes()
+            got = start(led, [cache, root / "out"], f"open({str(root / 'ran')!r}, 'w')", "no", out := [], scratch=scratch, measure=blind(root / "out"))
+            check(f"unlimited: {label}{', with scratch' if scratch else ''}: refused before anything is made or started", got == 1 and "cache: " in str(out) and not (root / "ran").exists() and
+                  find_op(led.load(), "no") is None and proj.path.read_bytes() == first, out)
+        check(f"unlimited: {label}: work elsewhere goes on", start(led, root / "out", "pass", f"else-{label}") == 0)
+    fake.others, fake.unasked = {str(cache / "disk")}, set()
+    project_shared(proj, cache / "disk", quote())
+    check("unlimited: registered and carved out, the twin", start(led, cache, "pass", "carved") == 0 and seen(led, "carved")["end"] is not None and rec(proj)["unknown"] == [])
+    check("unlimited: what cannot be read is recorded, not refused", start(led, cache, "pass", "unread", measure=blind(cache)) == 0 and seen(led, "unread")["baseline"] is None)
+
     # Unknown: not measured, not there, interrupted, or gone meanwhile; never zero, never refunded, never filled in
-    def blind(path):
-        def measure(paths, **kw):
-            if any(str(p) == str(path) for p in paths):
-                raise ops.Unmeasurable("simulated: unreadable")
-            return ops.measure(paths, **kw)
-        return measure
     root, cache, led, proj = world("unknown")
     start(led, cache, grows(cache / "a", 2), "a")
     check("an unreadable one refuses before the start", start(led, cache, "pass", "no", out := [], measure=blind(cache)) == 1 and "unreadable" in str(out) and

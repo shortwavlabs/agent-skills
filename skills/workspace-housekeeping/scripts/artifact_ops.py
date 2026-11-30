@@ -56,6 +56,10 @@ class Unmeasurable(Exception):
     """A required measurement could not be obtained: the result is unknown."""
 
 
+class NotWithin(Unmeasurable):
+    """What `within` refused, or could not be asked about: known not to be measurable, not merely unread."""
+
+
 def measure(paths, max_entries: int | None = None, max_seconds: float | None = None, within=None, exclude=(), also: set | None = None) -> dict:
     """Allocated and logical bytes of the union of the paths, each inode once. Raises Unmeasurable, never guesses, also past a limit
     (asked before each entry is taken from a folder; it interrupts no system call) or at an entry that `within`, when given, refuses.
@@ -83,7 +87,7 @@ def measure(paths, max_entries: int | None = None, max_seconds: float | None = N
                 return
         except OSError:                                             # never taken for a folder that vanished
             pass
-        raise Unmeasurable("something that is not to be measured, or cannot be asked about, is inside")
+        raise NotWithin("something that is not to be measured, or cannot be asked about, is inside")
 
     def add(path, st) -> bool:
         allowed(path)
