@@ -103,6 +103,8 @@ an agent using the owner's credentials approves as the owner. See
   release the claim (or let it expire) and say so in the record.
 - **`workspace-housekeeping`** decides how important records are preserved (a private backup); records are never
   deleted automatically and never committed to a public repository.
+- **`resource-budgeting`**: `budget.py status --handoff` gives the Budget section: limits, reservations, unresolved operations, shared
+  locations with what is unknown about them, and any suspension.
 - **`instruction-governance`** (Phase 1d) declares owner identities and trusted repositories in the canonical policy
   and may document opt-in pre-compaction hooks.
 - **`research-provenance`** and **`release-governance`** (Phase 2): link their run manifests and release decisions

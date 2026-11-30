@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from scripts/operational_records.py (sha256 55a4ca634af1f21a68a6c996e5026e4309b2b1b7a2e4722a9a7c5417e58e2d23). Do not edit this copy: change the source and regenerate.
+# Generated from scripts/operational_records.py (sha256 1539fdcf836c94bc2b57c5c07d7932f8597c181160618fc73161c422f2ef8b64). Do not edit this copy: change the source and regenerate.
 """Check operational records against operational/formats.json (RFC 0001, document 05).
 
     python3 scripts/operational_records.py FILE...    exit 0 when every file is valid
@@ -699,4 +699,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main())

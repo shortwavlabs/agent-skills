@@ -101,7 +101,8 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 3. A binary whose hash a committed document cites is evidence: a rebuild rarely reproduces it. Keep the bundle.
 4. External build inputs (assets, models, impulse responses) that a committed manifest names by hash must exist in a versioned,
    content-addressed store (see 7.6).
-5. A candidate recorded by `release-governance` as released, published or a rollback target is never in a deletion manifest.
+5. A candidate recorded by `release-governance` as released, published or a rollback target is never in a deletion manifest. **The scratch removal of `resource-budgeting` does not read release
+   records:** keep no candidate's only bytes in a run's scratch, and look in `ops/releases` before one is removed.
 
 ## 4. Storage classes
 1. **Every entry has exactly one class, by evidence.** Directory names are hints. Unknown is a class, and never disposable.
@@ -137,7 +138,7 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 6. **An agent never proposes classes 1 to 4 or 8 for cleanup.** Moving or retiring class 2 or 3 data is the owner's initiative, with its own
    manifest, the verified backup of section 7 and, for research outputs, a retirement record. Class 6 is removed by the owner, or with
    the owner's approval of that entry, never as a by-product of a project's cleanup.
-7. These are classes for manifests and reports. No tool records them yet (section 9).
+7. These are classes for manifests and reports. The only record of one is the optional field of item 3.
 
 ## 5. Research evidence
 1. **Committed source provenance is mandatory for any qualification run.** `research-provenance` owns how it is recorded. What stays

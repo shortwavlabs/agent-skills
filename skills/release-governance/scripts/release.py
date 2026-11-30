@@ -38,7 +38,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
-import fcntl
 import hashlib
 import importlib.util
 import io
@@ -53,6 +52,11 @@ import threading
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+
+try:
+    import fcntl
+except ImportError:                                                 # every release record is written under this lock
+    sys.exit(f"error: unsupported and untested on {sys.platform}: no file lock")
 
 HERE = Path(__file__).resolve().parent
 FACTS = {"signing": ("identity", "timestamped"), "notarization": ("submission", "stapled"), "installer": ("platform", "environment")}
@@ -1634,4 +1638,6 @@ def shutil_copy(source: Path, target: Path) -> None:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main())

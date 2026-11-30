@@ -222,7 +222,7 @@ which provenance registers apply; dropping one needs the owner. Every declared r
 must be valid, and a git search of the checkout must find no undeclared one. A reference protects the directory when it
 points to it, to anything in it, or to something that contains it, as a source, an input, a configuration, an output, the
 criteria or an amendment; so does any record or handoff naming it, another workspace that depends on it, and the content
-of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared. A failure is recorded (`cleanup-failed`, with
+of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared. **Release records are not read:** look in `ops/releases` first. A failure is recorded (`cleanup-failed`, with
 what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced. An
 interruption just before the last step leaves an empty directory without its marker: the recorded device and inode, and
 the recorded interruption, identify it; anything inside it refuses.

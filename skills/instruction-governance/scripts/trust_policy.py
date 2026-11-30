@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from operational/trust_policy.py (sha256 f58cd6c29d8cee6d4016b7b1f2f356ecda48f704b05482f7d8ce30a34fccda9a). Do not edit this copy: change the source and regenerate.
+# Generated from operational/trust_policy.py (sha256 cf8c67e284a511479e6a08b4ad2b2c30be428095c72d800adaa8dc4710239397). Do not edit this copy: change the source and regenerate.
 """The canonical trust policy: who the owner is, which repositories are trusted, and where their authorizations live.
 
     trust_policy.py verify [--path FILE]   report whether a trust policy is installed and valid (read-only)
@@ -418,4 +418,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main(sys.argv[1:]))

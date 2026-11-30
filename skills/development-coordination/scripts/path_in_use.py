@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/path_in_use.py (sha256 60bceb8c004a6aeeb41760013fd537eb5a7585a80d3d0c6da1c52704ad5bd53c). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/path_in_use.py (sha256 468c115a0593f1f26e674444ad01a46ef909bcb9ed5adba0bba45be224c9297e). Do not edit this copy: change the source and regenerate.
 """Is any process using a path? Run it immediately before removing a worktree or checkout, or deleting a directory.
 
     python3 path_in_use.py <path>      exit 0 CLEAR, 1 IN USE, 2 UNKNOWN
@@ -327,4 +327,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main())

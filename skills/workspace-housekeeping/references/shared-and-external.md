@@ -26,7 +26,7 @@ A shared cache, store, toolchain or model folder belongs to the **machine's owne
 | Index of a compiler cache | Slower |
 | State: emulated services, volumes, a login | **Data is lost** |
 
-- **Who uses it now:** `path_in_use.py`; UNKNOWN blocks. For maintenance the owner asked for, a claim on it (`development-coordination`).
+- **Who uses it now:** `path_in_use.py`; UNKNOWN blocks. For maintenance the owner asked for, a claim on its name (`development-coordination`: `resource=NAME`, no path outside the checkout).
 - **Who may need it later:** what project records and a tool's own list of clients say, **and always "others unknown"**. Idle is not unneeded.
 - **No tool here cleans a shared location.** A tool's own garbage collection is disclosed in its ecosystem reference; its settings are the owner's.
 - What changes build outputs, or is changed in place (environments, `node_modules`, build trees, emulator state), is isolated, not shared.
