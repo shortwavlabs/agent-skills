@@ -1,4 +1,4 @@
-{"$generated": "Generated from operational/formats.json (sha256 35f9f8163d8638a6630e18d7b63ae5c667b6c702f1e8480635f6ab5750f416f2). Do not edit this copy: change the source and regenerate.",
+{"$generated": "Generated from operational/formats.json (sha256 4d5990e0edcdd90af73758ea16bb063cf0345f77960da8f799ff166b7a277bce). Do not edit this copy: change the source and regenerate.",
 "content":
 {
   "kind": "formats",
@@ -44,7 +44,8 @@
     "approval-code": "^[0-9a-f]{12}$",
     "price": "^(0|[1-9][0-9]*)\\.[0-9]{2}$",
     "currency": "^[A-Z]{3}$",
-    "waiver-target": "^(gate|issue):[a-z0-9][a-z0-9-]*$"
+    "waiver-target": "^(gate|issue):[a-z0-9][a-z0-9-]*$",
+    "storage-class": "^(1-source|2-evidence|3-release|4-state|5-intermediate|6-dependency|7-scratch|8-unknown)$"
   },
   "objects": {
     "artifact": {
@@ -467,6 +468,7 @@
         "storage": "obj:storage-observation",
         "stop_reason": "str",
         "reserved_bytes": "count",
+        "reserved_charged": "count",
         "executor": "obj:holder-identity",
         "workspace": "str",
         "corrections": "list:obj:correction",
@@ -553,7 +555,10 @@
         "monitor": "obj:monitor-overhead",
         "limitations": "list:str",
         "counted": "bool",
-        "occupancy_basis": "str"
+        "occupancy_basis": "str",
+        "shared": "list:obj:shared-observation",
+        "combined_growth": "count?",
+        "combined_peak": "count?"
       }
     },
     "occupancy": {
@@ -590,7 +595,8 @@
         "unattributed_temp_entries": "count",
         "isolation": "str",
         "authorization": "obj:authorization-reference",
-        "volume": "obj:volume-record"
+        "volume": "obj:volume-record",
+        "storage_class": "storage-class"
       },
       "cases": {
         "state": {
@@ -622,10 +628,12 @@
       "optional": {
         "observed": "obj:occupancy",
         "registers": "list:str",
-        "locations": "list:obj:storage-location"
+        "locations": "list:obj:storage-location",
+        "shared": "list:obj:shared-location"
       },
       "unique": {
-        "locations": "path"
+        "locations": "path",
+        "shared": "path"
       }
     },
     "correction": {
@@ -1007,6 +1015,62 @@
       "required": {
         "path": "str",
         "volume": "obj:volume-record"
+      },
+      "optional": {
+        "ino": "count",
+        "storage_class": "storage-class"
+      }
+    },
+    "shared-location": {
+      "required": {
+        "path": "str",
+        "volume": "obj:volume-record",
+        "dev": "count",
+        "ino": "count",
+        "registered": "timestamp",
+        "authorization": "obj:authorization-reference",
+        "baseline": "count",
+        "last": "obj:shared-reading",
+        "charged": "count",
+        "unattributed": "count",
+        "shrunk": "count",
+        "unknown": "list:str"
+      },
+      "optional": {
+        "role": "enum:workspaces,builds,dependencies,scratch,research,models",
+        "storage_class": "storage-class",
+        "rebased": "list:obj:shared-rebase"
+      }
+    },
+    "shared-reading": {
+      "required": {
+        "at": "timestamp",
+        "allocated": "count?"
+      }
+    },
+    "shared-rebase": {
+      "required": {
+        "at": "timestamp",
+        "reason": "str",
+        "authorization": "obj:authorization-reference",
+        "baseline": "count",
+        "charged": "count",
+        "unknown": "list:str",
+        "ino": "count",
+        "volume": "obj:volume-record"
+      }
+    },
+    "shared-observation": {
+      "required": {
+        "path": "str",
+        "causal_contribution": "enum:unknown"
+      },
+      "optional": {
+        "baseline": "count?",
+        "end": "count?",
+        "increase": "count?",
+        "overlaps": "list:str",
+        "charge_added": "count"
       }
     }
   },

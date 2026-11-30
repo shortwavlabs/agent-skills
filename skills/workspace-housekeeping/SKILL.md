@@ -15,6 +15,7 @@ small, without losing evidence and without getting in the way of development. It
 - By ecosystem, with dated sources: [Rust](references/eco-rust.md), [Python](references/eco-python.md), [Node, Nuxt, Vite, Nitro](references/eco-node.md), [Cloudflare](references/eco-cloudflare.md),
   [native and Apple](references/eco-native.md), [Docker](references/eco-docker.md), [Blender](references/eco-blender.md), [research and AI](references/eco-research-ai.md).
   Read the one that applies before creating, reusing or proposing anything of it. A documented default is not this machine's setting.
+- What several projects use, and other volumes: [references/shared-and-external.md](references/shared-and-external.md).
 - macOS, APFS, Restic and audio projects (audition builds, plug-in bundles): [references/macos-audio.md](references/macos-audio.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
   (a generated copy; do not edit it).
@@ -128,8 +129,8 @@ of the volumes of registered locations and refuses when one is absent, wrong or 
 If a sibling is not installed: keep the stricter reading, delete nothing that is not your own demonstrably disposable
 temporary file, and ask the owner.
 
-**Accepted design, not implemented** (do not act as if it were): executable inventory queries,
-shared-cache accounting, a storage-class field. No scheduled or automatic cleanup exists or is planned by this skill.
+**Accepted design, not implemented** (do not act as if it were): executable inventory queries; a machine-wide record, so nothing
+here excludes or limits several checkouts together. No scheduled or automatic cleanup exists or is planned by this skill.
 
 ## Pitfalls
 
@@ -145,6 +146,7 @@ shared-cache accounting, a storage-class field. No scheduled or automatic cleanu
 | "The tool says its prune is safe" | Safe for the tool, not for your data; compare its scope with the approval |
 | Forcing a worktree removal | Plain `git worktree remove`; its refusals protect work |
 | Whole-disk free space as proof of recovery | Report the tree's change; name the volume's other writers |
+| A shared cache's size or charge as this project's use | Four quantities, four names; what a project caused is unknown |
 | Compressing frozen evidence in place; rebuilding a cited binary | Both change its digest: archive externally, keep the original |
 | Unversioned external build inputs | Store them by content digest, or historical builds become unbuildable |
 | `chmod -R` on a read-only extraction | Only on your own scratch extraction |

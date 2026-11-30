@@ -18,7 +18,7 @@ Runs every skill script's `--self-test` (normally and under `python -O`), checks
 
 ## Design proposals
 
-- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 23): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. Phases 4a to 4c are complete; 4d.1 is complete; 4d.2 is in review.
+- [RFC 0001: Operational Skills](rfcs/0001-agent-operations/README.md) (revision 24): a family of operational skills (coordination, handoff, instruction governance, research provenance, resource budgeting and release governance) alongside `workspace-housekeeping`. Implemented so far: the shared foundation in [`operational/`](operational/) (Phase 1a), `development-coordination` (Phase 1b), `agent-handoff` (Phase 1c) and `instruction-governance` (Phase 1d). Phase 1 is complete (2026-11-28). Phase 2 is complete (2026-11-29): `research-provenance` and `resource-budgeting`. Nothing is adopted globally or by a product. Phase 3a is complete (2026-11-29): `release-governance`; Phase 3b is omitted. Phases 4a to 4c are complete; 4d.1 is complete; 4d.2 is in review.
 - [RFC 0002: Composable Workflows](rfcs/0002-composable-workflows/README.md): requirements recorded, including the release workflows and a pilot; not designed.
 
 ## Skills
@@ -674,6 +674,7 @@ Skills skill ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 2b).
   checkout. Restrictions are free; relaxations, and work at the owner's thresholds, need the owner's words.
 - **Live storage enforcement:** free space and growth watched while a command runs; its process group is stopped near a
   declared limit or when it can no longer be measured. Overshoot and the monitor's own cost are recorded. Not a quota.
+- **Shared locations:** growth of a registered package store, cache or model folder is charged to a project by a fixed rule, apart from its size, unattributed growth and the unknown cause. No exclusion between checkouts.
 - **Bounded scratch:** marked, run-owned, with its own temporary directory; eligibility kept apart from authorization;
   verified cleanup with the owner's words; `remediation-required` and owner suspensions.
 - **A cumulative ledger** per task (by default, per branch), shared across operations and agent sessions, private and
@@ -747,7 +748,7 @@ deletion ([RFC 0001](rfcs/0001-agent-operations/README.md), Phase 4a).
 - **Checkouts:** no unauthorized worktrees or duplicate checkouts; worktrees are never force-removed.
 - **macOS and audio projects:** APFS-aware recoverable space, Restic, audition builds, in their own reference.
 
-Project-specific retention rules always take precedence. Eight ecosystem references, with dated sources. Not implemented yet: executable inventory queries, shared-cache accounting.
+Project-specific retention rules always take precedence. Eight ecosystem references, with dated sources. Not implemented yet: executable inventory queries, a machine-wide record.
 
 **Triggers on:** creating an environment, toolchain, store or build tree; cleaning or pruning anything; removing worktrees, builds, caches, environments or research output; another clone or build tree; backing up work in
 progress; citing a binary or research result; reporting disk usage. Scenarios and triggers: [`evals/workspace-housekeeping/`](evals/workspace-housekeeping/).

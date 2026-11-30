@@ -63,7 +63,7 @@ this machine's setting. Provenance, retention, runs and retirement: `research-pr
 | Command | Documented scope | Dry run | Also affects |
 |---|---|---|---|
 | `hf cache rm` | Repositories, revisions, or one file **from every cached revision** [H1] | `--dry-run` [H1] | Every project that uses them |
-| `hf cache prune` | **Unreferenced revisions,** unfinished downloads, unused shared files [H1] | Not read [U] | Projects pinned to a commit |
+| `hf cache prune` | **Unreferenced revisions,** unfinished downloads, unused shared files [H1] | `--dry-run`, which is off unless given [H9] | Projects pinned to a commit. `--yes` skips its confirmation [H9] |
 | Removing the `xet` folder, as a page suggests | All of it [H1] | — | Uploads in progress. A recursive removal from a page is not a procedure |
 | Deleting `HF_HOME` | Caches, assets **and the login** [H2] | — | Everything |
 | `cleanup_cache_files()` | Arrow cache files in a dataset's directory [H4] | None documented | Other programs on that dataset |
@@ -91,6 +91,7 @@ All read 2026-11-29. A release named here is the latest then, which does not est
 | H4 | [datasets: cache](https://github.com/huggingface/datasets/blob/main/docs/source/cache.mdx) | `main` |
 | H5 | [Gated models](https://github.com/huggingface/hub-docs/blob/main/docs/hub/models-gated.md) | `main` |
 | H6, H7 | PyTorch: [hub](https://docs.pytorch.org/docs/2.15/hub.html), [reproducibility](https://docs.pytorch.org/docs/2.15/notes/randomness.html) | 2.15 |
+| H9 | [hf CLI reference](https://huggingface.co/docs/huggingface_hub/main/package_reference/cli#hf-cache-prune) | `main` |
 | H8 | [Ollama FAQ](https://github.com/ollama/ollama/blob/main/docs/faq.mdx) | `main` |
 
-**Not verified, so no guidance:** dry run of `hf cache prune`; removing Ollama models; vector databases, experiment trackers and data version control; other model servers; caches of TensorFlow and JAX; licences.
+**Not verified, so no guidance:** removing Ollama models; vector databases, experiment trackers and data version control; other model servers; caches of TensorFlow and JAX; licences.
