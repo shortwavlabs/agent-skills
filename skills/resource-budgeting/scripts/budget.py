@@ -977,10 +977,10 @@ def _git_search(root: Path, *args):
 
 
 def _in_git(path: str) -> bool:
-    """Whether a folder holds what git tracks: in the index or the last commit of any repository that it lies in, or is (not of one further down).
-    Raises Unmeasurable."""
-    found = False
-    for top in (Path(path), *Path(path).parents):
+    """Whether a folder holds what git tracks: in the index or the last commit of any repository that it lies in; or is one itself, which is not asked
+    (nor is one further down: _holds). Raises Unmeasurable."""
+    found = os.path.lexists(os.path.join(path, ".git"))
+    for top in Path(path).parents:
         if os.path.lexists(top / ".git"):
             spec = ["--", ":(icase,literal)" + os.path.relpath(path, top)]
             r = _git_search(top, "ls-files", "-z", "--with-tree=HEAD", *spec)       # the index, and what it lacks of the last commit
@@ -1027,6 +1027,7 @@ def _blobs(root: Path, names: list[bytes]):
 
 RELEASES = {"artifact-manifest": (), "publication-plan": ("release",), "rollback-plan": ("withdraws", "target"), "release": ("candidate",)}     # the records each one needs
 RELEASE_KIND = re.compile(rb'"(artifact-manifest|publication-plan|rollback-plan)"')
+REPOSITORY = {".git", ".hg", ".svn", ".jj"}                       # a folder or a file: what is in it, or where it points, is not looked at
 RECORD_MAX = 4 * 2 ** 20                                          # no record is larger: a manifest of thousands of subjects is not
 
 
@@ -1162,7 +1163,7 @@ def _registers_in_checkout(root: Path) -> set[str] | str:
 
 
 def _holds(path: str, digests: set[str]) -> str | None:
-    """Why a workspace's own contents protect it: a release record in it, or the content of something that a record knows by its digest only, a
+    """Why a workspace's own contents protect it: a repository, a release record in it, or the content of something that a record knows by its digest only, a
     file's or a whole tree's (release-governance's digest of a folder). Raises Unmeasurable."""
     ops = module("artifact_ops")
     if digests and ops.measure([path])["logical"] > 2 * GIB:
@@ -1170,6 +1171,9 @@ def _holds(path: str, digests: set[str]) -> str | None:
     entries: list[tuple[str, str, str]] = []                        # (folder, path, its line in a tree's digest), in the order of that digest
     tops = [path]
     for top, dirs, names in os.walk(path, onerror=lambda e: (_ for _ in ()).throw(ops.Unmeasurable(str(e.strerror)))):
+        here = {n.casefold() for n in dirs + names}
+        if here & REPOSITORY or {"head", "objects", "refs"} <= here:          # a bare one has no name of its own
+            return f"it holds a repository (in {os.path.relpath(top, path)})"
         dirs.sort()
         tops += [os.path.join(top, d) for d in dirs if not os.path.islink(os.path.join(top, d))]
         for name in sorted(dirs + names):
@@ -1219,8 +1223,9 @@ def dependency_scope(proj: Project, pdata: dict):
 
 def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: bool = True) -> list[str]:
     """Why a workspace is not eligible for cleanup. Age is not among the reasons, for or against. The same for a listing and a removal; what can be
-    removed here (a run's own) is also looked into (`contents`)."""
-    out = []
+    removed here (a run's own) is also looked into (`contents`). Only a run's own scratch can be eligible, established as such: nothing else here
+    establishes a class, and a registration, a retention or a recorded class does not."""
+    out, ops = [], module("artifact_ops")
     lost = Guard.workspace(proj, w).problem()
     if lost:
         return [str(lost)]
@@ -1230,6 +1235,10 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
         out.append(f"it holds {w['retention']} evidence")
     if w.get("storage_class") in CLASSES[:5]:                       # a class can only protect: no class, or a lower one, makes nothing eligible
         out.append(f"its storage class is {w['storage_class']}")
+    if w.get("run_owned") and w["retention"] == "disposable":
+        out += ops.scratch_problems(Path(w["path"]), scratch_base(proj), w["id"], w.get("dev"), w.get("ino"), use=lambda _: (True, ""), resuming=w["state"] == "cleanup-failed")
+    else:
+        out.append("its class is not established, by its registration, retention or recorded class (workspace-housekeeping: classify it first)")
     out += [f"it holds the shared location {s['path']}" for s in shared_of(pdata) if lies_in(s["path"], w["path"])]
     out += [f"operation {o['id']} is not established to have ended" for o in pdata["operations"]
             if o.get("workspace") == w["id"] and holding(o)]
@@ -1247,7 +1256,7 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
         real, root = os.path.realpath(w["path"]), os.path.realpath(proj.root)
         paths, texts, digests = scope
         if _in_git(real):
-            out.append("git tracks files in it (committed, staged or both)")
+            out.append("git tracks files in it (committed, staged or both), or it is a repository")
         places, recorded = locations(proj, pdata), {x["path"]: x for x in pdata["storage"].get("locations", [])}
         for p, other, _ in places:                                  # what is registered to be kept, in it or around it (not around the whole checkout)
             rec = other or recorded.get(str(p), {})
@@ -1258,7 +1267,6 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
         around = [(os.path.relpath(a, root), str(a)) for a in Path(real).parents if any(t in a.parents for t in tops) and not lies_in(root, a)]
 
         def named(text: str) -> bool:
-            ops = module("artifact_ops")
             return w["id"] in text or ops.names(text, os.path.relpath(real, root), real) or any(ops.names(text, *a, True) for a in around)
         for p in sorted(paths):
             if lies_in(p, real) or lies_in(real, p):
@@ -2681,7 +2689,7 @@ def project_main(a, proj: Project, led: Ledger) -> int:
         return 0 if removed else 1
     verdict, lines = project_lines(proj)
     if a.cmd == "workspace" and a.sub == "candidates":
-        lines = [x for x in lines if "eligible for cleanup review" in x] or ["no workspace is eligible for cleanup review"]
+        lines = [x for x in lines if ": eligible for cleanup review (eligibility is not authorization)" in x] or ["no workspace is eligible for cleanup review"]
     print("\n".join(lines))
     return EXIT[verdict]
 
@@ -4716,12 +4724,13 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
         pdata = proj.load()
         return str(cleanup_blockers(proj, pdata, next(w for w in pdata["workspaces"] if w["id"] == wid), (set(), [], set())))
     plain_why = why()
-    check("class: none is no statement", plain_why == "[]" and "storage_class" not in proj.load()["workspaces"][0], plain_why)
+    check("class: none is no statement, and without one it is unknown", "class is not established" in plain_why and plain_why.count("'") == 2 and "storage_class" not in proj.load()["workspaces"][0], plain_why)
     for c in CLASSES:
         data = proj.load()
         data["workspaces"][0]["storage_class"] = c
         proj.save(data)
         check(f"class: {c}", (c in why()) == (c[0] in "12348"), why())
+        check(f"class: {c} establishes nothing", "class is not established" in why(), why())
     check("class: none of them removes anything", not cleanup(proj, wid, quote())[0])
     no("class: lowering needs the owner", lambda: workspace_add(proj, led, root / "w", "x", "disposable", storage_class="7-scratch") if set_class(
         {"storage_class": "8-unknown"}, "5-intermediate", None) else None, "needs-authorization")
@@ -4937,11 +4946,13 @@ def _protected_tests(tmp: Path, expect, quote, go, repo) -> None:
         return os.path.relpath(Path(work[n]["path"]) / "work" / "f", at)
 
     def case(label: str, why: dict) -> None:
-        """Everything in `why` is protected for that reason, listed and asked to be removed; everything else is eligible."""
+        """Everything in `why` is protected for that reason, listed and asked to be removed. Everything else: a scratch is eligible, and what is merely
+        registered is unknown, and for no other reason not eligible."""
         lines = project_lines(proj)[1]
         for n, w in work.items():
             line = next(x for x in lines if w["id"] in x)
-            expect(f"protected: {label}: {n}", ("not eligible" in line and why[n] in line) if n in why else "not eligible" not in line, line)
+            expect(f"protected: {label}: {n}", ("not eligible" in line and why[n] in line) if n in why else "not eligible" not in line if n.startswith("s ") else
+                   re.search("not eligible: its class is not established, [^;]*$", line), line)
             if n in why and n.startswith("s "):
                 done, text = cleanup(proj, w["id"], quote(), use=unused)
                 expect(f"protected: {label}: {n}: not removed", not done and why[n] in text and (Path(w["path"]) / "work" / "f").exists(), text)
@@ -4998,13 +5009,56 @@ def _protected_tests(tmp: Path, expect, quote, go, repo) -> None:
     (note.parent / "more").unlink()
     note.unlink()
 
+    # a run's own scratch is established as one, interrupted or not, and holds no repository; none is asked about itself
+    import shutil
+    earlier = {n: work[n] for n in ("s absolute", "s spare")}
+    work.clear()
+    make("s top", "s deep", "s Case", "s pointer", "s bare", "s like one", "s unmarked", "s another's", "s replaced", "s partial", "s partial repo", "s emptied", "s gone", "s last")
+    at, marker = {n: Path(work[n]["path"]) for n in work}, module("artifact_ops").MARKER
+    for n, where in (("s top", ".git"), ("s deep", "work/a/b/.git"), ("s Case", "work/.GIT"), ("s partial repo", "work/.git"), *(("s bare", f"work/x/{x}") for x in ("HEAD", "objects", "refs")), ("s like one", "work/refs"), ("s like one", "work/git")):
+        (at[n] / where).mkdir(parents=True)
+    for n, where in (("s pointer", "work/.git"), ("s like one", "work/HEAD"), ("s like one", "work/.gitignore"), ("s another's", marker)):
+        (at[n] / where).write_text('{"id": "x"}')
+    (at["s unmarked"] / marker).unlink()
+    at["s replaced"].rename(tmp / "replaced")
+    shutil.copytree(tmp / "replaced", at["s replaced"])
+    work["r claimed"] = add(root / ".agent-state" / "scratch" / "claimed")
+
+    def change(changes: dict) -> None:
+        data = proj.load()
+        for n, new in changes.items():
+            next(w for w in data["workspaces"] if w["id"] == work[n]["id"]).update(new)
+        proj.save(data)
+    failed, asked, real = {"state": "cleanup-failed", "outcome": "removal started, not finished"}, [], _git_search
+    change({"s partial": failed, "s partial repo": failed, "r claimed": {"run_owned": True}})
+    globals()["_git_search"] = lambda top, *a: asked.append(Path(top)) or real(top, *a)
+    repository = "repository"
+    case("scratch", {**{n: repository for n in ("s top", "s deep", "s Case", "s pointer", "s bare", "s partial repo")}, "s unmarked": "it has no marker", "s another's": "marker names another", "s replaced": "another directory", "r claimed": "it has no marker"})
+    globals()["_git_search"] = real
+    expect("protected: scratch: no repository in one is asked", asked and not any(lies_in(x, p) for x in asked for p in at.values()), asked)
+    for n in ("s emptied", "s gone"):
+        shutil.rmtree(at[n])
+    os.mkdir(at["s emptied"])
+    change({"s emptied": {"ino": os.lstat(at["s emptied"]).st_ino}})
+    says = lambda n: str(cleanup_blockers(proj, proj.load(), next(w for w in proj.load()["workspaces"] if w["id"] == work[n]["id"])))  # noqa: E731
+    expect("protected: scratch: emptied, and no interrupted removal is recorded", "it has no marker" in says("s emptied") and not cleanup(proj, work["s emptied"]["id"], quote(), use=unused)[0], says("s emptied"))
+    change({"s emptied": failed, "s gone": failed})
+    expect("protected: scratch: an interrupted removal is listed, and gone is not", says("s emptied") == says("s partial") == "[]" and "No such file" in says("s gone"), (says("s emptied"), says("s partial"), says("s gone")))
+    for n in ("s emptied", "s partial", "s gone"):
+        done, said = cleanup(proj, work[n]["id"], quote(), use=unused)
+        expect(f"protected: scratch: {n}: the interrupted removal is finished", done and not at[n].exists(), said)
+
+    code = go(led, "import os, pathlib as p; (p.Path(os.environ['BUDGET_SCRATCH']) / '.git').mkdir()", op_id="with-a-repository", scratch=True, remove_scratch=True, cleanup_approval=quote())
+    w = proj.load()["workspaces"][-1]
+    expect("protected: scratch: a command whose scratch holds a repository does not remove it, and says so", code == 1 and w["state"] == "completed" and Path(w["path"], "work", ".git").is_dir(), (code, w))
+
     # the lock: nothing to hold only where there are established to be no records
     def lock(text: str, label: str) -> None:
         with _release_lock(root) as why:
             expect(f"protected: lock: {label}", text in str(why), why)
         if text != "None":
-            done, said = cleanup(proj, work["s spare"]["id"], quote(), use=unused)
-            expect(f"protected: lock: {label}: not removed", not done and text in said and Path(work["s spare"]["path"]).exists(), said)
+            done, said = cleanup(proj, work["s last"]["id"], quote(), use=unused)
+            expect(f"protected: lock: {label}: not removed", not done and text in said and Path(work["s last"]["path"]).exists(), said)
     lock("None", "no records yet")
     os.symlink(tmp / "not mounted", root / "ops")
     lock("cannot be taken (ops is not a plain folder)", "a link that leads nowhere")
@@ -5019,7 +5073,8 @@ def _protected_tests(tmp: Path, expect, quote, go, repo) -> None:
             os.chmod(at, 0)
             lock("cannot be taken", f"{at.name} cannot be opened")
             os.chmod(at, 0o700)
-    for n in ("s absolute", "s spare"):
+    work.update(earlier)
+    for n in ("s like one", "s last", *earlier):
         done, said = cleanup(proj, work[n]["id"], quote(), use=unused)
         expect(f"protected: the twin: {n} is removed when nothing holds it", done and not Path(work[n]["path"]).exists(), said)
 

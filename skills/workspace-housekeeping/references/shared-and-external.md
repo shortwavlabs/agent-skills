@@ -121,4 +121,4 @@ over several projects together, two of them can fill one disk, and each one's ow
 5. **Removal** is the owner's, by [policy section 6](policy.md#6-deletion): dependants and the tool's documented scope stated. A passed limit, a large charge or an old file approves nothing.
 
 A `storage_class` can be recorded with a location (`--storage-class`): one of the eight [classes](policy.md#4-storage-classes), a statement beside retention. **No class is no statement**, not a lower one. Classes 1 to 4 and 8 keep a
-workspace off the list of cleanup candidates; 5, 6 and 7 put nothing on it. Lowering a recorded one needs the owner.
+workspace off the list of cleanup candidates; 5, 6 and 7 put nothing on it, and neither does a retention: only a run's own established scratch is. Lowering a recorded one needs the owner.

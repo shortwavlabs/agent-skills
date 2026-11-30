@@ -771,3 +771,4 @@ These are implementation details within the approved design, to be settled in th
 | 27 | 2026-11-29 | Phase 4e accepted. Phase 4f in review: cross-skill scenarios, acceptance matrix, platform statement and notice; one open finding (release records and scratch removal) |
 | 28 | 2026-11-29 | Phase 4f accepted as an integration increment. Release records protect a run's scratch (in review); criterion 4 stays PARTIAL for what is left |
 | 29 | 2026-11-30 | Release-record protection accepted (#36). The candidate listing is a proposal (the owner's reading of criterion 4): git, paths in records and other registrations protect before any registration, and the lock is absent only where that is established (in review) |
+| 30 | 2026-11-30 | Cleanup eligibility accepted (#37). What is registered and not classified is unknown: only a run's own established scratch is a candidate, and none that holds a repository (in review). Milestones, and a documentation website as a note |
