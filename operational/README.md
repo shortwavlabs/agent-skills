@@ -8,9 +8,11 @@ skill installs on its own.
 |---|---|
 | [core.md](core.md) | The canonical operational core: risk levels, rules, authorization, precedence, evidence labels |
 | [formats.json](formats.json) | The normative definitions of the record and scenario formats: Phase 1, plus `research`, `run`, `budget` and `ledger` (Phase 2), and the release records (Phase 3a) |
+| [instructions.md](instructions.md) | The canonical instruction blocks (installed in no file by this repository) |
+| [process_identity.py](process_identity.py), [trust_policy.py](trust_policy.py) | Shared modules: whether a recorded process still lives; reading and checking the owner's trust policy |
 | [copies.json](copies.json) | Each approved source and the paths of its generated copies |
 | [examples/](examples/) | One valid example per format, checked by the repository validator |
-| [fixtures/](fixtures/) | Expected runtime outcomes for authorization references, for Phase 1c to satisfy |
+| [fixtures/](fixtures/) | Expected outcomes for authorization references, which `agent-handoff`'s `authorization.py` satisfies in its self-test |
 
 ## Changing the core
 
@@ -36,12 +38,11 @@ digest) or unlisted ([operational_sync.py](../scripts/operational_sync.py)).
 contradictory dates. It gives every authorization reference a structural status, `invalid` or `unverified`, and
 **neither grants authority**. A well-formed reference can still point to a commit or entry that does not exist, or to
 one that expired, was revoked, changed after approval, or was never approved by the owner. Only the runtime
-verification of Phase 1c can report `verified`, the one status that grants authority.
+verification of `agent-handoff` (Phase 1c) can report `verified`, the one status that grants authority.
 [fixtures/authorization-runtime.json](fixtures/authorization-runtime.json) defines what that runtime verification must
-report for each of those cases; Phase 1a checks only the structural column.
+report for each of those cases; the checks here cover only the structural column.
 
-`operational_sync.py` accepts only the sources listed in its reviewed `APPROVED` table (today `core.md` and
-`workspace-housekeeping`'s `path_in_use.py` and `artifact_ops.py`, for Markdown and Python copies), each with one designated destination,
+`operational_sync.py` accepts only the sources listed in its reviewed `APPROVED` table (nine today: Markdown, JSON and Python), each with one designated destination,
 and never overwrites a file that is not already a generated copy of that source. A
 matching digest shows identity or integrity, not correctness, provenance or authorization.
 

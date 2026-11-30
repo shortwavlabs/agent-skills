@@ -1,5 +1,7 @@
 # Phase 4 exit: acceptance matrix and platforms
 
+**Phase 4 is accepted (owner, 2026-11-30):** its fourteen criteria, within the documented operating scope. The closure of classification was reviewed at `2122b60cdbcf83c1e078ec473c1d9ec99240ad87` and merged as `c021eea21edc2d7574a60023337d966d5fd67792` (#38, tree `c0f6f34`, identical), CI on `main` run 46477601982. The text below is as it stood at that revision.
+
 **4f is accepted** as an integration increment (#35, `b3ba684`, reviewed `88bf483`), and so are the release-record protection (#36, `a6b76e4`, reviewed `a66183f`) and the correction of cleanup eligibility (#37, `599596b`, reviewed `66279fe`); the closure of classification is in review (2026-11-30). Reviewed revisions, merges and campaigns are in the [roadmap](07-roadmap.md#phase-4-integration); "now" is the PR that adds this page, whose validator and CI results are in that PR.
 **Phase 4 complete does not mean ready for unattended adoption:** the tools are cooperative, see only what uses them, and were never used on a real project in this form.
 

@@ -100,8 +100,8 @@ immediately before pushing to a branch you did not create. These are signals, no
   in-use check. This skill's `scripts/path_in_use.py` is a generated, byte-checked copy of that check.
 - **`agent-handoff`** (Phase 1c) carries the claim ID and transfer token across sessions, and verifies authorization
   references before a receiving agent acts.
-- **`instruction-governance`** (Phase 1d) will put this skill's consultation triggers into each agent's instruction
-  file and hold owner-approved standing exceptions.
+- **`instruction-governance`** (Phase 1d) carries this skill's consultation triggers into each agent's instruction file, in
+  canonical blocks that the owner places, and holds any owner-approved standing exception.
 
 ## Limitations
 

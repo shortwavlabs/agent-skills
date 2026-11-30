@@ -107,7 +107,7 @@ an agent using the owner's credentials approves as the owner. See
   locations with what is unknown about them, and any suspension.
 - **`instruction-governance`** (Phase 1d) declares owner identities and trusted repositories in the canonical policy
   and may document opt-in pre-compaction hooks.
-- **`research-provenance`** and **`release-governance`** (Phase 2): link their run manifests and release decisions
+- **`research-provenance`** and **`release-governance`**: link their run manifests and release decisions
   under Artifacts; never restate them.
 
 ## Example: Claude Code hands a refactor to Codex

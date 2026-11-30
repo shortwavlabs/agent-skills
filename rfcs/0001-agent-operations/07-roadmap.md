@@ -12,7 +12,10 @@ trustworthy beats numerous.
 - [Phase 2: evidence and cost](#phase-2-evidence-and-cost)
 - [Phase 3: releases and debt](#phase-3-releases-and-debt)
 - [Phase 4: integration](#phase-4-integration)
+- [Next milestones](#next-milestones)
 - [After Phase 4f: documentation audit and consolidation](#after-phase-4f-documentation-audit-and-consolidation)
+- [Later: global instruction revision](#later-global-instruction-revision)
+- [Later: scheduled maintenance](#later-scheduled-maintenance)
 - [Definition of done for every skill PR](#definition-of-done-for-every-skill-pr)
 - [Outside this roadmap](#outside-this-roadmap)
 
@@ -188,7 +191,7 @@ passed a stop of 30. Since then the harness stops before an attempt past its lim
 `00ee9d46bec064acbf25dade33689cf447b43751`, merged as `8e8f901135b0fb2277c1e4041809e0ec2416e6db` (#33, tree `6d15a41`, identical), CI on `main` run 46315372472. **4e is accepted:** reviewed `98a4cb102e6039247f16fa52062638ae3c532a7c`, merged as `764787816e129d9cc205ac941f8e5680d25ea19a` (#34, tree `04ea985`, identical), CI on `main` run 46348974935. Its mutation
 evidence is three results of three revisions, not one sum: 35 at `8bf153a` (33 assertions, 2 exceptions), 18 at `bf52143` (16, 2), 5 at `98a4cb1` (5, 0); four rewritten assertions stay unverified against their mutants. It holds shared-location accounting (option A of U1), the optional storage
 class, [shared and external storage](../../skills/workspace-housekeeping/references/shared-and-external.md). **4f is accepted** as an integration increment: reviewed `88bf483be69a1f30d32d0775e49bf9f3cc28aa9c`,
-merged as `b3ba68495044b7369f472524792a616bf79da6f0` (#35, tree `0307c31`, identical), CI on `main` run 46352898837. **The release-record protection is accepted** as an increment: reviewed `a66183f546838835d66777608642a7412e052b04`, merged as `a6b76e48a9f24ecb48901310c67247dbd7bf75d3` (#36, tree `b7f8346`, identical), CI on `main` run 46440359898. Its evidence: 14 attempts, 13 assertion detections, one malformed mutant. Its growth passed the declared limit (ask before 22 KB) before it was noticed, which the later amendment does not authorize. **The correction of cleanup eligibility is accepted** as an increment: reviewed `66279fe9a02351a925e5dce28712dd27cd0fbb2d`, merged as `599596b6ef7d8aa713efe4eb691bd71d742db270` (#37, tree `4381eab`, identical), CI on `main` run 46461248962; 11 attempts, 11 assertion detections. The closure of classification (criterion 4, and repositories in a scratch) is in review ([matrix and platforms](11-phase-4-exit.md)). Adoption evidence from 4a: no owner interruption; 12 of 13
+merged as `b3ba68495044b7369f472524792a616bf79da6f0` (#35, tree `0307c31`, identical), CI on `main` run 46352898837. **The release-record protection is accepted** as an increment: reviewed `a66183f546838835d66777608642a7412e052b04`, merged as `a6b76e48a9f24ecb48901310c67247dbd7bf75d3` (#36, tree `b7f8346`, identical), CI on `main` run 46440359898. Its evidence: 14 attempts, 13 assertion detections, one malformed mutant. Its growth passed the declared limit (ask before 22 KB) before it was noticed, which the later amendment does not authorize. **The correction of cleanup eligibility is accepted** as an increment: reviewed `66279fe9a02351a925e5dce28712dd27cd0fbb2d`, merged as `599596b6ef7d8aa713efe4eb691bd71d742db270` (#37, tree `4381eab`, identical), CI on `main` run 46461248962; 11 attempts, 11 assertion detections. **The closure of classification is accepted, and with it Phase 4 (2026-11-30):** reviewed `2122b60cdbcf83c1e078ec473c1d9ec99240ad87`, merged as `c021eea21edc2d7574a60023337d966d5fd67792` (#38, tree `c0f6f34`, identical), CI on `main` run 46477601982. Seven attempts, seven assertion detections, on the production code they ran on; they are not added to earlier campaigns. The fourteen criteria are accepted within the documented operating scope, which is not readiness for unattended adoption ([matrix and platforms](11-phase-4-exit.md)). Adoption evidence from 4a: no owner interruption; 12 of 13
 coordination refusals came from the system indexer holding `.DS_Store`, all resolved by waiting; nothing was exempted. Nothing is installed or
 adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
 
@@ -207,8 +210,10 @@ Each item touches existing content and needs explicit owner approval:
 
 ## Next milestones
 
-The owner's order, 2026-11-30; each needs its own assignment, and none is started: (1) Phase 4 closure; (2) README and `guide/` consolidation; (3) controlled incremental adoption in the ongoing product project, named privately; (4) skill authoring methodology; (5) composable workflows
+The owner's order, 2026-11-30; each needs its own assignment, and none is started: (1) Phase 4 closure (accepted 2026-11-30); (2) README and `guide/` consolidation; (3) controlled incremental adoption in the ongoing product project, named privately; (4) skill authoring methodology; (5) composable workflows
 (RFC 0002); (6) full global instruction revision; (7) formal commercial-product pilot; (8) integration with an external orchestration service, named privately.
+
+**Also kept:** reusable engineering components.
 
 **Later, a note only:** a public documentation website inspired by Impeccable's, after the consolidation and once the skills and workflows have matured. It derives its content from this repository's canonical documentation and keeps no second set. Nothing is designed or scaffolded.
 
@@ -221,7 +226,9 @@ Requested by the owner, 2026-11-29; recorded, not started. It comes **immediatel
 - preserve historical design decisions and qualification evidence in their existing authoritative records;
 - keep the guide explanatory: it is no further instruction hierarchy.
 
-From then on a PR updates the appropriate guide, skill reference or RFC instead of appending implementation history to the root README. Until then nothing is consolidated and no guide directory exists.
+From then on a PR updates the appropriate guide, skill reference or RFC instead of appending implementation history to the root README.
+
+**In review since 2026-11-30:** the [guide](../../guide/README.md) and a short root README. What the audit found, and what it left open, is in that PR.
 
 ## Later: global instruction revision
 
