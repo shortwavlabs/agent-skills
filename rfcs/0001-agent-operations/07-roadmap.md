@@ -187,7 +187,8 @@ passed a stop of 30. Since then the harness stops before an attempt past its lim
 `c98ee748a6ab278a23adefc148b98f66e6c07c0c`, merged as `e934a1ececdf9024363b2756dc99ff840dc4fccf` (#32, tree `530e3de`, identical), CI on `main` run 46313047188. **4d.2 is accepted** (seven clarifications of 4d.1 included): reviewed
 `00ee9d46bec064acbf25dade33689cf447b43751`, merged as `8e8f901135b0fb2277c1e4041809e0ec2416e6db` (#33, tree `6d15a41`, identical), CI on `main` run 46315372472. **4e is accepted:** reviewed `98a4cb102e6039247f16fa52062638ae3c532a7c`, merged as `764787816e129d9cc205ac941f8e5680d25ea19a` (#34, tree `04ea985`, identical), CI on `main` run 46348974935. Its mutation
 evidence is three results of three revisions, not one sum: 35 at `8bf153a` (33 assertions, 2 exceptions), 18 at `bf52143` (16, 2), 5 at `98a4cb1` (5, 0); four rewritten assertions stay unverified against their mutants. It holds shared-location accounting (option A of U1), the optional storage
-class, [shared and external storage](../../skills/workspace-housekeeping/references/shared-and-external.md). **4f is in review:** [acceptance matrix and platforms](11-phase-4-exit.md). Adoption evidence from 4a: no owner interruption; 12 of 13
+class, [shared and external storage](../../skills/workspace-housekeeping/references/shared-and-external.md). **4f is accepted** as an integration increment: reviewed `88bf483be69a1f30d32d0775e49bf9f3cc28aa9c`,
+merged as `b3ba68495044b7369f472524792a616bf79da6f0` (#35, tree `0307c31`, identical), CI on `main` run 46352898837. Criterion 4 stays PARTIAL ([matrix and platforms](11-phase-4-exit.md)); the release-record correction is in review. Adoption evidence from 4a: no owner interruption; 12 of 13
 coordination refusals came from the system indexer holding `.DS_Store`, all resolved by waiting; nothing was exempted. Nothing is installed or
 adopted. (The Phase 3a exit record: `1f9f62a`, #27, tree identical to the reviewed `4408f39`, CI run 46273491463.)
 
@@ -235,7 +236,8 @@ possible charge stops their use. Likewise (2026-11-29): advisory consultation of
 replaces nothing, independent review included; delegated agents, external model calls and paid use stay restricted.
 
 Required of adoption: cooperating agents use one pinned, compatible revision of the operational skills. Mixed versions on a project that uses shared accounting or storage classes are not qualified ([4e](08-workspace-lifecycle.md#52-accounting-f2)). It is incremental, after
-a separate owner approval; keeps light friction evidence (minutes, refusals, false alarms), each finding of one [kind](08-workspace-lifecycle.md#63-adoption-feedback) (skill, workflow, tool limitation, noncompliance, product); and is not the formal end-to-end pilot, which is qualified separately.
+a separate owner approval; keeps light friction evidence (minutes, refusals, false alarms), each finding of one [kind](08-workspace-lifecycle.md#63-adoption-feedback) (skill, workflow, tool limitation, noncompliance, product); and is not the formal end-to-end pilot, which is qualified separately. The first one (owner's decision, its product named privately) is an ongoing product project: it looks for
+practical friction while development goes on, and may come before the workflows of RFC 0002, once the skills it needs are qualified and pinned, and its own assignment is approved.
 
 It reuses `instruction-governance` (canonical blocks, audit, exact-diff approval, rollback). A narrowly scoped interim change for the first adopting
 project may be considered separately.

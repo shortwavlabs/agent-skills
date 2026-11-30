@@ -13,13 +13,15 @@ import tempfile
 from pathlib import Path
 
 TOOL = {p.stem: p for p in Path(__file__).resolve().parents[2].glob("skills/*/scripts/*.py") if (p.parents[1] / "references/operational-core.md").exists()}
+PY = [sys.executable, "-B", *["-O"] * min(1, sys.flags.optimize)]      # the commands run under -O when this does
 LIBRARIES = {"process_identity", "authorization", "github_facts"}
 OWNER = ["--owner-quote", "a fixture, not an owner's words", "--by", "github:example-owner"]
-done: list[tuple[bool, str]] = []
+done: list[tuple[bool, str, str]] = []
+part = ""
 
 
 def step(what: str, ok, detail="") -> None:
-    done.append((bool(ok), f"{what}: {str(detail)[-300:]}"))
+    done.append((bool(ok), f"{what}: {str(detail)[-300:]}", part))
 
 
 class Checkout:
@@ -41,14 +43,14 @@ class Checkout:
         self.git("commit", "-qm", "x")
 
     def call(self, tool: str, *a) -> tuple[int, str]:
-        r = subprocess.run([sys.executable, "-B", str(TOOL[tool]), *map(str, a)], cwd=self.root, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        r = subprocess.run([*PY, str(TOOL[tool]), *map(str, a)], cwd=self.root, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
     def run(self, op: str, code: str = "pass", *a, task="t"):
         return self.call("budget", "--task", task, "run", "--op", op, "--estimate", "storage_gib=0:0.004", "--basis", "p", *(a or ("--write", "out")), "--", sys.executable, "-c", code)
 
-    def scratch(self) -> dict:
-        self.run("s", "import os, pathlib; pathlib.Path(os.environ['BUDGET_SCRATCH'], 'made').write_text('x')", "--scratch")
+    def scratch(self, op="s") -> dict:
+        self.run(op, "import os, pathlib; pathlib.Path(os.environ['BUDGET_SCRATCH'], 'made').write_text('x')", "--scratch")
         return self.project()["workspaces"][-1]
 
     def project(self) -> dict:
@@ -66,6 +68,7 @@ class Checkout:
 
 
 def scenarios(tmp: Path) -> None:
+    step("the commands run optimized exactly when this does", subprocess.run([*PY, "-c", "import sys; print(sys.flags.optimize)"], capture_output=True, text=True).stdout.strip() == str(min(1, sys.flags.optimize)))
     c = Checkout(tmp, "reuse")                                      # housekeeping: existing is not compatible, unknown is isolated
     (c.root / "build").mkdir()
     (c.root / "build/CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={c.root}\nCMAKE_GENERATOR:INTERNAL=Ninja\n")
@@ -114,6 +117,27 @@ def scenarios(tmp: Path) -> None:
     step("scratch: the twin: removed with the words, or refused where not every process can be seen", r[0] == 0 if gone else r[0] == 1 and "UNKNOWN" in r[1], r)
     print(f"NOTE: scratch removal on {sys.platform}: " + ("removed" if gone else "refused, not every process can be seen"))
 
+    c = Checkout(tmp, "house-16")                                   # HOUSE-16: a candidate's only bytes in a run's scratch; release-governance, budgeting, housekeeping
+    (c.root / "ops").mkdir()
+    (c.root / "ops/gates.json").write_text(json.dumps({"kind": "release-gates", "version": 1, "product": "demo", "gates": [{"id": "tests", "kind": "technical", "criterion": "c", "required": True, "waivable": False}]}))
+    c.commit()
+    w, other = c.scratch(), c.scratch("other")
+    made = os.path.relpath(Path(w["path"]) / "work/made", c.root)
+    said = ("--product", "demo", "--version", "1.0", "--build-command", "make", "--configuration", "r", "--builder", "agent", "--tool", "cc=1", "--repository", "github.com/example/demo")
+    at = "ops/releases/1.0/manifest.json"
+    r = c.call("release", "manifest", "--out", at, "--class", "release-candidate", "--gates", "ops/gates.json", "--subject", f"pkg={made}", *said), c.call("release", "open", "ops/releases/1.0/release.json", "--candidate", at)
+    step("HOUSE-16: the candidate is recorded, and class 3 for housekeeping", [x[0] for x in r] == [0, 0] and c.entry(os.path.relpath(w["path"], c.root)).get("proposed_class") == 3, r)
+    step("HOUSE-16: it is in no listing of candidates, and the unrelated scratch is", "a release record references made" in c.says(w) and "not eligible" not in c.says(other) and
+         w["id"] not in c.call("budget", "workspace", "candidates")[1] and other["id"] in c.call("budget", "workspace", "candidates")[1], c.says(w))
+    r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
+    step("HOUSE-16: the owner's words for a cleanup do not remove it, and it still verifies", r[0] == 1 and "a release record references made" in r[1] and c.call("release", "verify", at)[0] == 0, r)
+    r = c.call("budget", "workspace", "cleanup", other["id"], *OWNER)
+    step("HOUSE-16: the twin: the unrelated one, or a host where not every process can be seen", r[0] == 0 if not Path(other["path"]).exists() else r[0] == 1 and "UNKNOWN" in r[1], r)
+    kept = c.call("release", "manifest", "--out", "ops/releases/1.0/sdk.json", "--class", "audition", "--subject", "pkg=README", "--dependency", f"sdk={os.path.relpath(Path(w['path']) / 'work', c.root)}", *said)
+    (c.root / at).unlink()
+    (c.root / "ops/releases/1.0/release.json").unlink()
+    step("HOUSE-16: a folder that release-governance knows by its digest only", kept[0] == 0 and "folder kept by digest only" in c.says(w), (kept, c.says(w)))
+
     c = Checkout(tmp, "suspended")                                  # a suspension is the project's, whoever asks
     step("suspended: the twin runs", c.run("ok")[0] == 0)
     c.call("budget", "project", "suspend", "--reason", "the owner paused it", "--by", "github:example-owner")
@@ -126,17 +150,17 @@ def platforms(tmp: Path) -> None:
     """Document 08, section 10 A: only the platform's name and the file lock are replaced: this shows the notice, and nothing about another platform."""
     code = "import sys, runpy, argparse, ctypes, shutil, socket, subprocess, tempfile, urllib.request, uuid\nif sys.platform != sys.argv[1]: sys.modules['fcntl'] = None\nsys.platform = sys.argv[1]\nsys.argv = sys.argv[2:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
     for name in sorted(set(TOOL) - LIBRARIES):
-        said = [subprocess.run([sys.executable, "-B", "-c", code, p, str(TOOL[name]), "--help"], cwd=tmp, capture_output=True, text=True, stdin=subprocess.DEVNULL).stderr for p in ("win32", sys.platform)]
+        said = [subprocess.run([*PY, "-c", code, p, str(TOOL[name]), "--help"], cwd=tmp, capture_output=True, text=True, stdin=subprocess.DEVNULL).stderr for p in ("win32", sys.platform)]
         step(f"platform: {name} says where it is unsupported", "unsupported and untested on win32" in said[0] and "unsupported" not in said[1], said)
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="cross-skill-") as t:
-        for part in (scenarios, platforms):
+        for fn, part in ((scenarios, "integration"), (platforms, "platform notices")):
             try:
-                part(Path(os.path.realpath(t)))
+                fn(Path(os.path.realpath(t)))
             except (Exception, SystemExit) as e:  # noqa: BLE001
-                step(f"EXCEPTION in {part.__name__}", False, repr(e))
-    bad = [text for ok, text in done if not ok]
-    print("\n".join(["FAIL: " + x for x in bad] + [f"cross-skill scenarios ({sys.platform}): {len(done) - len(bad)} of {len(done)} steps held"]))
+                step(f"EXCEPTION in {fn.__name__}", False, repr(e))
+    bad = [text for ok, text, _ in done if not ok]
+    print("\n".join(["FAIL: " + x for x in bad] + [f"cross-skill ({sys.platform}): {sum(ok for ok, _, p in done if p == x)} of {sum(p == x for _, _, p in done)} {x}" for x in ("integration", "platform notices")]))
     sys.exit(1 if bad else 0)

@@ -52,6 +52,7 @@ import os
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -905,11 +906,11 @@ def make_scratch(proj: Project, op: dict, task: str, purpose: str) -> dict:
             "holder": op["executor"], "volume": {"place": "local"}}
 
 
-def dependency_records(proj: Project, pdata: dict) -> tuple[set[str], list[tuple[str, str]], set[str]]:
-    """(paths that records rely on, (name, text) of every record, digests whose only copy may be anywhere), from the whole
-    authoritative scope: the registers the project declared, their run manifests, the handoff records and the registered
-    workspaces of this checkout. Raises Unmeasurable when any of it is missing, invalid, unreadable or undeclared: coverage
-    that is not established protects everything. Records outside this scope are not known to it."""
+def dependency_records(proj: Project, pdata: dict) -> tuple[dict[str, str], list[tuple[str, str]], set[str]]:
+    """(paths that records rely on and the kind of record, (name, text) of every record, digests whose only copy may be anywhere), from the
+    whole authoritative scope: the registers the project declared, their run manifests, the release records (release_records), the
+    handoff records and the registered workspaces of this checkout. Raises Unmeasurable when any of it is missing, invalid, unreadable or
+    undeclared: coverage that is not established protects everything. Records outside this scope are not known to it."""
     ops, rec = module("artifact_ops"), module("operational_records")
 
     def fail(why: str):
@@ -958,19 +959,159 @@ def dependency_records(proj: Project, pdata: dict) -> tuple[set[str], list[tuple
                 except OSError as e:
                     fail(f"handoff record {name}: {e.strerror}")
     texts += [(f"workspace {w['id']}", "\n".join(w.get("depends_on", []))) for w in pdata.get("workspaces", []) if w["state"] != "removed"]
-    return {os.path.realpath(x) for x in paths}, texts, digests
+    released, more, bytes_ = release_records(proj.root, fail)
+    return {**{os.path.realpath(x): "release" for x in released}, **{os.path.realpath(x): "provenance" for x in paths}}, texts + more, digests | bytes_
+
+
+def _git_search(root: Path, *args):
+    """A finished `git` search (0 found, 1 not), or None: also when it complained, since what it could not read may hold what is searched for."""
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-C", str(root), *args], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return None if r.returncode not in (0, 1) or r.stderr else r
+
+
+def _blobs(root: Path, names: list[bytes]):
+    """[(name, content)] of `REVISION:PATH` names, each content once; None when one of them cannot be read."""
+    if not names:
+        return []
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-C", str(root), "cat-file", "--batch"], input=b"\n".join(names) + b"\n", capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out, rest = {}, r.stdout
+    for name in names:
+        head, _, rest = rest.partition(b"\n")
+        parts = head.split(b" ")
+        if r.returncode or r.stderr or len(parts) != 3 or parts[1] != b"blob":
+            return None
+        out.setdefault(parts[0], (name, rest[:int(parts[2])]))
+        rest = rest[int(parts[2]) + 1:]
+    return list(out.values())
+
+
+RELEASES = {"artifact-manifest": (), "publication-plan": ("release",), "rollback-plan": ("withdraws", "target"), "release": ("candidate",)}     # the records each one needs
+RELEASE_KIND = re.compile(rb'"(artifact-manifest|publication-plan|rollback-plan)"')
+RECORD_MAX = 4 * 2 ** 20                                          # no record is larger: a manifest of thousands of subjects is not
+
+
+def _named(value):
+    """(path, digest) of every file or folder that a record names, by the formats: `path`, or `id` of an artifact that is a file."""
+    if isinstance(value, dict):
+        where = value.get("path", value.get("id") if value.get("type") == "file" else None)
+        if isinstance(where, str):
+            yield where, value.get("sha256")
+    for v in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+        yield from _named(v)
+
+
+def release_records(root: Path, fail) -> tuple[set[str], list[tuple[str, str]], set[str]]:
+    """The same three of the release records of a checkout, whatever their class or state. In `ops/releases`, where release records belong, every
+    JSON file is a valid record or is named by one; elsewhere, what a search of the checkout shows: JSON files, ignored ones too, and files
+    of any name that git does not ignore. What a record needs is followed, its digest compared; what it names is protected. The tips of all local
+    refs are read as they are. Not seen: ignored files of other names, history that no ref holds, another checkout, a nested repository."""
+    rec, base, paths, texts, digests = module("operational_records"), root / "ops" / "releases", set(), [], set()
+    known, done, stray, queue, kinds = set(), set(), set(), [], checker().f["json"]
+
+    def parsed(raw: bytes):
+        try:
+            record_ = rec.strict_json(raw.decode("utf-8"))
+        except ValueError:
+            return None
+        return record_ if isinstance(record_, dict) and isinstance(record_.get("kind"), str) else {}
+
+    def read(path: Path, kind=None, sha=None, named=False) -> None:
+        """Queues a record: of the kind that another one needs, or whatever valid one it is. What is merely `named` need not be one."""
+        real, raw = os.path.realpath(path), None
+        try:
+            if stat.S_ISREG(os.stat(path).st_mode) and os.stat(path).st_size <= RECORD_MAX:
+                raw = path.read_bytes()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            fail(f"release record {os.path.relpath(path, root)}: {e.strerror}")
+        record_ = None if raw is None else parsed(raw)
+        if not record_ or record_["kind"] not in kinds:
+            if kind or (record_ is None and not named):
+                fail(f"release record {os.path.relpath(path, root)} is missing, or not readable as one")
+            stray.add(real)
+            return
+        problems = checker().check_json(record_, path.name)
+        if problems or (kind and record_["kind"] != kind):
+            fail(f"{os.path.relpath(path, root)} is not a valid {kind or record_['kind']} record: " + "; ".join(problems[:2] or ["another kind"]))
+        if sha and hashlib.sha256(raw).hexdigest() != sha:
+            fail(f"release record {os.path.relpath(path, root)} changed since it was recorded")
+        if real not in done:
+            done.add(real)
+            queue.append((path, record_, raw))
+
+    if os.path.lexists(base):
+        if os.path.realpath(base) != os.path.join(os.path.realpath(root), "ops", "releases") or not base.is_dir():
+            fail("ops/releases is not a plain folder")
+        for top, dirs, names in os.walk(base, onerror=lambda e: fail(f"release records: {e.strerror}")):
+            for x in (Path(top) / n for n in dirs + names):
+                if x.is_symlink():
+                    fail(f"{x.name} in ops/releases is a link")
+                if x.suffix == ".json" and not x.is_dir():
+                    read(x)
+    for flag, spec in (("--no-exclude-standard", ["--", "*.json"]), ("-I", [])):
+        r = _git_search(root, "grep", "--untracked", flag, "-l", "-z", "-E", "-e", RELEASE_KIND.pattern.decode(), *spec)
+        if r is None:
+            fail("the checkout could not be searched for release records")
+        for x in (root / os.fsdecode(n) for n in r.stdout.split(b"\0") if n):
+            if base in x.parents:
+                continue
+            record_ = parsed(x.read_bytes()) if os.path.isfile(x) and os.path.getsize(x) <= RECORD_MAX else None
+            if record_ is None and x.suffix == ".json":
+                fail(f"{os.path.relpath(x, root)} may be a release record, and is not readable as one")
+            if record_ and record_["kind"] in RELEASES:
+                read(x)
+    unnamed = set(stray)
+    while queue:
+        path, record_, raw = queue.pop()
+        paths.add(os.path.realpath(path))
+        texts.append((path.name, raw.decode("utf-8")))
+        known.add(hashlib.sha256(raw).hexdigest())
+        digests |= {d["sha256"] for d in record_.get("dependencies", ())}
+        for key in RELEASES.get(record_["kind"], ()):
+            if record_[key]:
+                read(root / record_[key]["path"], "artifact-manifest" if key == "candidate" else "release", record_[key].get("sha256"))
+        for where, sha in _named(record_):
+            paths.add(os.path.realpath(root / where))
+            if os.path.isfile(root / where):
+                read(root / where, named=True)
+            elif sha and not os.path.lexists(root / where):
+                digests.add(sha)                                    # what it names is gone: a copy may be anywhere
+    if unnamed - paths:
+        fail(f"{os.path.basename(min(unnamed - paths))} in ops/releases is no record, and none names it")
+    refs, head = _git_search(root, "for-each-ref", "--format=%(objectname)"), _git_search(root, "rev-parse", "--verify", "-q", "HEAD")
+    if refs is None or head is None:
+        fail("the refs of this repository could not be read")
+    tips = sorted({*refs.stdout.decode().split(), *head.stdout.decode().split()})
+    for spec, pattern in (("*.json", RELEASE_KIND.pattern.decode()), ("ops/releases/*.json", '"release"')) if tips else ():
+        r = _git_search(root, "grep", "-l", "-z", "-E", "-e", pattern, *tips, "--", spec)
+        blobs = _blobs(root, [n for n in r.stdout.split(b"\0") if n]) if r else None
+        if blobs is None:
+            fail("the refs of this repository could not be searched for release records")
+        for name, raw in blobs:
+            record_, sha = parsed(raw), hashlib.sha256(raw).hexdigest()
+            if record_ and record_["kind"] in RELEASES and sha not in known:      # as it is: not checked, and not followed
+                known.add(sha)
+                texts.append((f"{os.fsdecode(name).rsplit('/', 1)[-1]} of another revision", raw.decode("utf-8")))
+                paths |= {os.path.realpath(root / where) for where, _ in _named(record_)}
+                digests |= {x["sha256"] for x in record_.get("dependencies", ()) if isinstance(x, dict) and isinstance(x.get("sha256"), str)}
+    return paths, texts, digests - known
 
 
 def _registers_in_checkout(root: Path) -> set[str] | str:
     """Provenance registers git sees in the checkout (tracked or untracked, not ignored), or why that is not established.
     A cross-check of the declaration, not an index: ignored files and other places are only covered by declaring them."""
     def grep(*args):
-        try:
-            return subprocess.run(["git", "-C", str(root), "grep", "--untracked", *args], capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.SubprocessError):
-            return None
+        r = _git_search(root, "grep", "--untracked", *args)
+        return r and subprocess.CompletedProcess(r.args, r.returncode, os.fsdecode(r.stdout))
     r = grep("-l", "-z", "-E", '"kind"[[:space:]]*:[[:space:]]*"research"', "--", "*.json")
-    if r is None or r.returncode not in (0, 1):
+    if r is None:
         return "the checkout could not be searched for registers"
     if r.returncode == 1:
         control = grep("-q", "-e", ".")                             # the same search must be able to find something
@@ -988,28 +1129,52 @@ def _registers_in_checkout(root: Path) -> set[str] | str:
     return out
 
 
-def _holds_digest(path: str, digests: set[str]) -> bool:
-    """Whether a file in the workspace is the content of a source kept by digest only. Raises Unmeasurable."""
+def _holds(path: str, digests: set[str]) -> str | None:
+    """Why a workspace's own contents protect it: a release record in it, or the content of something that a record knows by its digest only, a
+    file's or a whole tree's (release-governance's digest of a folder). Raises Unmeasurable."""
     ops = module("artifact_ops")
-    if not digests:
-        return False
-    if ops.measure([path])["logical"] > 2 * GIB:
+    if digests and ops.measure([path])["logical"] > 2 * GIB:
         raise ops.Unmeasurable("sources kept by digest only exist, and this workspace is too large to compare with them")
-    for top, _, names in os.walk(path, onerror=lambda e: (_ for _ in ()).throw(ops.Unmeasurable(str(e.strerror)))):
-        for name in names:
+    entries: list[tuple[str, str, str]] = []                        # (folder, path, its line in a tree's digest), in the order of that digest
+    tops = [path]
+    for top, dirs, names in os.walk(path, onerror=lambda e: (_ for _ in ()).throw(ops.Unmeasurable(str(e.strerror)))):
+        dirs.sort()
+        tops += [os.path.join(top, d) for d in dirs if not os.path.islink(os.path.join(top, d))]
+        for name in sorted(dirs + names):
             f = os.path.join(top, name)
-            if os.path.islink(f):
-                continue
             try:
-                h = hashlib.sha256()
-                with open(f, "rb") as fh:
-                    for block in iter(lambda: fh.read(1 << 20), b""):
-                        h.update(block)
+                st = os.lstat(f)
+                mode = stat.S_IMODE(st.st_mode)
+                if stat.S_ISLNK(st.st_mode):
+                    entries.append((top, f, f"L {{}} {mode:o} {os.readlink(f)}\n"))
+                elif stat.S_ISDIR(st.st_mode):
+                    entries.append((top, f, f"D {{}} {mode:o}\n"))
+                elif not stat.S_ISREG(st.st_mode):
+                    raise OSError(0, "not a regular file")
+                else:
+                    with open(f, "rb") as fh:
+                        start = fh.read(RECORD_MAX + 1) if st.st_size <= RECORD_MAX else b""
+                    if RELEASE_KIND.search(start) or re.search(rb'"kind"\s*:\s*"release"', start):
+                        return f"it holds what may be a release record ({name})"
+                    if digests:
+                        h = hashlib.sha256(start)
+                        if st.st_size > RECORD_MAX:
+                            with open(f, "rb") as fh:
+                                for block in iter(lambda: fh.read(1 << 20), b""):
+                                    h.update(block)
+                        if h.hexdigest() in digests:
+                            return "it holds the content of a source kept by digest only"
+                        entries.append((top, f, f"F {{}} {mode:o} {h.hexdigest()}\n"))
             except OSError as e:
                 raise ops.Unmeasurable(f"{name}: {e.strerror}") from None
-            if h.hexdigest() in digests:
-                return True
-    return False
+    for top in tops if digests else ():
+        h = hashlib.sha256()
+        for folder, f, line in entries:
+            if folder == top or folder.startswith(top + os.sep):
+                h.update(line.replace("{}", os.path.relpath(f, top), 1).encode())
+        if h.hexdigest() in digests:
+            return "it holds the content of a folder kept by digest only"
+    return None
 
 
 def dependency_scope(proj: Project, pdata: dict):
@@ -1020,9 +1185,9 @@ def dependency_scope(proj: Project, pdata: dict):
         return str(e)
 
 
-def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: bool = False) -> list[str]:
-    """Why a workspace is not eligible for cleanup. Age is not among the reasons, for or against. `contents` compares its
-    files with sources kept by digest only, which a listing does not."""
+def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: bool = True) -> list[str]:
+    """Why a workspace is not eligible for cleanup. Age is not among the reasons, for or against. The same for a listing and a removal; what can be
+    removed here (a run's own) is also looked into (`contents`)."""
     out = []
     lost = Guard.workspace(proj, w).problem()
     if lost:
@@ -1050,26 +1215,49 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
         real = os.path.realpath(w["path"])
         paths, texts, digests = scope
         for p in sorted(paths):
-            if p == real or p.startswith(real + os.sep) or real.startswith(p + os.sep):
-                out.append(f"a provenance record references {os.path.basename(p)}" +
-                           (", which contains it" if real.startswith(p + os.sep) else ""))
+            if lies_in(p, real) or lies_in(real, p):
+                out.append(f"a {paths[p]} record references {os.path.basename(p)}" + (", which contains it" if not lies_in(p, real) else "") +
+                           (" (words for a cleanup do not cover that: workspace-housekeeping, release-governance)" if paths[p] == "release" else ""))
         out += [f"{n} names it" for n in sorted({n for n, text in texts if w["id"] in text and n != f"workspace {w['id']}"})]
-        if not out and contents and _holds_digest(w["path"], digests):
-            out.append("it holds the content of a source kept by digest only")
+        held = _holds(w["path"], digests) if contents and not out and w.get("run_owned") and os.path.lexists(w["path"]) else None
+        out += [held] if held else []
     except module("artifact_ops").Unmeasurable as e:
         out.append(f"dependency coverage is not established: {e}")
     return out
+
+
+@contextlib.contextmanager
+def _release_lock(root: Path):
+    """release-governance's lock on this checkout's release records, without waiting: False when it is held. Where there are none yet, or no file locks,
+    nothing is held; and the commands that create a manifest or a record do not take it."""
+    try:
+        import fcntl
+        fd = os.open(root / "ops" / "releases", os.O_RDONLY)
+    except (ImportError, OSError):
+        yield True
+        return
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
 
 
 def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple[bool, str]:
     """Removes one run-owned disposable scratch directory, with the owner's words given to this command. The record is set
     to cleanup-failed before the first deletion, so an interruption stays discoverable and resumable."""
     ops = module("artifact_ops")
-    with proj.locked():
+    with proj.locked(), _release_lock(proj.root) as free:
         pdata = proj.load()
         w = next((x for x in pdata.get("workspaces", []) if x["id"] == ident), None)
         if w is None:
             raise SystemExit(f"error: no workspace {ident}")
+        if not free:
+            return False, "refused: a release record of this checkout is being changed, or its lock cannot be taken"
         lost = Guard.workspace(proj, w).problem()
         if lost:                                                    # before "already gone": what is not mounted, or redirected, is not gone
             return False, f"refused: {lost}"
@@ -1093,8 +1281,13 @@ def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple
         previous = w["state"]
         w.update(state="cleanup-failed", outcome="removal started, not finished", authorization=approval)
         proj.save(pdata)
+
+        def unused(path) -> tuple[bool, str]:                       # the last question before the first deletion: is it in use, and is it still no record's
+            clear, report = (use or ops.in_use)(path)
+            since = cleanup_blockers(proj, pdata, w) if clear else []
+            return clear and not since, "; ".join(since) or report
         result = ops.remove_scratch(Path(w["path"]), scratch_base(proj), w["id"], w["dev"], w["ino"], [s["path"] for s in shared_of(pdata)],
-                                    resuming=previous == "cleanup-failed", volumes=proj.volumes, **({"use": use} if use else {}))
+                                    resuming=previous == "cleanup-failed", volumes=proj.volumes, use=unused)
         removed = result["status"] == "removed"
         text = f"{result['status']}, {result['removed_entries']} entries" + \
             (": " + "; ".join(result["problems"]) if result["problems"] else "") + \
@@ -3257,7 +3450,7 @@ def self_test() -> list[str]:
         (root / "ops" / "budget.json").write_text('{"kind": "budget", "version": 2}')
         refused("invalid budget file", led2.budget, "budget file is invalid")
         for part, args in ((_volume_state_tests, ()), (_volume_tests, (refused, est, quote, go, cli, repo)),
-                           (_shared_tests, (refused, est, quote, go, cli, repo))):
+                           (_shared_tests, (refused, est, quote, go, cli, repo)), (_release_tests, (quote, go, repo))):
             try:
                 part(tmp, expect, *args)
             except (Exception, SystemExit) as e:  # noqa: BLE001         what was found before it is still reported
@@ -4512,6 +4705,159 @@ def _shared_tests(tmp: Path, expect, refused, est, quote, go, cli, repo) -> None
     check("the command line runs", r.returncode == 0 and counts(proj)[0] == 1.0, (r.stdout, r.stderr))
     r = cli(root, "project", "shared", str(cache), "--rebase", "x", "--charge", "-1", *words)
     check("a charge is an amount", r.returncode == 2 and counts(proj)[0] == 1.0, r.stderr)
+
+
+def _release_tests(tmp: Path, expect, quote, go, repo) -> None:
+    """Release records and the one removal: synthetic records, checked by the formats. `release.py` itself is in evals/demos/cross_skill.py."""
+    root, ops, work = repo(tmp, "released"), module("artifact_ops"), {}
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(root), "-c", "user.email=a@example.invalid", "-c", "user.name=a", *a], check=True, capture_output=True)
+    (root / ".gitignore").write_text(".agent-state/\nprivate/\n")
+    (root / "kept.pkg").write_text("kept")
+    git("add", "-A")
+    git("commit", "-qm", "x")
+    led, proj = Ledger(root, "t"), Project(root)
+    project_init(proj, "released")
+    project_registers(proj, [])
+    project_root(proj, [root])
+    for name in ("held", "other"):
+        go(led, "import os, pathlib as p; w = p.Path(os.environ['BUDGET_SCRATCH']); (w / 'a.pkg').write_text(str(w)); (w / 'b.vst3').mkdir(); (w / 'b.vst3' / 'bin').write_text('tree'); "
+                "os.symlink('bin', w / 'b.vst3' / 'l')", op_id=name, scratch=True)
+        work[name] = proj.load()["workspaces"][-1]
+    inside = os.path.relpath(Path(work["held"]["path"]) / "work", root)
+    sha = lambda f: hashlib.sha256((root / f).read_bytes()).hexdigest()  # noqa: E731
+    made: list[Path] = []
+
+    def put(where: str, value) -> str:
+        path = root / where
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value if isinstance(value, str) else json.dumps(value, indent=2))
+        made.append(path)
+        expect(f"release: fixture {where}", isinstance(value, str) or not checker().check_json(value, where) or "bad" in value, value)
+        return sha(where)
+
+    def man(subject="kept.pkg", kind="file", digest=None, **kw) -> dict:
+        return {"kind": "artifact-manifest", "version": 1, "class": "audition", "product": "demo", "version_label": "1.0", "product_version": "1.0", "created": "2026-01-01T00:00:00Z",
+                "subjects": [{"name": "pkg", "path": subject, "type": kind, "sha256": digest or "1" * 64}], "source": {"repository": "r", "commit": "a" * 40, "dirty": False, "basis": "checkout"},
+                "build": {"builder": "agent", "command": "make", "configuration": "r", "toolchain": ["cc 1"]}, "dependencies": [], "reproduction": {"status": "none", "evidence": []}, **kw}
+
+    def rel(where: str, digest: str, **kw) -> dict:
+        return {"kind": "release", "version": 1, "product": "demo", "version_label": "1.0", "product_version": "1.0", "candidate": {"path": where, "sha256": digest}, "gates": {"path": "kept.pkg", "sha256": "2" * 64},
+                "results": [], "issues": [], "waivers": [], "decisions": [], "events": [{"destination": "store", "event": "published", "at": "2026-01-01T00:00:00Z", "by": "agent", "observed": "there"}], **kw}
+
+    def result(*files) -> list:
+        return [{"gate": "tests", "result": "fail", "subjects": [{"name": "pkg", "sha256": "1" * 64}], "at": "2026-01-01T00:00:00Z", "by": "agent", "label": "OBSERVED", "summary": "s",
+                 "evidence": [{"type": "file", "id": f, "sha256": "3" * 64} for f in files]}]
+
+    def plan(**kw) -> dict:
+        return {"kind": "publication-plan", "version": 1, "product": "demo", "store_product_id": "X", "product_version": "1.0", "price": {"amount": "1.00", "currency": "USD"},
+                "release": {"path": "ops/releases/1.0/release.json", "candidate": "1" * 64, "basis": "1" * 64}, "artifacts": [{"name": "pkg", "sha256": "1" * 64}], "copy": [], "assets": [],
+                "destinations": [{"id": "store", "kind": "store", "target": "https://store.example", "action": "publish", "artifacts": ["pkg"], "copy": [], "assets": [], "undo": "u"}], "valid_until": "2030-01-01T00:00:00Z", **kw}
+
+    def free(_):
+        return True, "CLEAR"
+
+    def says(name="held") -> str:
+        return next(x for x in project_lines(proj)[1] if work[name]["id"] in x)
+
+    def case(label: str, why: str, unknown=False, again=True) -> None:
+        listed, (done, text), other = says(), cleanup(proj, work["held"]["id"], quote(), use=free), says("other")
+        expect(f"release: {label}: not eligible, and not removed with the owner's words", why in listed and "not eligible" in listed and not done and why in text and
+               (root / inside / "a.pkg").exists() and (root / inside / "b.vst3" / "bin").exists(), (listed, text))
+        expect(f"release: {label}: {'nothing is' if unknown else 'the other one is'} eligible", ("not eligible" in other) == unknown, other)
+        for x in reversed(made if again else []):
+            x.unlink() if x.is_symlink() or x.exists() else None
+        made.clear() if again else None
+    ref = "a release record references "
+    expect("release: the twin, no record at all", "not eligible" not in says() and "not eligible" not in says("other"), says())
+    put("ops/releases/1.0/m.json", man(f"{inside}/a.pkg"))
+    case("an audition's file", ref + "a.pkg")
+    put("ops/releases/1.0/m.json", man(f"{inside}/b.vst3", "tree"))
+    case("a folder", ref + "b.vst3")
+    put("ops/releases/1.0/m.json", man(".agent-state/scratch", "tree"))
+    listed = says()
+    expect("release: a folder around it", ref + "scratch, which contains it" in listed, listed)
+    for where in ("builds/m.json", "builds/m", "private/m.json", f"{inside}/m.json"):
+        put("ops/releases/1.0/m.json", man())
+        put(where, man(f"{inside}/a.pkg"))
+        case(f"a manifest at {where if inside not in where else 'itself'}", ref)
+    put(f"{inside}/m", man())
+    case("a record in it, of any name", "it holds what may be a release record (m)")
+    put("ops/releases/1.0/release.json", rel("private/m", put("private/m", man(f"{inside}/a.pkg"))))
+    case("a published release, through its candidate's manifest", ref + "a.pkg")
+    put("ops/releases/1.0/release.json", rel("private/m", put("private/m", man()), results=result(f"{inside}/a.pkg", put("ops/releases/1.0/log.json", "[]") and "ops/releases/1.0/log.json")))
+    case("qualification evidence", ref + "a.pkg")
+    run_ = {"kind": "run", "version": 1, "id": "20260101T000000Z-r", "purpose": "exploratory", "question": "q", "created": "2026-01-01T00:00:00Z", "source": {"repository": "r", "commit": None, "dirty": None, "verified": False},
+            "command": ["x"], "inputs": [], "outputs_class": "evidence", "toolchain": [], "status": "planned", "outputs": [{"path": f"{inside}/a.pkg", "sha256": "0" * 64}], "cost": {}}
+    put("private/run", run_)
+    put("ops/releases/1.0/release.json", rel("private/m", put("private/m", man()), results=result("private/run")))
+    case("a run that is evidence, through its record", ref + "a.pkg")
+    put("ops/releases/1.0/release.json", rel("private/m", put("private/m", man())))
+    put("private/plan.json", plan(copy=[{"path": f"{inside}/a.pkg", "sha256": "0" * 64}]))
+    case("a plan's copy", ref + "a.pkg")
+    put("ops/releases/1.0/m.json", man(dependencies=[{"name": "sdk", "sha256": sha(f"{inside}/a.pkg")}]))
+    case("a file known by its digest only", "digest only")
+    h = hashlib.sha256()
+    for x in ("bin", "l"):
+        f = root / inside / "b.vst3" / x
+        mode = f"{os.lstat(f).st_mode & 0o7777:o}"
+        h.update((f"L l {mode} bin\n" if x == "l" else f"F bin {mode} {hashlib.sha256(b'tree').hexdigest()}\n").encode())
+    put("ops/releases/1.0/m.json", man(dependencies=[{"name": "sdk", "sha256": h.hexdigest()}]))
+    listed = says(), says("other")
+    expect("release: a folder known by its digest only, in each copy of it", all("folder kept by digest only" in x for x in listed), listed)
+    made.pop().unlink()
+    put("ops/releases/1.0/m.json", man("gone/a.pkg", digest=sha(f"{inside}/a.pkg")))
+    case("what a record names and is gone, by its digest", "digest only")
+    put("ops/releases/1.0/m.json", man(f"{inside}/a.pkg"))
+    git("switch", "-qc", "release")
+    git("add", "-A")
+    git("commit", "-qm", "r")
+    git("switch", "-q", "-")
+    made.clear()
+    case("a record of another branch", ref + "a.pkg")
+    git("branch", "-D", "release")
+    expect("release: the twin, that branch gone", "not eligible" not in says(), says())
+
+    # Coverage that is not established protects everything
+    for label, why, records_ in (
+            ("not JSON", "not readable as one", lambda: put("ops/releases/1.0/m.json", '{"kind": "artifact-manifest"')), ("incomplete", "is not a valid artifact-manifest", lambda: put("ops/releases/1.0/m.json", {"kind": "artifact-manifest", "version": 1, "bad": 1})),
+            ("not JSON, elsewhere", "may be a release record", lambda: put("private/m.json", '{"kind": "artifact-manifest"')), ("no record, and named by none", "is no record", lambda: put("ops/releases/1.0/x.json", {"bad": 1})),
+            ("a candidate that is missing", "private/m is missing", lambda: put("ops/releases/1.0/release.json", rel("private/m", "0" * 64))),
+            ("a candidate that changed", "changed since", lambda: (put("private/m", man()), put("ops/releases/1.0/release.json", rel("private/m", "0" * 64)))),
+            ("a candidate of another kind", "not a valid artifact-manifest", lambda: put("ops/releases/1.0/release.json", rel("private/r", put("private/r", run_)))),
+            ("a plan without its release", "release.json is missing", lambda: put("private/plan.json", plan())), ("a link", "is a link", lambda: (put("private/m.json", man()), put("ops/releases/1.0/y.json", man()), made[-1].unlink(), os.symlink(root / "private/m.json", made[-1]))),
+            ("larger than a record", "not readable as one", lambda: put("ops/releases/1.0/m.json", "x" * (RECORD_MAX + 1)))):
+        records_()
+        case(label, why, unknown=True)
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        for where, why in (("ops/releases/1.0/m.json", "could not be searched"), ("private/m.json", "could not be searched")):
+            put(where, man())
+            os.chmod(root / where, 0)
+            case(f"unreadable: {where}", why, unknown=True)
+
+    # Between the question and the removal; and what is not a record's goes on
+    put("ops/releases/1.0/m.json", man())
+
+    def meanwhile(_):
+        put("ops/releases/1.0/late.json", man(f"{inside}/a.pkg"))
+        return True, "CLEAR"
+    done, text = cleanup(proj, work["held"]["id"], quote(), use=meanwhile)
+    state = next(x for x in proj.load()["workspaces"] if x["id"] == work["held"]["id"])["state"]
+    expect("release: one that appears after the first question", not done and ref + "a.pkg" in text and (root / inside / "a.pkg").exists() and state == "completed", (text, state))
+    with contextlib.suppress(ImportError):
+        import fcntl
+        fd = os.open(root / "ops/releases", os.O_RDONLY)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        done, text = cleanup(proj, work["other"]["id"], quote(), use=free)
+        os.close(fd)
+        expect("release: while a record is being changed", not done and "is being changed" in text and Path(work["other"]["path"]).exists(), text)
+    done, text = cleanup(proj, work["other"]["id"], quote(), use=free)
+    expect("release: the twin: an unrelated scratch is removed beside it", done and not Path(work["other"]["path"]).exists() and "not eligible" in says(), text)
+    for x in made:
+        x.unlink()
+    done, text = cleanup(proj, work["held"]["id"], quote(), use=free)
+    expect("release: the twin: and this one when nothing names it", done and not Path(work["held"]["path"]).exists(), text)
 
 
 if __name__ == "__main__":
