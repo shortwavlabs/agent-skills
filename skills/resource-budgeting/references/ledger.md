@@ -14,7 +14,7 @@
 
 | File | Format | Where | Who writes it |
 |---|---|---|---|
-| The budget file | `budget` version 1 | `ops/budget.json`, committed (or `--budget`) | The owner: per-operation thresholds, the overrun factor, a dated CI price list |
+| The budget file | `budget` version 1 | `ops/budget.json`, committed | The owner: per-operation thresholds, the overrun factor, a dated CI price list |
 | The task ledger | `ledger` version 1 | `.agent-state/budget/<task>.<digest>.json`, private, mode 0600 | `budget.py`, under a lock, atomically |
 
 The task defaults to the current branch (as handoff records do); give `--task` for work that spans branches or has
