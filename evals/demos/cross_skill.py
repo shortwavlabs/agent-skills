@@ -109,9 +109,9 @@ def scenarios(tmp: Path) -> None:
     step("evidence: a failed run's output is protected, from the owner's words too", "a provenance record references" in c.says(w) and r[0] == 1 and Path(w["path"]).exists(), r)
     c = Checkout(tmp, "removal")
     w = c.scratch()
-    r, seen = c.call("budget", "workspace", "cleanup", w["id"], *OWNER), c.call("path_in_use", tmp)[0]
+    r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
     gone = not Path(w["path"]).exists()
-    step("scratch: the twin: removed with the words, or refused where not every process can be seen", r[0] == 0 if gone else (r[0], seen) == (1, 2), (r, seen))
+    step("scratch: the twin: removed with the words, or refused where not every process can be seen", r[0] == 0 if gone else r[0] == 1 and "UNKNOWN" in r[1], r)
     print(f"NOTE: scratch removal on {sys.platform}: " + ("removed" if gone else "refused, not every process can be seen"))
 
     c = Checkout(tmp, "suspended")                                  # a suspension is the project's, whoever asks
