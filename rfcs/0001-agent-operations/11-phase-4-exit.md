@@ -1,9 +1,9 @@
 # Phase 4 exit: acceptance matrix and platforms
 
-**4f is accepted** as an integration increment (#35, `b3ba684`, reviewed `88bf483`); the release-record correction is in review (2026-11-29). Reviewed revisions, merges and campaigns are in the [roadmap](07-roadmap.md#phase-4-integration); "now" is the PR that adds this page, whose validator and CI results are in that PR.
+**4f is accepted** as an integration increment (#35, `b3ba684`, reviewed `88bf483`), and so is the release-record protection (#36, `a6b76e4`, reviewed `a66183f`); the correction of cleanup eligibility is in review (2026-11-30). Reviewed revisions, merges and campaigns are in the [roadmap](07-roadmap.md#phase-4-integration); "now" is the PR that adds this page, whose validator and CI results are in that PR.
 **Phase 4 complete does not mean ready for unattended adoption:** the tools are cooperative, see only what uses them, and were never used on a real project in this form.
 
-## The finding of 4f, and its correction
+## The findings, and their corrections
 
 **Found at `88bf483`: the scratch removal did not read release records.** Reproduced with an opened release candidate whose only bytes are in a run's scratch: the inventory calls that scratch class 3, `workspace candidates` calls it eligible, and it
 is removed with the owner's words for that removal. Provenance, handoffs and workspaces are read. The gap is older than Phase 4. It is stated where it matters ([policy 3.5](../../skills/workspace-housekeeping/references/policy.md#3-preserved-binaries),
@@ -11,9 +11,32 @@ is removed with the owner's words for that removal. Provenance, handoffs and wor
 
 **Corrected since:** release records protect before retention and words, in listing and removal alike; scope, unknowns and limits are in the [storage reference](../../skills/resource-budgeting/references/storage.md#scratch-workspaces).
 Ten ways a record can hold a scratch, made with the real tools, all ended in removal before and are refused now; an unrelated scratch is still removed. `HOUSE-16` is executed, and the original manifest verifies afterwards. Mutants and runs are in the
-correction's PR: 14 attempts, on `budget.py` `7c0728f1aeae` only, without `release.py`. **No earlier campaign describes `budget.py` now,** and adoption must pin a revision with this correction.
+correction's PR: 14 attempts (13 assertions, one malformed and so no evidence), on `budget.py` `7c0728f1aeae` only, without `release.py`.
 
-**Left (found with it):** a workspace that is *registered* as disposable is listed as eligible for review although git tracks its files (class 1), or a handoff names it by path (class 2). Nothing here removes it: only a run's own scratch can be removed.
+**Left (found with it), as stated at `a66183f`:** a workspace that is *registered* as disposable is listed as eligible for review although git tracks its files (class 1), or a handoff names it by path (class 2). Nothing here removes it: only a run's own scratch can be removed.
+
+**The owner's reading (2026-11-30): the candidate listing is a proposal,** in the sense of criterion 4. Reproduced on `a6b76e4` and corrected, in one place for the listing and the removal:
+
+| Evidence that a registration did not stop at | Before | Now |
+|---|---|---|
+| git: committed, staged, or deleted from the index only; a repository of its own, or around it, also outside the checkout | Offered; **a run's own scratch was removed** with the owner's words: "nothing here removes it" was wrong for these | Not eligible, not removed |
+| A handoff or another record names it by path: relative, in full, something in it | Offered. A scratch's path holds its id, which was found before | Not eligible |
+| A handoff names a folder that contains it; another registered location in it is kept (original, qualification, class 1 to 4 or 8) (found with it) | Offered; **the scratch was removed** | Not eligible, not removed |
+| It lies in such a location (found with it) | Offered | Not eligible |
+| The index cannot be read; a folder of handoffs is a link | Offered | Coverage not established: nothing it concerns is eligible |
+
+Each with twins: a neighbour with a similar name, a word that is no path, the committed deletion, something disposable inside, a class on the whole checkout. **Not asked:** a repository further down in a workspace (a scratch that holds a clone with unpushed
+commits can still be removed), other branches and history, other checkouts, a path by another name (a link, a variable). **Consequences:** a handoff that names `.agent-state/` or `.agent-state/scratch/` as a folder stops every scratch removal of the checkout, and so
+does its history. **The lock of the release records** is "nothing to hold" only where they are established to be absent: what cannot be opened, is no plain folder (also a file
+called `ops`), or a host without file locks refuses. It does not cover a record made meanwhile: that and a removal at the same time [are not permitted](07-roadmap.md#later-global-instruction-revision). The rule for a path in a text is one function now, for the inventory too. Mutants: 11 attempts (maximum 12) on `budget.py` `a35f8597f878` and the copy `caea6ba6a6e3` of `artifact_ops.py`: 11 detected by assertions, with passing baselines; none for a
+linked handoff folder or the limits of a name in a text, which have assertions. **No earlier campaign describes `budget.py`, `artifact_ops.py` or `inventory.py` now,** one mutant of #36 no longer applies, and adoption must pin a revision with this correction.
+
+**Criterion 4 by its clauses.** No class from a name: yes. Classes 1 to 4: never offered, where the evidence is of the kinds above. **Unknown is never proposable:** a recorded `8-unknown` and coverage that is not established are never offered; a registered disposable workspace
+that nothing speaks against is, and the inventory calls it 8, because its inputs, contents and dependants are not established. By [policy 4](../../skills/workspace-housekeeping/references/policy.md#4-storage-classes) its retention reads as class 5, and 8 is what has none; by the
+inventory a declaration establishes nothing. Which one the clause means is the owner's reading; earlier assertions, kept, expect such a workspace to be eligible. Eligible is not approved: 4.6 steps 3 to 5 follow.
+
+**Observed for adoption, not optimized:** every `status` asks git once per workspace and repository, searches the checkout and all ref tips once, and looks into each scratch that is otherwise eligible. About 0.1 s for the search in this repository (43 tips) is no qualification for a
+large one; a search past 60 s is "not established". A routine status can be slow, or say less than it could, and nothing is lost; the same questions before a removal are consequential, and are asked again then.
 
 ## Acceptance criteria ([section 11](08-workspace-lifecycle.md#11-acceptance-criteria))
 
@@ -24,7 +47,7 @@ Mutants qualify the revision they ran on. Where code changed since, the self-tes
 | 1 One skill, no service, scheduler or deletion path | **PASS** | 22 skills before and after | `1f9f62a`, now | |
 | 2 Deletion safeguards unchanged or stricter | **PASS** | `artifact_ops.py`, `budget.py` | 4b `e3ce02d`, 4e `98a4cb1`; earlier assertions unmodified | Linux removal below |
 | 3 Absent, wrong or unverifiable volumes | **PASS** | 5.5 | 33 mutants at `abc871d`, 25 at `f4ca5c7`; F1a, F3a: 5 at `98a4cb1` | Simulated only. Between two checks nothing is prevented; a mount that the preflight does not reach, or below a private root, is not seen |
-| 4 No class from a name; classes 1 to 4 in no proposal | **PARTIAL** | `inventory.py`, `cleanup_blockers` | 17 at `4aa33b4`, 17 at `f47d44a`, 5 at `018efa1`; release records: the correction | Class 3 in a scratch: closed within the stated scope. Left: the listing of registered workspaces, above. If a proposal is only what 4.6 step 3 describes, and not that listing, nothing is left: the owner's reading |
+| 4 No class from a name; unknown never proposable; classes 1 to 4 in no proposal | **PARTIAL:** one clause, "unknown", for the owner's reading; the others are established in the stated scope | `inventory.py`, `cleanup_blockers` | 17 at `4aa33b4`, 17 at `f47d44a`, 5 at `018efa1`; 14 at `a66183f` (13, 1 malformed); this correction, above; `listing` below | By clauses, and what is not asked: above |
 | 5 Static inventory | **PASS** | `inventory.py` | `018efa1` | Not a sandbox; changed since (above) |
 | 6 Four quantities apart, limits on declared shared growth | **PASS** | 5.2 | 35 at `8bf153a` (33 assertions, 2 exceptions); 18 at `bf52143` (16, 2; the eighteenth attempt was not authorized); 5 at `98a4cb1` (5, 0) | Four rewritten assertions unverified against their mutants. Concurrent writers, double charging across projects; limits hold where declared, through `run`, polled |
 | 7 Ecosystem statements sourced and dated | **PASS** | Eight references | 4d.1 `c98ee74`, 4d.2 `00ee9d4` | Pages of 2026-11-29; unverified ones are marked and not prescribed |
@@ -60,6 +83,7 @@ It counts two things apart: **integration** checks, and **platform notices**, wh
 | External volume lost, reservation unresolved | unit tests of 4b | `BUDGET-14`, `HOUSE-05` |
 | Evidence protected | evidence | `HOUSE-08`, `PROV-09` |
 | Candidates and published bytes protected | release (class 3), HOUSE-16 | `HOUSE-07`, `HOUSE-16` |
+| What the inventory calls class 1 to 4 is never offered | listing | |
 | Scratch, its removal, eligible or authorized | scratch | `AUTH-03`, `AUTH-05`, `BUDGET-08` |
 | Pinned runtime | two-direction runs (criterion 13) | `BUDGET-16` |
 | Suspension | suspended | `BUDGET-11` |

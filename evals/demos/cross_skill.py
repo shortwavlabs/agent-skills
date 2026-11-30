@@ -138,6 +138,31 @@ def scenarios(tmp: Path) -> None:
     (c.root / "ops/releases/1.0/release.json").unlink()
     step("HOUSE-16: a folder that release-governance knows by its digest only", kept[0] == 0 and "folder kept by digest only" in c.says(w), (kept, c.says(w)))
 
+    c = Checkout(tmp, "listing")                                    # criterion 4: whatever was registered, the listing offers nothing that the inventory calls class 1 to 4
+    names = ("committed", "staged", "named", "kept", "plain")
+    for n in names:
+        (c.root / "out" / n).mkdir()
+        (c.root / "out" / n / "f").write_text("x")
+        c.call("budget", "workspace", "add", c.root / "out" / n, "--purpose", n, "--retention", "qualification" if n == "kept" else "disposable")
+    for x in c.project()["workspaces"]:
+        c.call("budget", "workspace", "state", x["id"], "completed")
+    w = c.scratch()
+    c.git("add", "-f", "out/committed/f", os.path.relpath(w["path"], c.root) + "/work/made")
+    c.git("commit", "-qm", "y")
+    c.git("add", "-f", "out/staged/f")
+    (c.root / ".agent-state/handoffs").mkdir()
+    (c.root / ".agent-state/handoffs/h.md").write_text(f"the only take is in {c.root}/out/named/f\n")
+    classes, offered = {n: c.entry(f"out/{n}").get("proposed_class") for n in names}, c.call("budget", "workspace", "candidates")[1]
+    step("listing: the inventory finds classes 1, 1, 2, 2 and unknown", list(classes.values()) == [1, 1, 2, 2, 8], classes)
+    step("listing: only the last is offered", [n for n in names if f"] {n}:" in offered] == ["plain"] and w["id"] not in offered, offered)
+    r = c.call("budget", "workspace", "cleanup", w["id"], *OWNER)
+    step("listing: the owner's words for a cleanup do not remove a scratch that git tracks", r[0] == 1 and "git tracks files in it" in r[1] and (Path(w["path"]) / "work/made").exists(), r)
+    c.git("rm", "-q", "-r", "--cached", "-f", "out", ".agent-state")
+    c.git("commit", "-qm", "z")
+    (c.root / ".agent-state/handoffs/h.md").unlink()
+    offered = c.call("budget", "workspace", "candidates")[1]
+    step("listing: the twin: all but the evidence, when nothing protects them", [n for n in names if f"] {n}:" in offered] == ["committed", "staged", "named", "plain"] and w["id"] in offered, offered)
+
     c = Checkout(tmp, "suspended")                                  # a suspension is the project's, whoever asks
     step("suspended: the twin runs", c.run("ok")[0] == 0)
     c.call("budget", "project", "suspend", "--reason", "the owner paused it", "--by", "github:example-owner")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 766fe3c3a61ba1e8982dcef4d338e953c78f49473b59ceeed2bf904b2831e987). Do not edit this copy: change the source and regenerate.
+# Generated from skills/workspace-housekeeping/scripts/artifact_ops.py (sha256 fdb33ad06b28a211318c140f88df122ab33131906907cc40ed32a80ecc267732). Do not edit this copy: change the source and regenerate.
 """Measure, count and search artifacts without overclaiming, and remove one run-owned scratch directory.
 
     artifact_ops.py measure PATH...                         allocated and logical bytes of the union of the paths
@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -461,6 +462,19 @@ def _matches(target: str, text: str) -> bool:
     return any(f in text for f in forms)
 
 
+def names(text: str, rel: str, full: str, whole: bool = False) -> bool:
+    """Whether a text names a path, as written from its project or in full, or something in it; `whole`: that path itself. One rule for the inventory
+    and for cleanup. "build" alone is a word, `build` or build/ a path. Too much rather than too little: another case or normalization is the same
+    path, and the end of a longer one too. Not seen: another name of it (a link, a variable)."""
+    stop = r"(?![\w-])(?!\.\w)"                                     # not the beginning of a longer name
+    end, bare = (rf"(?:/{stop}|(?!/){stop})" if whole else stop), rf"(?:/{stop if whole else ''}|(?=[`\"']))"
+    forms = [re.escape(x) + end for x in (re.sub("^/private/", "/", full), re.sub("^/(?:Users|home)/[^/]+/", "~/", full))]
+    if re.search("[^./]", rel):                                     # not the project itself, or what is above it
+        forms.append(r"(?<![\w.-])(?:\./)?" + re.escape(rel) + (end if re.search(r"[\d_./-]", rel) else bare))
+    text, pattern = (unicodedata.normalize("NFC", x) for x in (text, "|".join(forms)))
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
 def references(targets, roots, controls) -> dict:
     """{"status": {target: referenced|not-found|unknown}, ...}. Not-found holds for the stated roots only, and only when
     every entry was inspected and every (file, token) control was found by this same scan."""
@@ -872,6 +886,13 @@ def self_test() -> list[str]:
         r = references([full, other, "out/kept.raw", "out/gone.raw"], [s], ctl)
         expect("abbreviated digest found", r["status"] == {full: "referenced", other: "not-found",
                "out/kept.raw": "referenced", "out/gone.raw": "not-found"}, r)
+        for text, rel, whole in (("in `ws/take-1/f`", "ws/take-1", False), ("ws/take-1.", "ws/take-1", False), ("**ws/take-1**", "ws/take-1", False), ("[x](./WS/Take-1)", "ws/take-1", False),
+                                 ("at /private/tmp/p/ws/take-1", "ws/take-1", False), ("at /tmp/p/ws/take-1/f", "", False), ("~/p/ws/take-1", "", False), ("`build`", "build", False), ("build/x", "build", False),
+                                 ("../w/f", "../w", False), ("cafe\u0301/x", "caf\u00e9", False), ("keep ws/.", "ws", True), ("`ws`", "ws", True), ("ws/*", "ws", True), ("/tmp/p/ws/take-1", "", True)):
+            expect(f"a text names a path: {text}", names(text, rel, "/private/tmp/p/ws/take-1" if "~" not in text else "/home/x/p/ws/take-1", whole))
+        for text, rel, whole in (("ws/take-10/f", "ws/take-1", False), ("ws/take-1.bak", "ws/take-1", False), ("ws/take-1-b", "ws/take-1", False), ("xws/take-1", "ws/take-1", False), ("the build", "build", False),
+                                 ("see ./x and ..", ".", False), ("ws/take-1", "ws", True), ("ws/.x", "ws", True), ("ws", "ws", True), ("/tmp/p/ws/take-1/f", "", True)):
+            expect(f"a text does not name a path: {text}", not names(text, rel, "/private/tmp/p/ws/take-1", whole))
         expect("no control, no absence", references([other], [s], [])["status"][other] == "unknown")
         expect("failed control, no absence",
                references([other], [s], [(str(s / "notes.md"), "CONTROL-2")])["status"][other] == "unknown")

@@ -517,9 +517,7 @@ class Inventory:
         rel = os.path.relpath(e["path"], self.root)
         inside, missing, verified = not rel.startswith(".."), [], e["volume"].startswith("verified")
         indexed = inside and self.indexed is not None and any(p == rel or p.startswith(rel + "/") for p in self.indexed)
-        end = r"(?:/|(?=[`\"'\s,;:)]|\.?$|\.\s))" if re.search(r"[\d_./-]", rel) else r"(?:/|(?=[`\"']))"           # "build" alone is a word, "build/" a path
-        word = re.compile(r"(?<![\w.-])(?:\./)?" + re.escape(rel) + end + "|" + re.escape(e["path"]) + r"(?![\w-])(?!\.\w)")
-        named = sorted({what for what, text in self.texts if word.search(text)})
+        named = sorted({what for what, text in self.texts if ops().names(text, rel, e["path"])})
         if indexed:
             cls, why = 1, ["the git index has files there (staged, committed or both)"]
         elif named:

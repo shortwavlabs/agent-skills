@@ -122,7 +122,8 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
    the twin is named. Manifests that use the older names stay valid and are read through this table; where it is ambiguous,
    the higher protection applies.
 3. **Moving up is free, moving down needs evidence.** A project record can hold a class beside the retention (`--storage-class`, optional): no class is no statement, and lowering a recorded one needs the owner. An entry moves up when it is committed; when a document, manifest, register,
-   release record or handoff names it; when it holds data not derivable from committed inputs; or when nobody can say what wrote it.
+   release record or handoff names it; when it holds data not derivable from committed inputs; or when nobody can say what wrote it. `workspace candidates` is a proposal: it offers nothing that git tracks, that a record it reads names, or that holds or lies in what is registered
+   to be kept, whatever its own retention says (`resource-budgeting`, storage reference, with what it does not see). What nothing speaks against is offered on a declared retention only: still unknown until someone classifies it.
 4. **How a regeneration claim is established:**
 
 | Level | Means | Enough for |

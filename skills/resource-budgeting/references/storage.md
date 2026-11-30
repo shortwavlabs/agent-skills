@@ -208,8 +208,8 @@ depend on, and an identity a later session verifies before reusing them. Prefer 
 references to a copy of a research tree. Worktrees and clones still need the owner's explicit authorization.
 
 **Eligibility is not authorization.** `workspace candidates` lists what could be reviewed: completed, of a class that is
-not original or qualification evidence, with no live or unknown holder, no dependency, and no provenance record
-referencing it (an unreadable record protects everything). Age decides nothing. Deletion belongs to
+not original or qualification evidence, with no live or unknown holder, no dependency, and no record
+referencing it (an unreadable record protects everything). Age decides nothing. It is a proposal for review, and what nothing speaks against is on it by its declared retention: not thereby known to be disposable. Deletion belongs to
 `workspace-housekeeping`. The one exception is a run's own disposable scratch, with the owner's words given to that very
 command and for that removal (`run --remove-scratch --cleanup-quote`, or `workspace cleanup --owner-quote`, with `--by`;
 words that let an operation reach a threshold do not remove anything, and the reverse): after a command that ended within its
@@ -224,11 +224,16 @@ points to it, to anything in it, or to something that contains it, as a source, 
 criteria or an amendment; so does any record or handoff naming it, another workspace that depends on it, and the content
 of a source kept by digest only. Records elsewhere (ignored files, other checkouts) are known only if declared.
 
+**No registration or retention overrides evidence**, in the listing or the removal. Not eligible is what git tracks: files in the index (staged or committed) or the last commit of any repository that the workspace lies in, or is, in this checkout or elsewhere; what
+a handoff or another record read here names by path, relative to the checkout or in full, whatever the case: itself, something in it, or a folder that contains it below the checkout or a registered root; and what holds, or lies in, a registered location kept as original,
+qualification, or of class 1 to 4 or 8 (a class on the whole checkout excepted). Unreadable, or a folder of handoffs that is a link: not established. **Not asked:** repositories further down in it (a scratch with a clone, unpushed commits included, can be removed), other branches and history, other checkouts, a path by another name (a link, a
+variable). It reports too much rather than too little: an old handoff that names a path keeps protecting it.
+
 **Release records protect before any retention or words.** Listing and removal ask the same: every valid record of `release-governance` (manifests of any class, releases, plans), what it names (subjects, gates, evidence, copy, assets), the records it
 needs, followed, and what it knows by digest only (dependencies, and what is gone from its path), compared with the scratch's files and folders. Read: `ops/releases`, every JSON file there being a record or named by one; manifests and plans anywhere in the
-checkout (JSON files, ignored ones too; files of any name that git does not ignore); the scratch itself; the tips of all refs, not followed. Missing, changed, invalid, unreadable, a link there, or a `git` complaint: coverage is not established, and nothing is
-eligible (an example record in a checkout is a record). The removal asks again after the in-use check, holding `release.py`'s lock. **Not seen:** ignored files of other names outside the scratch, history that no ref holds, other checkouts, nested
-repositories, a changed file by its old digest. **Not excluded:** `release.py manifest` and `open` take no lock, so a record made after the last question; finish a release before cleaning up, under a claim. A failure is recorded (`cleanup-failed`, with
+checkout (JSON files, ignored ones too; files of any name that git does not ignore); the scratch itself; the tips of all refs, where only files named `*.json` are looked at (a manifest of another name is found in the checkout, and not at another tip), and nothing is followed. Missing, changed, invalid, unreadable, a link there, or a `git` complaint: coverage is not established, and nothing is
+eligible (an example record in a checkout is a record). The removal asks again after the in-use check, holding `release.py`'s lock: there is none to hold only where `ops/releases` is established not to exist, and what cannot be opened or locked refuses. **Not seen:** ignored files of other names outside the scratch, history that no ref holds, other checkouts, nested
+repositories, a changed file by its old digest. **Not excluded:** `release.py manifest` and `open` take no lock, so a record made after the last question. During controlled adoption, making a release record and removing scratch at the same time is not permitted: one after the other, under one claim. A failure is recorded (`cleanup-failed`, with
 what is left), returned as a failure, and can be resumed once its cause is fixed. Nothing is chmod-ed or forced. An
 interruption just before the last step leaves an empty directory without its marker: the recorded device and inode, and
 the recorded interruption, identify it; anything inside it refuses.
@@ -251,6 +256,8 @@ inside the budget of each single run is not a reason to continue.
 
 ## Limitations
 
+- `status` and `workspace candidates` ask git, the records and the contents of eligible scratch each time: on a large checkout with many refs, workspaces or handoffs that can be slow (not measured there; a search past 60 s is "not established"). It is routine
+  reporting; the same questions before a removal decide, and are asked anew.
 - Polling is an operational stop, not a quota and not a security boundary. A burst between two looks overshoots; the
   overshoot is recorded, and tests show one.
 - Only the process group is stopped. A process that leaves it (a daemon, another session) is not.

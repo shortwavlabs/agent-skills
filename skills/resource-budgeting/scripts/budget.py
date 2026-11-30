@@ -952,7 +952,9 @@ def dependency_records(proj: Project, pdata: dict) -> tuple[dict[str, str], list
                     paths.append(str(top / item["path"]))
     handoffs = proj.root / ".agent-state" / "handoffs"
     if os.path.lexists(handoffs):
-        for top, _, names in os.walk(handoffs, onerror=lambda e: fail(f"handoff records: {e.strerror}")):
+        for top, dirs, names in os.walk(handoffs, onerror=lambda e: fail(f"handoff records: {e.strerror}")):
+            for name in (d for d in dirs if os.path.islink(os.path.join(top, d))):
+                fail(f"handoff records: {name} is a link to a folder, which is not read")
             for name in names:
                 try:
                     texts.append((name, (Path(top) / name).read_text(encoding="utf-8", errors="surrogateescape")))
@@ -964,12 +966,44 @@ def dependency_records(proj: Project, pdata: dict) -> tuple[dict[str, str], list
 
 
 def _git_search(root: Path, *args):
-    """A finished `git` search (0 found, 1 not), or None: also when it complained, since what it could not read may hold what is searched for."""
+    """A finished `git` search (0 found, 1 not) of the repository there, whatever the environment names (a hook's does); or None: also when it
+    complained, since what it could not read may hold what is searched for."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        r = subprocess.run(["git", "--no-optional-locks", "-C", str(root), *args], capture_output=True, timeout=60)
+        r = subprocess.run(["git", "--no-optional-locks", "-C", str(root), *args], capture_output=True, timeout=60, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
     return None if r.returncode not in (0, 1) or r.stderr else r
+
+
+def _in_git(path: str) -> bool:
+    """Whether a folder holds what git tracks: in the index or the last commit of any repository that it lies in, or is (not of one further down).
+    Raises Unmeasurable."""
+    found = False
+    for top in (Path(path), *Path(path).parents):
+        if os.path.lexists(top / ".git"):
+            spec = ["--", ":(icase,literal)" + os.path.relpath(path, top)]
+            r = _git_search(top, "ls-files", "-z", "--with-tree=HEAD", *spec)       # the index, and what it lacks of the last commit
+            if r is None and getattr(_git_search(top, "rev-parse", "--verify", "-q", "HEAD"), "returncode", 0):
+                r = _git_search(top, "ls-files", "-z", *spec)       # no commit yet
+            if r is None or r.returncode:
+                raise module("artifact_ops").Unmeasurable(f"what git tracks of it in {top} could not be read")
+            found |= bool(r.stdout)
+    return found
+
+
+def _release_folder(root: Path) -> Path | None:
+    """`ops/releases` of a checkout, or None: established not to be there. Raises Unmeasurable for anything else, such as a link or no permission."""
+    for p in (root / "ops", root / "ops" / "releases"):
+        try:
+            plain = stat.S_ISDIR(os.lstat(p).st_mode)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise module("artifact_ops").Unmeasurable(f"{os.path.relpath(p, root)}: {e.strerror}") from None
+        if not plain:
+            raise module("artifact_ops").Unmeasurable(f"{os.path.relpath(p, root)} is not a plain folder")
+    return p
 
 
 def _blobs(root: Path, names: list[bytes]):
@@ -1046,9 +1080,7 @@ def release_records(root: Path, fail) -> tuple[set[str], list[tuple[str, str]], 
             done.add(real)
             queue.append((path, record_, raw))
 
-    if os.path.lexists(base):
-        if os.path.realpath(base) != os.path.join(os.path.realpath(root), "ops", "releases") or not base.is_dir():
-            fail("ops/releases is not a plain folder")
+    if _release_folder(root):
         for top, dirs, names in os.walk(base, onerror=lambda e: fail(f"release records: {e.strerror}")):
             for x in (Path(top) / n for n in dirs + names):
                 if x.is_symlink():
@@ -1212,13 +1244,27 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
     if isinstance(scope, str):
         return out + [f"dependency coverage is not established: {scope}"]
     try:
-        real = os.path.realpath(w["path"])
+        real, root = os.path.realpath(w["path"]), os.path.realpath(proj.root)
         paths, texts, digests = scope
+        if _in_git(real):
+            out.append("git tracks files in it (committed, staged or both)")
+        places, recorded = locations(proj, pdata), {x["path"]: x for x in pdata["storage"].get("locations", [])}
+        for p, other, _ in places:                                  # what is registered to be kept, in it or around it (not around the whole checkout)
+            rec = other or recorded.get(str(p), {})
+            kept = [x for x in (rec.get("storage_class"), rec.get("retention")) if x in (*CLASSES[:5], "original", "qualification")]
+            if kept and rec.get("id") != w["id"] and (lies_in(p, real) or (lies_in(real, p) and not lies_in(root, p))):
+                out.append(f"it {'holds' if lies_in(p, real) else 'lies in'} {p}, registered as {kept[0]}")
+        tops = [Path(root), *(Path(os.path.realpath(p)) for p, other, _ in places if other is None)]
+        around = [(os.path.relpath(a, root), str(a)) for a in Path(real).parents if any(t in a.parents for t in tops) and not lies_in(root, a)]
+
+        def named(text: str) -> bool:
+            ops = module("artifact_ops")
+            return w["id"] in text or ops.names(text, os.path.relpath(real, root), real) or any(ops.names(text, *a, True) for a in around)
         for p in sorted(paths):
             if lies_in(p, real) or lies_in(real, p):
                 out.append(f"a {paths[p]} record references {os.path.basename(p)}" + (", which contains it" if not lies_in(p, real) else "") +
                            (" (words for a cleanup do not cover that: workspace-housekeeping, release-governance)" if paths[p] == "release" else ""))
-        out += [f"{n} names it" for n in sorted({n for n, text in texts if w["id"] in text and n != f"workspace {w['id']}"})]
+        out += [f"{n} names it" for n in sorted({n for n, text in texts if n != f"workspace {w['id']}" and named(text)})]
         held = _holds(w["path"], digests) if contents and not out and w.get("run_owned") and os.path.lexists(w["path"]) else None
         out += [held] if held else []
     except module("artifact_ops").Unmeasurable as e:
@@ -1228,36 +1274,35 @@ def cleanup_blockers(proj: Project, pdata: dict, w: dict, scope=None, contents: 
 
 @contextlib.contextmanager
 def _release_lock(root: Path):
-    """release-governance's lock on this checkout's release records, without waiting: False when it is held. Where there are none yet, or no file locks,
-    nothing is held; and the commands that create a manifest or a record do not take it."""
-    try:
-        import fcntl
-        fd = os.open(root / "ops" / "releases", os.O_RDONLY)
-    except (ImportError, OSError):
-        yield True
-        return
-    try:
+    """release-governance's lock on this checkout's release records, without waiting: None when it is held, or when there are established to be none;
+    else why not. The commands that create a manifest or a record do not take it."""
+    with contextlib.ExitStack() as held:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            yield False
-        else:
-            yield True
-    finally:
-        os.close(fd)
+            base = _release_folder(root)
+            if base:
+                import fcntl
+                fd = os.open(base, os.O_RDONLY)
+                held.callback(os.close, fd)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            why = None
+        except BlockingIOError:
+            why = "a release record of this checkout is being changed"
+        except (ImportError, OSError, module("artifact_ops").Unmeasurable) as e:
+            why = f"the lock of the release records of this checkout cannot be taken ({e})"
+        yield why
 
 
 def cleanup(proj: Project, ident: str, approval: dict | None, use=None) -> tuple[bool, str]:
     """Removes one run-owned disposable scratch directory, with the owner's words given to this command. The record is set
     to cleanup-failed before the first deletion, so an interruption stays discoverable and resumable."""
     ops = module("artifact_ops")
-    with proj.locked(), _release_lock(proj.root) as free:
+    with proj.locked(), _release_lock(proj.root) as unlocked:
         pdata = proj.load()
         w = next((x for x in pdata.get("workspaces", []) if x["id"] == ident), None)
         if w is None:
             raise SystemExit(f"error: no workspace {ident}")
-        if not free:
-            return False, "refused: a release record of this checkout is being changed, or its lock cannot be taken"
+        if unlocked:
+            return False, f"refused: {unlocked}"
         lost = Guard.workspace(proj, w).problem()
         if lost:                                                    # before "already gone": what is not mounted, or redirected, is not gone
             return False, f"refused: {lost}"
@@ -3450,7 +3495,7 @@ def self_test() -> list[str]:
         (root / "ops" / "budget.json").write_text('{"kind": "budget", "version": 2}')
         refused("invalid budget file", led2.budget, "budget file is invalid")
         for part, args in ((_volume_state_tests, ()), (_volume_tests, (refused, est, quote, go, cli, repo)),
-                           (_shared_tests, (refused, est, quote, go, cli, repo)), (_release_tests, (quote, go, repo))):
+                           (_shared_tests, (refused, est, quote, go, cli, repo)), (_release_tests, (quote, go, repo)), (_protected_tests, (quote, go, repo))):
             try:
                 part(tmp, expect, *args)
             except (Exception, SystemExit) as e:  # noqa: BLE001         what was found before it is still reported
@@ -4858,6 +4903,125 @@ def _release_tests(tmp: Path, expect, quote, go, repo) -> None:
         x.unlink()
     done, text = cleanup(proj, work["held"]["id"], quote(), use=free)
     expect("release: the twin: and this one when nothing names it", done and not Path(work["held"]["path"]).exists(), text)
+
+
+def _protected_tests(tmp: Path, expect, quote, go, repo) -> None:
+    """What no registration or retention overrides, in the listing and in the removal: git, the paths that records name, other registrations; and the lock.
+    Each condition has a workspace of its own, registered (r) or a run's scratch (s)."""
+    root, work, unused = repo(tmp, "protected"), {}, lambda _: (True, "CLEAR")
+
+    def git(*a, at=root):
+        subprocess.run(["git", "-C", str(at), "-c", "user.email=a@example.invalid", "-c", "user.name=a", *a], check=True, capture_output=True)
+    (root / ".gitignore").write_text(".agent-state/\nws/\n")
+    git("add", "-A")
+    git("commit", "-qm", "x")
+    led, proj = Ledger(root, "t"), Project(root)
+    project_init(proj, "protected")
+    project_registers(proj, [])
+    project_root(proj, [root])
+
+    def add(path: Path, retention="disposable", **kw) -> dict:
+        (path / "work").mkdir(parents=True, exist_ok=True)
+        (path / "work" / "f").write_text("x")
+        ident = workspace_add(proj, led, path, "p", retention, **kw)
+        workspace_state(proj, ident, "completed")
+        return next(w for w in proj.load()["workspaces"] if w["id"] == ident)
+
+    def make(*names, at=None) -> None:
+        for n in names:
+            if n.startswith("s "):
+                go(led, "import os, pathlib as p; (p.Path(os.environ['BUDGET_SCRATCH']) / 'f').write_text('x')", op_id=n.replace(" ", "-"), scratch=True)
+            work[n] = proj.load()["workspaces"][-1] if n.startswith("s ") else add((at or root / "ws") / n.split(" ", 1)[1].replace(" ", "-"))
+
+    def file(n: str, at=root) -> str:
+        return os.path.relpath(Path(work[n]["path"]) / "work" / "f", at)
+
+    def case(label: str, why: dict) -> None:
+        """Everything in `why` is protected for that reason, listed and asked to be removed; everything else is eligible."""
+        lines = project_lines(proj)[1]
+        for n, w in work.items():
+            line = next(x for x in lines if w["id"] in x)
+            expect(f"protected: {label}: {n}", ("not eligible" in line and why[n] in line) if n in why else "not eligible" not in line, line)
+            if n in why and n.startswith("s "):
+                done, text = cleanup(proj, w["id"], quote(), use=unused)
+                expect(f"protected: {label}: {n}: not removed", not done and why[n] in text and (Path(w["path"]) / "work" / "f").exists(), text)
+
+    # what git tracks: staged, committed, and deleted from the index only; any repository around it
+    tracks, named, inside = "git tracks files in it", "h.md names it", tmp / "elsewhere"
+    make("r staged", "s staged", "r committed", "s committed", "r unstaged", "s unstaged", "r no-longer", "r Case", "r its own", "r plain", "s plain")
+    make("r below", at=root / "ws" / "other")
+    make("r outside", "r twin", at=inside)
+    git("add", "-f", *map(file, ("r committed", "s committed", "r unstaged", "s unstaged", "r no-longer")))
+    git("commit", "-qm", "y")
+    git("rm", "-q", "--cached", file("r no-longer"))
+    git("commit", "-qm", "z")
+    git("rm", "-q", "--cached", file("r unstaged"), file("s unstaged"))
+    git("add", "-f", file("r staged"), file("s staged"))
+    git("update-index", "--add", "--cacheinfo", f"100644,{'1' * 40},ws/cASE/work/f")
+    for n, at in (("r its own", Path(work["r its own"]["path"])), ("r below", root / "ws" / "other"), ("r outside", inside)):
+        git("init", "-q", at=at)
+        git("add", file(n, at), at=at)
+    held = {n: tracks for n in work if n not in ("r no-longer", "r plain", "s plain", "r twin")}
+    os.environ["GIT_INDEX_FILE"], os.environ["GIT_DIR"] = str(tmp / "no-index"), str(tmp / "no-dir")      # as in a hook: another repository's
+    case("git", held)
+    del os.environ["GIT_INDEX_FILE"], os.environ["GIT_DIR"]
+    index = (root / ".git" / "index").read_bytes()
+    (root / ".git" / "index").write_bytes(b"DIRC")
+    case("an index that cannot be read", {**{n: "what git tracks" for n in work if "outside" not in n and "twin" not in n}, "r outside": tracks})
+    (root / ".git" / "index").write_bytes(index)
+
+    # what records name by path, and what else is registered there
+    work.clear()
+    make("r relative", "r itself", "r absolute", "s absolute", "r depended on", "r evidence", "s evidence", "r class", "s root", "r root", "r disposable", "s spare", "r take-1", "r it")
+    make("r in original", at=root / "ws" / "original")
+    make("r in a root", at=root / "ws" / "root")
+    make("r in a folder", "r in another", at=root / "ws" / "folder")
+    make("r far", "r also far", "r twin", at=inside / "2")
+    note = root / ".agent-state" / "handoffs" / "history" / "h.md"
+    note.parent.mkdir(parents=True)
+    text = "\n".join((f"Checkout: host:{root}", f"`{file('r relative')}`", f"see ws/itself. {root}/{file('r absolute')}", work["s absolute"]["path"], work["r far"]["path"], f"{os.path.relpath(work['r also far']['path'], root)}/x",
+                      "ws/take-10, ws/take-1.bak, it, ws/folder/x, ws"))
+    note.write_text(text)
+    add(root / "ws" / "more", depends=[file("r depended on")])
+    for n, retention, kw in (("r evidence", "qualification", {}), ("s evidence", "original", {}), ("r class", "disposable", {"storage_class": "2-evidence"}), ("r disposable", "disposable", {"storage_class": "5-intermediate"})):
+        add(Path(work[n]["path"]) / "inner", retention, **kw)
+    add(root / "ws" / "original", "original")
+    project_root(proj, [root / "ws" / "root", Path(work["s root"]["path"]) / "work", Path(work["r root"]["path"])], storage_class="4-state")
+    project_root(proj, [root], storage_class="1-source")
+    held = {**{n: named for n in ("r relative", "r itself", "r absolute", "s absolute", "r far", "r also far")}, "r depended on": " names it", "r evidence": "registered as qualification", "s evidence": "registered as original",
+            "r class": "registered as 2-evidence", "r in original": "it lies in", "r in a root": "it lies in", "s root": "registered as 4-state", "r root": "registered as 4-state"}
+    case("records", held)
+    note.write_text(text + "\nkeep `ws/folder/` and .agent-state/scratch/")
+    case("a handoff names what contains it", {**held, **{n: named for n in work if n.startswith("s ") or " in a" in n}, "r in a root": "it lies in"})
+    os.symlink(tmp, note.parent / "more")
+    case("a folder of handoffs that is not read", {n: "is a link to a folder" for n in work})
+    (note.parent / "more").unlink()
+    note.unlink()
+
+    # the lock: nothing to hold only where there are established to be no records
+    def lock(text: str, label: str) -> None:
+        with _release_lock(root) as why:
+            expect(f"protected: lock: {label}", text in str(why), why)
+        if text != "None":
+            done, said = cleanup(proj, work["s spare"]["id"], quote(), use=unused)
+            expect(f"protected: lock: {label}: not removed", not done and text in said and Path(work["s spare"]["path"]).exists(), said)
+    lock("None", "no records yet")
+    os.symlink(tmp / "not mounted", root / "ops")
+    lock("cannot be taken (ops is not a plain folder)", "a link that leads nowhere")
+    (root / "ops").unlink()
+    (root / "ops" / "releases").mkdir(parents=True)
+    lock("None", "it can be taken")
+    real, sys.modules["fcntl"] = sys.modules.get("fcntl"), None
+    lock("cannot be taken", "no file locks here")
+    sys.modules["fcntl"] = real
+    if not (hasattr(os, "geteuid") and os.geteuid() == 0):
+        for at in (root / "ops" / "releases", root / "ops"):
+            os.chmod(at, 0)
+            lock("cannot be taken", f"{at.name} cannot be opened")
+            os.chmod(at, 0o700)
+    for n in ("s absolute", "s spare"):
+        done, said = cleanup(proj, work[n]["id"], quote(), use=unused)
+        expect(f"protected: the twin: {n} is removed when nothing holds it", done and not Path(work[n]["path"]).exists(), said)
 
 
 if __name__ == "__main__":
