@@ -11,7 +11,7 @@ python3 scripts/validate_skills.py          # everything; takes minutes
 python3 -O scripts/validate_skills.py       # the same, optimized: asserts must not matter
 ```
 
-The validator takes no other option than `--self-test` (its own fixtures); anything else, `--help` included, runs all of it. While working, these are faster:
+`--self-test` runs the validator's own fixtures only and `--help` says so; any other argument is an error, and none of these starts a validation. While working, these are faster:
 
 | Command | Checks |
 |---|---|
@@ -25,9 +25,11 @@ The validator takes no other option than `--self-test` (its own fixtures); anyth
 
 ## What the validator checks
 
-Self-tests of every script, normally and under `-O`; links and anchors in the README, `skills/`, `rfcs/`, `operational/` and `evals/`; frontmatter and `agents/openai.yaml`; home-directory paths and embedded vendor models; generated copies; example records and scenario files; and that no new relative link leads from one skill into another. Its [docstring](../scripts/validate_skills.py) is the exact list.
+Self-tests of every script, normally and under `-O`; links and anchors in the README, `skills/`, `rfcs/`, `operational/`, `evals/` and `guide/`; frontmatter and `agents/openai.yaml`; home-directory paths and embedded vendor models, in the same folders; generated copies; example records and scenario files; and that no new relative link leads from one skill into another. Its [docstring](../scripts/validate_skills.py) is the exact list.
 
-**It does not read `guide/`.** It checks links into these pages from the README and the RFCs, and not the pages' own links or leaks. Those were checked once, for the revision that introduced them, with the validator's own functions.
+Two things it does not do. The leak checks are **patterns** (a home directory, a project path, a licence marker or a large model in code): they find what is listed, and no private name, secret or unpublished result that nobody listed. And it does not check external links, or whether a statement is true.
+
+Links between documents and links between skills are different: the README, the RFCs and this guide may link into any skill, because a reader has the whole repository. A skill may not gain a link into another skill, because it can be installed alone.
 
 ## Change a skill
 

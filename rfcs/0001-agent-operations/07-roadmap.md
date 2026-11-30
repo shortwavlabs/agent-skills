@@ -14,6 +14,7 @@ trustworthy beats numerous.
 - [Phase 4: integration](#phase-4-integration)
 - [Next milestones](#next-milestones)
 - [After Phase 4f: documentation audit and consolidation](#after-phase-4f-documentation-audit-and-consolidation)
+  - [Deferred findings of the documentation audit](#deferred-findings-of-the-documentation-audit)
 - [Later: global instruction revision](#later-global-instruction-revision)
 - [Later: scheduled maintenance](#later-scheduled-maintenance)
 - [Definition of done for every skill PR](#definition-of-done-for-every-skill-pr)
@@ -210,7 +211,7 @@ Each item touches existing content and needs explicit owner approval:
 
 ## Next milestones
 
-The owner's order, 2026-11-30; each needs its own assignment, and none is started: (1) Phase 4 closure (accepted 2026-11-30); (2) README and `guide/` consolidation; (3) controlled incremental adoption in the ongoing product project, named privately; (4) skill authoring methodology; (5) composable workflows
+The owner's order, 2026-11-30; each needs its own assignment. (1) Phase 4 closure and (2) README and `guide/` consolidation are accepted (2026-11-30); nothing from (3) on is started. (3) Controlled incremental adoption in the ongoing product project, named privately; (4) skill authoring methodology; (5) composable workflows
 (RFC 0002); (6) full global instruction revision; (7) formal commercial-product pilot; (8) integration with an external orchestration service, named privately.
 
 **Also kept:** reusable engineering components.
@@ -219,7 +220,7 @@ The owner's order, 2026-11-30; each needs its own assignment, and none is starte
 
 ## After Phase 4f: documentation audit and consolidation
 
-Requested by the owner, 2026-11-29; recorded, not started. It comes **immediately after Phase 4f, and before skill authoring and composable workflows** (RFC 0002). It needs its own assignment, which will:
+Requested by the owner, 2026-11-29; accepted on 2026-11-30 (below). It was to come **immediately after Phase 4f, and before skill authoring and composable workflows** (RFC 0002). It needs its own assignment, which will:
 - audit the root README against the then-current implementation, and reduce it to a concise introduction, quick start and navigation page (about 80 to 120 lines: an aim, not a gate);
 - move detailed explanation into a `guide/` subdirectory, organized around onboarding, architecture, skill catalog, governance, runtime integration, configuration, development, qualification and roadmap where useful;
 - verify commands, paths, links, skill names, platform-support claims and feature status, and remove unnecessary duplication;
@@ -228,7 +229,19 @@ Requested by the owner, 2026-11-29; recorded, not started. It comes **immediatel
 
 From then on a PR updates the appropriate guide, skill reference or RFC instead of appending implementation history to the root README.
 
-**In review since 2026-11-30:** the [guide](../../guide/README.md) and a short root README. What the audit found, and what it left open, is in that PR.
+**Accepted (2026-11-30):** the [guide](../../guide/README.md) and a short root README: reviewed `05da83eea508f4b071b8af97130704bd7f9631a6`, merged as `ea51cc49bea652cf444a6f8b86f1bfb907ab5e3f` (#39, tree `b899959`, identical), CI on `main` run 46484308239. That the validator reads `guide/`, and has a help
+screen, is in review.
+
+### Deferred findings of the documentation audit
+
+Kept for their own assignments; nothing here is authorized.
+
+- **Licensing audit,** a separate milestone before broader promotion or distribution: the repository has no licence, third-party sources have their own, and `dsp-engineer` derives from *Think DSP* (CC BY-NC-SA 4.0). No blanket licence is added, nothing is relicensed, and no right to commercial use is established.
+- **Skill metadata** (with skill authoring): `dsp-engineer`'s description addresses one runtime; `resource-budgeting`'s short description omits storage.
+- **Portability of references:** `vcv-rack-plugin/SKILL.md` has 504 lines; some references name another skill's files by a bare path.
+- **Older Windows wording** in skill references ("untested", "documented fallback"); the accepted word is unsupported.
+- **Installer verification:** `npx skills add` is documented, and was never exercised here.
+- **Candidate dependency:** Librosa, for a future reusable audio-analysis skill, to be considered during skill authoring. Nothing is installed.
 
 ## Later: global instruction revision
 

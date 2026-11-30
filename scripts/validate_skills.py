@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Validate the skills repository. Run from anywhere: python3 scripts/validate_skills.py
+"""Validate the skills repository. Run from anywhere:
+
+    python3 scripts/validate_skills.py                everything (minutes)
+    python3 scripts/validate_skills.py --self-test    the validator's own fixtures only
+    python3 scripts/validate_skills.py --help         this, shorter; nothing is validated
 
 Checks:
   1. every skills/*/scripts/*.py that offers --self-test passes it, normally and under `python -O`;
@@ -14,9 +18,11 @@ Checks:
   5. no absolute user-home paths (/Users/<name>, C:\\Users\\<name>) or project checkout paths leak into the skills;
   6. no vendor model text is embedded in scripts, model files or fenced code (licence markers, or
      .subckt/.model cards larger than a short illustrative example);
-  7. the design documents in rfcs/ and the shared operational sources in operational/ get checks 2 and 5 too;
+  7. the design documents in rfcs/, the shared operational sources in operational/ and the guide for readers in guide/ get
+     checks 2, 5 and 6 too. Checks 5 and 6 look for patterns: they find what is listed, not every possible disclosure;
   8. no new relative link from one skill into another: scripts/cross-skill-links.json lists the existing ones, a link
-     not listed fails, and a listed link that no longer exists fails too (the list only shrinks);
+     not listed fails, and a listed link that no longer exists fails too (the list only shrinks). This is about skills,
+     which are installed apart from one another: README.md, rfcs/ and guide/ may link into any skill;
   9. the generated copies of approved sources are in sync (scripts/operational_sync.py, read-only), and every example
      record in operational/examples/ and every scenario in evals/ is valid (scripts/operational_records.py); both
      scripts' --self-test runs with the skills' scripts. evals/ Markdown gets checks 2 and 5;
@@ -26,11 +32,16 @@ Standard library only. Exit status 1 on any failure.
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +49,7 @@ SKILLS = ROOT / "skills"
 RFCS = ROOT / "rfcs"
 OPERATIONAL = ROOT / "operational"
 EVALS = ROOT / "evals"
+GUIDE = ROOT / "guide"
 LINK_BASELINE = ROOT / "scripts" / "cross-skill-links.json"
 REPO_SCRIPTS = [ROOT / "scripts" / "operational_sync.py", ROOT / "scripts" / "operational_records.py"]
 PATH_LEAK = re.compile(r"/Users/[A-Za-z]|[A-Za-z]:\\Users\\|yellow-punch/")   # container paths such as /home/build are fine
@@ -59,7 +71,7 @@ def anchors(path: Path) -> set[str]:
 def documents() -> list[Path]:
     """Markdown covered by the link and anchor check."""
     return [ROOT / "README.md", *sorted(SKILLS.rglob("*.md")), *sorted(RFCS.rglob("*.md")),
-            *sorted(OPERATIONAL.rglob("*.md")), *sorted(EVALS.rglob("*.md"))]
+            *sorted(OPERATIONAL.rglob("*.md")), *sorted(EVALS.rglob("*.md")), *sorted(GUIDE.rglob("*.md"))]
 
 
 def check_links(problems: list[str]) -> int:
@@ -169,11 +181,70 @@ DESCRIPTION_FIXTURES = [
 ]
 
 
+@contextlib.contextmanager
+def tree(files: dict[str, str]):
+    """A synthetic repository in a temporary folder, which the checks read instead of this one."""
+    with tempfile.TemporaryDirectory(prefix="validate-tree-") as tmp:
+        root, before = Path(tmp).resolve(), {k: globals()[k] for k in ("ROOT", "SKILLS", "RFCS", "OPERATIONAL", "EVALS", "GUIDE")}
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        globals().update({k: root / p.relative_to(before["ROOT"]) for k, p in before.items()})
+        try:
+            yield root
+        finally:
+            globals().update(before)
+
+
+def guide_fixtures() -> list[str]:
+    """guide/ is read like the other documents: the twin passes, and each defect is found in its page and nowhere else."""
+    good = {"README.md": "[guide](guide/README.md)\n", "skills/a/SKILL.md": "# A\n\n## Use\n", "skills/b/SKILL.md": "# B\n",
+            "guide/README.md": "# Guide\n[page](deep/page.md#part) [skill](../skills/a/SKILL.md#use) [top](#guide) [web](https://example.com/x)\n",
+            "guide/deep/page.md": "# Page\n\n## Part\n[a](../../skills/a/SKILL.md) [b](../../skills/b/SKILL.md)\n```\n[code](nothing.md)\n.subckt x a b\n.ends\n```\n"}
+    model = "```\n.subckt x a b\n" + "R1 a b 1\n" * (MAX_SUBCKT_LINES + 1) + ".ends\n```\n"
+    out = []
+    for label, more, want in (
+            ("the twin", "", None), ("a broken link", "[x](nothing.md)", "broken link guide/deep/page.md -> nothing.md"),
+            ("a broken link into a skill", "[x](../../skills/c/SKILL.md)", "broken link guide/deep/page.md -> ../../skills/c/SKILL.md"),
+            ("a broken anchor", "[x](../README.md#no)", "broken anchor guide/deep/page.md -> ../README.md#no"), ("a broken anchor of its own", "[x](#no)", "broken anchor guide/deep/page.md -> #no"),
+            ("a home directory", "see /Users/" + "someone/x", "absolute or project path in guide/deep/page.md:"), ("a home directory on Windows", "see C:\\Users\\" + "someone", "absolute or project path in guide/deep/page.md:"),
+            ("a licence marker in code", "```\nAll rights " + "reserved\n```", "licence marker inside code/model text in guide/deep/page.md"), ("a large model", model, "large .subckt")):
+        with tree({**good, "guide/deep/page.md": good["guide/deep/page.md"] + more + "\n"}) as root:
+            problems: list[str] = []
+            links = check_links(problems)
+            check_leaks(problems)
+            if (want is None and (problems or links != 6)) or (want is not None and (len(problems) != 1 or not problems[0].startswith(want) or "guide/deep/page.md" not in problems[0])):
+                out.append(f"guide, {label}: expected {want!r}, got {problems} ({links} links)")
+            if cross_skill_links(SKILLS, root):
+                out.append(f"guide, {label}: a guide page's link into a skill is no link from a skill")
+    with tree({**good, "skills/a/SKILL.md": "[b](../b/SKILL.md)\n# A\n\n## Use\n"}) as root:
+        if cross_skill_links(SKILLS, root) != {("skills/a/SKILL.md", "skills/b/SKILL.md")}:
+            out.append("guide: beside it, a link from one skill into another is still found")
+    return out
+
+
+def command_line_fixtures() -> list[str]:
+    """--help and unknown arguments start nothing; no argument validates, as before. `validate` is replaced meanwhile."""
+    out, started, real = [], [], globals()["validate"]
+    globals()["validate"] = lambda: started.append(1) or 0
+    try:
+        for argv, code, said in ((["--help"], 0, "usage:"), (["-h"], 0, "--self-test"), (["--helpp"], 2, "unrecognized"), (["skills"], 2, "unrecognized"), (["--self"], 2, "unrecognized"), ([], 0, "")):
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+                try:
+                    got = main(argv)
+                except SystemExit as e:
+                    got = e.code
+            if got != code or said not in text.getvalue() or len(text.getvalue()) > 900 or len(started) != (not argv):
+                out.append(f"command line {argv}: expected {code} and {said!r}, got {got}, {len(started)} validations: {text.getvalue()[:200]}")
+    finally:
+        globals()["validate"] = real
+    return out
+
+
 def self_test() -> list[str]:
-    """Description-parser and cross-skill link fixtures. Explicit checks, not assert, so it also runs under python -O."""
-    import shutil
-    import tempfile
-    failures = []
+    """Description-parser, link, guide and command-line fixtures. Explicit checks, not assert, so it also runs under python -O."""
+    failures = guide_fixtures() + command_line_fixtures()
     link = ("skills/a/SKILL.md", "skills/b/SKILL.md")
     for current, baseline, fragment in [({link}, {link}, None), (set(), set(), None),
                                         ({link}, set(), "new cross-skill relative link"),
@@ -245,7 +316,7 @@ def code_regions(path: Path) -> list[str]:
 
 
 def check_leaks(problems: list[str]) -> None:
-    for path in [ROOT / "README.md", *sorted(p for d in (SKILLS, RFCS, OPERATIONAL, EVALS) for p in d.rglob("*") if p.is_file())]:
+    for path in [ROOT / "README.md", *sorted(p for d in (SKILLS, RFCS, OPERATIONAL, EVALS, GUIDE) for p in d.rglob("*") if p.is_file())]:
         if path.suffix in {".png", ".jpg", ".jpeg", ".glb", ".blend", ".ico"}:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -350,14 +421,21 @@ def run_self_tests(problems: list[str]) -> list[str]:
     return ran
 
 
-def main() -> int:
-    if "--self-test" in sys.argv[1:]:
-        failures = self_test()
-        for f in failures:
-            print("FAIL:", f)
-        print(f"validator self-test ({len(DESCRIPTION_FIXTURES)} description fixtures, link fixtures): "
-              + ("PASS" if not failures else f"{len(failures)} FAILED"))
-        return 1 if failures else 0
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="validate_skills.py", allow_abbrev=False, description="Validates this repository: self-tests of every script, links, metadata, "
+                                 "leak patterns, generated copies and records. Takes minutes; exits 1 on any problem. The checks are listed at the top of the script.")
+    ap.add_argument("--self-test", action="store_true", help="only the validator's own fixtures (seconds)")
+    if not ap.parse_args(argv).self_test:
+        return validate()
+    failures = self_test()
+    for f in failures:
+        print("FAIL:", f)
+    print(f"validator self-test ({len(DESCRIPTION_FIXTURES)} description fixtures, link, guide and command-line fixtures): "
+          + ("PASS" if not failures else f"{len(failures)} FAILED"))
+    return 1 if failures else 0
+
+
+def validate() -> int:
     problems: list[str] = [f"validator self-test: {f}" for f in self_test()]
     run = subprocess.run([sys.executable, "-O", str(Path(__file__).resolve()), "--self-test"], capture_output=True, text=True, timeout=120)
     if run.returncode != 0:
@@ -383,4 +461,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
