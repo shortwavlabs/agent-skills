@@ -13,10 +13,12 @@
 
 ## Session lifecycle
 
-1. **Start.** If the task will modify a shared working tree, run `check`, then `acquire --scope checkout`. Keep the
-   claim ID and session token; write them into your handoff record.
+1. **Start.** If the task will modify a shared working tree, run `check`, then `acquire --scope checkout`, before
+   editing: the claim records the uncommitted paths already there, so they are never taken for yours. Keep the claim
+   ID and session token; write them into your handoff record.
 2. **Work.** Edit, build and test normally. No claim per edit, no check before every test run.
-3. **Renew** before the claim expires if the task continues (`--ttl` is in minutes, at most 1440).
+3. **Renew** before the claim expires if the task continues (`--ttl` is in minutes, at most 1440). Never release and
+   re-acquire mid-task: the new record would count your own edits as earlier work.
 4. **Release** when the task ends. If another session takes over, transfer the claim instead of releasing it (see
    below); the session token itself is never handed over as a substitute.
 
@@ -41,16 +43,20 @@ A token pasted from one session into another does not make the second session th
    authorization or the owner's instruction for R2, owner reconfirmation for R3.
 2. **Claim.** Hold an exclusive claim covering the operation's scope.
 3. **Check.** `check --session <token> --disruptive` (or `--destructive` for deletions and discards): claims,
-   processes, git state, uncommitted work. A passive process blocks unless the owner accepted that exact identity for
-   this reversible operation (see [passive processes](activity-check.md#passive-processes-and-interactive-shells)).
+   processes, git state, uncommitted work. A commit is its own kind: stage exactly the paths this session changed,
+   then `check --session <token> --commit --own <each path>`. Idle terminals, open agent sessions and read-only work
+   block neither. A process writing in the scope blocks both. Work with no visible write blocks a branch switch,
+   reset, rebase, merge or rebuild until it ends, declared paths or not. It does not block a commit of declared paths
+   (see [what a matching process is](activity-check.md#what-a-matching-process-is)).
 4. **Preconditions.** Confirm what the operation assumes still holds (the branch exists, the tree is clean, the commits
    are pushed).
 5. **Execute** within the authorized scope, chained with the check so nothing slips in between:
-   `python3 $C check --session <token> --disruptive && git switch release/1.4`.
+   `python3 $C check --session <token> --disruptive && git switch release/1.4`, or for a commit
+   `git add -- <paths> && python3 $C check --session <token> --commit --own <paths> && git commit -m "..."`.
 6. **Verify** the resulting state (`git status`, the branch, the build output).
 7. **Release or renew** the claim.
 
-Never: stash or overwrite another agent's work; switch branches under an active session; kill another session's
+Never: stash or overwrite another agent's work; switch branches under another session's running work; kill another session's
 processes without authorization; bypass git's safety refusals (`--force`, `-D`, `--no-verify`); create a worktree
 because the checkout is busy; treat owner approval as proof that an unknown concurrency condition is resolved.
 
@@ -59,7 +65,7 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 | Operation | Scope | Notes |
 |---|---|---|
 | Switch branches, reset, rebase, merge, clean | `checkout`, `--disruptive` check | Uncommitted work blocks: preserve or attribute it first (`workspace-housekeeping`) |
-| Commit in a shared checkout | `checkout` | The index and HEAD are shared even when the files are not |
+| Commit in a shared checkout | `checkout` | The index and HEAD are shared even when the files are not. Stage exactly the paths you changed, `check --commit --own <each path>`, then a plain `git commit`. Changes present when you acquired the claim stay uncommitted unless the assignment covers them (`--own-preexisting`) |
 | Rebuild a shared build directory | `checkout`, or `resource=build@<dir>` if independence is established | A build writing shared paths conflicts with other edits |
 | Start or stop a long-lived dev server | `resource=<name>@<dir>` or `checkout` | Stopping someone else's server needs their session's consent or the owner's |
 | Push to a branch you did not create | `branch=<name>` | Fetch and compare immediately before; a non-fast-forward refusal is investigated, never forced |
@@ -70,13 +76,39 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 
 ## When the checkout is busy
 
-A busy or unknown verdict normally leads to one of:
+An idle verdict needs nothing more: within the assignment's scope, proceed without asking. Read the evidence of a busy
+or unknown verdict first; each line says what was found and why it counts:
+- **Another session's claim:** that session is working; its intent, agent and expiry are printed.
+- **A writing process, or a git operation in progress:** something is changing the checkout now; the file is printed.
+- **A working process** (busy only for a plain disruptive check): something runs in the scope without a visible
+  write. Check again shortly; a commit of your declared paths is not blocked by it. If it is still working after a
+  few minutes, the switch or reset waits: carry on with work that does not need it, and report the deferred step
+  with the process named. Never stop the process, and do not ask the owner to accept it.
+- **An unidentified process:** the check cannot tie its evidence to one process; check again.
+- **Uncommitted work:** someone's changes, possibly yours; declare yours with `--own`. A declared path refused as
+  earlier work predates your claim: leave it out, or use `--own-preexisting` if the assignment covers it.
+- **Staged content outside the declared paths, or nothing staged** (a commit): stage your paths, and unstage or
+  declare what you staged yourself. Content someone else staged is theirs: leave it, and defer the commit.
+- **Unknown:** the check could not see enough (visibility, an unverifiable holder, unavailable coordination).
+
+It normally leads to one of:
 - **Defer:** wait for the claim to be released or the process to finish, then check again.
 - **Hand off:** ask the owner, or the holding session, to release the claim or offer you a transfer.
 - **Choose a non-conflicting alternative:** work that does not touch the shared tree (planning, reviewing, writing
   notes in your own files), or a narrower paths claim if its independence from the holder's work is established.
 
-Report the holder's intent, agent and expiry, which the conflict output includes, so the owner can decide quickly.
+Ask the owner only when the operation cannot wait, no non-conflicting work remains, and deferring and re-checking
+have not cleared it, or when the risk model reserves the operation to the owner anyway. Ask once, with the evidence
+lines, the operation and what you will do meanwhile: the holder's intent, agent and expiry, or the process and its
+reason. Never ask about an idle terminal, an open agent session or read-only work: none is a conflict.
+
+Routine read-only work stays available while coordination is resolved. Reading, inspecting, running the tests of your
+own scope and preparing the next step need no claim and no check.
+
+Agents that run without an owner at hand coordinate through claims: acquire before modifying, transfer instead of
+abandoning, and treat another session's claim as a reason to wait or to choose other work, not to ask a person to
+arbitrate. Re-check after a wait proportionate to the claim's expiry. An unattended agent that stays blocked records
+the evidence in its handoff and stops the conflicting step; it never forces past it.
 
 ## Manual coordination fallback
 

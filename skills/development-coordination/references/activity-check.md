@@ -1,7 +1,7 @@
 # Activity check
 
-`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive | --destructive] [--accept-passive ID]...
-[--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
+`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH...
+| --destructive] [--own-preexisting PATH]... [--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
 **idle**, **busy** or **unknown**, and says whether coordination is available, what visibility it had and what it
 found.
 
@@ -10,7 +10,7 @@ found.
 - [Verdicts and output](#verdicts-and-output)
 - [Disruptive and destructive checks](#disruptive-and-destructive-checks)
 - [This session's own processes](#this-sessions-own-processes)
-- [Passive processes and interactive shells](#passive-processes-and-interactive-shells)
+- [What a matching process is](#what-a-matching-process-is)
 - [Interpreting benign system activity](#interpreting-benign-system-activity)
 - [What it cannot detect](#what-it-cannot-detect)
 
@@ -21,9 +21,10 @@ found.
 | Coordination availability | `fcntl`, the filesystem type, the PID namespace, the registry's safety and git-ignore status | Unavailable: unknown, reported on its own line, never as idle |
 | Other agents' claims overlapping the scope | The registry, read without the lock (claims are published atomically) | Live, expired-held, dead-unexpired or transfer-pending: busy. Unknown holder: unknown. Uninspectable registry: unknown |
 | A claim carrying your session token but another process identity | The registry | Busy: it is not this session's claim (accept a transfer or recover it first) |
-| Processes using the scope | `scripts/path_in_use.py`, a generated copy of `workspace-housekeeping`'s in-use check: every readable process's working directory **and** open files, including executables and mapped libraries, for every target of the scope | Active or passive: busy, unless an owner-accepted passive identity applies. Partial or failed visibility on any target: unknown |
+| Processes using the scope | `scripts/path_in_use.py`, a generated copy of `workspace-housekeeping`'s in-use check: every readable process's working directory **and** open files, including executables and mapped libraries, for every target of the scope. Then, for the processes it matched only, their access modes (a second, targeted `lsof`) and their process trees (two `ps` snapshots, one on each side of the scan) | Judged by what each does ([below](#what-a-matching-process-is)): writing conflicts, working delays a plain disruptive check, present blocks only a destructive one. Partial or failed visibility on any target: unknown |
 | Git operations in progress | `index.lock`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG`, `rebase-merge/`, `rebase-apply/` in the git directory | Busy |
-| Uncommitted and untracked work | `git status --porcelain` | Reported. Disruptive or destructive: busy, because the operation would put it at risk and its owner is unknown |
+| Uncommitted and untracked work | `git status --porcelain`, and the record of the paths present when this session's claim was taken | Reported. Disruptive: busy, because the operation would put it at risk and its owner is unknown, unless every path lies within the paths this session declares as its own (`--own`) and none of those was recorded when the claim was taken. A commit also preserves recorded paths it leaves out. Destructive: busy |
+| Staged content (`--commit` only) | `git diff --cached --name-only` | Busy if nothing is staged, or if a staged path lies outside the declared paths |
 
 Development servers and builds are detected through their working directories and open files: a server whose working
 directory is elsewhere but which holds a file in the checkout open is still found.
@@ -38,7 +39,7 @@ directory is elsewhere but which holds a file in the checkout open is still foun
   `lsof` or `ps`, an uninspectable registry, an unverifiable holder. Unknown blocks disruptive operations exactly like
   busy. It is never a statement that the checkout is idle.
 
-The verdict uses every matching process. The output gives the total (active, passive and accepted), lists the first
+The verdict uses every matching process. The output gives the total (writing, working, present, unidentified), lists the first
 ten, says how many more were omitted, and `--all` lists every one. The visibility line reports the worst visibility
 over all targets.
 
@@ -48,9 +49,27 @@ over all targets.
   exclusive** claim that **covers** the scope, passed with `--session`. Covering is stricter than overlapping: a
   checkout claim covers everything, a paths claim only paths inside its own, a branch claim only that branch. A shared
   claim never authorizes it, and neither does a `paths=docs/**` claim for a checkout-wide `git switch`. Uncommitted
-  work blocks.
+  work blocks, unless all of it lies within the paths given with `--own`. A working process blocks it, declared paths
+  or not.
+- `--commit` (a commit of exactly the declared paths, and nothing else): everything `--disruptive` requires, with
+  three differences.
+  - It needs `--own`.
+  - What is staged must lie within the declared paths, and something must be staged. Stage first, check, then commit
+    the index with a plain `git commit` (no `-a`, no paths), chained.
+  - Working processes that write nothing do not block it. Undeclared paths recorded when the claim was taken are
+    preserved instead of blocking, while undeclared paths that appeared since still block.
+- `--own PATH` (repeatable; a file, or a directory covering what lies beneath it) declares what this session changed.
+  Each path is the session's own statement, recorded in the evidence. Declare only what you changed, stage only what
+  you declared, and never `git add -A`. Renames count both paths. A declared path recorded when the claim was taken
+  is refused: its changes predate this session. So is every declared path when the claim holds no record (a claim
+  taken by an earlier revision). `--own` is refused with an ordinary or destructive check.
+- `--own-preexisting PATH` declares a path whose earlier changes the assignment covers: a handoff, or work the owner
+  asked this session to commit. The evidence names it. Without that, leave earlier changes uncommitted.
+- **The record.** `acquire` stores the paths uncommitted at that moment in the claim (`preexisting`), and `renew`,
+  `transfer`/`accept` and `adopt` keep it. Acquire before editing and renew rather than re-acquire, or your own edits
+  are recorded as earlier work.
 - `--destructive` (deleting files or directories, removing a worktree, discarding work): everything `--disruptive`
-  requires, and no passive acceptance ever applies.
+  requires, all uncommitted work blocks, and so does every process in the scope, present or not.
 
 ## This session's own processes
 
@@ -60,28 +79,44 @@ process chain. The number excluded is printed. Nothing is excluded because of it
 established, only the tool's own chain is excluded, which may report the session's helper processes as busy:
 conservative, never optimistic.
 
-## Passive processes and interactive shells
+## What a matching process is
 
-A terminal tab whose shell sits in the checkout (the Terminal panel of an agent app, opened at the project) is a
-process with its working directory there. The check reports it as **passive** when its only presence in the scope is
-its working directory, it has no child processes and no open files there, with its PID, command, working directory and
-an identity of the form `<pid>:<digest of its start time>`. Passive is evidence, not a verdict: a person may run
-`git switch` in that shell a second later, so a passive process is busy.
+Every process whose working directory or open files lie in the scope falls in one class, by what it does there. Names
+are never consulted, and no PID is remembered.
 
-An **active** process holds files open in the scope or has child processes. A process with children is active even
-when it is a shell.
+| Class | Evidence | Ordinary check | Commit of declared paths (`--commit`) | Other disruptive check (a switch, reset, rebase, merge or rebuild, with or without `--own`) | Destructive check |
+|---|---|---|---|---|---|
+| **Present** | Its working directory, files open for reading, program text or mapped files in the scope, and a quiet process tree: the same processes on both sides of the scan, none running. This covers idle terminals ("at the prompt of terminal ..."), open or resumed agent sessions and their MCP servers, read-only work such as a dev server or an editor reading files, and harmless background processes | No conflict | No conflict | No conflict | Busy: the operation would remove or discard what it works in |
+| **Ended** | Matched by the scan, gone before it was classified, with nothing open | No conflict | No conflict | No conflict | Busy |
+| **Working** | Its tree was running (`ps` state R, D or U), or started or ended processes, and still was after up to three re-samples half a second apart; nothing was seen writing | No conflict, reported | No conflict, reported | **Busy**: check again shortly; not a question for the owner | Busy |
+| **Writing** | A file in the scope open for writing (`w` or `u`), or with an access mode lsof does not give (counted as writing), or a write seen during re-sampling | Busy | Busy | Busy | Busy |
+| **Unidentified** | Alive, but its start time cannot be read, so the evidence cannot be tied to one process | Busy | Busy | Busy | Busy |
 
-For a **reversible** operation, the owner may accept one established passive process:
-1. Show the owner the passive line (process, command, working directory, identity) and the operation.
-2. With the owner's explicit approval for that identity and operation, run
-   `check --session T --disruptive --accept-passive <identity>`, chained with the operation.
-3. The acceptance applies only while the same process (same PID **and** start time) is still passive: each check
-   revalidates it. A restarted shell, a child process or an open file ends it.
-4. Record the acceptance in the handoff or report.
+Why presence is no conflict:
 
-An acceptance never applies to `--destructive` checks, never stands in for this session's claim, and never hides
-another agent's claim, uncommitted work, a git operation in progress or incomplete visibility. There is no global
-switch to ignore shells.
+- **The existence of a process changes no file.** A shell at its prompt, an agent session between turns and a reader
+  change nothing in the checkout.
+- **Later actions are a future no snapshot rules out, for any process.** A person may type into a terminal, or an
+  agent may start a turn. A cooperating agent declares its work with a claim, and a person's git commands meet git's
+  own refusals.
+- **Claims coordinate shared resources; they do not license processes to exist.** An overlapping claim conflicts
+  whether or not its holder is busy.
+
+Why working is tiered:
+
+- **A commit of declared paths changes the index and a branch reference.** No file a running process uses is
+  touched.
+- **A branch switch or reset changes the working tree.** It would do so under a running build or test, so the check
+  answers busy until the work ends.
+
+Each check takes fresh snapshots. A terminal that starts a command is judged at the next check, and a new process at a
+reused PID has to qualify again: the command must match in both snapshots. A present process never stands in for this
+session's claim, and never hides another agent's claim, a git operation in progress, uncommitted work or incomplete
+visibility.
+
+`--accept-passive ID` let the owner accept one passive process under earlier revisions. It is still accepted, so that
+running sessions and their scripts do not fail, but it has no effect: the evidence says it is no longer needed. There
+is no switch to ignore processes, and none is needed.
 
 ## Interpreting benign system activity
 
@@ -90,8 +125,8 @@ indexers, backup agents, antivirus scanners. The check reports them like any oth
 not evidence of harmlessness.
 
 To judge such a report:
-1. Read what it holds: `lsof -p <pid>`. A read-only handle on files you are not about to delete is usually harmless for
-   a branch switch; a write handle, a working directory inside the checkout, or a lock file is not.
+1. Read its line: the check already tells reading from writing. A present indexer blocks only destructive steps; a
+   writing one is a conflict. `lsof -p <pid>` shows the rest.
 2. Re-run the check after a short wait. Indexers come and go; a persistent holder deserves attention.
 3. Never kill a process you did not start without the owner's authorization.
 4. For destructive operations (deleting, removing a worktree), a reported holder blocks the entry until it is gone or
@@ -106,6 +141,8 @@ To judge such a report:
   Linux runners). Visibility is then partial, and the check answers unknown, never idle, unless run with more
   privilege. Ordinary work is unaffected; only disruptive steps wait for the owner.
 - A process that will write into the checkout but has no working directory or open file there yet.
+- What a person types into an idle terminal after the check, or what an idle process does next.
+- Work caught between two writes while nothing in its tree runs or starts: it reads as present.
 - Activity between the check and your operation: chain the check with the command to narrow the window.
 - On Windows, or without `lsof` and `ps`, processes at all: the verdict is unknown.
 - Processes in another PID namespace. In a Linux PID namespace other than the kernel's initial one (most containers),

@@ -8,7 +8,9 @@
     coordination.py accept   --id ID --transfer-token X [--agent NAME] (the successor takes over, atomically)
     coordination.py adopt    --id ID --session T [--agent NAME]        (recovery once the holder has provably died)
     coordination.py status
-    coordination.py check    [--scope S] [--session T] [--disruptive | --destructive] [--accept-passive ID]... [--all]
+    coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH... |
+                             --destructive] [--own-preexisting PATH]... [--all]
+                             (--accept-passive ID is still accepted, and has no effect)
     coordination.py archive-stale
     coordination.py --self-test
 Every command takes [--repo DIR]; all but status and archive-stale take [--holder-pid PID].
@@ -30,8 +32,17 @@ What this enforces, and what it does not:
 - The activity check reuses `path_in_use.py` (a generated copy of `workspace-housekeeping`'s): working directories and
   open files of every readable process. It excludes only this session's own processes: its holder (found through
   ancestry and validated as a session boundary) and the holder's descendants. It never excludes a process by name.
-  Passive processes (working directory only, no children) are reported separately; an owner-approved acceptance pinned
-  to one process identity can let a reversible operation proceed, never a destructive one.
+  A process's presence is not a conflict: an idle terminal, an open or resumed agent session, read-only work. What
+  conflicts is what the evidence shows: a file in the scope open for writing (or whose access mode cannot be read),
+  and, for a plain disruptive check, a process tree still working (running, or starting and ending processes) after a
+  brief resampling. A commit of declared paths (`--commit`) and an ordinary check are not blocked by work that writes
+  nothing in the scope; a branch switch, reset or other disruptive step is, even with declared paths. A destructive
+  check is busy while any process is in the scope. Claims, git operations in progress and uncommitted work are checked
+  as before.
+- `acquire` records the uncommitted paths present when the claim is taken (`preexisting`, kept through renewal and
+  transfer). Declared paths among them are refused unless acknowledged with `--own-preexisting`; for a commit only,
+  undeclared ones are preserved instead of blocking. A commit check also requires that what is staged lies within the
+  declared paths.
 - The check is read-only: it creates no registry, runs git without optional locks and writes no bytecode.
 Standard library only; tested on macOS and Linux. On Windows, claims are unavailable and the result is unknown.
 """
@@ -72,6 +83,7 @@ MAX_CLAIM_BYTES = 65536
 DISPLAY_LIMIT = 10
 GLOB_CHARS = set("*?[")
 NO_TTY = {"", "?", "??", "-"}
+SETTLE_ROUNDS, SETTLE_INTERVAL = 3, 0.5           # resampling of processes seen working
 WRAPPER = re.compile(r"^(?:\S*/)?(?:(?:sh|bash|zsh|dash|ksh|fish)\s+-[A-Za-z]*c\b|env(?:\s|$))")
 NETWORK_FS = {"nfs", "nfs4", "cifs", "smbfs", "smb3", "afpfs", "webdav", "fuse.sshfs", "sshfs", "9p", "ncpfs",
               "glusterfs", "ceph", "lustre", "fuse.rclone", "davfs"}
@@ -140,20 +152,74 @@ def checkout_root(repo) -> Path:
 
 # ------------------------------------------------------------------------------------- processes and identity
 
-def process_table() -> dict[int, tuple[int, str, str]]:
-    """{pid: (ppid, controlling terminal, command)} for every process."""
+def process_table() -> dict[int, tuple[int, str, str, str]]:
+    """{pid: (ppid, controlling terminal, command, state)} for every process; state is `ps`'s STAT, whose flags mark a
+    session leader (`s`) and the foreground process group of its terminal (`+`) on macOS and Linux alike."""
     try:
-        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,tty=,command="], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,tty=,stat=,command="], capture_output=True, text=True,
+                           timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise Unknown(f"the process table cannot be read: {e}")
     table = {}
     for line in r.stdout.splitlines():
-        parts = line.strip().split(None, 3)
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            table[int(parts[0])] = (int(parts[1]), parts[2], parts[3] if len(parts) > 3 else "")
+        parts = line.strip().split(None, 4)
+        if len(parts) >= 4 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = (int(parts[1]), parts[2], parts[4] if len(parts) > 4 else "", parts[3])
     if r.returncode != 0 or not table:
         raise Unknown("the process table cannot be read")
     return table
+
+
+def work(pid: int, before: dict, after: dict) -> str | None:
+    """Why pid's process tree worked between two process snapshots, or None if it stayed quiet: the same processes on
+    both sides, none running (`ps` STAT R) or in uninterruptible wait (D, U). Name-free; also catches PID reuse."""
+    if pid not in before or pid not in after or before[pid][2] != after[pid][2]:
+        return "it started, ended or changed during the check"
+    tree = {pid} | descendants(pid, after)
+    if tree != {pid} | descendants(pid, before):
+        return "its processes started or ended others during the check"
+    for p in sorted(tree):
+        if before[p][3][:1] in "RDU" or after[p][3][:1] in "RDU":
+            return f"process {p} was running during the check"
+    return None
+
+
+MAPPED = {"txt", "mem", "rtd", "mmap", "ltx"}         # program text and mapped files: read
+
+
+def open_modes(pids, lsof: str = "lsof") -> dict[tuple[int, str, str], str]:
+    """{(pid, fd, name): access mode} for the open files of pids, from lsof's `a` field ("r", "w", "u", or "" when
+    lsof gives none). Records lsof cannot read are simply absent: their callers treat an absent mode as writing."""
+    try:
+        r = subprocess.run([lsof, "-w", "-n", "-P", "-a", "-p", ",".join(str(p) for p in sorted(pids)), "-F", "pfan"],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    modes, pid, fd, mode = {}, None, None, ""
+    for line in r.stdout.splitlines():
+        tag, val = line[:1], line[1:]
+        if tag == "p":
+            pid = int(val) if val.isdigit() else None
+        elif tag == "f":
+            fd, mode = val, ""
+        elif tag == "a":
+            mode = val.strip()
+        elif tag == "n" and pid is not None and fd is not None:
+            modes[(pid, fd, val)] = mode
+    return modes
+
+
+def write_reason(pid: int, rows, modes: dict) -> str | None:
+    """Why pid writes in the scope, or None. rows: its (command, fd, name) entries in the scope. A working directory or
+    a mapped file is not a write; a descriptor opened for reading is not; an absent or unrecognized mode counts as one."""
+    for _, fd, name in rows:
+        if fd == "cwd" or fd in MAPPED:
+            continue
+        mode = modes.get((pid, fd, name))
+        if mode != "r":
+            return f"has {name} open for writing" if mode in ("w", "u") else \
+                f"has {name} open ({fd}) and its access mode cannot be read: counted as writing"
+    return None
 
 
 def ancestry(pid: int, table: dict) -> list[int]:
@@ -407,6 +473,23 @@ def conflicts_with(mode_a: str, mode_b: str) -> bool:
 
 # ------------------------------------------------------------------------------------------------ registry
 
+def status_paths(root: Path, untracked: str = "all") -> list[list[str]] | None:
+    """Uncommitted and untracked paths, one list per entry (a rename or copy: [path, source]); None if git fails."""
+    st = git(root, "status", "--porcelain=v1", "-z", f"--untracked-files={untracked}")
+    if st.returncode != 0:
+        return None
+    entries, fields = [], st.stdout.split("\0")
+    while fields:
+        entry = fields.pop(0)
+        if len(entry) > 3:                            # "XY path"; a rename or copy is followed by its source path
+            entries.append([entry[3:]] + ([fields.pop(0)] if entry[0] in "RC" and fields else []))
+    return entries
+
+
+def within(path: str, declared) -> bool:
+    return any(path == d or path.startswith(d + "/") for d in declared)
+
+
 def validate_claim(data, stem: str) -> list[str]:
     where = f"claim {stem}"
     if not isinstance(data, dict):
@@ -459,6 +542,9 @@ def validate_claim(data, stem: str) -> list[str]:
             isinstance(e, dict) and e.get("event") in ("transferred", "recovered") and parse_stamp(e.get("at"))
             for e in hist)):
         p.append(f"{where}: invalid ownership history")
+    pre = data.get("preexisting")
+    if "preexisting" in data and not (isinstance(pre, list) and all(isinstance(x, str) and safe_relpath(x) for x in pre)):
+        p.append(f"{where}: invalid record of pre-existing changes")
     return p
 
 
@@ -676,11 +762,16 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                     conflicts.append(describe(claim, blocks, reason))
             if conflicts:
                 return {"status": "conflict", "conflicts": conflicts, "archived": archived}
+            entries = status_paths(registry.root)
+            if entries is None:
+                return {"status": "unknown", "reason": "git status failed: the changes present before this claim "
+                                                       "cannot be recorded"}
             token = session or secrets.token_hex(16)
             claim = {"kind": "claim", "version": 1, "id": now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4),
                      "holder": {"agent": agent, "session": token, "host": me["host"], "pid": me["pid"],
                                 "process_start": me["start"], "boot": me["boot"]},
-                     "scope": scope, "mode": mode, "intent": intent, "created": stamp(now), "expires": stamp(now + ttl)}
+                     "scope": scope, "mode": mode, "intent": intent, "created": stamp(now), "expires": stamp(now + ttl),
+                     "preexisting": sorted({path for e in entries for path in e})}
             registry.publish(claim)
             return {"status": "granted", "claim": claim, "session": token, "archived": archived}
     except Unknown as e:
@@ -879,20 +970,38 @@ def worst_visibility(found: list[str]) -> str:
 
 
 def activity_check(repo, scope: dict | None = None, *, session: str | None = None, disruptive: bool = False,
-                   destructive: bool = False, holder_pid: int | None = None, accept_passive=(), lsof: str = "lsof",
-                   show_all: bool = False) -> dict:
-    """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}"""
+                   destructive: bool = False, commit: bool = False, holder_pid: int | None = None, accept_passive=(),
+                   own=(), own_preexisting=(), lsof: str = "lsof", show_all: bool = False) -> dict:
+    """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}
+
+    own: the paths this session changed (each a file, or a directory covering what lies beneath it). With them, a
+    disruptive check is not blocked by uncommitted work that lies entirely within them. own_preexisting: declared paths
+    that also hold changes from before this session's claim, which the assignment covers. Declared paths the claim
+    recorded as pre-existing are refused otherwise. commit: a commit of exactly the declared paths, the only operation
+    that working processes and recorded pre-existing changes elsewhere do not block; what is staged must lie within the
+    declared paths. A destructive check never takes declared paths."""
     scope = scope or {"type": "checkout", "value": "."}
-    disruptive = disruptive or destructive
+    own = [str(PurePosixPath(o)) for o in own]
+    own_preexisting = [str(PurePosixPath(o)) for o in own_preexisting]
+    declared = own + own_preexisting
+    if commit and (destructive or disruptive):
+        raise Usage("--commit is its own kind of check: not with --disruptive or --destructive")
+    if commit and not declared:
+        raise Usage("--commit needs the paths this session changed: --own PATH...")
+    if declared and (destructive or not (disruptive or commit)):
+        raise Usage("--own applies to --disruptive and --commit checks only: it never covers a destructive operation")
+    if not all(safe_relpath(o) and o != "." for o in declared):
+        raise Usage(f"--own paths must be canonical, relative and inside the checkout: {declared!r}")
+    disruptive = disruptive or destructive or commit
     evidence, visibilities, lines = [], [], []
     flags = {"busy": False, "unknown": False}
     info = {"coordination": "available", "holder": None, "excluded": []}
-    counts = {"active": 0, "passive": 0, "accepted": 0}
+    counts = {"writing": 0, "working": 0, "present": 0, "unidentified": 0}
 
     def result() -> dict:
         shown = lines if show_all else lines[:DISPLAY_LIMIT]
-        summary = [f"{len(lines)} matching processes ({counts['active']} active, {counts['passive']} passive, "
-                   f"{counts['accepted']} accepted passive)"] if lines else []
+        summary = [f"{len(lines)} matching processes ({counts['writing']} writing, {counts['working']} working, "
+                   f"{counts['present']} present, {counts['unidentified']} unidentified)"] if lines else []
         if len(lines) > len(shown):
             summary.append(f"{len(lines) - len(shown)} more not shown: use --all to list every one")
         worst = worst_visibility([v for _, v in visibilities])
@@ -942,7 +1051,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
     except Unknown as e:
         table, me = None, {**here(), "pid": None, "start": None}
         unknown(f"process inspection failed: {e}")
-    local, now, own_exclusive = {"host": me["host"], "boot": me["boot"]}, utcnow(), False
+    local, now, own_exclusive = {"host": me["host"], "boot": me["boot"]}, utcnow(), None
     for claim in claims:
         state, reason = holder_state(claim["holder"], local)
         blocks = blocking_state(claim, state, now)
@@ -951,7 +1060,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         token_match = session is not None and claim["holder"]["session"] == session
         if token_match and same_holder(claim["holder"], me):
             if claim["mode"] == "exclusive" and blocks == "live" and covers(claim["scope"], scope, root):
-                own_exclusive = True
+                own_exclusive = claim
             continue
         if token_match:
             busy(f"claim {claim['id']} carries your session token but another process identity ({reason}): it is not "
@@ -972,67 +1081,150 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         for name, meaning in GIT_IN_PROGRESS.items():
             if (git_dir / name).exists():
                 busy(f"{meaning} ({name})")
-        st = git(root, "status", "--porcelain=v1", "--untracked-files=normal")
-        if st.returncode != 0:
+        entries = status_paths(root, "all" if declared else "normal")
+        record = own_exclusive.get("preexisting") if own_exclusive else None
+        if entries is None:
             unknown("git status failed")
-        elif st.stdout.strip():
-            n = len(st.stdout.strip().splitlines())
-            if disruptive:
-                busy(f"{n} uncommitted or untracked paths: a disruptive operation would put them at risk; preserve or "
-                     "attribute them first")
-            else:
+        elif declared and own_exclusive and record is None:
+            busy("this session's claim holds no record of the changes present when it was taken (an earlier revision "
+                 "took it): declared paths cannot be told apart from earlier work. Defer the step and report it")
+        elif entries:
+            n, record = len(entries), set(record or ())
+            paths = [p for e in entries for p in e]
+            earlier = [p for p in paths if within(p, declared) and p in record and not within(p, own_preexisting)]
+            kept = [p for p in paths if commit and not within(p, declared) and p in record]
+            others = [p for p in paths if not within(p, declared) and p not in kept]
+            if not disruptive:
                 evidence.append(f"{n} uncommitted or untracked paths")
+            elif not declared:
+                busy(f"{n} uncommitted or untracked paths: a disruptive operation would put them at risk; preserve or "
+                     "attribute them first (or declare this session's own with --own)")
+            else:
+                if earlier:
+                    busy(f"{len(earlier)} declared paths had uncommitted changes when this session's claim was taken, "
+                         f"such as {', '.join(earlier[:3])}: those changes predate this session. Leave them out, or "
+                         "declare them with --own-preexisting only if the assignment covers them")
+                if others:
+                    busy(f"{len(others)} uncommitted or untracked paths are not declared as this session's own, such "
+                         f"as {', '.join(others[:3])}: preserve or attribute them first")
+                if not earlier and not others:
+                    evidence.append(f"{n} uncommitted or untracked paths, each declared as this session's own (--own)"
+                                    + (", or recorded when the claim was taken and preserved" if kept else ""))
+                if kept:
+                    evidence.append(f"preserved: {len(kept)} paths changed before this session's claim was taken stay "
+                                    f"out of the commit, such as {', '.join(kept[:3])}")
+                acknowledged = [p for p in paths if within(p, own_preexisting) and p in record]
+                if acknowledged:
+                    evidence.append("declared with --own-preexisting (changes from before this session's claim "
+                                    f"included, as the assignment covers them): {', '.join(acknowledged[:3])}")
+        if commit and entries is not None:
+            sc = git(root, "diff", "--cached", "--name-only", "-z", "--no-renames")
+            staged = [x for x in sc.stdout.split("\0") if x]
+            outside = [x for x in staged if not within(x, declared)]
+            if sc.returncode != 0:
+                unknown("the staged content cannot be read")
+            elif not staged:
+                busy("nothing is staged: stage exactly the declared paths, then check, then commit the index")
+            elif outside:
+                busy(f"{len(outside)} staged paths lie outside the declared paths, such as {', '.join(outside[:3])}: a "
+                     "commit would include them")
+            else:
+                evidence.append(f"staged: {len(staged)} paths, all declared: commit the index as it stands (a plain "
+                                "git commit, without -a or paths)")
     # Processes: working directories and open files, through the reused in-use check.
     if table is not None:
         try:
-            own = set(ancestry(os.getpid(), table))
+            mine = set(ancestry(os.getpid(), table))
             if me["pid"] is not None:
-                own |= {me["pid"]} | descendants(me["pid"], table)
+                mine |= {me["pid"]} | descendants(me["pid"], table)
                 info["holder"] = f"pid {me['pid']} ({table[me['pid']][2][:80]})"
-            info["excluded"] = sorted(own)
+            info["excluded"] = sorted(mine)
             pin = load_path_in_use()
             targets = [root] if scope["type"] in ("checkout", "branch") else (scope_paths(scope, root) or [root])
             procs = pin.list_processes()
             records, lsof_pid = pin.list_open_files(lsof)
+            after = process_table()                   # work is judged across the scan, between two snapshots
             by_pid: dict[int, list[tuple[str, str, str]]] = {}
             for target in targets:
                 verdict, visibility, matches = pin.classify(str(target), os.stat(root).st_uid, procs, records,
-                                                            own | {os.getpid(), lsof_pid})
+                                                            mine | {os.getpid(), lsof_pid})
                 visibilities.append((target, visibility))
-                # Incomplete visibility is unknown even when something matched: a match that turns out accepted
-                # must never leave the processes nobody could inspect looking idle.
+                # Incomplete visibility is unknown even when something matched: a match that turns out to be no
+                # conflict must never leave the processes nobody could inspect looking idle.
                 if verdict == pin.UNKNOWN or not visibility.startswith(COMPLETE):
                     flags["unknown"] = True
                 for pid, cmd, fd, name in matches:
                     if (cmd, fd, name) not in by_pid.setdefault(pid, []):
                         by_pid[pid].append((cmd, fd, name))
-            accepted, seen = set(accept_passive), set()
-            parents = {row[0] for row in table.values()}
+            if accept_passive:
+                evidence.append("--accept-passive is no longer needed and has no effect: a process that is only "
+                                "present is no conflict, and nothing overrides a destructive check")
+            names = [str(t) for t in targets]
+            modes = open_modes(by_pid, lsof) if any(fd != "cwd" for rows in by_pid.values() for _, fd, _ in rows) else {}
+            starts = {pid: process_start(pid) for pid in by_pid}
+            ended = {pid for pid in by_pid if not starts[pid] and not pin.alive(pid)}   # gone since the scan
+            writes = {pid: write_reason(pid, rows, modes) for pid, rows in by_pid.items()}
+            working = {pid: work(pid, table, after) for pid in by_pid if starts[pid] and not writes[pid]}
+            previous = after
+            for _ in range(SETTLE_ROUNDS):            # resample only what worked: it may settle, or be seen writing
+                if not any(working.values()):
+                    break
+                time.sleep(SETTLE_INTERVAL)
+                current = process_table()
+                busy_trees = {pid: {pid} | descendants(pid, current) for pid, why in working.items() if why}
+                seen = open_modes(set().union(*busy_trees.values()), lsof)
+                for pid, tree in busy_trees.items():
+                    if process_start(pid) != starts[pid]:
+                        working[pid] = "it ended or was replaced during the check"
+                        continue
+                    wrote = [n for (p, fd, n), m in seen.items() if p in tree and m in ("w", "u")
+                             and any(n == t or n.startswith(t + "/") for t in names)]
+                    if wrote:
+                        writes[pid], working[pid] = f"its process tree has {wrote[0]} open for writing", None
+                    else:
+                        working[pid] = work(pid, previous, current)
+                previous = current
             for pid in sorted(by_pid):
                 rows = by_pid[pid]
                 cmd = rows[0][0]
-                start = process_start(pid)
-                ident = identity_token(pid, start) if start else None
+                ident = identity_token(pid, starts[pid]) if starts[pid] else "ended" if pid in ended else None
                 where = "; ".join(f"{'works in' if fd == 'cwd' else 'has open'} {name}" for _, fd, name in rows[:3])
-                if all(fd == "cwd" for _, fd, _ in rows) and pid not in parents and ident:
-                    seen.add(ident)
-                    if ident in accepted and not destructive:
-                        counts["accepted"] += 1
-                        lines.append(f"accepted passive (owner-approved, revalidated): process {pid} ({cmd}) {where}; "
-                                     f"identity {ident}")
-                        continue
+                if not ident:
                     flags["busy"] = True
-                    counts["passive"] += 1
-                    note = "; an acceptance never applies to a destructive operation" if ident in accepted else ""
-                    lines.append(f"passive: process {pid} ({cmd}) {where}; no child processes and no open files in "
-                                 f"the scope; identity {ident}{note}")
+                    counts["unidentified"] += 1
+                    lines.append(f"unidentified: process {pid} ({cmd}) {where}; its start time cannot be read, so the "
+                                 "evidence cannot be tied to one process")
+                elif writes[pid]:
+                    flags["busy"] = True
+                    counts["writing"] += 1
+                    lines.append(f"writing: process {pid} ({cmd}) {where}; {writes[pid]}; identity {ident}")
+                elif destructive:
+                    flags["busy"] = True
+                    counts["present" if not working.get(pid) else "working"] += 1
+                    lines.append(f"in the scope: process {pid} ({cmd}) {where}; a destructive operation needs the "
+                                 f"scope free of every process; identity {ident}")
+                elif pid in ended:
+                    counts["present"] += 1
+                    lines.append(f"ended (no conflict): process {pid} ({cmd}) {where}; it ended during the check")
+                elif working.get(pid):
+                    counts["working"] += 1
+                    if disruptive and not commit:
+                        flags["busy"] = True
+                        lines.append(f"working: process {pid} ({cmd}) {where}; {working[pid]}; nothing seen writing "
+                                     "in the scope, but a branch switch or reset could disturb it: check again shortly "
+                                     f"(not a question for the owner); identity {ident}")
+                    else:
+                        lines.append(f"working (no conflict for this operation): process {pid} ({cmd}) {where}; "
+                                     f"{working[pid]}; nothing seen writing in the scope; identity {ident}")
                 else:
-                    flags["busy"] = True
-                    counts["active"] += 1
-                    lines.append(f"active: process {pid} ({cmd}) {where}" + (
-                        "; has child processes" if pid in parents else ""))
-            for ident in sorted(accepted - seen):
-                evidence.append(f"accepted identity {ident} matches no passive process here now: not applied")
+                    counts["present"] += 1
+                    tty, state = after[pid][1], after[pid][3]
+                    kids = len(descendants(pid, after))
+                    how = (f"at the prompt of terminal {tty}" if tty not in NO_TTY and "s" in state[1:]
+                           and "+" in state[1:] and not kids else
+                           f"{'no terminal' if tty in NO_TTY else 'terminal ' + tty}, {kids} child processes, all quiet")
+                    lines.append(f"present (no conflict): process {pid} ({cmd}) {where}; {how}; nothing open for "
+                                 f"writing in the scope; identity {ident}")
         except (Unknown, OSError, RuntimeError, subprocess.SubprocessError) as e:
             visibilities.append((root, f"failed ({e})"))
             unknown(f"process inspection failed: {e}")
@@ -1074,8 +1266,11 @@ def main(argv: list[str]) -> int:
         if name == "check":
             group = p.add_mutually_exclusive_group()
             group.add_argument("--disruptive", action="store_true")
+            group.add_argument("--commit", action="store_true")
             group.add_argument("--destructive", action="store_true")
             p.add_argument("--accept-passive", action="append", default=[], metavar="IDENTITY")
+            p.add_argument("--own", action="append", default=[], metavar="PATH")
+            p.add_argument("--own-preexisting", action="append", default=[], metavar="PATH")
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
@@ -1085,8 +1280,9 @@ def main(argv: list[str]) -> int:
         c = args.command
         if c == "check":
             r = activity_check(args.repo, parse_scope(args.scope), session=args.session, disruptive=args.disruptive,
-                               destructive=args.destructive, holder_pid=args.holder_pid,
-                               accept_passive=args.accept_passive, show_all=args.all)
+                               destructive=args.destructive, commit=args.commit, holder_pid=args.holder_pid,
+                               accept_passive=args.accept_passive, own=args.own,
+                               own_preexisting=args.own_preexisting, show_all=args.all)
             print(f"verdict: {r['verdict']}")
             print(f"coordination: {r['coordination']}")
             print(f"visibility: {r['visibility']}")
@@ -1164,6 +1360,30 @@ if args.get("renew_when"):
     print(json.dumps(c.renew(repo, r["claim"]["id"], r["session"], 30, holder_pid=me)), flush=True)
 while not os.path.exists(stop):
     time.sleep(0.05)
+"""
+
+# A person's terminal tab: an interactive shell in a real pseudo-terminal, waiting at its prompt in DIR. It prints
+# {"helper": ..., "pid": <the shell>}, types `sleep 300` into the shell once TYPE exists, and closes the terminal when
+# STOP exists. The shell is the helper's child, never the self-test's descendant.
+TERMINAL = r"""
+import json, os, pty, select, sys
+cwd, typed, stop = sys.argv[1], sys.argv[2], sys.argv[3]
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(cwd)
+    os.execve("/bin/sh", ["sh"], {"PATH": "/usr/bin:/bin", "PS1": "$ ", "TERM": "dumb"})
+print(json.dumps({"helper": os.getpid(), "pid": pid}), flush=True)
+sent = False
+while not os.path.exists(stop):
+    if not sent and os.path.exists(typed):
+        os.write(fd, b"sleep 300 >typed.out\n")
+        sent = True
+    if select.select([fd], [], [], 0.05)[0]:
+        try:
+            os.read(fd, 4096)
+        except OSError:
+            break
+os.close(fd)
 """
 
 HOLD_LOCK = r"""
@@ -1264,6 +1484,30 @@ def self_test() -> list[str]:
         time.sleep(0.1)
         orphans[pid] = process_start(pid)
         return pid
+
+    terminal_stop = base / "stop-terminals"
+
+    def terminal(cwd: Path) -> tuple[int, Path]:
+        """(shell pid, file that makes it type a command): an interactive shell at its prompt in a real terminal,
+        working in cwd, not our descendant. Returns once the shell sits idle in its terminal's foreground."""
+        typed = base / f"type-{secrets.token_hex(4)}"
+        p = subprocess.Popen(["sh", "-c", '"$@" </dev/null &', "sh", sys.executable, "-B", "-c", TERMINAL, str(cwd),
+                              str(typed), str(terminal_stop)], cwd=base, stdout=subprocess.PIPE, text=True, env=env)
+        children.append(p)
+        p.wait(timeout=30)
+        info = json.loads(p.stdout.readline())
+        for pid in (info["helper"], info["pid"]):
+            orphans[pid] = process_start(pid)
+        for _ in range(250):
+            flags = subprocess.run(["ps", "-o", "stat=", "-p", str(info["pid"])], capture_output=True,
+                                   text=True).stdout.strip()[1:]
+            if "s" in flags and "+" in flags and not descendants(info["pid"], process_table()):
+                break
+            time.sleep(0.02)
+        else:
+            fail(f"the fixture terminal never sat idle at its prompt ({flags!r})")
+        time.sleep(0.2)
+        return info["pid"], typed
 
     def fixture_claim(root: Path, scope: dict, *, mode="exclusive", pid=None, start="auto", host=None, boot="auto",
                       expires_in=30, session="fixture-session", extra=None) -> str:
@@ -1501,6 +1745,7 @@ def self_test() -> list[str]:
 
         # ---- transfer: offered by the holder, accepted by the successor under the lock, audited
         t = repo("transfer")
+        (t / "docs" / "earlier.md").write_text("present before the claim\n")
         renew_a = base / "renew-a"
         a = agent(t, "acquire", scope="checkout", agent="claude-code", offer=True, renew_when=str(renew_a))
         offered = reply(a)
@@ -1517,8 +1762,8 @@ def self_test() -> list[str]:
         hist = claim.get("history", [])
         if (claim["holder"]["pid"] != b[1] or len(hist) != 1 or hist[0]["event"] != "transferred"
                 or hist[0]["from"]["pid"] != a[1] or hist[0]["to"]["pid"] != b[1] or "session" in json.dumps(hist)
-                or "transfer" in claim):
-            fail(f"transfer record: {json.dumps(claim)[:400]}")
+                or "transfer" in claim or claim.get("preexisting") != ["docs/earlier.md"]):
+            fail(f"transfer record, 12/21 record of pre-existing changes kept: {json.dumps(claim)[:400]}")
         kill(a[1])
         expect("the transferred claim stays live after the former holder ended", status(t), "ok", '"state": "live"')
         expect("the former holder's token no longer renews or releases", release(t, cid, old_token, holder_pid=me),
@@ -1675,6 +1920,46 @@ def self_test() -> list[str]:
                 fail(f"{label}: automatic holder should be {auto}, got {resolve_holder(None, table, claims, start=start)}")
             refused_usage(f"{label}: broad override {broad}",
                           lambda: resolve_holder(broad, table, claims, start=start))
+        # Work on synthetic tables (before, after the open-file scan), in macOS and Linux `ps` formats (12/9, 12/17).
+        session_mac = {10: (1, "??", "agent", "Ss"), 11: (10, "??", "server", "S"), 12: (10, "??", "server", "S")}
+        session_linux = {10: (1, "?", "agent", "Sl"), 11: (10, "?", "server", "S"), 12: (10, "?", "server", "Ssl")}
+        shell = {20: (1, "ttys001", "-zsh", "Ss+")}
+        for label, before, after, pid, want in [
+                ("a quiet session tree (macOS)", session_mac, session_mac, 10, None),
+                ("a quiet session tree (Linux)", session_linux, session_linux, 10, None),
+                ("an idle shell", shell, shell, 20, None),
+                ("a running child", session_mac, {**session_mac, 11: (10, "??", "server", "R")}, 10, "running"),
+                ("a child in uninterruptible wait", session_linux, {**session_linux, 12: (10, "?", "server", "D")}, 10,
+                 "running"),
+                ("a child started during the scan", shell, {**shell, 21: (20, "ttys001", "make", "S+")}, 20,
+                 "started or ended others"),
+                ("a child that ended during the scan", session_mac, {10: session_mac[10], 11: session_mac[11]}, 10,
+                 "started or ended others"),
+                ("another process at the same PID (reuse)", shell, {20: (1, "?", "w", "S")}, 20, "changed"),
+                ("a process that ended during the check", shell, {}, 20, "ended")]:
+            got = work(pid, before, after)
+            if (got is None) != (want is None) or (want and want not in got):
+                fail(f"12/9, 12/17: work for {label}: expected {want or 'quiet'}, got {got or 'quiet'}")
+        for label, rows, modes, want in [
+                ("a working directory", [("c", "cwd", "/r")], {}, None),
+                ("program text and a mapped file", [("c", "txt", "/r/b"), ("c", "mem", "/r/l")], {}, None),
+                ("a file open for reading", [("c", "3", "/r/f")], {(5, "3", "/r/f"): "r"}, None),
+                ("a file open for writing", [("c", "3", "/r/f")], {(5, "3", "/r/f"): "w"}, "open for writing"),
+                ("a file open for reading and writing", [("c", "4", "/r/f")], {(5, "4", "/r/f"): "u"},
+                 "open for writing"),
+                ("an access mode lsof did not give", [("c", "3", "/r/f")], {(5, "3", "/r/f"): ""}, "cannot be read"),
+                ("an open file lsof could not read again", [("c", "3", "/r/f")], {}, "cannot be read")]:
+            got = write_reason(5, rows, modes)
+            if (got is None) != (want is None) or (want and want not in got):
+                fail(f"12/16, 12/18: write_reason for {label}: expected {want or 'no write'}, got {got or 'no write'}")
+        fake_modes = base / "fake-lsof-modes"
+        fake_modes.write_text("#!/bin/sh\nprintf 'p7\\nfcwd\\na \\nn/r\\nf3\\naw\\nn/r/out.o\\nf4\\nar\\nn/r/in.c\\n'\n")
+        fake_modes.chmod(0o755)
+        if open_modes([7], str(fake_modes)) != {(7, "cwd", "/r"): "", (7, "3", "/r/out.o"): "w",
+                                                (7, "4", "/r/in.c"): "r"}:
+            fail(f"open_modes does not read lsof's access modes: {open_modes([7], str(fake_modes))}")
+        if open_modes([7], "lsof-not-installed") != {}:
+            fail("open_modes without lsof is not empty (every open file then counts as writing)")
         if resolve_holder(101, ide, start=104) != 101:
             fail("IDE: the agent's own terminal shell, hosting only this session, should be a valid override")
         refused_usage("override with a process that is not an ancestor", lambda: resolve_holder(111, ide, start=104))
@@ -1713,8 +1998,12 @@ def self_test() -> list[str]:
             if not partial_env:
                 expect(label, res, "idle", fragment)
             elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
-                    e.startswith(("process visibility: partial", "accepted passive", "1 matching processes"))
-                    or "uncommitted" in e for e in res["evidence"]):
+                    e.startswith(("process visibility: partial", "present (no conflict)", "working (no conflict",
+                                  "ended (no conflict)", "--accept-passive is no longer needed"))
+                    or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
+                    or "uncommitted" in e or "more not shown" in e
+                    or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
+                    for e in res["evidence"]):
                 fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
                      f"got {json.dumps(res)[:300]}")
         expect_idle("ordinary isolated checkout", r)
@@ -1769,43 +2058,88 @@ def self_test() -> list[str]:
         own.wait()
         server = orphan(f"tail -f '{served}'", base)
         time.sleep(0.4)
-        expect("another agent's dev server holding a file, working directory elsewhere",
-               activity_check(idle, holder_pid=me), "busy", f"active: process {server}")
+        # 12/15 (revised 2026-12-04, busy until then): another agent's dev server reading a file is no conflict.
+        expect_idle("12/15: another agent's dev server reading a file, working directory elsewhere",
+                    activity_check(idle, session=session, holder_pid=me), f"present (no conflict): process {server} ")
+        expect_idle("12/15: read-only work does not block a reversible operation",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                    f"present (no conflict): process {server} ")
         kill(server)
-        # Passive (working directory only, no children) versus active.
-        shell = orphan("sleep 300", idle)
+        # A harmless detached process (12/11, revised 2026-12-04): present, no conflict, except for a destructive check.
+        worker = orphan("sleep 300", idle)
         time.sleep(0.3)
         r = activity_check(idle, session=session, holder_pid=me, disruptive=True)
-        line = next((e for e in r["evidence"] if e.startswith(f"passive: process {shell} ")), "")
-        expect("a passive process is reported separately", r, "busy", f"passive: process {shell}")
-        ident = line.rsplit("identity ", 1)[-1] if line else "?"
-        expect_idle("an owner-accepted passive process, reversible operation",
+        expect_idle("12/11: a harmless detached process does not block a reversible operation", r,
+                    f"present (no conflict): process {worker} ")
+        line = next((e for e in r["evidence"] if e.startswith(f"present (no conflict): process {worker} ")), "")
+        if line and "no terminal, 0 child processes, all quiet" not in line:
+            fail(f"12/11: a detached process is not described as such: {line}")
+        # 12/17: brief work settles. A tree seen working at first is resampled, and a plain disruptive check passes
+        # once it is quiet (simulated: the first look at each process reports work).
+        looks: dict[int, int] = {}
+        real_work = module.work
+
+        def brief(pid, before, after):
+            looks[pid] = looks.get(pid, 0) + 1
+            return "process 1 was running during the check (simulated)" if looks[pid] == 1 else real_work(pid, before,
+                                                                                                         after)
+        module.work = brief
+        try:
+            expect_idle("12/17: brief work that settles does not block a plain disruptive check",
+                        activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                        f"present (no conflict): process {worker} ")
+        finally:
+            module.work = real_work
+        # 12/16, 12/17: a write seen while re-sampling conflicts (simulated: the tree keeps working, and the re-sample
+        # finds a file in the scope open for writing).
+        real_modes = module.open_modes
+        late = str(idle / "docs" / "late.o")
+        module.work = lambda pid, before, after: ("process 1 was running during the check (simulated)" if pid == worker
+                                                  else real_work(pid, before, after))
+        module.open_modes = lambda pids, lsof="lsof": {**real_modes(pids, lsof),
+                                                       **({(worker, "9", late): "w"} if worker in pids else {})}
+        try:
+            expect("12/16, 12/17: a write seen while re-sampling conflicts",
+                   activity_check(idle, session=session, holder_pid=me), "busy", "late.o open for writing")
+        finally:
+            module.work, module.open_modes = real_work, real_modes
+        # A process gone between the scan and its classification has ended: no conflict, not unidentified (simulated).
+        real_start, real_loader = module.process_start, module.load_path_in_use
+
+        def gone_loader():
+            pin = real_loader()
+            real_alive = pin.alive
+            pin.alive = lambda pid: False if pid == worker else real_alive(pid)
+            return pin
+        module.process_start = lambda pid: None if pid == worker else real_start(pid)
+        module.load_path_in_use = gone_loader
+        try:
+            expect_idle("a process that ended during the check is no conflict",
+                        activity_check(idle, session=session, holder_pid=me), f"ended (no conflict): process {worker} ")
+        finally:
+            module.process_start, module.load_path_in_use = real_start, real_loader
+        ident = line.rsplit("identity ", 1)[-1] if line else f"{worker}:0000000000000000"
+        expect_idle("--accept-passive is still accepted, and has no effect",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]),
-                    "accepted passive")
-        expect("an acceptance never unblocks a destructive operation",
+                    "no longer needed")
+        expect("12/13: a present process blocks a destructive operation, acceptance or not",
                activity_check(idle, session=session, holder_pid=me, destructive=True, accept_passive=[ident]), "busy",
-               "never applies to a destructive operation")
-        expect("an acceptance pinned to another identity is not applied",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True,
-                              accept_passive=[f"{shell}:0000000000000000"]), "busy", "matches no passive process")
+               "needs the scope free of every process")
         (git_dir / "index.lock").write_text("x")
-        expect("an acceptance never hides a git operation in progress",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]), "busy",
-               "index.lock")
+        expect("a present process never hides a git operation in progress",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "index.lock")
         (git_dir / "index.lock").unlink()
         (idle / "new.txt").write_text("x")
-        expect("an acceptance never hides uncommitted work",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]), "busy",
-               "preserve or attribute")
+        expect("a present process never hides uncommitted work",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
         (idle / "new.txt").unlink()
         other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=holder)
-        expect("an acceptance never hides another agent's claim",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]), "busy",
-               f"claim {other}")
+        expect("a present process never hides another agent's claim",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
         (idle / STATE / "claims" / f"{other}.json").unlink()
-        expect("an acceptance never hides partial visibility",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident],
-                              lsof=str(fake_lsof())), "unknown", "partial")
+        expect("a present process never hides partial visibility",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
+               "unknown", "partial")
         saved_loader = module.load_path_in_use
 
         def partial_with_matches():
@@ -1819,22 +2153,28 @@ def self_test() -> list[str]:
             return pin
         module.load_path_in_use = partial_with_matches
         try:
-            expect("an acceptance never hides partial visibility, even when the accepted process is matched",
-                   activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]),
+            expect("a present process never hides partial visibility, even when it is matched",
+                   activity_check(idle, session=session, holder_pid=me, disruptive=True),
                    "unknown", "partial (simulated, with the accepted process matched)")
         finally:
             module.load_path_in_use = saved_loader
-        expect("an acceptance never stands in for this session's claim",
-               activity_check(idle, holder_pid=me, disruptive=True, accept_passive=[ident]), "busy",
-               "exclusive claim")
-        kill(shell)
+        expect("a present process never stands in for this session's claim",
+               activity_check(idle, holder_pid=me, disruptive=True), "busy", "exclusive claim")
+        kill(worker)
+        # 12/11: a detached worker that writes in the scope conflicts.
+        scribe = orphan("(exec 3>docs/worker.log; exec sleep 300)", idle)
+        time.sleep(0.3)
+        expect("12/11, 12/16: a detached worker writing in the scope", activity_check(idle, holder_pid=me), "busy",
+               f"writing: process {scribe} ")
+        kill(scribe)
+        (idle / "docs" / "worker.log").unlink()
         busy_shell = orphan("sh -c 'sleep 300; true'", idle)
         time.sleep(0.3)
         nested = descendants(busy_shell, process_table())
         for pid in nested:
             orphans[pid] = process_start(pid)
-        expect("a process with children is active", activity_check(idle, session=session, holder_pid=me), "busy",
-               f"active: process {busy_shell}")
+        expect_idle("a quiet process with a child is present", activity_check(idle, session=session, holder_pid=me),
+                    f"present (no conflict): process {busy_shell} ")
         for pid in [busy_shell, *nested]:
             kill(pid)
         # More than ten matching processes: the verdict uses all of them; the display says what it omits.
@@ -1845,12 +2185,250 @@ def self_test() -> list[str]:
             tails.append(orphan(f"tail -f '{f}'", base))
         time.sleep(0.5)
         r = activity_check(idle, session=session, holder_pid=me)
-        expect("twelve matching processes", r, "busy", "12 matching processes (12 active")
-        expect("the omitted count is reported", r, "busy", "2 more not shown")
+        expect_idle("twelve matching processes", r, "12 matching processes (0 writing, 0 working, 12 present")
+        expect_idle("the omitted count is reported", r, "2 more not shown")
         full = activity_check(idle, session=session, holder_pid=me, show_all=True)
-        if sum(1 for e in full["evidence"] if e.startswith("active: process")) != 12:
+        if sum(1 for e in full["evidence"] if e.startswith("present (no conflict): process")) != 12:
             fail(f"--all did not list every matching process: {full['evidence']}")
         for pid in tails:
+            kill(pid)
+        for f in (idle / "docs").glob("f*.txt"):
+            f.unlink()
+        # Idle terminals (RFC 0001, document 12; "12/N" is its regression register). The negative control registered
+        # before the change (an idle terminal reported passive and busy) is replaced by 12/1.
+        tty_shell, typed = terminal(idle)
+        expect_idle("12/1, 12/12: an idle terminal in the checkout does not block a reversible operation",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                    f"present (no conflict): process {tty_shell} ")
+        expect_idle("12/1: an idle terminal, ordinary check", activity_check(idle, session=session, holder_pid=me),
+                    "at the prompt of terminal")
+        second, _ = terminal(idle / "src")
+        expect_idle("12/2: two idle terminals in one checkout",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True), "2 present")
+        # The owner's scenario (12/14, 2026-12-04): open agent sessions, trees outside any terminal whose children persist
+        # and stay quiet, with no claim, beside the idle terminals. The negative control registered before the change
+        # (such a session reported active and busy) is replaced by these cases.
+        sessions = [orphan("sh -c 'sleep 300 & sleep 300 & exec sleep 300'", idle) for _ in range(2)]
+        time.sleep(0.3)
+        quiet_children = [d for pid in sessions for d in descendants(pid, process_table())]
+        for pid in quiet_children:
+            orphans[pid] = process_start(pid)
+        r = activity_check(idle, session=session, holder_pid=me, disruptive=True)
+        expect_idle("12/14: open agent sessions and idle terminals do not block a reversible operation", r,
+                    f"present (no conflict): process {sessions[0]} ")
+        if not partial_env and "8 present" not in json.dumps(r):
+            fail(f"12/14, 12/15: two session trees and two terminals are not eight present processes: {r['evidence']}")
+        expect_idle("12/14: open agent sessions, ordinary check", activity_check(idle, session=session, holder_pid=me),
+                    "2 child processes, all quiet")
+        expect("12/14: open agent sessions block a destructive operation",
+               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               "needs the scope free of every process")
+        other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=sessions[1])
+        expect("12/19: an idle session's overlapping claim conflicts",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
+        (idle / STATE / "claims" / f"{other}.json").unlink()
+        # 12/16: a session whose child holds a file in the scope open for writing.
+        scribe = orphan("sh -c 'sleep 300 & (exec 3>docs/session.log; exec sleep 300) & exec sleep 300'", idle)
+        time.sleep(0.3)
+        scribe_children = descendants(scribe, process_table())
+        for pid in scribe_children:
+            orphans[pid] = process_start(pid)
+        expect("12/16: a session writing in the scope conflicts, even with an ordinary check",
+               activity_check(idle, session=session, holder_pid=me), "busy", "open for writing")
+        for pid in [*scribe_children, scribe]:
+            kill(pid)
+        (idle / "docs" / "session.log").unlink()
+        # 12/17: a process that keeps working, writing nothing: busy only for a plain disruptive check. A busy loop is
+        # running (state R) in every snapshot. A loop starting a 50 ms sleep was missed on Linux CI when the scan fell
+        # between two starts; starting and ending processes are covered on the synthetic tables above.
+        spinner = orphan("nice -n 19 sh -c 'while :; do :; done'", idle)
+        time.sleep(0.3)
+        expect("12/17: work with no write seen blocks a plain disruptive check, as a retry",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+               "not a question for the owner")
+        expect_idle("12/17: work with no write seen, ordinary check",
+                    activity_check(idle, session=session, holder_pid=me), f"working (no conflict for this operation): "
+                    f"process {spinner} ")
+        expect("12/17: work with no write seen blocks a destructive check",
+               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               "needs the scope free of every process")
+        (idle / "docs" / "spin.md").write_text("mine\n")
+        subprocess.run(["git", "-C", str(idle), "add", "docs/spin.md"], env=env, check=True)
+        expect_idle("12/17, 12/20: work with no write seen does not block a commit of declared paths",
+                    activity_check(idle, session=session, holder_pid=me, commit=True, own=["docs/spin.md"]),
+                    f"working (no conflict for this operation): process {spinner} ")
+        expect("12/20: work with no write seen still blocks a branch switch carrying declared paths",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True, own=["docs/spin.md"]), "busy",
+               f"working: process {spinner} ")
+        subprocess.run(["git", "-C", str(idle), "rm", "-q", "--cached", "docs/spin.md"], env=env, check=True)
+        (idle / "docs" / "spin.md").unlink()
+        kill(spinner)
+        for pid in [*quiet_children, *sessions]:
+            kill(pid)
+        # A commit of this session's own work (12/12): uncommitted paths it declares do not block; others do.
+        (idle / "src" / "parser" / "a.py").write_text("x = 2\n")
+        (idle / "docs" / "notes").mkdir()
+        (idle / "docs" / "notes" / "n.md").write_text("n\n")
+        expect("uncommitted work blocks a commit that declares none of it",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "declare this session's")
+        expect_idle("12/12: a branch switch carrying this session's own declared paths, beside idle terminals",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True,
+                                   own=["src/parser/a.py", "docs/notes/"]), "each declared as this session's own")
+        subprocess.run(["git", "-C", str(idle), "add", "src/parser/a.py", "docs/notes"], env=env, check=True)
+        expect_idle("12/12, 12/22: a commit of this session's own declared paths, staged, beside idle terminals",
+                    activity_check(idle, session=session, holder_pid=me, commit=True,
+                                   own=["src/parser/a.py", "docs/notes/"]), "staged: 2 paths, all declared")
+        expect("a path this session did not declare still blocks",
+               activity_check(idle, session=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
+               "busy", "not declared as this session's own, such as docs/notes/n.md")
+        expect("12/22: staged content outside the declared paths blocks a commit",
+               activity_check(idle, session=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
+               "busy", "staged paths lie outside the declared paths, such as docs/notes/n.md")
+        subprocess.run(["git", "-C", str(idle), "reset", "-q"], env=env, check=True)
+        expect("12/22: a commit check with nothing staged",
+               activity_check(idle, session=session, holder_pid=me, commit=True,
+                              own=["src/parser/a.py", "docs/notes/"]), "busy", "nothing is staged")
+        expect("declared paths never stand in for this session's claim",
+               activity_check(idle, holder_pid=me, disruptive=True, own=["src/parser/a.py", "docs/notes"]), "busy",
+               "exclusive claim")
+        subprocess.run(["git", "-C", str(idle), "mv", "src/parser/a.py", "src/parser/b.py"], env=env, check=True)
+        expect("a rename declares both of its paths", activity_check(idle, session=session, holder_pid=me,
+                                                                     commit=True, own=["src/parser/b.py",
+                                                                                       "docs/notes"]),
+               "busy", "such as src/parser/a.py")
+        subprocess.run(["git", "-C", str(idle), "mv", "src/parser/b.py", "src/parser/a.py"], env=env, check=True)
+        subprocess.run(["git", "-C", str(idle), "reset", "-q"], env=env, check=True)
+        for label, kwargs in [("12/13: declared paths with a destructive check", {"destructive": True}),
+                              ("declared paths with a check both disruptive and destructive",
+                               {"disruptive": True, "destructive": True}),
+                              ("declared paths with an ordinary check", {}),
+                              ("12/20: a commit check that is also disruptive", {"commit": True, "disruptive": True}),
+                              ("12/20: a commit check that is also destructive", {"commit": True, "destructive": True}),
+                              ("a declared path outside the checkout", {"disruptive": True}),
+                              ("the whole checkout declared as one's own", {"disruptive": True})]:
+            bad = {"a declared path outside the checkout": ["../x"],
+                   "the whole checkout declared as one's own": ["."]}.get(label, ["src/parser/a.py"])
+            refused_usage(label, lambda: activity_check(idle, session=session, holder_pid=me, own=bad, **kwargs))
+        refused_usage("12/20: a commit check declaring nothing",
+                      lambda: activity_check(idle, session=session, holder_pid=me, commit=True))
+        refused_usage("12/21: --own-preexisting with an ordinary check",
+                      lambda: activity_check(idle, session=session, holder_pid=me, own_preexisting=["docs"]))
+        subprocess.run(["git", "-C", str(idle), "checkout", "-q", "--", "src/parser/a.py"], env=env, check=True)
+        shutil.rmtree(idle / "docs" / "notes")
+        # 12/21: changes present when the claim is taken are recorded, kept through renewal, never silently declared as
+        # this session's, and preserved by a commit of other paths.
+        pre = repo("preexisting")
+        (pre / "docs" / "earlier.md").write_text("someone else's work\n")
+        (pre / "src" / "parser" / "a.py").write_text("x = 3\n")
+        got = acquire(pre, checkout, intent="pre-existing changes", holder_pid=me)
+        psession, pid_ = got.get("session"), got.get("claim", {}).get("id")
+        if got.get("claim", {}).get("preexisting") != ["docs/earlier.md", "src/parser/a.py"]:
+            fail(f"12/21: acquire did not record the changes present: {json.dumps(got)[:300]}")
+        renew(pre, pid_, psession, holder_pid=me)
+        claim_file = pre / STATE / "claims" / f"{pid_}.json"
+        if json.loads(claim_file.read_text()).get("preexisting") != ["docs/earlier.md", "src/parser/a.py"]:
+            fail("12/21: renewal lost the record of pre-existing changes")
+        (pre / "docs" / "mine.md").write_text("this session's\n")
+        subprocess.run(["git", "-C", str(pre), "add", "docs/mine.md"], env=env, check=True)
+        expect_idle("12/21: a commit of this session's paths preserves the changes that predate its claim",
+                    activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]),
+                    "preserved: 2 paths changed before this session's claim was taken")
+        expect("12/21: a declared path with changes that predate the claim is refused",
+               activity_check(pre, session=psession, holder_pid=me, commit=True,
+                              own=["docs/mine.md", "src/parser/a.py"]), "busy", "predate this session")
+        expect("12/21: a declared directory covering changes that predate the claim is refused",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs"]), "busy",
+               "such as docs/earlier.md")
+        expect("12/21: a branch switch never carries changes that predate the claim as this session's",
+               activity_check(pre, session=psession, holder_pid=me, disruptive=True,
+                              own=["docs/mine.md", "src/parser/a.py"]), "busy", "predate this session")
+        expect("12/20, 12/21: changes that predate the claim still block a branch switch",
+               activity_check(pre, session=psession, holder_pid=me, disruptive=True, own=["docs/mine.md"]), "busy",
+               "not declared as this session's own")
+        subprocess.run(["git", "-C", str(pre), "add", "src/parser/a.py"], env=env, check=True)
+        expect_idle("12/21: --own-preexisting acknowledges earlier changes the assignment covers",
+                    activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"],
+                                   own_preexisting=["src/parser/a.py"]), "declared with --own-preexisting")
+        expect("12/22: staged earlier changes, undeclared, block a commit",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               "staged paths lie outside the declared paths, such as src/parser/a.py")
+        subprocess.run(["git", "-C", str(pre), "reset", "-q", "src/parser/a.py"], env=env, check=True)
+        (pre / "docs" / "late.md").write_text("appeared during the claim\n")
+        expect("12/21: a change that appeared during the claim, undeclared, still blocks a commit",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               "such as docs/late.md")
+        (pre / "docs" / "late.md").unlink()
+        record = json.loads(claim_file.read_text())
+        record.pop("preexisting")
+        claim_file.write_text(json.dumps(record))
+        expect("12/21: a claim with no record of earlier changes never takes declared paths",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               "holds no record of the changes present")
+        record["preexisting"] = ["../escape"]
+        claim_file.write_text(json.dumps(record))
+        expect("an invalid record of pre-existing changes makes the registry uninspectable", status(pre), "unknown",
+               "invalid record of pre-existing changes")
+        claim_file.unlink()
+        expect("12/13: an idle terminal blocks a destructive operation",
+               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               "needs the scope free of every process")
+        expect("an idle terminal never stands in for this session's claim",
+               activity_check(idle, holder_pid=me, disruptive=True), "busy", "exclusive claim")
+        other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=holder)
+        expect("12/5: an idle terminal never hides another agent's claim",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
+        (idle / STATE / "claims" / f"{other}.json").unlink()
+        (git_dir / "index.lock").write_text("x")
+        expect("an idle terminal never hides a git operation in progress",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "index.lock")
+        (git_dir / "index.lock").unlink()
+        (idle / "new.txt").write_text("x")
+        expect("an idle terminal never hides uncommitted work",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
+        (idle / "new.txt").unlink()
+        expect("12/10: an idle terminal never hides partial visibility",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
+               "unknown", "partial")
+        real_start = module.process_start
+        module.process_start = lambda pid: None if pid == tty_shell else real_start(pid)
+        try:
+            expect("12/9: a terminal whose start time cannot be read is not classified idle",
+                   activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+                   f"unidentified: process {tty_shell} ")
+        finally:
+            module.process_start = real_start
+        typed.touch()                     # a person types `sleep 300 >typed.out` at the first terminal's prompt
+        for _ in range(250):
+            if descendants(tty_shell, process_table()):
+                break
+            time.sleep(0.02)
+        typed_children = descendants(tty_shell, process_table())
+        for pid in typed_children:
+            orphans[pid] = process_start(pid)
+        time.sleep(0.3)
+        r = activity_check(idle, session=session, holder_pid=me)
+        expect("12/3, 12/8: a terminal running a command that writes in the scope conflicts", r, "busy",
+               "typed.out open for writing")
+        if not any(e.startswith(f"writing: process {pid} ") for pid in typed_children for e in r["evidence"]):
+            fail(f"12/3: the typed command is not the writer: {r['evidence']}")
+        for pid in [*typed_children, tty_shell, second]:
+            kill(pid)
+        (idle / "typed.out").unlink()
+        # A build writing into a shared build directory, beside an idle terminal that works in it (12/4).
+        b = repo("build")
+        (b / ".git" / "info" / "exclude").write_text("build/\n")
+        (b / "build").mkdir()
+        rebuild = acquire(b, parse_scope("resource=build@build"), intent="rebuild", holder_pid=me)
+        in_build, _ = terminal(b / "build")
+        expect_idle("an idle terminal in a build directory does not block a rebuild",
+                    activity_check(b, parse_scope("resource=build@build"), session=rebuild["session"], holder_pid=me,
+                                   disruptive=True), "at the prompt of terminal")
+        writer = orphan("(exec 3>build/out.o; exec sleep 300)", b)
+        time.sleep(0.3)
+        expect("12/4: a build writing into the build directory conflicts with a rebuild",
+               activity_check(b, parse_scope("resource=build@build"), session=rebuild["session"], holder_pid=me,
+                              disruptive=True), "busy", f"writing: process {writer} ")
+        for pid in (writer, in_build):
             kill(pid)
         release(idle, mine["claim"]["id"], session, holder_pid=me)
         # Claims from another agent, partial visibility, missing capabilities.
@@ -1918,6 +2496,7 @@ def self_test() -> list[str]:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
         stop.touch()
+        terminal_stop.touch()
         for c in children:
             if c.poll() is None:
                 c.kill()
