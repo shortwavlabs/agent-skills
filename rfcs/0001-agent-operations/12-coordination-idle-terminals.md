@@ -174,6 +174,10 @@ that light, and their wording above stays as registered:
 - **Row 11.** A detached worker conflicts when it writes or works in the scope. A harmless detached process (a
   `sleep`) is no conflict, except for a destructive operation.
 - **Requirement 15.** Its existing case changes expectation: it was busy, and it becomes no conflict.
+- **Row 17's real fixture changed** after Linux CI failed at `216aeb7`. A loop starting a 50 ms `sleep` read as present
+  under `-O`, because the open-file scan fell between two starts, so both snapshots showed the same quiet tree. That is
+  the snapshot limit below. The fixture is now a busy loop, which is running in every snapshot. Starting and ending
+  processes stay covered on synthetic tables.
 
 Every existing assertion the directive changed or removed (at `31dbbc7` and `5e2b058`). Rows 3, 4, 5, 11 and 13 cite
 some of the old labels; the cases that now cover those rows are named here.
@@ -284,7 +288,8 @@ later from an older revision. Both are covered below.
 ## Remaining limitations and races
 
 - **A snapshot.** A quiet process may start work a second after the check. A build caught between two outputs, with
-  nothing running and nothing started during the scan and the re-samples, reads as present. Chaining the check with the
+  nothing running and nothing started during the scan and the re-samples, reads as present. On Linux CI a loop starting
+  a 50 ms `sleep` read as present once (requirement 17). Chaining the check with the
   operation narrows the window and nothing closes it. Between agents, claims are the mechanism; for a person's own git
   commands, git's own refusals (the index lock, overwrite protection) remain.
 - **Work without a write.** A process that works but writes nothing visible may still write later; it blocks only a

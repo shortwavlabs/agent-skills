@@ -2167,8 +2167,10 @@ def self_test() -> list[str]:
         for pid in [*scribe_children, scribe]:
             kill(pid)
         (idle / "docs" / "session.log").unlink()
-        # 12/17: a session that keeps starting processes, writing nothing: busy only for a plain disruptive check.
-        spinner = orphan("sh -c 'while :; do sleep 0.05; done'", idle)
+        # 12/17: a process that keeps working, writing nothing: busy only for a plain disruptive check. A busy loop is
+        # running (state R) in every snapshot. A loop starting a 50 ms sleep was missed on Linux CI when the scan fell
+        # between two starts; starting and ending processes are covered on the synthetic tables above.
+        spinner = orphan("nice -n 19 sh -c 'while :; do :; done'", idle)
         time.sleep(0.3)
         expect("12/17: work with no write seen blocks a plain disruptive check, as a retry",
                activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
