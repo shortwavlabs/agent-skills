@@ -2003,6 +2003,22 @@ def self_test() -> list[str]:
         line = next((e for e in r["evidence"] if e.startswith(f"present (no conflict): process {worker} ")), "")
         if line and "no terminal, 0 child processes, all quiet" not in line:
             fail(f"12/11: a detached process is not described as such: {line}")
+        # 12/17: brief work settles. A tree seen working at first is resampled, and a plain disruptive check passes
+        # once it is quiet (simulated: the first look at each process reports work).
+        looks: dict[int, int] = {}
+        real_work = module.work
+
+        def brief(pid, before, after):
+            looks[pid] = looks.get(pid, 0) + 1
+            return "process 1 was running during the check (simulated)" if looks[pid] == 1 else real_work(pid, before,
+                                                                                                         after)
+        module.work = brief
+        try:
+            expect_idle("12/17: brief work that settles does not block a plain disruptive check",
+                        activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                        f"present (no conflict): process {worker} ")
+        finally:
+            module.work = real_work
         ident = line.rsplit("identity ", 1)[-1] if line else f"{worker}:0000000000000000"
         expect_idle("--accept-passive is still accepted, and has no effect",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]),
