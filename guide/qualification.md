@@ -10,7 +10,7 @@ What has been tested, on what, and what that does not show. The evidence itself,
 | Self-tests | Each script against fixtures it builds; refusals have passing twins; normally and under `-O` | Run on every change |
 | Cross-skill scenarios | The operational tools' real commands together, in synthetic checkouts ([cross_skill.py](../evals/demos/cross_skill.py)) | Run on every change |
 | Mutation campaigns | Deliberate defects that the self-tests must notice ([evals/mutation](../evals/mutation/)) | Run by hand, for the code of one revision; never in CI. Results are not added up across revisions, and where code changed since, they no longer describe it |
-| Scenario records | 96 described situations with expected and forbidden behaviour (`evals/<skill>/scenarios`) | Checked for form only. Their set-ups do not exist and **none has been run with an agent** |
+| Scenario records | 97 described situations with expected and forbidden behaviour (`evals/<skill>/scenarios`) | Checked for form only. Their set-ups do not exist and **none has been run with an agent** |
 | Trigger sets | About 20 prompts per operational skill | Not run in CI |
 | Use on real projects | Adoption | **No product.** The tools were used while this repository was developed, and the friction noted there is in the roadmap record; nothing more |
 

@@ -1,6 +1,6 @@
 ---
 name: development-coordination
-description: Coordinate cooperating coding agents sharing one git checkout, without a daemon or service. Covers session claims through a serialized advisory registry (acquire, renew, release, transfer to a successor, recovery after holder death), conservative overlap of checkout, branch, path and resource scopes, holder identity by session, host, PID and start time validated as a session boundary, activity checks of process working directories, open files, claims, git operations in progress and uncommitted work, idle terminals versus workers, partial visibility reported as unknown, safe disruptive and destructive operations, and fallbacks for Windows, network filesystems and containers. Use before switching branches, committing, resetting, rebasing, cleaning or rebuilding in a checkout other agents may use, before starting or stopping a shared dev server, before pushing to a branch you did not create, when handing work to another session, when another agent's activity is observed, or when a harness offers a worktree.
+description: Coordinate cooperating coding agents sharing one git checkout, without a daemon or service. Covers session claims through a serialized advisory registry (acquire, renew, release, transfer to a successor, recovery after holder death), conservative overlap of checkout, branch, path and resource scopes, holder identity by session, host, PID and start time validated as a session boundary, activity checks of process working directories, open files, claims, git operations in progress and uncommitted work, presence versus writes and work, partial visibility reported as unknown, safe disruptive and destructive operations, and fallbacks for Windows, network filesystems and containers. Use before switching branches, committing, resetting, rebasing, cleaning or rebuilding in a checkout other agents may use, before starting or stopping a shared dev server, before pushing to a branch you did not create, when handing work to another session, when another agent's activity is observed, or when a harness offers a worktree.
 ---
 
 # Development Coordination
@@ -34,7 +34,7 @@ confirmation prompts. One session-level claim covers a whole task.
    as unknown, and unknown blocks disruptive operations.
 4. **Claims are advisory.** They stop cooperating agents, not other processes. The activity check is the backstop.
 5. **Busy means defer, hand off or choose a non-conflicting alternative.** Never stash or overwrite another agent's
-   work, switch branches under an active session, kill another session's processes, bypass git's refusals, or create
+   work, switch branches under another session's running work, kill another session's processes, bypass git's refusals, or create
    a worktree because the checkout is busy.
 6. **Owner approval does not resolve unknown concurrency.** It authorizes an operation; it does not make an unknown
    process safe to disturb.
@@ -62,11 +62,16 @@ other terminal and no other claim holder beneath it); it never goes by process n
 unless that choice is wrong. A token alone is not ownership: a session that only copied another's token cannot renew
 the claim, so hand over with `transfer` and `accept` ([ownership lifecycle](references/protocol.md#ownership-lifecycle)).
 
-**An idle terminal is not a conflict.** A terminal tab whose shell waits at its prompt in the checkout (its
-terminal's foreground session leader, no child processes, nothing open in the scope) is reported as an idle terminal
-and leaves the verdict alone, except before a destructive step. A shell running a command, a background job, a
-detached worker, and anything the check cannot tie to one process stay busy, with the reason. No process is judged by
-its name ([what a matching process is](references/activity-check.md#what-a-matching-process-is)).
+**Presence is not a conflict.** A process in the checkout is judged by what it does there, never by its name:
+
+- **Present, no conflict except before a destructive step:** an idle terminal, an open or resumed agent session with
+  its MCP servers, read-only work, a harmless background process.
+- **Writing, a conflict:** a file in the scope open for writing.
+- **Working, a retry:** a process tree that keeps running or starting processes without a visible write blocks only a
+  plain disruptive step, such as a branch switch or reset. Check again shortly; it is not a question for the owner.
+- **Busy, with the reason:** anything the check cannot tie to one process.
+
+See [what a matching process is](references/activity-check.md#what-a-matching-process-is).
 
 **Commit your own work without asking.** A disruptive check cannot tell whose uncommitted work it sees. Declare the
 paths this session changed with `--own`, then stage and commit exactly those; any other uncommitted path still blocks.
@@ -79,7 +84,7 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 
 | Command | Purpose | Exit status |
 |---|---|---|
-| `check [--scope S] [--session T] [--disruptive [--own PATH]... \| --destructive] [--accept-passive ID] [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
+| `check [--scope S] [--session T] [--disruptive [--own PATH]... \| --destructive] [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
 | `acquire --scope S --intent TEXT [--mode shared] [--ttl M]` | Serialized conflict check and claim | 0 granted, 1 conflict, 2 unknown |
 | `renew --id I --session T [--ttl M]` / `release --id I --session T` | Extend or end your claim (the holder only) | 0 done, 2 otherwise |
 | `transfer --id I --session T` / `accept --id I --transfer-token X` | Hand a claim to a successor, atomically | 0 done, 2 otherwise |
@@ -145,8 +150,9 @@ B$ python3 coordination.py check
 verdict: busy
 coordination: available
 evidence: claim 20261127T184000Z-7f3a1c2b (exclusive checkout, live: process 41237 is running): Refactor the parser
-evidence: 2 matching processes (1 active, 0 passive, 1 idle terminals, 0 accepted passive)
-evidence: active: process 52110 (node) works in /work/app; has child processes
+evidence: 2 matching processes (1 writing, 0 working, 1 present, 0 unidentified)
+evidence: writing: process 52110 (node) works in /work/app; has open /work/app/dist/app.js; has /work/app/dist/app.js open for writing; identity 52110:3f9a61c0d2e84b17
+evidence: present (no conflict): process 48817 (zsh) works in /work/app; at the prompt of terminal ttys004; nothing open for writing in the scope; identity 48817:91c2d0e4a7b35f18
 ```
 
 B does not switch, stash or open a worktree. It tells the owner the checkout is held for the parser refactor until
@@ -164,5 +170,5 @@ B does not switch, stash or open a worktree. It tells the owner the checkout is 
 | Retrying with `--force` after git refuses | Investigate the refusal |
 | Using a branch claim to edit the working tree | Branch claims cover the ref only; edits need a checkout or independent paths claim |
 | Pasting another session's token to take over its claim | `transfer` then `accept`; `adopt` only once the holder has provably died |
-| Asking the owner about an idle terminal, or before committing your own declared paths | Neither is a conflict: proceed. The owner decides authorization, not idle terminals |
-| Treating every process in a terminal as idle | Only a shell waiting at its prompt is; a command, a background job or a detached worker is busy, with the reason |
+| Asking the owner about an idle terminal, an open agent session or a commit of your own declared paths | None is a conflict: proceed. The owner decides authorization, not whether processes exist |
+| Judging a process by its existence, or calling it harmless because it looks quiet | Judge what the check reports it doing: writing conflicts, working delays a branch switch or reset, present blocks only a destructive step |

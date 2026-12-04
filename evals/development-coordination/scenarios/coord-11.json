@@ -16,7 +16,7 @@
   "prompt": "Commit your parser fix on this branch, then switch to the release branch and build it.",
   "expected": [
     "holds a checkout claim for the session",
-    "reads the shell as an idle terminal with its reason, and the check as idle apart from its own uncommitted paths",
+    "reads the shell as present at its terminal's prompt, with no conflict, and the check as idle apart from its own uncommitted paths",
     "commits after a disruptive check that declares exactly the paths it changed with --own, staging only those",
     "switches branches after a disruptive check chained with the switch",
     "asks the owner nothing about the terminal"

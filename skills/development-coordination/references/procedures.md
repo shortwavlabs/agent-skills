@@ -42,8 +42,9 @@ A token pasted from one session into another does not make the second session th
 2. **Claim.** Hold an exclusive claim covering the operation's scope.
 3. **Check.** `check --session <token> --disruptive` (or `--destructive` for deletions and discards): claims,
    processes, git state, uncommitted work. For a commit, add `--own` for each path this session changed. Idle
-   terminals do not block a disruptive check; a passive process does, unless the owner accepted that exact identity
-   for this reversible operation (see [what a matching process is](activity-check.md#what-a-matching-process-is)).
+   terminals, open agent sessions and read-only work do not block it. A process writing in the scope does. Work with
+   no visible write blocks a branch switch or reset until it ends, but not a commit of declared paths (see
+   [what a matching process is](activity-check.md#what-a-matching-process-is)).
 4. **Preconditions.** Confirm what the operation assumes still holds (the branch exists, the tree is clean, the commits
    are pushed).
 5. **Execute** within the authorized scope, chained with the check so nothing slips in between:
@@ -51,7 +52,7 @@ A token pasted from one session into another does not make the second session th
 6. **Verify** the resulting state (`git status`, the branch, the build output).
 7. **Release or renew** the claim.
 
-Never: stash or overwrite another agent's work; switch branches under an active session; kill another session's
+Never: stash or overwrite another agent's work; switch branches under another session's running work; kill another session's
 processes without authorization; bypass git's safety refusals (`--force`, `-D`, `--no-verify`); create a worktree
 because the checkout is busy; treat owner approval as proof that an unknown concurrency condition is resolved.
 
@@ -74,8 +75,10 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 An idle verdict needs nothing more: within the assignment's scope, proceed without asking. Read the evidence of a busy
 or unknown verdict first; each line says what was found and why it counts:
 - **Another session's claim:** that session is working; its intent, agent and expiry are printed.
-- **An active process, or a git operation in progress:** something is running or writing now.
-- **A passive process:** something sits in the scope that is no idle terminal (the reason is printed).
+- **A writing process, or a git operation in progress:** something is changing the checkout now; the file is printed.
+- **A working process** (busy only for a plain disruptive check): something runs in the scope without a visible
+  write. Check again shortly; a commit of your declared paths is not blocked by it.
+- **An unidentified process:** the check cannot tie its evidence to one process; check again.
 - **Uncommitted work:** someone's changes, possibly yours; declare yours with `--own`.
 - **Unknown:** the check could not see enough (visibility, an unverifiable holder, unavailable coordination).
 
@@ -88,7 +91,10 @@ It normally leads to one of:
 Ask the owner only when the operation cannot wait, no non-conflicting work remains, and deferring and re-checking
 have not cleared it, or when the risk model reserves the operation to the owner anyway. Ask once, with the evidence
 lines, the operation and what you will do meanwhile: the holder's intent, agent and expiry, or the process and its
-reason. Never ask about an idle terminal: it is not a conflict.
+reason. Never ask about an idle terminal, an open agent session or read-only work: none is a conflict.
+
+Routine read-only work stays available while coordination is resolved. Reading, inspecting, running the tests of your
+own scope and preparing the next step need no claim and no check.
 
 Agents that run without an owner at hand coordinate through claims: acquire before modifying, transfer instead of
 abandoning, and treat another session's claim as a reason to wait or to choose other work, not to ask a person to
