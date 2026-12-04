@@ -2019,6 +2019,34 @@ def self_test() -> list[str]:
                         f"present (no conflict): process {worker} ")
         finally:
             module.work = real_work
+        # 12/16, 12/17: a write seen while re-sampling conflicts (simulated: the tree keeps working, and the re-sample
+        # finds a file in the scope open for writing).
+        real_modes = module.open_modes
+        late = str(idle / "docs" / "late.o")
+        module.work = lambda pid, before, after: ("process 1 was running during the check (simulated)" if pid == worker
+                                                  else real_work(pid, before, after))
+        module.open_modes = lambda pids, lsof="lsof": {**real_modes(pids, lsof),
+                                                       **({(worker, "9", late): "w"} if worker in pids else {})}
+        try:
+            expect("12/16, 12/17: a write seen while re-sampling conflicts",
+                   activity_check(idle, session=session, holder_pid=me), "busy", "late.o open for writing")
+        finally:
+            module.work, module.open_modes = real_work, real_modes
+        # A process gone between the scan and its classification has ended: no conflict, not unidentified (simulated).
+        real_start, real_loader = module.process_start, module.load_path_in_use
+
+        def gone_loader():
+            pin = real_loader()
+            real_alive = pin.alive
+            pin.alive = lambda pid: False if pid == worker else real_alive(pid)
+            return pin
+        module.process_start = lambda pid: None if pid == worker else real_start(pid)
+        module.load_path_in_use = gone_loader
+        try:
+            expect_idle("a process that ended during the check is no conflict",
+                        activity_check(idle, session=session, holder_pid=me), f"ended (no conflict): process {worker} ")
+        finally:
+            module.process_start, module.load_path_in_use = real_start, real_loader
         ident = line.rsplit("identity ", 1)[-1] if line else f"{worker}:0000000000000000"
         expect_idle("--accept-passive is still accepted, and has no effect",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]),
