@@ -1166,6 +1166,30 @@ while not os.path.exists(stop):
     time.sleep(0.05)
 """
 
+# A person's terminal tab: an interactive shell in a real pseudo-terminal, waiting at its prompt in DIR. It prints
+# {"helper": ..., "pid": <the shell>}, types `sleep 300` into the shell once TYPE exists, and closes the terminal when
+# STOP exists. The shell is the helper's child, never the self-test's descendant.
+TERMINAL = r"""
+import json, os, pty, select, sys
+cwd, typed, stop = sys.argv[1], sys.argv[2], sys.argv[3]
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(cwd)
+    os.execve("/bin/sh", ["sh"], {"PATH": "/usr/bin:/bin", "PS1": "$ ", "TERM": "dumb"})
+print(json.dumps({"helper": os.getpid(), "pid": pid}), flush=True)
+sent = False
+while not os.path.exists(stop):
+    if not sent and os.path.exists(typed):
+        os.write(fd, b"sleep 300\n")
+        sent = True
+    if select.select([fd], [], [], 0.05)[0]:
+        try:
+            os.read(fd, 4096)
+        except OSError:
+            break
+os.close(fd)
+"""
+
 HOLD_LOCK = r"""
 import os, sys, time
 sys.dont_write_bytecode = True
@@ -1264,6 +1288,30 @@ def self_test() -> list[str]:
         time.sleep(0.1)
         orphans[pid] = process_start(pid)
         return pid
+
+    terminal_stop = base / "stop-terminals"
+
+    def terminal(cwd: Path) -> tuple[int, Path]:
+        """(shell pid, file that makes it type a command): an interactive shell at its prompt in a real terminal,
+        working in cwd, not our descendant. Returns once the shell sits idle in its terminal's foreground."""
+        typed = base / f"type-{secrets.token_hex(4)}"
+        p = subprocess.Popen(["sh", "-c", '"$@" </dev/null &', "sh", sys.executable, "-B", "-c", TERMINAL, str(cwd),
+                              str(typed), str(terminal_stop)], cwd=base, stdout=subprocess.PIPE, text=True, env=env)
+        children.append(p)
+        p.wait(timeout=30)
+        info = json.loads(p.stdout.readline())
+        for pid in (info["helper"], info["pid"]):
+            orphans[pid] = process_start(pid)
+        for _ in range(250):
+            flags = subprocess.run(["ps", "-o", "stat=", "-p", str(info["pid"])], capture_output=True,
+                                   text=True).stdout.strip()[1:]
+            if "s" in flags and "+" in flags and not descendants(info["pid"], process_table()):
+                break
+            time.sleep(0.02)
+        else:
+            fail(f"the fixture terminal never sat idle at its prompt ({flags!r})")
+        time.sleep(0.2)
+        return info["pid"], typed
 
     def fixture_claim(root: Path, scope: dict, *, mode="exclusive", pid=None, start="auto", host=None, boot="auto",
                       expires_in=30, session="fixture-session", extra=None) -> str:
@@ -1852,6 +1900,13 @@ def self_test() -> list[str]:
             fail(f"--all did not list every matching process: {full['evidence']}")
         for pid in tails:
             kill(pid)
+        # Idle terminals (RFC 0001, document 12). Negative control, registered before the change: a person's idle
+        # terminal in the checkout is reported passive, and blocks this session's reversible operation.
+        tty_shell, _ = terminal(idle)
+        expect("negative control: an idle terminal in the checkout blocks a reversible operation",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+               f"passive: process {tty_shell} ")
+        kill(tty_shell)
         release(idle, mine["claim"]["id"], session, holder_pid=me)
         # Claims from another agent, partial visibility, missing capabilities.
         fixture_claim(idle, checkout, pid=holder)
@@ -1918,6 +1973,7 @@ def self_test() -> list[str]:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
         stop.touch()
+        terminal_stop.touch()
         for c in children:
             if c.poll() is None:
                 c.kill()

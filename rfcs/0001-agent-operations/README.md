@@ -25,6 +25,7 @@
 | 9 | Phase 4a: traceability of housekeeping rules | [09-phase-4a-traceability.md](09-phase-4a-traceability.md) |
 | 10 | Proposed change to the canonical instructions (not applied) | [10-proposed-consultation-triggers.md](10-proposed-consultation-triggers.md) |
 | 11 | Phase 4 exit: acceptance matrix and platforms | [11-phase-4-exit.md](11-phase-4-exit.md) |
+| 12 | Coordination: idle terminals and owner interruptions (in review) | [12-coordination-idle-terminals.md](12-coordination-idle-terminals.md) |
 
 For readers rather than reviewers: the [guide](../../guide/README.md).
 
