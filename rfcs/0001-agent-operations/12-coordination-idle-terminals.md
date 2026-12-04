@@ -7,6 +7,15 @@ skills in use stay at the revision they were installed from until the owner appr
 - [The assignment](#the-assignment)
 - [Where the escalation comes from](#where-the-escalation-comes-from)
 - [Regression register](#regression-register)
+- [The revised classification](#the-revised-classification)
+- [Commits of a session's own work](#commits-of-a-sessions-own-work)
+- [Authorization and coordination](#authorization-and-coordination)
+- [Several agents, no owner at hand](#several-agents-no-owner-at-hand)
+- [Remaining limitations and races](#remaining-limitations-and-races)
+- [Regression evidence](#regression-evidence)
+- [Installation and verification](#installation-and-verification)
+- [Rollback](#rollback)
+- [Sessions already running](#sessions-already-running)
 
 ## The assignment
 
@@ -65,6 +74,42 @@ was busy, with one matching process, a passive `zsh` (process state `Ss+`, the a
 nothing else. The branch for this work was created only after the owner accepted that process identity, as the
 installed revision requires.
 
+**Observed again, during this assignment.** The owner asked for this to be recorded as further regression evidence.
+The session making this change reproduced the problem it was fixing:
+
+- **The owner was asked.** Before creating the branch, the agent stopped to ask the owner to accept the idle terminal
+  (process 3588). It was the session's only owner question, and E1 alone caused it.
+- **No commit could pass the installed check.** Each of the three commits went through a script outside the
+  repository. The script ran `check --disruptive --accept-passive 3588:c772bca131571c56` and accepted the busy verdict
+  only when the sole remaining cause was uncommitted paths the session had declared as its own (E2). Any other evidence
+  refused. This follows the Phase 3a precedent.
+- **The owner had to intervene again.** Mid-session, the owner restated that the assignment authorizes routine
+  operations and that idle terminals are no ground for approval.
+- **The same check gave two answers.** At 2026-12-04 03:46 UTC, a read-only `check --disruptive` of this checkout ran
+  under the session's own claim:
+  - The installed revision answered busy, for two reasons: passive process 3588, and the session's 9 uncommitted
+    paths.
+  - The revised tool answered "idle terminal (no conflict)" for the same identity, `3588:c772bca131571c56`. It was busy
+    only for the 9 uncommitted paths, which `--own` attributes.
+- **A resumed agent session blocked the next commit.** At 2026-12-04 03:51 UTC, the agent app resumed an older
+  session of this repository in the checkout. That session was idle between turns: no turn running, no claim, and
+  nothing open in the checkout beyond its working directory.
+  - **What both revisions reported.** Its process has three MCP servers as children, so it read as **active** in the
+    installed revision and in the revision at `7128d81`. The servers read as passive.
+  - **What the agent did.** The gate refused the commit of these records. No documented mechanism accepts an active
+    process, so the agent deferred, recorded the event and left that session alone.
+  - **What the owner directed.** An open or resumed agent session is not a conflict, nor is an idle session without
+    a claim, nor an active session doing read-only work. Conflicts are incompatible claims or actual conflicting
+    operations on shared resources. The owner made this a requirement of this revision.
+  - **The exception for this session's commits.** Until the revision is installed, this session's commits pass the
+    installed check with these allowances:
+    - the session's MCP servers are accepted with `--accept-passive`;
+    - the session's two processes, pinned by identity, are accepted only while their whole process tree is shown
+      quiet at commit time: the same processes a second apart, all sleeping, CPU time unchanged, nothing open in the
+      checkout but working directories, and no claim but this session's.
+
+    Anything else still refuses.
+
 ## Regression register
 
 Registered before the implementation changed. Each requirement names the self-test cases of
@@ -88,3 +133,133 @@ pseudo-terminals (`pty`), started outside the test's own process tree, in tempor
 | 11 | Detached background workers | Conflict | Existing process `sleep 300` started outside any terminal, now with its reason; new: synthetic tables |
 | 12 | Routine operations already authorized | Proceed with no owner question | New: a disruptive check under the session's own claim with idle terminals present; a commit of the session's own declared paths |
 | 13 | Destructive operations | Still blocked, and still the owner's | Existing: "an acceptance never unblocks a destructive operation"; new: an idle terminal blocks a destructive check; declared paths never cover one |
+
+## The revised classification
+
+The rule for agents is in the skill ([what a matching process is](../../skills/development-coordination/references/activity-check.md#what-a-matching-process-is));
+in short:
+
+| Assignment's class | What the check reports | Ordinary and disruptive checks | Destructive checks |
+|---|---|---|---|
+| Non-conflicting | **Idle terminal:** only its working directory in the scope; its terminal's session leader, in the foreground (`ps` flags `s` and `+`); no child processes; the same in snapshots before and after the open-file scan; a readable start time | No conflict | Busy |
+| Non-conflicting | A process outside the scope, or this session's own (its holder's descendants) | Not matched, as before | Not matched |
+| Conflicting | Another session's overlapping claim; a git operation in progress; an **active** process (a file open in the scope, or children); uncommitted work not declared as this session's | Busy | Busy |
+| Indeterminate | **Passive** (working directory only, no children, no idle terminal: a detached worker, a command typed into a terminal, a changed state), with its reason | Busy; the owner may accept that identity for a reversible operation | Busy |
+| Indeterminate | Partial or failed visibility, an unverifiable holder, unavailable coordination | Unknown | Unknown |
+
+The evidence is the process tree and terminal state that `ps` reports, never a name: no executable is exempt, no PID is
+remembered, and nothing is killed. Two choices are deliberate:
+
+- **Read-only holders stay active.** A dev server or editor that only reads files is disturbed by a branch switch,
+  which changes what it reads. "Harmless read-only activity" is what lies outside the scope; a narrower scope
+  (`paths=`, `resource=`) leaves it unmatched.
+- **Indeterminate stays busy, not unknown.** Something was found; the further automated inspection is the next check.
+  The skill says to defer and re-check before asking, and to ask only when the operation cannot wait.
+
+## Commits of a session's own work
+
+E2 is fixed separately, in its own commit, so the owner can take or drop it alone. `check --disruptive --own PATH...`
+declares what this session changed. Uncommitted work entirely within those paths no longer blocks; anything else,
+either side of a rename included, still does; the session's own live exclusive claim is still required; `--own` is
+refused with an ordinary or destructive check and for paths outside the checkout. The declaration is the agent's own
+statement, which the tool cannot verify; the evidence line records it, and the skill says to stage exactly the
+declared paths. The Phase 3a proposal also asked for a claim taken on a clean checkout. That is **not** implemented:
+claims do not record it, and it would need a claim field. It remains open for the owner.
+
+## Authorization and coordination
+
+| | Answers | Does not answer |
+|---|---|---|
+| **Coordination** (this skill) | Whether an operation collides with another session, a running process or someone's uncommitted work | Whether the operation is permitted: an idle verdict never authorizes a destructive, external or out-of-scope step |
+| **Authorization** (the owner; the operational core's risk levels) | Whether the operation may be done at all | Whether it is safe now: owner approval never makes a conflict or an unknown process safe |
+
+Routine operations inside an assignment (R0, and R1 with an idle check) proceed without a question. Destructive
+operations, merges, publication, deployment, money, credentials and scope changes keep their approvals: an idle
+terminal does not change that, and an idle check does not grant it. Native permission prompts of the agent runtime
+are a third mechanism, which neither replaces.
+
+## Several agents, no owner at hand
+
+What an orchestrator of several agents needs from this skill, and what it now gets:
+
+- **Routine decisions are automatic.** An idle terminal and a commit of declared own paths pass without a person.
+- **Agents cooperate through claims.** A conflicting claim prints its intent, agent and expiry; the skill says to wait
+  or choose other work, and never to ask a person to arbitrate between agents.
+- **Conflicts carry their reasons.** Each busy line says what was found and why it counts (an active process and what
+  it holds, a passive process and why it is no idle terminal, a claim, undeclared paths).
+- **Escalation is exceptional and actionable:** for what the risk model reserves to the owner, or for a conflict that
+  persists when the operation cannot wait, once, with the evidence.
+- **Unchanged:** claims, transfers, handoffs, evidence and accountability. The integration with an orchestration
+  service is not part of this assignment.
+
+**Cross-agent consistency.** Claude Code and Codex read one installed copy (Claude Code's skills folder links to the
+folder Codex reads). `agents/openai.yaml` carries display metadata and a default prompt, no rule. The canonical
+instruction blocks name when to consult the skill, not how to judge a shell. So no second copy reintroduces the old
+behaviour, except (1) agent sessions that loaded the old `SKILL.md` before installation, and (2) a copy installed
+later from an older revision. Both are covered below.
+
+## Remaining limitations and races
+
+- **A snapshot.** A person may type into an idle terminal a second after the check; an idle process may start work.
+  Chaining the check with the operation narrows the window and nothing closes it. Between agents, claims are the
+  mechanism; for a person's own git commands, git's own refusals (the index lock, overwrite protection) remain.
+- **What counts as an idle terminal.** Any foreground session leader of a terminal with no children and nothing open
+  in the scope, which includes a program started as a terminal's own command and waiting for input (a REPL, for
+  example). It holds nothing in the scope when checked; it carries the same risk as a shell at its prompt.
+- **False busy, on the safe side.** A shell that keeps a helper process beneath it (some prompt themes), or an idle
+  shell nested in another shell, is reported active or passive. A terminal multiplexer's panes are session leaders on
+  their own terminals and should classify like any terminal; that is reasoned, not tested.
+- **PID reuse inside one check.** Both snapshots must agree on terminal and flags, and a start time must be readable;
+  a different process taking the same PID between them with the same terminal state is not ruled out.
+- **Platforms.** The state flags are the same on macOS and Linux (procps). The real-terminal cases run wherever the
+  self-test runs; on a Linux runner with partial visibility the verdicts are unknown and only the evidence is checked.
+  Windows remains unsupported.
+- **Not qualified to run unattended.** Self-tests show the tool's behaviour, not an agent's. No scenario has been run
+  with an agent.
+
+## Regression evidence
+
+The tool last changed at `7128d81`. On macOS, locally:
+
+| What | Result |
+|---|---|
+| Negative control (case 0), at `d47c40c`, against the unchanged classification | PASS: the idle terminal was reported passive and busy |
+| `coordination.py --self-test`, at `ef43f81` and `7128d81`, normally and under `-O` | PASS (about 50 s each) |
+| Every case of the register | Covered by the self-test at `7128d81`, labelled `12/N` where new |
+| Mutations of the classification (always idle, never idle, no second snapshot), rerun on the scripts of `7128d81` | Each caught (16, 8 and 3 failures) |
+| Mutations of `--own` (undeclared paths ignored, allowed with destructive, rename source ignored), rerun on the scripts of `7128d81` | Each caught (2, 1 and 1 failures); the last two survived until a case was added for each |
+| This repository's own checkout, read-only, with the agent app's idle terminal in it | Installed revision: busy, one passive `zsh`. Revised tool: idle, "idle terminal (no conflict)", no acceptance |
+| The same checkout during this assignment, `check --disruptive` under the session's claim, 2026-12-04 03:46 UTC | Installed: busy (passive 3588, and 9 uncommitted paths). Revised: 3588 an idle terminal, no conflict; busy only for the 9 paths, which `--own` covers. One owner question and one owner intervention in this session came from E1 and E2 ([observed again](#where-the-escalation-comes-from)) |
+
+The repository validator and CI on Linux are recorded in the pull request, with the revision they ran on.
+
+## Installation and verification
+
+Only after the owner approves and merges, and when no agent is in the middle of a disruptive step that relies on the
+installed revision (`coordination.py status` lists live claims in each adopting checkout):
+
+1. Keep the installed revision: copy the installed `development-coordination` folder to a private backup location,
+   outside any checkout.
+2. Install the merged revision the way the skills were installed (`npx skills add`, or a copy of
+   `skills/development-coordination` at the merged commit). Only this skill changed: its generated copies
+   (`path_in_use.py`, `process_identity.py`, `operational-core.md`) are byte-identical to the previous revision.
+3. Verify: the installed folder is identical to `skills/development-coordination` at the merged commit
+   (`diff -r`); `python3 <installed>/scripts/coordination.py --self-test` passes; in an adopting checkout with an idle
+   terminal, `check` lists it as "idle terminal (no conflict)".
+4. Start new agent sessions, so that they read the new `SKILL.md`.
+
+## Rollback
+
+Reinstall the backup (or `skills/development-coordination` at `3304130`), and verify it the same way. Nothing else
+needs undoing: the claim format, its fields and the registry are unchanged, so claims made under either revision stay
+valid under the other. After a rollback, idle terminals block again and `--own` is gone; agents return to asking the
+owner to accept a process.
+
+## Sessions already running
+
+- A session keeps the `SKILL.md` it loaded. Under the new tool, its checks still gate on the exit status, which is now
+  0 for an idle terminal, so it proceeds; it may still offer to ask about a terminal until it is restarted.
+- `--accept-passive` still works for passive processes; given for an idle terminal it is harmless.
+- `--own` is unknown to the old tool, which refuses it as a usage error (exit 2, fail closed): never mix revisions in
+  one project ([one revision at a time](../../guide/runtime-integration.md#what-has-been-qualified)).
+- Claims held across the installation stay valid; nothing needs releasing.

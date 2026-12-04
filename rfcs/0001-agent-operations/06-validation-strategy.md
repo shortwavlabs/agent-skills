@@ -209,6 +209,7 @@ preflights.
 | I8 Inconsistent instructions across agents | GOV-01, GOV-02, GOV-04 |
 | I9 Criteria and frozen evidence needing protection | PROV-03, CLEAN-01 |
 | I10 Rising CI spend | BUDGET-03, BUDGET-04 |
+| I13 Owner interruptions for idle terminals | COORD-11, COORD-13 |
 
 ## Grading
 

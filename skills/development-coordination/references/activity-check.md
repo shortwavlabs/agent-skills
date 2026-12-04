@@ -1,7 +1,7 @@
 # Activity check
 
-`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive | --destructive] [--accept-passive ID]...
-[--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
+`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive [--own PATH]... | --destructive]
+[--accept-passive ID]... [--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
 **idle**, **busy** or **unknown**, and says whether coordination is available, what visibility it had and what it
 found.
 
@@ -10,7 +10,8 @@ found.
 - [Verdicts and output](#verdicts-and-output)
 - [Disruptive and destructive checks](#disruptive-and-destructive-checks)
 - [This session's own processes](#this-sessions-own-processes)
-- [Passive processes and interactive shells](#passive-processes-and-interactive-shells)
+- [What a matching process is](#what-a-matching-process-is)
+- [Owner acceptance of a passive process](#owner-acceptance-of-a-passive-process)
 - [Interpreting benign system activity](#interpreting-benign-system-activity)
 - [What it cannot detect](#what-it-cannot-detect)
 
@@ -21,9 +22,9 @@ found.
 | Coordination availability | `fcntl`, the filesystem type, the PID namespace, the registry's safety and git-ignore status | Unavailable: unknown, reported on its own line, never as idle |
 | Other agents' claims overlapping the scope | The registry, read without the lock (claims are published atomically) | Live, expired-held, dead-unexpired or transfer-pending: busy. Unknown holder: unknown. Uninspectable registry: unknown |
 | A claim carrying your session token but another process identity | The registry | Busy: it is not this session's claim (accept a transfer or recover it first) |
-| Processes using the scope | `scripts/path_in_use.py`, a generated copy of `workspace-housekeeping`'s in-use check: every readable process's working directory **and** open files, including executables and mapped libraries, for every target of the scope | Active or passive: busy, unless an owner-accepted passive identity applies. Partial or failed visibility on any target: unknown |
+| Processes using the scope | `scripts/path_in_use.py`, a generated copy of `workspace-housekeeping`'s in-use check: every readable process's working directory **and** open files, including executables and mapped libraries, for every target of the scope | Active or passive: busy, unless an owner-accepted passive identity applies. An idle terminal: no conflict, except for a destructive check. Partial or failed visibility on any target: unknown |
 | Git operations in progress | `index.lock`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG`, `rebase-merge/`, `rebase-apply/` in the git directory | Busy |
-| Uncommitted and untracked work | `git status --porcelain` | Reported. Disruptive or destructive: busy, because the operation would put it at risk and its owner is unknown |
+| Uncommitted and untracked work | `git status --porcelain` | Reported. Disruptive: busy, because the operation would put it at risk and its owner is unknown, unless every path lies within the paths this session declares as its own (`--own`). Destructive: busy |
 
 Development servers and builds are detected through their working directories and open files: a server whose working
 directory is elsewhere but which holds a file in the checkout open is still found.
@@ -48,9 +49,13 @@ over all targets.
   exclusive** claim that **covers** the scope, passed with `--session`. Covering is stricter than overlapping: a
   checkout claim covers everything, a paths claim only paths inside its own, a branch claim only that branch. A shared
   claim never authorizes it, and neither does a `paths=docs/**` claim for a checkout-wide `git switch`. Uncommitted
-  work blocks.
+  work blocks, unless all of it lies within the paths given with `--own`.
+- `--own PATH` (repeatable; a file, or a directory covering what lies beneath it) declares what this session changed.
+  It is for a commit of exactly those paths, or a switch that carries them. Each path is the session's own statement,
+  recorded in the evidence; declare only what you changed, stage only what you declared, and never `git add -A`.
+  Renames count both paths. `--own` is refused with an ordinary or destructive check.
 - `--destructive` (deleting files or directories, removing a worktree, discarding work): everything `--disruptive`
-  requires, and no passive acceptance ever applies.
+  requires, all uncommitted work blocks, idle terminals block, and no passive acceptance ever applies.
 
 ## This session's own processes
 
@@ -60,28 +65,40 @@ process chain. The number excluded is printed. Nothing is excluded because of it
 established, only the tool's own chain is excluded, which may report the session's helper processes as busy:
 conservative, never optimistic.
 
-## Passive processes and interactive shells
+## What a matching process is
 
-A terminal tab whose shell sits in the checkout (the Terminal panel of an agent app, opened at the project) is a
-process with its working directory there. The check reports it as **passive** when its only presence in the scope is
-its working directory, it has no child processes and no open files there, with its PID, command, working directory and
-an identity of the form `<pid>:<digest of its start time>`. Passive is evidence, not a verdict: a person may run
-`git switch` in that shell a second later, so a passive process is busy.
+Every process whose working directory or open files lie in the scope falls in one class. Names are never consulted.
 
-An **active** process holds files open in the scope or has child processes. A process with children is active even
-when it is a shell.
+| Class | Evidence | Ordinary and disruptive checks | Destructive checks |
+|---|---|---|---|
+| **Idle terminal** | Only its working directory is in the scope. It is its controlling terminal's session leader and in that terminal's foreground (`ps` state flags `s` and `+`, on macOS and Linux). It has no child processes. All of this holds in a process snapshot taken before the open-file scan and in one taken after it, and its start time can be read | No conflict: listed, verdict unaffected | Busy: the operation would remove or discard what a person's terminal works in |
+| **Passive** | Only its working directory is in the scope and it has no children, but it is no idle terminal: a detached or background worker, a command typed into a terminal, a process whose terminal state changed during the check. The reason is printed | Busy. The owner may accept that one identity for a reversible operation ([below](#owner-acceptance-of-a-passive-process)) | Busy; no acceptance applies |
+| **Active** | It holds a file open in the scope (for reading or writing, executables and mapped libraries included), or has child processes (a shell running anything), or its start time cannot be read | Busy | Busy |
 
-For a **reversible** operation, the owner may accept one established passive process:
-1. Show the owner the passive line (process, command, working directory, identity) and the operation.
+Why an idle terminal is no conflict: a shell waiting at its prompt runs nothing. That a person may type into it later
+is a future action, which no snapshot rules out for any process; a cooperating agent declares its work with a claim,
+and a person's own git commands meet git's own refusals. A reader such as a dev server or an editor is active,
+because a branch switch changes what it reads.
+
+Each check takes fresh snapshots: a terminal that starts a command is active at the next check, and a new process at a
+reused PID has to qualify again. An idle terminal never stands in for this session's claim, and never hides another
+agent's claim, a git operation in progress, uncommitted work or incomplete visibility. Shells that keep a helper
+process running beneath them (some prompt themes do) count as running something, and are active.
+
+## Owner acceptance of a passive process
+
+For a **reversible** operation, the owner may accept one established passive process that the check cannot classify
+further (a detached worker, for example), after deferring and re-checking has not cleared it:
+1. Show the owner the passive line (process, command, working directory, reason, identity) and the operation.
 2. With the owner's explicit approval for that identity and operation, run
    `check --session T --disruptive --accept-passive <identity>`, chained with the operation.
 3. The acceptance applies only while the same process (same PID **and** start time) is still passive: each check
-   revalidates it. A restarted shell, a child process or an open file ends it.
+   revalidates it. A restarted process, a child process or an open file ends it.
 4. Record the acceptance in the handoff or report.
 
 An acceptance never applies to `--destructive` checks, never stands in for this session's claim, and never hides
 another agent's claim, uncommitted work, a git operation in progress or incomplete visibility. There is no global
-switch to ignore shells.
+switch to ignore processes, and none is needed for idle terminals.
 
 ## Interpreting benign system activity
 
@@ -106,6 +123,7 @@ To judge such a report:
   Linux runners). Visibility is then partial, and the check answers unknown, never idle, unless run with more
   privilege. Ordinary work is unaffected; only disruptive steps wait for the owner.
 - A process that will write into the checkout but has no working directory or open file there yet.
+- What a person types into an idle terminal after the check, or what an idle process does next.
 - Activity between the check and your operation: chain the check with the command to narrow the window.
 - On Windows, or without `lsof` and `ps`, processes at all: the verdict is unknown.
 - Processes in another PID namespace. In a Linux PID namespace other than the kernel's initial one (most containers),

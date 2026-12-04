@@ -41,8 +41,9 @@ A token pasted from one session into another does not make the second session th
    authorization or the owner's instruction for R2, owner reconfirmation for R3.
 2. **Claim.** Hold an exclusive claim covering the operation's scope.
 3. **Check.** `check --session <token> --disruptive` (or `--destructive` for deletions and discards): claims,
-   processes, git state, uncommitted work. A passive process blocks unless the owner accepted that exact identity for
-   this reversible operation (see [passive processes](activity-check.md#passive-processes-and-interactive-shells)).
+   processes, git state, uncommitted work. For a commit, add `--own` for each path this session changed. Idle
+   terminals do not block a disruptive check; a passive process does, unless the owner accepted that exact identity
+   for this reversible operation (see [what a matching process is](activity-check.md#what-a-matching-process-is)).
 4. **Preconditions.** Confirm what the operation assumes still holds (the branch exists, the tree is clean, the commits
    are pushed).
 5. **Execute** within the authorized scope, chained with the check so nothing slips in between:
@@ -59,7 +60,7 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 | Operation | Scope | Notes |
 |---|---|---|
 | Switch branches, reset, rebase, merge, clean | `checkout`, `--disruptive` check | Uncommitted work blocks: preserve or attribute it first (`workspace-housekeeping`) |
-| Commit in a shared checkout | `checkout` | The index and HEAD are shared even when the files are not |
+| Commit in a shared checkout | `checkout` | The index and HEAD are shared even when the files are not. `check --disruptive --own <each path you changed>`, then stage and commit exactly those paths |
 | Rebuild a shared build directory | `checkout`, or `resource=build@<dir>` if independence is established | A build writing shared paths conflicts with other edits |
 | Start or stop a long-lived dev server | `resource=<name>@<dir>` or `checkout` | Stopping someone else's server needs their session's consent or the owner's |
 | Push to a branch you did not create | `branch=<name>` | Fetch and compare immediately before; a non-fast-forward refusal is investigated, never forced |
@@ -70,13 +71,29 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 
 ## When the checkout is busy
 
-A busy or unknown verdict normally leads to one of:
+An idle verdict needs nothing more: within the assignment's scope, proceed without asking. Read the evidence of a busy
+or unknown verdict first; each line says what was found and why it counts:
+- **Another session's claim:** that session is working; its intent, agent and expiry are printed.
+- **An active process, or a git operation in progress:** something is running or writing now.
+- **A passive process:** something sits in the scope that is no idle terminal (the reason is printed).
+- **Uncommitted work:** someone's changes, possibly yours; declare yours with `--own`.
+- **Unknown:** the check could not see enough (visibility, an unverifiable holder, unavailable coordination).
+
+It normally leads to one of:
 - **Defer:** wait for the claim to be released or the process to finish, then check again.
 - **Hand off:** ask the owner, or the holding session, to release the claim or offer you a transfer.
 - **Choose a non-conflicting alternative:** work that does not touch the shared tree (planning, reviewing, writing
   notes in your own files), or a narrower paths claim if its independence from the holder's work is established.
 
-Report the holder's intent, agent and expiry, which the conflict output includes, so the owner can decide quickly.
+Ask the owner only when the operation cannot wait, no non-conflicting work remains, and deferring and re-checking
+have not cleared it, or when the risk model reserves the operation to the owner anyway. Ask once, with the evidence
+lines, the operation and what you will do meanwhile: the holder's intent, agent and expiry, or the process and its
+reason. Never ask about an idle terminal: it is not a conflict.
+
+Agents that run without an owner at hand coordinate through claims: acquire before modifying, transfer instead of
+abandoning, and treat another session's claim as a reason to wait or to choose other work, not to ask a person to
+arbitrate. Re-check after a wait proportionate to the claim's expiry. An unattended agent that stays blocked records
+the evidence in its handoff and stops the conflicting step; it never forces past it.
 
 ## Manual coordination fallback
 
