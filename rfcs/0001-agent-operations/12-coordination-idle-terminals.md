@@ -133,6 +133,23 @@ pseudo-terminals (`pty`), started outside the test's own process tree, in tempor
 | 11 | Detached background workers | Conflict | Existing process `sleep 300` started outside any terminal, now with its reason; new: synthetic tables |
 | 12 | Routine operations already authorized | Proceed with no owner question | New: a disruptive check under the session's own claim with idle terminals present; a commit of the session's own declared paths |
 | 13 | Destructive operations | Still blocked, and still the owner's | Existing: "an acceptance never unblocks a destructive operation"; new: an idle terminal blocks a destructive check; declared paths never cover one |
+| 14 | **The owner's scenario:** an open or resumed agent session in the checkout, with no claim: a process tree outside any terminal whose children persist and stay quiet (an agent runtime and its MCP servers), beside idle terminals | No conflict for ordinary checks, disruptive checks and a commit of the session's declared paths; busy for a destructive check | New: two such trees and two idle terminals. Negative control at registration: reported active and busy |
+| 15 | An active session doing read-only work: a file in the scope open for reading | No conflict | Existing "another agent's dev server holding a file" (busy until this revision, see the note below) |
+| 16 | A process writing in the scope (a file open for writing), even inside an otherwise quiet session | Conflict, for every kind of check | New: a session tree whose child holds a write handle |
+| 17 | Work with no write seen: a process running, or starting and ending processes, during the check | Re-sampled briefly. Still working: busy for a plain disruptive check (retry; not a question for the owner), no conflict for an ordinary check or a commit of declared paths, busy for a destructive check | New: a session tree whose child keeps starting processes |
+| 18 | Write evidence that cannot be read (an access mode lsof does not report) | Never quiet | New: synthetic open-file records |
+| 19 | Another agent's overlapping claim, its holder an idle session | Conflict: claims coordinate shared resources | New: a fixture claim beside quiet session trees |
+
+**Revised by the owner, 2026-12-04.** Requirements 14 to 19 come from the owner's directive. An open or resumed
+agent session is not a conflict, nor is an idle session without a claim, nor an active session doing read-only work.
+Incompatible claims and actual conflicting operations on shared resources are conflicts. Three earlier rows are read in
+that light, and their wording above stays as registered:
+
+- **Rows 3 and 8.** The child must be conflicting, that is, writing or working, not merely present. A terminal
+  running a quiet command that holds nothing open for writing is present.
+- **Row 11.** A detached worker conflicts when it writes or works in the scope. A harmless detached process (a
+  `sleep`) is no conflict, except for a destructive operation.
+- **Requirement 15.** Its existing case changes expectation: it was busy, and it becomes no conflict.
 
 ## The revised classification
 

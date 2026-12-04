@@ -2004,6 +2004,18 @@ def self_test() -> list[str]:
         second, _ = terminal(idle / "src")
         expect_idle("12/2: two idle terminals in one checkout",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True), "2 idle terminals")
+        # Negative control for 12/14, registered before the change: an open agent session (a tree outside any
+        # terminal whose children persist and stay quiet, no claim) is reported active and blocks.
+        sessions = [orphan("sh -c 'sleep 300 & sleep 300 & exec sleep 300'", idle) for _ in range(2)]
+        time.sleep(0.3)
+        quiet_children = [d for pid in sessions for d in descendants(pid, process_table())]
+        for pid in quiet_children:
+            orphans[pid] = process_start(pid)
+        expect("negative control: an open agent session in the checkout blocks a reversible operation",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+               f"active: process {sessions[0]} ")
+        for pid in [*quiet_children, *sessions]:
+            kill(pid)
         # A commit of this session's own work (12/12): uncommitted paths it declares do not block; others do.
         (idle / "src" / "parser" / "a.py").write_text("x = 2\n")
         (idle / "docs" / "notes").mkdir()
