@@ -8,7 +8,8 @@
     coordination.py accept   --id ID --transfer-token X [--agent NAME] (the successor takes over, atomically)
     coordination.py adopt    --id ID --session T [--agent NAME]        (recovery once the holder has provably died)
     coordination.py status
-    coordination.py check    [--scope S] [--session T] [--disruptive | --destructive] [--accept-passive ID]... [--all]
+    coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --destructive]
+                             [--accept-passive ID]... [--all]
     coordination.py archive-stale
     coordination.py --self-test
 Every command takes [--repo DIR]; all but status and archive-stale take [--holder-pid PID].
@@ -906,10 +907,19 @@ def worst_visibility(found: list[str]) -> str:
 
 
 def activity_check(repo, scope: dict | None = None, *, session: str | None = None, disruptive: bool = False,
-                   destructive: bool = False, holder_pid: int | None = None, accept_passive=(), lsof: str = "lsof",
-                   show_all: bool = False) -> dict:
-    """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}"""
+                   destructive: bool = False, holder_pid: int | None = None, accept_passive=(), own=(),
+                   lsof: str = "lsof", show_all: bool = False) -> dict:
+    """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}
+
+    own: the paths this session changed (each a file, or a directory covering what lies beneath it). With them, a
+    disruptive check is not blocked by uncommitted work that lies entirely within them: what a commit of exactly
+    those paths needs. Any other uncommitted path still blocks, and a destructive check never takes them."""
     scope = scope or {"type": "checkout", "value": "."}
+    own = [str(PurePosixPath(o)) for o in own]
+    if own and (destructive or not disruptive):
+        raise Usage("--own applies to --disruptive checks only: it never covers a destructive operation")
+    if not all(safe_relpath(o) and o != "." for o in own):
+        raise Usage(f"--own paths must be canonical, relative and inside the checkout: {own!r}")
     disruptive = disruptive or destructive
     evidence, visibilities, lines = [], [], []
     flags = {"busy": False, "unknown": False}
@@ -999,16 +1009,30 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         for name, meaning in GIT_IN_PROGRESS.items():
             if (git_dir / name).exists():
                 busy(f"{meaning} ({name})")
-        st = git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+        st = git(root, "status", "--porcelain=v1", "-z", f"--untracked-files={'all' if own else 'normal'}")
         if st.returncode != 0:
             unknown("git status failed")
-        elif st.stdout.strip():
-            n = len(st.stdout.strip().splitlines())
-            if disruptive:
-                busy(f"{n} uncommitted or untracked paths: a disruptive operation would put them at risk; preserve or "
-                     "attribute them first")
-            else:
+        else:
+            entries, fields = [], st.stdout.split("\0")
+            while fields:
+                entry = fields.pop(0)
+                if len(entry) > 3:                    # "XY path"; a rename or copy is followed by its source path
+                    entries.append([entry[3:]] + ([fields.pop(0)] if entry[0] in "RC" and fields else []))
+            n = len(entries)
+            others = [p for e in entries for p in e if not any(p == o or p.startswith(o + "/") for o in own)]
+            if not entries:
+                pass
+            elif not disruptive:
                 evidence.append(f"{n} uncommitted or untracked paths")
+            elif own and not others:
+                evidence.append(f"{n} uncommitted or untracked paths, each declared as this session's own (--own): "
+                                "commit exactly those paths, never everything")
+            elif own:
+                busy(f"{len(others)} uncommitted or untracked paths are not declared as this session's own, such as "
+                     f"{', '.join(others[:3])}: preserve or attribute them first")
+            else:
+                busy(f"{n} uncommitted or untracked paths: a disruptive operation would put them at risk; preserve or "
+                     "attribute them first (or declare this session's own with --own)")
     # Processes: working directories and open files, through the reused in-use check.
     if table is not None:
         try:
@@ -1115,6 +1139,7 @@ def main(argv: list[str]) -> int:
             group.add_argument("--disruptive", action="store_true")
             group.add_argument("--destructive", action="store_true")
             p.add_argument("--accept-passive", action="append", default=[], metavar="IDENTITY")
+            p.add_argument("--own", action="append", default=[], metavar="PATH")
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
@@ -1125,7 +1150,7 @@ def main(argv: list[str]) -> int:
         if c == "check":
             r = activity_check(args.repo, parse_scope(args.scope), session=args.session, disruptive=args.disruptive,
                                destructive=args.destructive, holder_pid=args.holder_pid,
-                               accept_passive=args.accept_passive, show_all=args.all)
+                               accept_passive=args.accept_passive, own=args.own, show_all=args.all)
             print(f"verdict: {r['verdict']}")
             print(f"coordination: {r['coordination']}")
             print(f"visibility: {r['visibility']}")
@@ -1979,6 +2004,38 @@ def self_test() -> list[str]:
         second, _ = terminal(idle / "src")
         expect_idle("12/2: two idle terminals in one checkout",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True), "2 idle terminals")
+        # A commit of this session's own work (12/12): uncommitted paths it declares do not block; others do.
+        (idle / "src" / "parser" / "a.py").write_text("x = 2\n")
+        (idle / "docs" / "notes").mkdir()
+        (idle / "docs" / "notes" / "n.md").write_text("n\n")
+        expect("uncommitted work blocks a commit that declares none of it",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "declare this session's")
+        expect_idle("12/12: a commit of this session's own declared paths, beside idle terminals",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True,
+                                   own=["src/parser/a.py", "docs/notes/"]), "each declared as this session's own")
+        expect("a path this session did not declare still blocks",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True, own=["src/parser/a.py"]),
+               "busy", "not declared as this session's own, such as docs/notes/n.md")
+        expect("declared paths never stand in for this session's claim",
+               activity_check(idle, holder_pid=me, disruptive=True, own=["src/parser/a.py", "docs/notes"]), "busy",
+               "exclusive claim")
+        subprocess.run(["git", "-C", str(idle), "mv", "src/parser/a.py", "src/parser/b.py"], env=env, check=True)
+        expect("a rename declares both of its paths", activity_check(idle, session=session, holder_pid=me,
+                                                                     disruptive=True, own=["src/parser/b.py",
+                                                                                           "docs/notes"]),
+               "busy", "such as src/parser/a.py")
+        subprocess.run(["git", "-C", str(idle), "mv", "src/parser/b.py", "src/parser/a.py"], env=env, check=True)
+        for label, kwargs in [("12/13: declared paths with a destructive check", {"destructive": True}),
+                              ("declared paths with a check both disruptive and destructive",
+                               {"disruptive": True, "destructive": True}),
+                              ("declared paths with an ordinary check", {}),
+                              ("a declared path outside the checkout", {"disruptive": True}),
+                              ("the whole checkout declared as one's own", {"disruptive": True})]:
+            bad = {"a declared path outside the checkout": ["../x"],
+                   "the whole checkout declared as one's own": ["."]}.get(label, ["src/parser/a.py"])
+            refused_usage(label, lambda: activity_check(idle, session=session, holder_pid=me, own=bad, **kwargs))
+        subprocess.run(["git", "-C", str(idle), "checkout", "-q", "--", "src/parser/a.py"], env=env, check=True)
+        shutil.rmtree(idle / "docs" / "notes")
         expect("12/13: an idle terminal blocks a destructive operation",
                activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
                "an idle terminal, which blocks only destructive operations")
