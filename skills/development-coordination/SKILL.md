@@ -45,12 +45,12 @@ confirmation prompts. One session-level claim covers a whole task.
 ```bash
 C=skills/development-coordination/scripts/coordination.py      # or this skill's installed scripts/ folder
 python3 $C check                                                 # read-only: idle, busy or unknown, with evidence
-python3 $C acquire --scope checkout --intent "Refactor the parser" --ttl 120
+python3 $C acquire --scope checkout --intent "Refactor the parser" --ttl 120   # before editing
 # -> {"status": "granted", "claim": {"id": "20261127T184000Z-7f3a1c2b", ...}, "session": "<token>"}
 python3 $C check --session <token>                               # after acquiring: catches non-participants
 # ... edit, build and test normally: no further checks ...
 python3 $C check --session <token> --disruptive && git switch release/1.4     # before a disruptive step
-python3 $C check --session <token> --disruptive --own src/parser.py && git add -- src/parser.py && git commit -m "..."
+git add -- src/parser.py && python3 $C check --session <token> --commit --own src/parser.py && git commit -m "..."
 python3 $C renew --id <id> --session <token> --ttl 120                         # long task
 python3 $C release --id <id> --session <token>                                 # task ends
 python3 $C transfer --id <id> --session <token>       # handing over: prints a one-time transfer token for the handoff
@@ -67,15 +67,24 @@ the claim, so hand over with `transfer` and `accept` ([ownership lifecycle](refe
 - **Present, no conflict except before a destructive step:** an idle terminal, an open or resumed agent session with
   its MCP servers, read-only work, a harmless background process.
 - **Writing, a conflict:** a file in the scope open for writing.
-- **Working, a retry:** a process tree that keeps running or starting processes without a visible write blocks only a
-  plain disruptive step, such as a branch switch or reset. Check again shortly; it is not a question for the owner.
+- **Working, a retry:** a process tree that keeps running or starting processes without a visible write blocks a
+  disruptive step other than a commit of declared paths, such as a branch switch or reset. Check again shortly; it is not a question for the owner.
   If it is still working after a few minutes, defer that step, carry on, and report it with the process named.
 - **Busy, with the reason:** anything the check cannot tie to one process.
 
 See [what a matching process is](references/activity-check.md#what-a-matching-process-is).
 
-**Commit your own work without asking.** A disruptive check cannot tell whose uncommitted work it sees. Declare the
-paths this session changed with `--own`, then stage and commit exactly those; any other uncommitted path still blocks.
+**Commit your own work without asking.** A check cannot tell on its own whose uncommitted work it sees:
+- **Acquire before editing.** The claim records the uncommitted paths already present, and keeps that record through
+  `renew` and `transfer`/`accept`. Renew; never re-acquire mid-task, or your own edits are recorded as earlier work.
+- **Commit:** stage exactly the paths this session changed, then `check --commit --own PATH...`, then a plain
+  `git commit` of the index, chained. The check verifies what is staged. It preserves changes recorded when the claim
+  was taken, refuses to count them as yours, and is not delayed by processes that work without writing. Any other
+  uncommitted path still blocks.
+- **Earlier changes the assignment covers** (a handoff, work the owner asked you to commit): declare them with
+  `--own-preexisting PATH`, which the evidence records. Otherwise leave them uncommitted.
+- **A branch switch, reset, rebase, merge or rebuild** that carries your changes is `--disruptive --own`. Working
+  processes still delay it.
 
 **Coordination is not authorization.** An idle verdict says the operation collides with nobody; it never permits a
 destructive, external or out-of-scope step. Owner approval permits an operation; it never makes a conflict or an
@@ -85,7 +94,7 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 
 | Command | Purpose | Exit status |
 |---|---|---|
-| `check [--scope S] [--session T] [--disruptive [--own PATH]... \| --destructive] [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
+| `check [--scope S] [--session T] [--disruptive [--own PATH]... \| --commit --own PATH... \| --destructive] [--own-preexisting PATH]... [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
 | `acquire --scope S --intent TEXT [--mode shared] [--ttl M]` | Serialized conflict check and claim | 0 granted, 1 conflict, 2 unknown |
 | `renew --id I --session T [--ttl M]` / `release --id I --session T` | Extend or end your claim (the holder only) | 0 done, 2 otherwise |
 | `transfer --id I --session T` / `accept --id I --transfer-token X` | Hand a claim to a successor, atomically | 0 done, 2 otherwise |

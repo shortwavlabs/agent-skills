@@ -8,8 +8,9 @@
     coordination.py accept   --id ID --transfer-token X [--agent NAME] (the successor takes over, atomically)
     coordination.py adopt    --id ID --session T [--agent NAME]        (recovery once the holder has provably died)
     coordination.py status
-    coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --destructive]
-                             [--all]   (--accept-passive ID is still accepted, and has no effect)
+    coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH... |
+                             --destructive] [--own-preexisting PATH]... [--all]
+                             (--accept-passive ID is still accepted, and has no effect)
     coordination.py archive-stale
     coordination.py --self-test
 Every command takes [--repo DIR]; all but status and archive-stale take [--holder-pid PID].
@@ -34,9 +35,14 @@ What this enforces, and what it does not:
   A process's presence is not a conflict: an idle terminal, an open or resumed agent session, read-only work. What
   conflicts is what the evidence shows: a file in the scope open for writing (or whose access mode cannot be read),
   and, for a plain disruptive check, a process tree still working (running, or starting and ending processes) after a
-  brief resampling. A commit of declared paths and an ordinary check are not blocked by work that writes nothing in
-  the scope. A destructive check is busy while any process is in the scope. Claims, git operations in progress and
-  uncommitted work are checked as before.
+  brief resampling. A commit of declared paths (`--commit`) and an ordinary check are not blocked by work that writes
+  nothing in the scope; a branch switch, reset or other disruptive step is, even with declared paths. A destructive
+  check is busy while any process is in the scope. Claims, git operations in progress and uncommitted work are checked
+  as before.
+- `acquire` records the uncommitted paths present when the claim is taken (`preexisting`, kept through renewal and
+  transfer). Declared paths among them are refused unless acknowledged with `--own-preexisting`; for a commit only,
+  undeclared ones are preserved instead of blocking. A commit check also requires that what is staged lies within the
+  declared paths.
 - The check is read-only: it creates no registry, runs git without optional locks and writes no bytecode.
 Standard library only; tested on macOS and Linux. On Windows, claims are unavailable and the result is unknown.
 """
@@ -467,6 +473,23 @@ def conflicts_with(mode_a: str, mode_b: str) -> bool:
 
 # ------------------------------------------------------------------------------------------------ registry
 
+def status_paths(root: Path, untracked: str = "all") -> list[list[str]] | None:
+    """Uncommitted and untracked paths, one list per entry (a rename or copy: [path, source]); None if git fails."""
+    st = git(root, "status", "--porcelain=v1", "-z", f"--untracked-files={untracked}")
+    if st.returncode != 0:
+        return None
+    entries, fields = [], st.stdout.split("\0")
+    while fields:
+        entry = fields.pop(0)
+        if len(entry) > 3:                            # "XY path"; a rename or copy is followed by its source path
+            entries.append([entry[3:]] + ([fields.pop(0)] if entry[0] in "RC" and fields else []))
+    return entries
+
+
+def within(path: str, declared) -> bool:
+    return any(path == d or path.startswith(d + "/") for d in declared)
+
+
 def validate_claim(data, stem: str) -> list[str]:
     where = f"claim {stem}"
     if not isinstance(data, dict):
@@ -519,6 +542,9 @@ def validate_claim(data, stem: str) -> list[str]:
             isinstance(e, dict) and e.get("event") in ("transferred", "recovered") and parse_stamp(e.get("at"))
             for e in hist)):
         p.append(f"{where}: invalid ownership history")
+    pre = data.get("preexisting")
+    if "preexisting" in data and not (isinstance(pre, list) and all(isinstance(x, str) and safe_relpath(x) for x in pre)):
+        p.append(f"{where}: invalid record of pre-existing changes")
     return p
 
 
@@ -736,11 +762,16 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                     conflicts.append(describe(claim, blocks, reason))
             if conflicts:
                 return {"status": "conflict", "conflicts": conflicts, "archived": archived}
+            entries = status_paths(registry.root)
+            if entries is None:
+                return {"status": "unknown", "reason": "git status failed: the changes present before this claim "
+                                                       "cannot be recorded"}
             token = session or secrets.token_hex(16)
             claim = {"kind": "claim", "version": 1, "id": now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4),
                      "holder": {"agent": agent, "session": token, "host": me["host"], "pid": me["pid"],
                                 "process_start": me["start"], "boot": me["boot"]},
-                     "scope": scope, "mode": mode, "intent": intent, "created": stamp(now), "expires": stamp(now + ttl)}
+                     "scope": scope, "mode": mode, "intent": intent, "created": stamp(now), "expires": stamp(now + ttl),
+                     "preexisting": sorted({path for e in entries for path in e})}
             registry.publish(claim)
             return {"status": "granted", "claim": claim, "session": token, "archived": archived}
     except Unknown as e:
@@ -939,20 +970,29 @@ def worst_visibility(found: list[str]) -> str:
 
 
 def activity_check(repo, scope: dict | None = None, *, session: str | None = None, disruptive: bool = False,
-                   destructive: bool = False, holder_pid: int | None = None, accept_passive=(), own=(),
-                   lsof: str = "lsof", show_all: bool = False) -> dict:
+                   destructive: bool = False, commit: bool = False, holder_pid: int | None = None, accept_passive=(),
+                   own=(), own_preexisting=(), lsof: str = "lsof", show_all: bool = False) -> dict:
     """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}
 
     own: the paths this session changed (each a file, or a directory covering what lies beneath it). With them, a
-    disruptive check is not blocked by uncommitted work that lies entirely within them: what a commit of exactly
-    those paths needs. Any other uncommitted path still blocks, and a destructive check never takes them."""
+    disruptive check is not blocked by uncommitted work that lies entirely within them. own_preexisting: declared paths
+    that also hold changes from before this session's claim, which the assignment covers. Declared paths the claim
+    recorded as pre-existing are refused otherwise. commit: a commit of exactly the declared paths, the only operation
+    that working processes and recorded pre-existing changes elsewhere do not block; what is staged must lie within the
+    declared paths. A destructive check never takes declared paths."""
     scope = scope or {"type": "checkout", "value": "."}
     own = [str(PurePosixPath(o)) for o in own]
-    if own and (destructive or not disruptive):
-        raise Usage("--own applies to --disruptive checks only: it never covers a destructive operation")
-    if not all(safe_relpath(o) and o != "." for o in own):
-        raise Usage(f"--own paths must be canonical, relative and inside the checkout: {own!r}")
-    disruptive = disruptive or destructive
+    own_preexisting = [str(PurePosixPath(o)) for o in own_preexisting]
+    declared = own + own_preexisting
+    if commit and (destructive or disruptive):
+        raise Usage("--commit is its own kind of check: not with --disruptive or --destructive")
+    if commit and not declared:
+        raise Usage("--commit needs the paths this session changed: --own PATH...")
+    if declared and (destructive or not (disruptive or commit)):
+        raise Usage("--own applies to --disruptive and --commit checks only: it never covers a destructive operation")
+    if not all(safe_relpath(o) and o != "." for o in declared):
+        raise Usage(f"--own paths must be canonical, relative and inside the checkout: {declared!r}")
+    disruptive = disruptive or destructive or commit
     evidence, visibilities, lines = [], [], []
     flags = {"busy": False, "unknown": False}
     info = {"coordination": "available", "holder": None, "excluded": []}
@@ -1011,7 +1051,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
     except Unknown as e:
         table, me = None, {**here(), "pid": None, "start": None}
         unknown(f"process inspection failed: {e}")
-    local, now, own_exclusive = {"host": me["host"], "boot": me["boot"]}, utcnow(), False
+    local, now, own_exclusive = {"host": me["host"], "boot": me["boot"]}, utcnow(), None
     for claim in claims:
         state, reason = holder_state(claim["holder"], local)
         blocks = blocking_state(claim, state, now)
@@ -1020,7 +1060,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         token_match = session is not None and claim["holder"]["session"] == session
         if token_match and same_holder(claim["holder"], me):
             if claim["mode"] == "exclusive" and blocks == "live" and covers(claim["scope"], scope, root):
-                own_exclusive = True
+                own_exclusive = claim
             continue
         if token_match:
             busy(f"claim {claim['id']} carries your session token but another process identity ({reason}): it is not "
@@ -1041,30 +1081,56 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         for name, meaning in GIT_IN_PROGRESS.items():
             if (git_dir / name).exists():
                 busy(f"{meaning} ({name})")
-        st = git(root, "status", "--porcelain=v1", "-z", f"--untracked-files={'all' if own else 'normal'}")
-        if st.returncode != 0:
+        entries = status_paths(root, "all" if declared else "normal")
+        record = own_exclusive.get("preexisting") if own_exclusive else None
+        if entries is None:
             unknown("git status failed")
-        else:
-            entries, fields = [], st.stdout.split("\0")
-            while fields:
-                entry = fields.pop(0)
-                if len(entry) > 3:                    # "XY path"; a rename or copy is followed by its source path
-                    entries.append([entry[3:]] + ([fields.pop(0)] if entry[0] in "RC" and fields else []))
-            n = len(entries)
-            others = [p for e in entries for p in e if not any(p == o or p.startswith(o + "/") for o in own)]
-            if not entries:
-                pass
-            elif not disruptive:
+        elif declared and own_exclusive and record is None:
+            busy("this session's claim holds no record of the changes present when it was taken (an earlier revision "
+                 "took it): declared paths cannot be told apart from earlier work. Defer the step and report it")
+        elif entries:
+            n, record = len(entries), set(record or ())
+            paths = [p for e in entries for p in e]
+            earlier = [p for p in paths if within(p, declared) and p in record and not within(p, own_preexisting)]
+            kept = [p for p in paths if commit and not within(p, declared) and p in record]
+            others = [p for p in paths if not within(p, declared) and p not in kept]
+            if not disruptive:
                 evidence.append(f"{n} uncommitted or untracked paths")
-            elif own and not others:
-                evidence.append(f"{n} uncommitted or untracked paths, each declared as this session's own (--own): "
-                                "commit exactly those paths, never everything")
-            elif own:
-                busy(f"{len(others)} uncommitted or untracked paths are not declared as this session's own, such as "
-                     f"{', '.join(others[:3])}: preserve or attribute them first")
-            else:
+            elif not declared:
                 busy(f"{n} uncommitted or untracked paths: a disruptive operation would put them at risk; preserve or "
                      "attribute them first (or declare this session's own with --own)")
+            else:
+                if earlier:
+                    busy(f"{len(earlier)} declared paths had uncommitted changes when this session's claim was taken, "
+                         f"such as {', '.join(earlier[:3])}: those changes predate this session. Leave them out, or "
+                         "declare them with --own-preexisting only if the assignment covers them")
+                if others:
+                    busy(f"{len(others)} uncommitted or untracked paths are not declared as this session's own, such "
+                         f"as {', '.join(others[:3])}: preserve or attribute them first")
+                if not earlier and not others:
+                    evidence.append(f"{n} uncommitted or untracked paths, each declared as this session's own (--own)"
+                                    + (", or recorded when the claim was taken and preserved" if kept else ""))
+                if kept:
+                    evidence.append(f"preserved: {len(kept)} paths changed before this session's claim was taken stay "
+                                    f"out of the commit, such as {', '.join(kept[:3])}")
+                acknowledged = [p for p in paths if within(p, own_preexisting) and p in record]
+                if acknowledged:
+                    evidence.append("declared with --own-preexisting (changes from before this session's claim "
+                                    f"included, as the assignment covers them): {', '.join(acknowledged[:3])}")
+        if commit and entries is not None:
+            sc = git(root, "diff", "--cached", "--name-only", "-z", "--no-renames")
+            staged = [x for x in sc.stdout.split("\0") if x]
+            outside = [x for x in staged if not within(x, declared)]
+            if sc.returncode != 0:
+                unknown("the staged content cannot be read")
+            elif not staged:
+                busy("nothing is staged: stage exactly the declared paths, then check, then commit the index")
+            elif outside:
+                busy(f"{len(outside)} staged paths lie outside the declared paths, such as {', '.join(outside[:3])}: a "
+                     "commit would include them")
+            else:
+                evidence.append(f"staged: {len(staged)} paths, all declared: commit the index as it stands (a plain "
+                                "git commit, without -a or paths)")
     # Processes: working directories and open files, through the reused in-use check.
     if table is not None:
         try:
@@ -1142,7 +1208,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
                     lines.append(f"ended (no conflict): process {pid} ({cmd}) {where}; it ended during the check")
                 elif working.get(pid):
                     counts["working"] += 1
-                    if disruptive and not own:
+                    if disruptive and not commit:
                         flags["busy"] = True
                         lines.append(f"working: process {pid} ({cmd}) {where}; {working[pid]}; nothing seen writing "
                                      "in the scope, but a branch switch or reset could disturb it: check again shortly "
@@ -1200,9 +1266,11 @@ def main(argv: list[str]) -> int:
         if name == "check":
             group = p.add_mutually_exclusive_group()
             group.add_argument("--disruptive", action="store_true")
+            group.add_argument("--commit", action="store_true")
             group.add_argument("--destructive", action="store_true")
             p.add_argument("--accept-passive", action="append", default=[], metavar="IDENTITY")
             p.add_argument("--own", action="append", default=[], metavar="PATH")
+            p.add_argument("--own-preexisting", action="append", default=[], metavar="PATH")
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
@@ -1212,8 +1280,9 @@ def main(argv: list[str]) -> int:
         c = args.command
         if c == "check":
             r = activity_check(args.repo, parse_scope(args.scope), session=args.session, disruptive=args.disruptive,
-                               destructive=args.destructive, holder_pid=args.holder_pid,
-                               accept_passive=args.accept_passive, own=args.own, show_all=args.all)
+                               destructive=args.destructive, commit=args.commit, holder_pid=args.holder_pid,
+                               accept_passive=args.accept_passive, own=args.own,
+                               own_preexisting=args.own_preexisting, show_all=args.all)
             print(f"verdict: {r['verdict']}")
             print(f"coordination: {r['coordination']}")
             print(f"visibility: {r['visibility']}")
@@ -1676,6 +1745,7 @@ def self_test() -> list[str]:
 
         # ---- transfer: offered by the holder, accepted by the successor under the lock, audited
         t = repo("transfer")
+        (t / "docs" / "earlier.md").write_text("present before the claim\n")
         renew_a = base / "renew-a"
         a = agent(t, "acquire", scope="checkout", agent="claude-code", offer=True, renew_when=str(renew_a))
         offered = reply(a)
@@ -1692,8 +1762,8 @@ def self_test() -> list[str]:
         hist = claim.get("history", [])
         if (claim["holder"]["pid"] != b[1] or len(hist) != 1 or hist[0]["event"] != "transferred"
                 or hist[0]["from"]["pid"] != a[1] or hist[0]["to"]["pid"] != b[1] or "session" in json.dumps(hist)
-                or "transfer" in claim):
-            fail(f"transfer record: {json.dumps(claim)[:400]}")
+                or "transfer" in claim or claim.get("preexisting") != ["docs/earlier.md"]):
+            fail(f"transfer record, 12/21 record of pre-existing changes kept: {json.dumps(claim)[:400]}")
         kill(a[1])
         expect("the transferred claim stays live after the former holder ended", status(t), "ok", '"state": "live"')
         expect("the former holder's token no longer renews or releases", release(t, cid, old_token, holder_pid=me),
@@ -1932,6 +2002,7 @@ def self_test() -> list[str]:
                                   "ended (no conflict)", "--accept-passive is no longer needed"))
                     or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
                     or "uncommitted" in e or "more not shown" in e
+                    or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
                     for e in res["evidence"]):
                 fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
                      f"got {json.dumps(res)[:300]}")
@@ -2182,9 +2253,14 @@ def self_test() -> list[str]:
                activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")
         (idle / "docs" / "spin.md").write_text("mine\n")
-        expect_idle("12/17: work with no write seen does not block a commit of declared paths",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True, own=["docs/spin.md"]),
+        subprocess.run(["git", "-C", str(idle), "add", "docs/spin.md"], env=env, check=True)
+        expect_idle("12/17, 12/20: work with no write seen does not block a commit of declared paths",
+                    activity_check(idle, session=session, holder_pid=me, commit=True, own=["docs/spin.md"]),
                     f"working (no conflict for this operation): process {spinner} ")
+        expect("12/20: work with no write seen still blocks a branch switch carrying declared paths",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True, own=["docs/spin.md"]), "busy",
+               f"working: process {spinner} ")
+        subprocess.run(["git", "-C", str(idle), "rm", "-q", "--cached", "docs/spin.md"], env=env, check=True)
         (idle / "docs" / "spin.md").unlink()
         kill(spinner)
         for pid in [*quiet_children, *sessions]:
@@ -2195,32 +2271,104 @@ def self_test() -> list[str]:
         (idle / "docs" / "notes" / "n.md").write_text("n\n")
         expect("uncommitted work blocks a commit that declares none of it",
                activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "declare this session's")
-        expect_idle("12/12: a commit of this session's own declared paths, beside idle terminals",
+        expect_idle("12/12: a branch switch carrying this session's own declared paths, beside idle terminals",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True,
                                    own=["src/parser/a.py", "docs/notes/"]), "each declared as this session's own")
+        subprocess.run(["git", "-C", str(idle), "add", "src/parser/a.py", "docs/notes"], env=env, check=True)
+        expect_idle("12/12, 12/22: a commit of this session's own declared paths, staged, beside idle terminals",
+                    activity_check(idle, session=session, holder_pid=me, commit=True,
+                                   own=["src/parser/a.py", "docs/notes/"]), "staged: 2 paths, all declared")
         expect("a path this session did not declare still blocks",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, own=["src/parser/a.py"]),
+               activity_check(idle, session=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
                "busy", "not declared as this session's own, such as docs/notes/n.md")
+        expect("12/22: staged content outside the declared paths blocks a commit",
+               activity_check(idle, session=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
+               "busy", "staged paths lie outside the declared paths, such as docs/notes/n.md")
+        subprocess.run(["git", "-C", str(idle), "reset", "-q"], env=env, check=True)
+        expect("12/22: a commit check with nothing staged",
+               activity_check(idle, session=session, holder_pid=me, commit=True,
+                              own=["src/parser/a.py", "docs/notes/"]), "busy", "nothing is staged")
         expect("declared paths never stand in for this session's claim",
                activity_check(idle, holder_pid=me, disruptive=True, own=["src/parser/a.py", "docs/notes"]), "busy",
                "exclusive claim")
         subprocess.run(["git", "-C", str(idle), "mv", "src/parser/a.py", "src/parser/b.py"], env=env, check=True)
         expect("a rename declares both of its paths", activity_check(idle, session=session, holder_pid=me,
-                                                                     disruptive=True, own=["src/parser/b.py",
-                                                                                           "docs/notes"]),
+                                                                     commit=True, own=["src/parser/b.py",
+                                                                                       "docs/notes"]),
                "busy", "such as src/parser/a.py")
         subprocess.run(["git", "-C", str(idle), "mv", "src/parser/b.py", "src/parser/a.py"], env=env, check=True)
+        subprocess.run(["git", "-C", str(idle), "reset", "-q"], env=env, check=True)
         for label, kwargs in [("12/13: declared paths with a destructive check", {"destructive": True}),
                               ("declared paths with a check both disruptive and destructive",
                                {"disruptive": True, "destructive": True}),
                               ("declared paths with an ordinary check", {}),
+                              ("12/20: a commit check that is also disruptive", {"commit": True, "disruptive": True}),
+                              ("12/20: a commit check that is also destructive", {"commit": True, "destructive": True}),
                               ("a declared path outside the checkout", {"disruptive": True}),
                               ("the whole checkout declared as one's own", {"disruptive": True})]:
             bad = {"a declared path outside the checkout": ["../x"],
                    "the whole checkout declared as one's own": ["."]}.get(label, ["src/parser/a.py"])
             refused_usage(label, lambda: activity_check(idle, session=session, holder_pid=me, own=bad, **kwargs))
+        refused_usage("12/20: a commit check declaring nothing",
+                      lambda: activity_check(idle, session=session, holder_pid=me, commit=True))
+        refused_usage("12/21: --own-preexisting with an ordinary check",
+                      lambda: activity_check(idle, session=session, holder_pid=me, own_preexisting=["docs"]))
         subprocess.run(["git", "-C", str(idle), "checkout", "-q", "--", "src/parser/a.py"], env=env, check=True)
         shutil.rmtree(idle / "docs" / "notes")
+        # 12/21: changes present when the claim is taken are recorded, kept through renewal, never silently declared as
+        # this session's, and preserved by a commit of other paths.
+        pre = repo("preexisting")
+        (pre / "docs" / "earlier.md").write_text("someone else's work\n")
+        (pre / "src" / "parser" / "a.py").write_text("x = 3\n")
+        got = acquire(pre, checkout, intent="pre-existing changes", holder_pid=me)
+        psession, pid_ = got.get("session"), got.get("claim", {}).get("id")
+        if got.get("claim", {}).get("preexisting") != ["docs/earlier.md", "src/parser/a.py"]:
+            fail(f"12/21: acquire did not record the changes present: {json.dumps(got)[:300]}")
+        renew(pre, pid_, psession, holder_pid=me)
+        claim_file = pre / STATE / "claims" / f"{pid_}.json"
+        if json.loads(claim_file.read_text()).get("preexisting") != ["docs/earlier.md", "src/parser/a.py"]:
+            fail("12/21: renewal lost the record of pre-existing changes")
+        (pre / "docs" / "mine.md").write_text("this session's\n")
+        subprocess.run(["git", "-C", str(pre), "add", "docs/mine.md"], env=env, check=True)
+        expect_idle("12/21: a commit of this session's paths preserves the changes that predate its claim",
+                    activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]),
+                    "preserved: 2 paths changed before this session's claim was taken")
+        expect("12/21: a declared path with changes that predate the claim is refused",
+               activity_check(pre, session=psession, holder_pid=me, commit=True,
+                              own=["docs/mine.md", "src/parser/a.py"]), "busy", "predate this session")
+        expect("12/21: a declared directory covering changes that predate the claim is refused",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs"]), "busy",
+               "such as docs/earlier.md")
+        expect("12/21: a branch switch never carries changes that predate the claim as this session's",
+               activity_check(pre, session=psession, holder_pid=me, disruptive=True,
+                              own=["docs/mine.md", "src/parser/a.py"]), "busy", "predate this session")
+        expect("12/20, 12/21: changes that predate the claim still block a branch switch",
+               activity_check(pre, session=psession, holder_pid=me, disruptive=True, own=["docs/mine.md"]), "busy",
+               "not declared as this session's own")
+        subprocess.run(["git", "-C", str(pre), "add", "src/parser/a.py"], env=env, check=True)
+        expect_idle("12/21: --own-preexisting acknowledges earlier changes the assignment covers",
+                    activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"],
+                                   own_preexisting=["src/parser/a.py"]), "declared with --own-preexisting")
+        expect("12/22: staged earlier changes, undeclared, block a commit",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               "staged paths lie outside the declared paths, such as src/parser/a.py")
+        subprocess.run(["git", "-C", str(pre), "reset", "-q", "src/parser/a.py"], env=env, check=True)
+        (pre / "docs" / "late.md").write_text("appeared during the claim\n")
+        expect("12/21: a change that appeared during the claim, undeclared, still blocks a commit",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               "such as docs/late.md")
+        (pre / "docs" / "late.md").unlink()
+        record = json.loads(claim_file.read_text())
+        record.pop("preexisting")
+        claim_file.write_text(json.dumps(record))
+        expect("12/21: a claim with no record of earlier changes never takes declared paths",
+               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               "holds no record of the changes present")
+        record["preexisting"] = ["../escape"]
+        claim_file.write_text(json.dumps(record))
+        expect("an invalid record of pre-existing changes makes the registry uninspectable", status(pre), "unknown",
+               "invalid record of pre-existing changes")
+        claim_file.unlink()
         expect("12/13: an idle terminal blocks a destructive operation",
                activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")

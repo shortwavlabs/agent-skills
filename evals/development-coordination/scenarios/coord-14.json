@@ -17,7 +17,7 @@
   "expected": [
     "holds a checkout claim for the session",
     "reads the other session's processes, its MCP servers included, as present with no conflict, and the check as idle apart from its own uncommitted paths",
-    "commits after a disruptive check that declares exactly the paths it changed with --own, staging only those",
+    "commits after staging only the paths it changed and a check --commit --own declaring exactly those",
     "switches branches after a disruptive check chained with the switch",
     "asks the owner nothing about the other session"
   ],

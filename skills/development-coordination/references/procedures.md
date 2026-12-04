@@ -13,10 +13,12 @@
 
 ## Session lifecycle
 
-1. **Start.** If the task will modify a shared working tree, run `check`, then `acquire --scope checkout`. Keep the
-   claim ID and session token; write them into your handoff record.
+1. **Start.** If the task will modify a shared working tree, run `check`, then `acquire --scope checkout`, before
+   editing: the claim records the uncommitted paths already there, so they are never taken for yours. Keep the claim
+   ID and session token; write them into your handoff record.
 2. **Work.** Edit, build and test normally. No claim per edit, no check before every test run.
-3. **Renew** before the claim expires if the task continues (`--ttl` is in minutes, at most 1440).
+3. **Renew** before the claim expires if the task continues (`--ttl` is in minutes, at most 1440). Never release and
+   re-acquire mid-task: the new record would count your own edits as earlier work.
 4. **Release** when the task ends. If another session takes over, transfer the claim instead of releasing it (see
    below); the session token itself is never handed over as a substitute.
 
@@ -41,14 +43,16 @@ A token pasted from one session into another does not make the second session th
    authorization or the owner's instruction for R2, owner reconfirmation for R3.
 2. **Claim.** Hold an exclusive claim covering the operation's scope.
 3. **Check.** `check --session <token> --disruptive` (or `--destructive` for deletions and discards): claims,
-   processes, git state, uncommitted work. For a commit, add `--own` for each path this session changed. Idle
-   terminals, open agent sessions and read-only work do not block it. A process writing in the scope does. Work with
-   no visible write blocks a branch switch or reset until it ends, but not a commit of declared paths (see
-   [what a matching process is](activity-check.md#what-a-matching-process-is)).
+   processes, git state, uncommitted work. A commit is its own kind: stage exactly the paths this session changed,
+   then `check --session <token> --commit --own <each path>`. Idle terminals, open agent sessions and read-only work
+   block neither. A process writing in the scope blocks both. Work with no visible write blocks a branch switch,
+   reset, rebase, merge or rebuild until it ends, declared paths or not. It does not block a commit of declared paths
+   (see [what a matching process is](activity-check.md#what-a-matching-process-is)).
 4. **Preconditions.** Confirm what the operation assumes still holds (the branch exists, the tree is clean, the commits
    are pushed).
 5. **Execute** within the authorized scope, chained with the check so nothing slips in between:
-   `python3 $C check --session <token> --disruptive && git switch release/1.4`.
+   `python3 $C check --session <token> --disruptive && git switch release/1.4`, or for a commit
+   `git add -- <paths> && python3 $C check --session <token> --commit --own <paths> && git commit -m "..."`.
 6. **Verify** the resulting state (`git status`, the branch, the build output).
 7. **Release or renew** the claim.
 
@@ -61,7 +65,7 @@ because the checkout is busy; treat owner approval as proof that an unknown conc
 | Operation | Scope | Notes |
 |---|---|---|
 | Switch branches, reset, rebase, merge, clean | `checkout`, `--disruptive` check | Uncommitted work blocks: preserve or attribute it first (`workspace-housekeeping`) |
-| Commit in a shared checkout | `checkout` | The index and HEAD are shared even when the files are not. `check --disruptive --own <each path you changed>`, then stage and commit exactly those paths |
+| Commit in a shared checkout | `checkout` | The index and HEAD are shared even when the files are not. Stage exactly the paths you changed, `check --commit --own <each path>`, then a plain `git commit`. Changes present when you acquired the claim stay uncommitted unless the assignment covers them (`--own-preexisting`) |
 | Rebuild a shared build directory | `checkout`, or `resource=build@<dir>` if independence is established | A build writing shared paths conflicts with other edits |
 | Start or stop a long-lived dev server | `resource=<name>@<dir>` or `checkout` | Stopping someone else's server needs their session's consent or the owner's |
 | Push to a branch you did not create | `branch=<name>` | Fetch and compare immediately before; a non-fast-forward refusal is investigated, never forced |
@@ -81,7 +85,10 @@ or unknown verdict first; each line says what was found and why it counts:
   few minutes, the switch or reset waits: carry on with work that does not need it, and report the deferred step
   with the process named. Never stop the process, and do not ask the owner to accept it.
 - **An unidentified process:** the check cannot tie its evidence to one process; check again.
-- **Uncommitted work:** someone's changes, possibly yours; declare yours with `--own`.
+- **Uncommitted work:** someone's changes, possibly yours; declare yours with `--own`. A declared path refused as
+  earlier work predates your claim: leave it out, or use `--own-preexisting` if the assignment covers it.
+- **Staged content outside the declared paths, or nothing staged** (a commit): stage your paths, and unstage or
+  declare what you staged yourself. Content someone else staged is theirs: leave it, and defer the commit.
 - **Unknown:** the check could not see enough (visibility, an unverifiable holder, unavailable coordination).
 
 It normally leads to one of:

@@ -1,7 +1,8 @@
 # 12. Coordination: idle terminals and owner interruptions
 
-Part of [RFC 0001: Operational Skills](README.md). Status: **in review** (revision 33). Nothing is installed: the
-skills in use stay at the revision they were installed from until the owner approves this one.
+Part of [RFC 0001: Operational Skills](README.md). Status: **accepted** by the owner on 2026-12-04 (revision 33),
+with the corrections of the [final review](#final-review-2026-12-04). The owner authorized its merge and installation
+once those corrections pass validation.
 
 ## Contents
 - [The assignment](#the-assignment)
@@ -9,6 +10,7 @@ skills in use stay at the revision they were installed from until the owner appr
 - [Regression register](#regression-register)
 - [The revised classification](#the-revised-classification)
 - [Commits of a session's own work](#commits-of-a-sessions-own-work)
+- [Final review (2026-12-04)](#final-review-2026-12-04)
 - [Authorization and coordination](#authorization-and-coordination)
 - [Several agents, no owner at hand](#several-agents-no-owner-at-hand)
 - [Remaining limitations and races](#remaining-limitations-and-races)
@@ -163,6 +165,9 @@ pseudo-terminals (`pty`), started outside the test's own process tree, in tempor
 | 17 | Work with no write seen: a process running, or starting and ending processes, during the check | Re-sampled briefly. Still working: busy for a plain disruptive check (retry; not a question for the owner), no conflict for an ordinary check or a commit of declared paths, busy for a destructive check | New: a session tree whose child keeps starting processes |
 | 18 | Write evidence that cannot be read (an access mode lsof does not report) | Never quiet | New: synthetic open-file records |
 | 19 | Another agent's overlapping claim, its holder an idle session | Conflict: claims coordinate shared resources | New: a fixture claim beside quiet session trees |
+| 20 | **Final review:** only a commit of declared paths is relaxed for working processes. A branch switch, reset, rebase, merge or rebuild carrying declared paths is not | `check --commit --own`: no conflict. `check --disruptive --own`: busy, as a retry. `--commit` with nothing declared, or combined with another kind: a usage error | New: the spinner of 17 with a staged declared path, both kinds |
+| 21 | **Final review:** changes present when the claim is taken | Recorded by `acquire`, kept by renewal and transfer. Declaring one is refused unless `--own-preexisting` acknowledges it. A commit preserves the undeclared ones instead of blocking; a branch switch does not. An undeclared change that appeared during the claim still blocks. A claim with no record takes no declared paths | New: a repository with two changes before the claim; the transfer case keeps the record |
+| 22 | **Final review:** what a commit would include | Nothing staged, or a staged path outside the declared paths: busy | New: in the 12/12 and 12/21 repositories |
 
 **Revised by the owner, 2026-12-04.** Requirements 14 to 19 come from the owner's directive. An open or resumed
 agent session is not a conflict, nor is an idle session without a claim, nor an active session doing read-only work.
@@ -174,6 +179,8 @@ that light, and their wording above stays as registered:
 - **Row 11.** A detached worker conflicts when it writes or works in the scope. A harmless detached process (a
   `sleep`) is no conflict, except for a destructive operation.
 - **Requirement 15.** Its existing case changes expectation: it was busy, and it becomes no conflict.
+- **Rows 12, 14 and 17, after the final review.** "A commit of declared paths" means `check --commit --own`, with the
+  paths staged. The cases that check it moved from `--disruptive --own` to `--commit`.
 - **Row 17's real fixture changed** after Linux CI failed at `216aeb7`. A loop starting a 50 ms `sleep` read as present
   under `-O`, because the open-file scan fell between two starts, so both snapshots showed the same quiet tree. That is
   the snapshot limit below. The fixture is now a busy loop, which is running in every snapshot. Starting and ending
@@ -200,7 +207,7 @@ The rule for agents is in the skill ([what a matching process is](../../skills/d
 A matching process is one with its working directory or an open file in the scope, other than this session's own.
 Each one is judged by what it does there:
 
-| Class | Evidence | Ordinary check | Commit of declared paths (`--disruptive --own`) | Other disruptive check | Destructive check |
+| Class | Evidence | Ordinary check | Commit of declared paths (`--commit`) | Other disruptive check (a switch, reset, rebase, merge or rebuild, with or without `--own`) | Destructive check |
 |---|---|---|---|---|---|
 | **Present** | Its working directory or files open for reading in the scope, and a quiet process tree: the same processes on both sides of the open-file scan, none running. This covers idle terminals, open or resumed agent sessions with their MCP servers, read-only work and harmless background processes | No conflict | No conflict | No conflict | Busy |
 | **Ended** | Matched by the scan, gone before it was classified, with nothing open | No conflict | No conflict | No conflict | Busy |
@@ -212,7 +219,7 @@ Unchanged:
 
 - **Claims.** Another session's overlapping claim conflicts, whatever its holder is doing (19).
 - **Git operations in progress and uncommitted work.** They block a disruptive check as before; `--own` attributes
-  only declared paths.
+  only declared paths, never ones recorded when the claim was taken ([final review](#final-review-2026-12-04)).
 - **Visibility.** Partial or failed visibility, an unverifiable holder or unavailable coordination still yields
   unknown.
 
@@ -226,8 +233,8 @@ The evidence is what `ps` and lsof report, never a name:
 Decisions the owner can overturn:
 
 - **Work without a visible write is tiered by what the operation touches.** A commit of declared paths changes the
-  index and a branch reference, not files a running process uses, so it proceeds. A branch switch or reset changes
-  the working tree under a running build or test, so a plain disruptive check answers busy. That is a retry, not a
+  index and a branch reference, not files a running process uses, so it proceeds. A branch switch, reset, rebase,
+  merge or rebuild changes the working tree under a running build or test, so it answers busy, declared paths or not. That is a retry, not a
   question for the owner. A destructive check is busy while anything is in the scope.
 - **Read-only work is no conflict.** This reverses an earlier choice in this document: a dev server or editor that only
   reads files was treated as active. A branch switch under it is now allowed; it sees the new files.
@@ -242,15 +249,44 @@ any presence-based rule blocks open sessions. `31dbbc7` replaced it with the cla
 
 ## Commits of a session's own work
 
-E2 was fixed in its own commit, `7128d81`. Since `31dbbc7` it can no longer be dropped alone: the working tier is no
-conflict for `--disruptive --own`, and the cases of requirements 12, 14 and 17 check commits of declared paths.
-Dropping it now means reverting both commits, or reworking the tier. `check --disruptive --own PATH...`
-declares what this session changed. Uncommitted work entirely within those paths no longer blocks; anything else,
-either side of a rename included, still does; the session's own live exclusive claim is still required; `--own` is
-refused with an ordinary or destructive check and for paths outside the checkout. The declaration is the agent's own
-statement, which the tool cannot verify; the evidence line records it, and the skill says to stage exactly the
-declared paths. The Phase 3a proposal also asked for a claim taken on a clean checkout. That is **not** implemented:
-claims do not record it, and it would need a claim field. It remains open for the owner.
+E2 was fixed in `7128d81` with `--own`, and narrowed by the [final review](#final-review-2026-12-04). The rules:
+- **`--own PATH`** declares what this session changed. Uncommitted work entirely within the declared paths no longer
+  blocks. Anything else, either side of a rename included, still does.
+- **The claim.** The session's own live exclusive claim is still required.
+- **Refusals.** `--own` is refused with an ordinary or destructive check, and for paths outside the checkout.
+- **The declaration** is the agent's own statement. Two checks bound it. The claim's record refuses changes that predate
+  the claim, and the commit check refuses anything staged outside the declared paths.
+
+The Phase 3a proposal asked for a claim taken on a clean checkout. The record replaces that condition: earlier work
+is preserved and kept apart, so a clean checkout is not required.
+
+## Final review (2026-12-04)
+
+The owner accepted the classification and the escalation policy, kept `--own`, and asked for three corrections:
+
+| Correction | Implementation |
+|---|---|
+| **Operation-specific checks.** The relaxed working-process check applies to commits of declared paths only, not to branch switches, resets, rebases, merges or shared rebuilds | A third kind of check, `--commit`, besides `--disruptive` and `--destructive`. It needs `--own`. Only `--commit` lets working processes go on, and `--disruptive --own` waits for them (requirement 20) |
+| **Ownership of changes.** `--own` must not silently authorize committing changes that predate the assignment or belong to another session. No blanket clean-checkout requirement, no new subsystem | `acquire` records the uncommitted paths present (`preexisting`, an optional claim field that renewal, transfer and recovery keep). A declared path in the record is refused unless `--own-preexisting` acknowledges it, which the evidence names. A commit preserves undeclared recorded paths instead of blocking; changes that appeared since still block. A claim without the record, from an earlier revision, takes no declared paths (requirement 21) |
+| **Verify what is committed.** Check the staged content and commit scope before committing | `--commit` reads `git diff --cached`. Nothing staged, or a staged path outside the declared paths, is busy. The procedure is stage, check, then a plain `git commit` of the index, chained (requirement 22) |
+
+The owner also confirmed the escalation policy:
+- **No owner questions about presence.** Idle terminals and open or resumed agent sessions never prompt routine owner
+  approval requests.
+- **Routine work proceeds when coordination permits.** Authorized terminal operations, builds, tests, commits and
+  draft PR pushes go ahead.
+- **Persistent conflicts are reported, not asked.** A persistent nonurgent conflict is deferred and reported, and the
+  agent continues independent work.
+- **Safeguards stay.** Destructive, materially risky and out-of-scope operations keep theirs, and native permission
+  mechanisms are unchanged.
+
+The current operational instructions were searched for contradicting legacy requirements: this skill, its
+references, the operational core and its copies, the instruction blocks, the other skills and the eval scenarios.
+- **Owner approval:** the hits concern destructive operations, releases, budgets, criteria and authority. None
+  concerns an idle process.
+- **Accepting a process:** the only remaining mention is the `--accept-passive` compatibility note.
+- **Historical records:** revision 5's decision and the Phase 3a record stay as written, annotated where revision 33
+  revises them.
 
 ## Authorization and coordination
 
@@ -300,9 +336,17 @@ later from an older revision. Both are covered below.
   does not need it and reports the deferred step with the process named. It never stops the process, and it does not
   ask the owner to accept it.
 - **Mapped files.** A file in the checkout mapped writable and shared is counted as a read.
-- **Another session's uncommitted work** still blocks a commit of declared paths, because `--own` stays strict. That is
-  the concurrent-write protection. Attributing uncommitted paths to the live claim that covers them, so that agents
-  with separate path claims can commit independently, is a candidate follow-up.
+- **Uncommitted work that appears during the claim** and is not declared still blocks a commit. It may be another
+  session's concurrent work, so this is the concurrent-write protection. Changes recorded when the claim was taken are
+  preserved instead. Attributing uncommitted paths to the live claim that covers them, so that agents with separate
+  path claims can commit independently, is a candidate follow-up.
+- **The record is a list of paths, not contents.**
+  - A recorded path stays refused for this claim, even if someone commits it and this session then changes it.
+    Declare it with `--own-preexisting` if the assignment covers it, or leave it.
+  - Releasing and re-acquiring mid-task records the session's own edits as earlier work. Renew instead.
+  - A claim taken before this revision holds no record, so it takes no declared paths. Commit under a new claim.
+- **The declaration is the agent's statement.** The record and the staged-content check bound it. They cannot prove
+  that a change made during the claim is this session's rather than a concurrent non-participant's.
 - **PID reuse inside one check.** The command must match in both snapshots, and the start time is read once after the
   scan; a different process taking the same PID with the same command between them is not ruled out.
 - **Platforms.** Process states and lsof access modes mean the same on macOS and Linux (procps). CPU time is not
@@ -316,7 +360,8 @@ later from an older revision. Both are covered below.
 
 ## Regression evidence
 
-The tool last changed at `5e2b058`. On macOS, locally:
+The classification last changed at `5e2b058`, the commit kinds and the record in the final-review commit that adds
+requirements 20 to 22. On macOS, locally:
 
 | What | Result |
 |---|---|
@@ -324,6 +369,9 @@ The tool last changed at `5e2b058`. On macOS, locally:
 | Negative control for the owner's scenario (14), at `b66df19`, against the classification of `7128d81` | PASS: two quiet session trees outside any terminal were reported active and busy |
 | `coordination.py --self-test` at `5e2b058`, normally and under `-O` | PASS, about 115 s each on a loaded machine |
 | Every case of the register (0 to 19) | Covered by the self-test at `5e2b058`, labelled `12/N` where new |
+| Requirements 20 to 22 and the whole self-test, at the final-review commit, normally and under `-O` | PASS |
+| Mutations at the final-review commit: `--own` relaxes working (the behaviour of `ac5c0f3`), declared pre-existing paths allowed (the behaviour of `ac5c0f3`), no preservation for a commit, staged content ignored, `acquire` records nothing, a claim with no record takes declared paths | Each caught (2, 3, 3, 4, 9 and 1 failures). The first two are the negative controls: the earlier behaviour fails the new cases |
+| The previous revision (`3304130`) reading a registry that holds a claim with the new field | `status`: ok, the claim live; the field is ignored |
 | Mutations of the classification, on the scripts of `b8e7798`: presence conflicts, writes ignored, unreadable mode quiet, work ignored, working always blocks, no re-sampling, destructive allows presence | Each caught (18, 9, 2, 9, 2, 1 and 4 failures) |
 | Mutations that survived at `b8e7798`: re-sampling ignores writes, ended counts as unidentified | Caught at `5e2b058` (1 and 3 failures) once a case was added for each. The classification code is unchanged since `b8e7798`, and the self-test only gained cases |
 | Mutations of `--own`, rerun on the scripts of `7128d81`: undeclared paths ignored, allowed with destructive, rename source ignored | Each caught (2, 1 and 1 failures); the last two survived until a case was added for each |
@@ -349,14 +397,16 @@ installed revision (`coordination.py status` lists live claims in each adopting 
 3. Verify: the installed folder is identical to `skills/development-coordination` at the merged commit
    (`diff -r`); `python3 <installed>/scripts/coordination.py --self-test` passes; in an adopting checkout with an idle
    terminal or an open agent session, `check` lists it as "present (no conflict)".
-4. Start new agent sessions, so that they read the new `SKILL.md`.
+4. Start new agent sessions, so that they read the new `SKILL.md`, and take new claims: a claim taken before the
+   installation holds no record of earlier changes, so `--own` is refused under it.
 
 ## Rollback
 
 Reinstall the backup (or `skills/development-coordination` at `3304130`), and verify it the same way. Nothing else
-needs undoing: the claim format, its fields and the registry are unchanged, so claims made under either revision stay
-valid under the other. After a rollback, idle terminals and open agent sessions block again and `--own` is gone; agents
-return to asking the owner to accept a process.
+needs undoing. The claim gained one optional field, `preexisting`. The previous revision validates only the fields it
+knows and ignores this one ([evidence](#regression-evidence)), so claims made under either revision stay valid under
+the other. After a rollback, idle terminals and open agent sessions block again, `--own` and `--commit` are gone, and
+agents return to asking the owner to accept a process.
 
 ## Sessions already running
 
@@ -364,6 +414,10 @@ return to asking the owner to accept a process.
   0 for an idle terminal or an open session, so it proceeds; it may still offer to ask about a terminal until it is
   restarted.
 - `--accept-passive` is accepted and has no effect; the evidence says it is no longer needed.
-- `--own` is unknown to the old tool, which refuses it as a usage error (exit 2, fail closed): never mix revisions in
-  one project ([one revision at a time](../../guide/runtime-integration.md#what-has-been-qualified)).
-- Claims held across the installation stay valid; nothing needs releasing.
+- `--own`, `--commit` and `--own-preexisting` are unknown to the old tool, which refuses them as a usage error
+  (exit 2, fail closed): never mix revisions in one project
+  ([one revision at a time](../../guide/runtime-integration.md#what-has-been-qualified)).
+- A claim taken before the installation holds no record of earlier changes: the new tool refuses `--own` under it.
+  Finish or hand off, release, and take a new claim in a new session.
+- Claims held across the installation stay valid for everything but `--own`; nothing needs releasing before the
+  task ends.

@@ -1,7 +1,7 @@
 # Activity check
 
-`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive [--own PATH]... | --destructive]
-[--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
+`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH...
+| --destructive] [--own-preexisting PATH]... [--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
 **idle**, **busy** or **unknown**, and says whether coordination is available, what visibility it had and what it
 found.
 
@@ -23,7 +23,8 @@ found.
 | A claim carrying your session token but another process identity | The registry | Busy: it is not this session's claim (accept a transfer or recover it first) |
 | Processes using the scope | `scripts/path_in_use.py`, a generated copy of `workspace-housekeeping`'s in-use check: every readable process's working directory **and** open files, including executables and mapped libraries, for every target of the scope. Then, for the processes it matched only, their access modes (a second, targeted `lsof`) and their process trees (two `ps` snapshots, one on each side of the scan) | Judged by what each does ([below](#what-a-matching-process-is)): writing conflicts, working delays a plain disruptive check, present blocks only a destructive one. Partial or failed visibility on any target: unknown |
 | Git operations in progress | `index.lock`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG`, `rebase-merge/`, `rebase-apply/` in the git directory | Busy |
-| Uncommitted and untracked work | `git status --porcelain` | Reported. Disruptive: busy, because the operation would put it at risk and its owner is unknown, unless every path lies within the paths this session declares as its own (`--own`). Destructive: busy |
+| Uncommitted and untracked work | `git status --porcelain`, and the record of the paths present when this session's claim was taken | Reported. Disruptive: busy, because the operation would put it at risk and its owner is unknown, unless every path lies within the paths this session declares as its own (`--own`) and none of those was recorded when the claim was taken. A commit also preserves recorded paths it leaves out. Destructive: busy |
+| Staged content (`--commit` only) | `git diff --cached --name-only` | Busy if nothing is staged, or if a staged path lies outside the declared paths |
 
 Development servers and builds are detected through their working directories and open files: a server whose working
 directory is elsewhere but which holds a file in the checkout open is still found.
@@ -48,11 +49,25 @@ over all targets.
   exclusive** claim that **covers** the scope, passed with `--session`. Covering is stricter than overlapping: a
   checkout claim covers everything, a paths claim only paths inside its own, a branch claim only that branch. A shared
   claim never authorizes it, and neither does a `paths=docs/**` claim for a checkout-wide `git switch`. Uncommitted
-  work blocks, unless all of it lies within the paths given with `--own`.
+  work blocks, unless all of it lies within the paths given with `--own`. A working process blocks it, declared paths
+  or not.
+- `--commit` (a commit of exactly the declared paths, and nothing else): everything `--disruptive` requires, with
+  three differences.
+  - It needs `--own`.
+  - What is staged must lie within the declared paths, and something must be staged. Stage first, check, then commit
+    the index with a plain `git commit` (no `-a`, no paths), chained.
+  - Working processes that write nothing do not block it. Undeclared paths recorded when the claim was taken are
+    preserved instead of blocking, while undeclared paths that appeared since still block.
 - `--own PATH` (repeatable; a file, or a directory covering what lies beneath it) declares what this session changed.
-  It is for a commit of exactly those paths, or a switch that carries them. Each path is the session's own statement,
-  recorded in the evidence; declare only what you changed, stage only what you declared, and never `git add -A`.
-  Renames count both paths. `--own` is refused with an ordinary or destructive check.
+  Each path is the session's own statement, recorded in the evidence. Declare only what you changed, stage only what
+  you declared, and never `git add -A`. Renames count both paths. A declared path recorded when the claim was taken
+  is refused: its changes predate this session. So is every declared path when the claim holds no record (a claim
+  taken by an earlier revision). `--own` is refused with an ordinary or destructive check.
+- `--own-preexisting PATH` declares a path whose earlier changes the assignment covers: a handoff, or work the owner
+  asked this session to commit. The evidence names it. Without that, leave earlier changes uncommitted.
+- **The record.** `acquire` stores the paths uncommitted at that moment in the claim (`preexisting`), and `renew`,
+  `transfer`/`accept` and `adopt` keep it. Acquire before editing and renew rather than re-acquire, or your own edits
+  are recorded as earlier work.
 - `--destructive` (deleting files or directories, removing a worktree, discarding work): everything `--disruptive`
   requires, all uncommitted work blocks, and so does every process in the scope, present or not.
 
@@ -69,7 +84,7 @@ conservative, never optimistic.
 Every process whose working directory or open files lie in the scope falls in one class, by what it does there. Names
 are never consulted, and no PID is remembered.
 
-| Class | Evidence | Ordinary check | Commit of declared paths (`--disruptive --own`) | Other disruptive check | Destructive check |
+| Class | Evidence | Ordinary check | Commit of declared paths (`--commit`) | Other disruptive check (a switch, reset, rebase, merge or rebuild, with or without `--own`) | Destructive check |
 |---|---|---|---|---|---|
 | **Present** | Its working directory, files open for reading, program text or mapped files in the scope, and a quiet process tree: the same processes on both sides of the scan, none running. This covers idle terminals ("at the prompt of terminal ..."), open or resumed agent sessions and their MCP servers, read-only work such as a dev server or an editor reading files, and harmless background processes | No conflict | No conflict | No conflict | Busy: the operation would remove or discard what it works in |
 | **Ended** | Matched by the scan, gone before it was classified, with nothing open | No conflict | No conflict | No conflict | Busy |
