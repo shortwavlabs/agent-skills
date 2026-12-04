@@ -30,8 +30,11 @@ What this enforces, and what it does not:
 - The activity check reuses `path_in_use.py` (a generated copy of `workspace-housekeeping`'s): working directories and
   open files of every readable process. It excludes only this session's own processes: its holder (found through
   ancestry and validated as a session boundary) and the holder's descendants. It never excludes a process by name.
-  Passive processes (working directory only, no children) are reported separately; an owner-approved acceptance pinned
-  to one process identity can let a reversible operation proceed, never a destructive one.
+  An idle terminal (working directory only, the foreground session leader of its controlling terminal, no children,
+  in process snapshots on both sides of the open-file scan) is no conflict, except for a destructive operation. Other
+  passive processes (working directory only, no children: a detached worker, a command in a terminal) are busy; an
+  owner-approved acceptance pinned to one process identity can let a reversible operation proceed, never a
+  destructive one.
 - The check is read-only: it creates no registry, runs git without optional locks and writes no bytecode.
 Standard library only; tested on macOS and Linux. On Windows, claims are unavailable and the result is unknown.
 """
@@ -140,20 +143,44 @@ def checkout_root(repo) -> Path:
 
 # ------------------------------------------------------------------------------------- processes and identity
 
-def process_table() -> dict[int, tuple[int, str, str]]:
-    """{pid: (ppid, controlling terminal, command)} for every process."""
+def process_table() -> dict[int, tuple[int, str, str, str]]:
+    """{pid: (ppid, controlling terminal, command, state)} for every process; state is `ps`'s STAT, whose flags mark a
+    session leader (`s`) and the foreground process group of its terminal (`+`) on macOS and Linux alike."""
     try:
-        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,tty=,command="], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,tty=,stat=,command="], capture_output=True, text=True,
+                           timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise Unknown(f"the process table cannot be read: {e}")
     table = {}
     for line in r.stdout.splitlines():
-        parts = line.strip().split(None, 3)
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            table[int(parts[0])] = (int(parts[1]), parts[2], parts[3] if len(parts) > 3 else "")
+        parts = line.strip().split(None, 4)
+        if len(parts) >= 4 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = (int(parts[1]), parts[2], parts[4] if len(parts) > 4 else "", parts[3])
     if r.returncode != 0 or not table:
         raise Unknown("the process table cannot be read")
     return table
+
+
+def idle_terminal(pid: int, before: dict, after: dict) -> str | None:
+    """None when pid is an idle terminal in both process snapshots (taken before and after the open-file scan): the
+    session leader of a controlling terminal, in that terminal's foreground, with no child processes. Otherwise why
+    not. Name-free: a command typed into a terminal is not its session leader, a background job is not in the
+    foreground, a detached worker has no terminal, and a shell running anything has a child."""
+    if pid not in before or pid not in after:
+        return "it started or ended during the check"
+    signs = [(table[pid][1], "s" in table[pid][3][1:], "+" in table[pid][3][1:]) for table in (before, after)]
+    if signs[0] != signs[1]:
+        return "its terminal state changed during the check"
+    if any(row[0] == pid for table in (before, after) for row in table.values()):
+        return "it has child processes"
+    tty, leader, foreground = signs[1]
+    if tty in NO_TTY:
+        return "it has no controlling terminal (a detached or background worker)"
+    if not leader:
+        return "it is not its terminal's session leader (a command started from a terminal)"
+    if not foreground:
+        return "it is not in its terminal's foreground (a background job)"
+    return None
 
 
 def ancestry(pid: int, table: dict) -> list[int]:
@@ -887,12 +914,12 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
     evidence, visibilities, lines = [], [], []
     flags = {"busy": False, "unknown": False}
     info = {"coordination": "available", "holder": None, "excluded": []}
-    counts = {"active": 0, "passive": 0, "accepted": 0}
+    counts = {"active": 0, "passive": 0, "terminal": 0, "accepted": 0}
 
     def result() -> dict:
         shown = lines if show_all else lines[:DISPLAY_LIMIT]
         summary = [f"{len(lines)} matching processes ({counts['active']} active, {counts['passive']} passive, "
-                   f"{counts['accepted']} accepted passive)"] if lines else []
+                   f"{counts['terminal']} idle terminals, {counts['accepted']} accepted passive)"] if lines else []
         if len(lines) > len(shown):
             summary.append(f"{len(lines) - len(shown)} more not shown: use --all to list every one")
         worst = worst_visibility([v for _, v in visibilities])
@@ -994,6 +1021,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
             targets = [root] if scope["type"] in ("checkout", "branch") else (scope_paths(scope, root) or [root])
             procs = pin.list_processes()
             records, lsof_pid = pin.list_open_files(lsof)
+            after = process_table()                   # terminal and child evidence must hold on both sides of the scan
             by_pid: dict[int, list[tuple[str, str, str]]] = {}
             for target in targets:
                 verdict, visibility, matches = pin.classify(str(target), os.stat(root).st_uid, procs, records,
@@ -1007,14 +1035,23 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
                     if (cmd, fd, name) not in by_pid.setdefault(pid, []):
                         by_pid[pid].append((cmd, fd, name))
             accepted, seen = set(accept_passive), set()
-            parents = {row[0] for row in table.values()}
+            parents = {row[0] for row in table.values()} | {row[0] for row in after.values()}
             for pid in sorted(by_pid):
                 rows = by_pid[pid]
                 cmd = rows[0][0]
                 start = process_start(pid)
                 ident = identity_token(pid, start) if start else None
                 where = "; ".join(f"{'works in' if fd == 'cwd' else 'has open'} {name}" for _, fd, name in rows[:3])
-                if all(fd == "cwd" for _, fd, _ in rows) and pid not in parents and ident:
+                cwd_only = all(fd == "cwd" for _, fd, _ in rows)
+                why_not = idle_terminal(pid, table, after) if cwd_only and ident else "unestablished"
+                if why_not is None and not destructive:
+                    seen.add(ident)
+                    counts["terminal"] += 1
+                    lines.append(f"idle terminal (no conflict): process {pid} ({cmd}) {where}; at the prompt of "
+                                 f"terminal {after[pid][1]}, with no child processes and nothing open in the scope; "
+                                 f"identity {ident}")
+                    continue
+                if cwd_only and pid not in parents and ident:
                     seen.add(ident)
                     if ident in accepted and not destructive:
                         counts["accepted"] += 1
@@ -1023,9 +1060,11 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
                         continue
                     flags["busy"] = True
                     counts["passive"] += 1
+                    kind = ("an idle terminal, which blocks only destructive operations" if why_not is None else
+                            f"not an idle terminal: {why_not}")
                     note = "; an acceptance never applies to a destructive operation" if ident in accepted else ""
                     lines.append(f"passive: process {pid} ({cmd}) {where}; no child processes and no open files in "
-                                 f"the scope; identity {ident}{note}")
+                                 f"the scope; {kind}; identity {ident}{note}")
                 else:
                     flags["busy"] = True
                     counts["active"] += 1
@@ -1723,6 +1762,29 @@ def self_test() -> list[str]:
                 fail(f"{label}: automatic holder should be {auto}, got {resolve_holder(None, table, claims, start=start)}")
             refused_usage(f"{label}: broad override {broad}",
                           lambda: resolve_holder(broad, table, claims, start=start))
+        # Idle terminals on synthetic tables (before, after the open-file scan), in macOS and Linux `ps` formats.
+        shell_mac, shell_linux = {10: (1, "ttys001", "-zsh", "Ss+")}, {10: (1, "pts/3", "-bash", "Ss+")}
+        running = {10: (1, "pts/3", "bash", "Ss"), 11: (10, "pts/3", "make", "S+")}
+        for label, before, after, pid, want in [
+                ("an idle shell (macOS)", shell_mac, shell_mac, 10, None),
+                ("an idle shell (Linux)", shell_linux, shell_linux, 10, None),
+                ("a shell running a command", running, running, 10, "child processes"),
+                ("the command a terminal runs", running, running, 11, "session leader"),
+                ("a session leader outside its terminal's foreground", {10: (1, "pts/3", "w", "Ss")},
+                 {10: (1, "pts/3", "w", "Ss")}, 10, "foreground"),
+                ("a detached worker (macOS)", {12: (1, "??", "w", "Ss")}, {12: (1, "??", "w", "Ss")}, 12,
+                 "no controlling terminal"),
+                ("a detached worker (Linux)", {12: (1, "?", "w", "Ssl")}, {12: (1, "?", "w", "Ssl")}, 12,
+                 "no controlling terminal"),
+                ("a command started during the scan", shell_linux, {**shell_linux, 11: (10, "pts/3", "x", "S+")}, 10,
+                 "child processes"),
+                ("a shell that took a job into the foreground", shell_linux, running, 10, "changed during the check"),
+                ("another process at the same PID (reuse)", shell_linux, {10: (1, "?", "w", "S")}, 10,
+                 "changed during the check"),
+                ("a process that ended during the check", shell_linux, {}, 10, "started or ended")]:
+            got = idle_terminal(pid, before, after)
+            if (got is None) != (want is None) or (want and want not in got):
+                fail(f"12/9, 12/11: idle_terminal for {label}: expected {want or 'idle'}, got {got or 'idle'}")
         if resolve_holder(101, ide, start=104) != 101:
             fail("IDE: the agent's own terminal shell, hosting only this session, should be a valid override")
         refused_usage("override with a process that is not an ancestor", lambda: resolve_holder(111, ide, start=104))
@@ -1761,8 +1823,9 @@ def self_test() -> list[str]:
             if not partial_env:
                 expect(label, res, "idle", fragment)
             elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
-                    e.startswith(("process visibility: partial", "accepted passive", "1 matching processes"))
-                    or "uncommitted" in e for e in res["evidence"]):
+                    e.startswith(("process visibility: partial", "accepted passive", "idle terminal"))
+                    or re.match(r"\d+ matching processes \(0 active, 0 passive", e) or "uncommitted" in e
+                    for e in res["evidence"]):
                 fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
                      f"got {json.dumps(res)[:300]}")
         expect_idle("ordinary isolated checkout", r)
@@ -1820,12 +1883,15 @@ def self_test() -> list[str]:
         expect("another agent's dev server holding a file, working directory elsewhere",
                activity_check(idle, holder_pid=me), "busy", f"active: process {server}")
         kill(server)
-        # Passive (working directory only, no children) versus active.
-        shell = orphan("sleep 300", idle)
+        # Passive (working directory only, no children) versus active. A worker started outside any terminal is
+        # passive and busy (12/11); the owner may accept it for a reversible operation.
+        worker = orphan("sleep 300", idle)
         time.sleep(0.3)
         r = activity_check(idle, session=session, holder_pid=me, disruptive=True)
-        line = next((e for e in r["evidence"] if e.startswith(f"passive: process {shell} ")), "")
-        expect("a passive process is reported separately", r, "busy", f"passive: process {shell}")
+        line = next((e for e in r["evidence"] if e.startswith(f"passive: process {worker} ")), "")
+        expect("a passive process is reported separately", r, "busy", f"passive: process {worker}")
+        if "not an idle terminal: " not in line:
+            fail(f"12/11: a detached worker is not reported as no idle terminal: {line or r['evidence']}")
         ident = line.rsplit("identity ", 1)[-1] if line else "?"
         expect_idle("an owner-accepted passive process, reversible operation",
                     activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]),
@@ -1835,7 +1901,7 @@ def self_test() -> list[str]:
                "never applies to a destructive operation")
         expect("an acceptance pinned to another identity is not applied",
                activity_check(idle, session=session, holder_pid=me, disruptive=True,
-                              accept_passive=[f"{shell}:0000000000000000"]), "busy", "matches no passive process")
+                              accept_passive=[f"{worker}:0000000000000000"]), "busy", "matches no passive process")
         (git_dir / "index.lock").write_text("x")
         expect("an acceptance never hides a git operation in progress",
                activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]), "busy",
@@ -1875,7 +1941,7 @@ def self_test() -> list[str]:
         expect("an acceptance never stands in for this session's claim",
                activity_check(idle, holder_pid=me, disruptive=True, accept_passive=[ident]), "busy",
                "exclusive claim")
-        kill(shell)
+        kill(worker)
         busy_shell = orphan("sh -c 'sleep 300; true'", idle)
         time.sleep(0.3)
         nested = descendants(busy_shell, process_table())
@@ -1900,13 +1966,78 @@ def self_test() -> list[str]:
             fail(f"--all did not list every matching process: {full['evidence']}")
         for pid in tails:
             kill(pid)
-        # Idle terminals (RFC 0001, document 12). Negative control, registered before the change: a person's idle
-        # terminal in the checkout is reported passive, and blocks this session's reversible operation.
-        tty_shell, _ = terminal(idle)
-        expect("negative control: an idle terminal in the checkout blocks a reversible operation",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
-               f"passive: process {tty_shell} ")
-        kill(tty_shell)
+        for f in (idle / "docs").glob("f*.txt"):
+            f.unlink()
+        # Idle terminals (RFC 0001, document 12; "12/N" is its regression register). The negative control registered
+        # before the change (an idle terminal reported passive and busy) is replaced by 12/1.
+        tty_shell, typed = terminal(idle)
+        expect_idle("12/1, 12/12: an idle terminal in the checkout does not block a reversible operation",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                    f"idle terminal (no conflict): process {tty_shell} ")
+        expect_idle("12/1: an idle terminal, ordinary check", activity_check(idle, session=session, holder_pid=me),
+                    "1 idle terminals")
+        second, _ = terminal(idle / "src")
+        expect_idle("12/2: two idle terminals in one checkout",
+                    activity_check(idle, session=session, holder_pid=me, disruptive=True), "2 idle terminals")
+        expect("12/13: an idle terminal blocks a destructive operation",
+               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               "an idle terminal, which blocks only destructive operations")
+        expect("an idle terminal never stands in for this session's claim",
+               activity_check(idle, holder_pid=me, disruptive=True), "busy", "exclusive claim")
+        other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=holder)
+        expect("12/5: an idle terminal never hides another agent's claim",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
+        (idle / STATE / "claims" / f"{other}.json").unlink()
+        (git_dir / "index.lock").write_text("x")
+        expect("an idle terminal never hides a git operation in progress",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "index.lock")
+        (git_dir / "index.lock").unlink()
+        (idle / "new.txt").write_text("x")
+        expect("an idle terminal never hides uncommitted work",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
+        (idle / "new.txt").unlink()
+        expect("12/10: an idle terminal never hides partial visibility",
+               activity_check(idle, session=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
+               "unknown", "partial")
+        real_start = module.process_start
+        module.process_start = lambda pid: None if pid == tty_shell else real_start(pid)
+        try:
+            expect("12/9: a terminal whose start time cannot be read is not classified idle",
+                   activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+                   f"active: process {tty_shell} ")
+        finally:
+            module.process_start = real_start
+        typed.touch()                                 # a person types `sleep 300` at the first terminal's prompt
+        for _ in range(250):
+            if descendants(tty_shell, process_table()):
+                break
+            time.sleep(0.02)
+        for pid in descendants(tty_shell, process_table()):
+            orphans[pid] = process_start(pid)
+        time.sleep(0.3)
+        r = activity_check(idle, session=session, holder_pid=me, disruptive=True)
+        line = next((e for e in r["evidence"] if e.startswith(f"active: process {tty_shell} ")), "")
+        if not line.endswith("has child processes"):
+            fail(f"12/3, 12/8: a terminal running a command is active: {r['verdict']}, {line or r['evidence']}")
+        expect("12/3: the command itself is no idle terminal", r, "busy", "not its terminal's session leader")
+        for pid in [*descendants(tty_shell, process_table()), tty_shell, second]:
+            kill(pid)
+        # A build writing into a shared build directory, beside an idle terminal that works in it (12/4).
+        b = repo("build")
+        (b / ".git" / "info" / "exclude").write_text("build/\n")
+        (b / "build").mkdir()
+        rebuild = acquire(b, parse_scope("resource=build@build"), intent="rebuild", holder_pid=me)
+        in_build, _ = terminal(b / "build")
+        expect_idle("an idle terminal in a build directory does not block a rebuild",
+                    activity_check(b, parse_scope("resource=build@build"), session=rebuild["session"], holder_pid=me,
+                                   disruptive=True), "idle terminal")
+        writer = orphan("(exec 3>build/out.o; exec sleep 300)", b)
+        time.sleep(0.3)
+        expect("12/4: a build writing into the build directory conflicts with a rebuild",
+               activity_check(b, parse_scope("resource=build@build"), session=rebuild["session"], holder_pid=me,
+                              disruptive=True), "busy", f"active: process {writer} ")
+        for pid in (writer, in_build):
+            kill(pid)
         release(idle, mine["claim"]["id"], session, holder_pid=me)
         # Claims from another agent, partial visibility, missing capabilities.
         fixture_claim(idle, checkout, pid=holder)
