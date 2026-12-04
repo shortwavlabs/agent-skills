@@ -137,7 +137,8 @@ The session making this change reproduced the problem it was fixing:
 
 Registered before the implementation changed. Each requirement names the self-test cases of
 `skills/development-coordination/scripts/coordination.py --self-test` that cover it. **Existing** cases ran before this
-change and must keep passing; **new** ones are added with it. The idle terminals are real interactive shells in
+change; **new** ones are added with it. Existing cases kept passing until the owner's directive of 2026-12-04, which
+changed or removed some of them: they are listed below the table. The idle terminals are real interactive shells in
 pseudo-terminals (`pty`), started outside the test's own process tree, in temporary repositories.
 
 | # | Requirement | Expected | Cases |
@@ -173,6 +174,21 @@ that light, and their wording above stays as registered:
 - **Row 11.** A detached worker conflicts when it writes or works in the scope. A harmless detached process (a
   `sleep`) is no conflict, except for a destructive operation.
 - **Requirement 15.** Its existing case changes expectation: it was busy, and it becomes no conflict.
+
+Every existing assertion the directive changed or removed (at `31dbbc7` and `5e2b058`). Rows 3, 4, 5, 11 and 13 cite
+some of the old labels; the cases that now cover those rows are named here.
+
+| Before (main, `3304130`) | Now | Rows |
+|---|---|---|
+| "a process with children is active": busy | Removed: a quiet child is present. Covered by "12/3, 12/8: a terminal running a command that writes in the scope conflicts" | 3, 8 |
+| "another agent's dev server holding a file, working directory elsewhere": busy, active | Idle: "12/15: another agent's dev server reading a file, working directory elsewhere". The write case is "12/4: a build writing into the build directory conflicts with a rebuild" | 4, 15 |
+| The detached `sleep 300`: busy, active | Idle: "12/11: a harmless detached process does not block a reversible operation". The conflict is "12/11, 12/16: a detached worker writing in the scope" | 11 |
+| "twelve matching processes": busy, "12 active" | Idle, "12 present"; "the omitted count is reported" is now idle too | |
+| "a passive process is reported separately": busy, passive | Removed: there is no passive class. A present process is reported with its terminal, children and identity | |
+| "an owner-accepted passive process, reversible operation": idle, accepted | "--accept-passive is still accepted, and has no effect": idle, with a note | |
+| "an acceptance pinned to another identity is not applied": busy | Removed: an acceptance has no effect, so there is nothing to pin | |
+| "an acceptance never unblocks a destructive operation": busy | Same expectation: "12/13: a present process blocks a destructive operation, acceptance or not" | 13 |
+| "an acceptance never hides" a git operation in progress, uncommitted work, another agent's claim, partial visibility (twice), and "never stands in for this session's claim": busy | Same expectations, renamed "a present process never hides …" and "a present process never stands in for this session's claim" | 5, 10 |
 
 ## The revised classification
 
@@ -222,7 +238,9 @@ any presence-based rule blocks open sessions. `31dbbc7` replaced it with the cla
 
 ## Commits of a session's own work
 
-E2 is fixed separately, in its own commit, so the owner can take or drop it alone. `check --disruptive --own PATH...`
+E2 was fixed in its own commit, `7128d81`. Since `31dbbc7` it can no longer be dropped alone: the working tier is no
+conflict for `--disruptive --own`, and the cases of requirements 12, 14 and 17 check commits of declared paths.
+Dropping it now means reverting both commits, or reworking the tier. `check --disruptive --own PATH...`
 declares what this session changed. Uncommitted work entirely within those paths no longer blocks; anything else,
 either side of a rename included, still does; the session's own live exclusive claim is still required; `--own` is
 refused with an ordinary or destructive check and for paths outside the checkout. The declaration is the agent's own
@@ -271,6 +289,11 @@ later from an older revision. Both are covered below.
   commands, git's own refusals (the index lock, overwrite protection) remain.
 - **Work without a write.** A process that works but writes nothing visible may still write later; it blocks only a
   plain disruptive check. A long read-only scan does the same until it ends.
+- **A tree that never goes quiet.** An IDE, file watcher or dev server whose tree keeps running or starting processes
+  blocks a plain disruptive check for as long as it does. Nothing else waits on it. The agent checks again over a few
+  minutes, and if the tree is still working, the branch switch or reset waits. The agent carries on with work that
+  does not need it and reports the deferred step with the process named. It never stops the process, and it does not
+  ask the owner to accept it.
 - **Mapped files.** A file in the checkout mapped writable and shared is counted as a read.
 - **Another session's uncommitted work** still blocks a commit of declared paths, because `--own` stays strict. That is
   the concurrent-write protection. Attributing uncommitted paths to the live claim that covers them, so that agents
@@ -303,6 +326,7 @@ The tool last changed at `5e2b058`. On macOS, locally:
 | This repository's own checkout, read-only, with the agent app's idle terminal, at the start | Installed revision: busy, one passive `zsh`. Tool at `ef43f81`: idle |
 | The same checkout, `check --disruptive` under the session's claim, 2026-12-04 03:46 UTC | Installed: busy (passive 3588, and 9 uncommitted paths). Tool at `7128d81`: busy only for the 9 paths, which `--own` covers |
 | The same checkout with the resumed agent session loaded, 2026-12-04 04:22 UTC | Installed and `7128d81`: busy, the session active. Tool at `31dbbc7`: **idle**; the session's five processes and the terminal present, no conflict |
+| An event-only file handle (`O_EVTONLY`, as file watchers use on macOS) held by a detached process in a temporary repository, after `216aeb7` | lsof gave the access mode `r`; the tool at `216aeb7` read it present, verdict **idle** |
 | Owner interruptions in this session | One question (to accept the terminal), and two owner messages restating the authorization and setting the directive. All came from E1 and E2 ([observed](#where-the-escalation-comes-from)) |
 
 The repository validator and CI on Linux are recorded in the pull request, with the revision they ran on.

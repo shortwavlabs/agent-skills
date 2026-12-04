@@ -77,7 +77,9 @@ or unknown verdict first; each line says what was found and why it counts:
 - **Another session's claim:** that session is working; its intent, agent and expiry are printed.
 - **A writing process, or a git operation in progress:** something is changing the checkout now; the file is printed.
 - **A working process** (busy only for a plain disruptive check): something runs in the scope without a visible
-  write. Check again shortly; a commit of your declared paths is not blocked by it.
+  write. Check again shortly; a commit of your declared paths is not blocked by it. If it is still working after a
+  few minutes, the switch or reset waits: carry on with work that does not need it, and report the deferred step
+  with the process named. Never stop the process, and do not ask the owner to accept it.
 - **An unidentified process:** the check cannot tie its evidence to one process; check again.
 - **Uncommitted work:** someone's changes, possibly yours; declare yours with `--own`.
 - **Unknown:** the check could not see enough (visibility, an unverifiable holder, unavailable coordination).

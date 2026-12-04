@@ -69,6 +69,7 @@ the claim, so hand over with `transfer` and `accept` ([ownership lifecycle](refe
 - **Writing, a conflict:** a file in the scope open for writing.
 - **Working, a retry:** a process tree that keeps running or starting processes without a visible write blocks only a
   plain disruptive step, such as a branch switch or reset. Check again shortly; it is not a question for the owner.
+  If it is still working after a few minutes, defer that step, carry on, and report it with the process named.
 - **Busy, with the reason:** anything the check cannot tie to one process.
 
 See [what a matching process is](references/activity-check.md#what-a-matching-process-is).
