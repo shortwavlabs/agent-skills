@@ -114,9 +114,8 @@ reused PID has to qualify again: the command must match in both snapshots. A pre
 session's claim, and never hides another agent's claim, a git operation in progress, uncommitted work or incomplete
 visibility.
 
-`--accept-passive ID` let the owner accept one passive process under earlier revisions. It is still accepted, so that
-running sessions and their scripts do not fail, but it has no effect: the evidence says it is no longer needed. There
-is no switch to ignore processes, and none is needed.
+There is no switch to ignore processes, and none is needed. (`--accept-passive`, a leftover of earlier revisions that
+had no effect, is gone: a script that still passes it gets a usage error, which blocks.)
 
 ## Interpreting benign system activity
 

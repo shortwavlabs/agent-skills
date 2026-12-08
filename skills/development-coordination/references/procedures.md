@@ -50,9 +50,12 @@ A token pasted from one session into another does not make the second session th
    (see [what a matching process is](activity-check.md#what-a-matching-process-is)).
 4. **Preconditions.** Confirm what the operation assumes still holds (the branch exists, the tree is clean, the commits
    are pushed).
-5. **Execute** within the authorized scope, chained with the check so nothing slips in between:
-   `python3 $C check --session <token> --disruptive && git switch release/1.4`, or for a commit
-   `git add -- <paths> && python3 $C check --session <token> --commit --own <paths> && git commit -m "..."`.
+5. **Execute** within the authorized scope, through `guard`, which runs the command only when its own check is idle:
+   `python3 $C guard --session <token> --disruptive -- git switch release/1.4`, or for a commit
+   `git add -- <paths> && python3 $C guard --session <token> --commit --own <paths> -- git commit -m "..."`.
+   The verdict goes to standard error and the command keeps standard output, so piping the result cannot let the
+   command run after a refusal. A hand-written `check ... && command` still works; `check ... | head && command`
+   follows `head`, which always succeeds, and is how a busy verdict was once passed over.
 6. **Verify** the resulting state (`git status`, the branch, the build output).
 7. **Release or renew** the claim.
 
@@ -137,7 +140,8 @@ immediately before pushing to a branch you did not create. These are signals, no
 
 ## Limitations
 
-- Claims bind only agents that use the tool; the registry is not a security boundary.
+- Claims bind only agents that use the tool; the registry is not a security boundary. The [gates](gates.md) make
+  git and the agent runtimes ask on their own, and say what still gets past them.
 - A race window remains between any check and the operation for processes that do not participate.
 - Cross-machine coordination and network filesystems are out of scope for the lock.
 - Process visibility is limited to what `lsof` can read; other users' processes need root.

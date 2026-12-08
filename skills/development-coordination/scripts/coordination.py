@@ -10,13 +10,17 @@
     coordination.py status
     coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH... |
                              --destructive] [--own-preexisting PATH]... [--all]
-                             (--accept-passive ID is still accepted, and has no effect)
-    coordination.py archive-stale
+    coordination.py guard    [the options of check] -- COMMAND...      (runs COMMAND only when the check is idle)
+    coordination.py gate     [--kind ref|destructive]                  (claims only, fast: what the hooks ask)
+    coordination.py hook     NAME [ARGS...]                            (called by the installed git hooks)
+    coordination.py install-hooks                                      (writes the git hooks of one checkout)
+    coordination.py archive-stale [--dead]
     coordination.py --self-test
 Every command takes [--repo DIR]; all but status and archive-stale take [--holder-pid PID].
 
 SCOPE is `checkout`, `branch=NAME`, `paths=GLOB[,GLOB...]` or `resource=ID[@PATH]`, relative to the checkout root.
-Exit status: 0 granted, idle or done; 1 conflict or busy; 2 unknown, refused, unavailable or error.
+Exit status: 0 granted, idle or done; 1 conflict or busy; 2 unknown, refused, unavailable or error. `guard` returns
+COMMAND's own status once the check is idle, and never starts it otherwise.
 
 What this enforces, and what it does not:
 - Every registry change runs inside one critical section: an exclusive advisory `fcntl.flock` on
@@ -39,8 +43,19 @@ What this enforces, and what it does not:
   nothing in the scope; a branch switch, reset or other disruptive step is, even with declared paths. A destructive
   check is busy while any process is in the scope. Claims, git operations in progress and uncommitted work are checked
   as before.
-- `acquire` records the uncommitted paths present when the claim is taken (`preexisting`, kept through renewal and
-  transfer). Declared paths among them are refused unless acknowledged with `--own-preexisting`; for a commit only,
+- A claim file is bounded. `acquire` records the uncommitted paths present when the claim is taken (`preexisting`,
+  kept through renewal and transfer); beyond PREEXISTING_LIMIT entries the deepest paths are replaced by their
+  directory, which then stands for everything beneath it, so the record only ever covers more. Nothing larger than
+  MAX_CLAIM_BYTES is written; a larger claim written by an earlier revision is still read, renewed and released.
+- The holder found automatically must have been running for MIN_HOLDER_AGE seconds: a `timeout`, `make` or script
+  between the session and this tool would otherwise become the holder and end at once, leaving a claim nobody can
+  renew. `--holder-pid` names a holder explicitly, at any age.
+- `gate` and the git hooks ask one fast question: does another session's claim cover this checkout or branch, or is
+  the registry unreadable? They need no claim of the caller's own and scan no processes. A hook refuses by exiting
+  non-zero, which git enforces for whoever runs it; `git -c core.hooksPath=`, an unhooked clone and commands that are
+  not git are not covered. `reference-transaction` is not skipped by `--no-verify`. A hook protects refs, not files:
+  git rewrites the working tree before it updates a ref, so a refused `reset --hard`, branch switch or stash has
+  already changed files. Such commands are stopped before they start only by `guard` or an agent's command gate. Declared paths among them are refused unless acknowledged with `--own-preexisting`; for a commit only,
   undeclared ones are preserved instead of blocking. A commit check also requires that what is staged lies within the
   declared paths.
 - The check is read-only: it creates no registry, runs git without optional locks and writes no bytecode.
@@ -57,6 +72,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -79,7 +95,12 @@ STATE = ".agent-state"
 CLAIM_ID = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
 TMP_PREFIX = ".tmp-"
 METADATA_FILES = {".DS_Store"}                        # harmless filesystem metadata: reported, never deleted
-MAX_CLAIM_BYTES = 65536
+MAX_CLAIM_BYTES = 65536                               # the most `publish` writes
+MAX_CLAIM_READ_BYTES = 16 * 1024 * 1024               # larger claims of earlier revisions stay readable and releasable
+PREEXISTING_LIMIT = 400                               # recorded paths; beyond it they collapse to directories
+MIN_HOLDER_AGE = 10.0                                 # seconds a process found automatically must have been running
+HOOKS = ("pre-commit", "pre-merge-commit", "pre-rebase", "pre-push", "reference-transaction")
+HOOK_MARK = "# agent-skills coordination gate"
 DISPLAY_LIMIT = 10
 GLOB_CHARS = set("*?[")
 NO_TTY = {"", "?", "??", "-"}
@@ -263,9 +284,24 @@ def broad_reason(pid: int, table: dict, claims=(), chain=()) -> str | None:
     return None
 
 
+def process_age(pid: int) -> float | None:
+    """Seconds since pid started, from `ps -o etime=` ([[DD-]HH:]MM:SS); None when it cannot be read."""
+    try:
+        r = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.fullmatch(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)", r.stdout.strip())
+    if r.returncode != 0 or not m:
+        return None
+    d, h, mi, sec = (int(x or 0) for x in m.groups())
+    return float(((d * 24 + h) * 60 + mi) * 60 + sec)
+
+
 def resolve_holder(explicit: int | None, table: dict, claims=(), start: int | None = None) -> int | None:
     """The long-lived process that stands for this session: the nearest ancestor that is not a `sh -c`-style wrapper,
-    provided it is a session boundary; otherwise None (the conservative fallback). An explicit PID must be this
+    provided it is a session boundary and has been running for MIN_HOLDER_AGE seconds; otherwise None (the
+    conservative fallback). A younger process is not established as long-lived: it may be a `timeout`, a `make` or a
+    script between the session and this tool, and a claim held by it would die with it. An explicit PID must be this
     process or an ancestor, and must itself be a session boundary."""
     chain = ancestry(os.getpid() if start is None else start, table)
     if explicit is not None:
@@ -277,7 +313,13 @@ def resolve_holder(explicit: int | None, table: dict, claims=(), start: int | No
         return explicit
     for pid in chain[1:]:
         if not WRAPPER.match(table[pid][2]):
-            return None if broad_reason(pid, table, claims, chain) else pid
+            if broad_reason(pid, table, claims, chain):
+                return None
+            if MIN_HOLDER_AGE:
+                age = process_age(pid)
+                if age is None or age < MIN_HOLDER_AGE:
+                    return None
+            return pid
     return None
 
 
@@ -487,7 +529,21 @@ def status_paths(root: Path, untracked: str = "all") -> list[list[str]] | None:
 
 
 def within(path: str, declared) -> bool:
-    return any(path == d or path.startswith(d + "/") for d in declared)
+    return any(d == "." or path == d or path.startswith(d + "/") for d in declared)
+
+
+def compact_paths(paths, limit: int | None = None) -> list[str]:
+    """A bounded cover of paths: while there are more than the limit, the deepest are replaced by their directory,
+    which then stands for everything beneath it (`within`); `.` stands for the whole checkout. It only ever covers
+    more than it was given, so a path recorded as present before a claim stays recorded."""
+    limit = PREEXISTING_LIMIT if limit is None else limit
+    out = set(paths)
+    while len(out) > limit:
+        depth = max(len(PurePosixPath(p).parts) for p in out)
+        if depth <= 1:
+            return ["."]
+        out = {p if len(PurePosixPath(p).parts) < depth else PurePosixPath(p).parent.as_posix() for p in out}
+    return sorted(p for p in out if not within(p, out - {p}))
 
 
 def validate_claim(data, stem: str) -> list[str]:
@@ -641,7 +697,7 @@ class Registry:
                 problems.append(f"{name} is not a regular file")
                 continue
             try:
-                if entry.stat(follow_symlinks=False).st_size > MAX_CLAIM_BYTES:
+                if entry.stat(follow_symlinks=False).st_size > MAX_CLAIM_READ_BYTES:
                     problems.append(f"{name} is too large to be a claim")
                     continue
                 data = strict_json(Path(entry.path).read_text(encoding="utf-8"))
@@ -658,10 +714,15 @@ class Registry:
         return claims, leftovers, problems, metadata
 
     def publish(self, claim: dict) -> None:
+        if "preexisting" in claim:                    # bounded on every write, so an older large claim shrinks too
+            claim["preexisting"] = compact_paths(claim["preexisting"])
+        text = json.dumps(claim, indent=2) + "\n"
+        if len(text.encode("utf-8")) > MAX_CLAIM_BYTES:
+            raise Unknown(f"claim {claim['id']} would be larger than {MAX_CLAIM_BYTES} bytes: not written")
         tmp = self.claims / f"{TMP_PREFIX}{claim['id']}-{secrets.token_hex(4)}"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(claim, indent=2) + "\n")
+            fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, self.claims / f"{claim['id']}.json")
@@ -728,9 +789,12 @@ def _uninspectable(problems: list[str]) -> dict:
 
 
 def _unidentified() -> dict:
-    return {"status": "unknown", "reason": "this session's holder process cannot be established as a session boundary "
-                                           "(see --holder-pid): a claim it made could not be verified, renewed or "
-                                           "released; coordinate manually"}
+    return {"status": "unknown", "reason": "this session's holder process cannot be established as a long-lived "
+                                           f"session boundary: the nearest candidate hosts other sessions, or started "
+                                           f"less than {MIN_HOLDER_AGE:g} s ago (a timeout, make or script between the "
+                                           "session and this tool). A claim it made could not be verified, renewed or "
+                                           "released. Run this command directly from the session, or name the "
+                                           "session's process with --holder-pid"}
 
 
 def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minutes=120, session: str | None = None,
@@ -884,7 +948,9 @@ def _take_over(registry, claim, me, now, event: str, agent: str) -> dict:
     claim["history"] = history
     claim.pop("transfer", None)
     registry.publish(claim)                           # one atomic replacement under the lock: no window for a third agent
-    return {"status": event, "claim": claim, "session": new_session}
+    return {"status": event, "claim": claim, "session": new_session,
+            "note": "the session token changed: the previous token no longer works for this claim. Use the one in "
+                    "`session` from now on (check --session, renew, release, transfer)"}
 
 
 def accept_transfer(repo, claim_id: str, transfer_token: str, *, holder_pid: int | None = None, agent: str = "agent",
@@ -938,7 +1004,10 @@ def status(repo, lock_timeout: float = 10.0) -> dict:
         return {"status": "unknown", "reason": str(e)}
 
 
-def archive_stale(repo, lock_timeout: float = 10.0) -> dict:
+def archive_stale(repo, lock_timeout: float = 10.0, dead: bool = False) -> dict:
+    """Move stale claims to claims/stale/. With dead, also unexpired ones whose holder has provably died and that no
+    successor was offered: the recovery after an interrupted session. The work such a session left uncommitted stays
+    protected: the next claim records it as present before it."""
     try:
         registry = _registry(repo)
         with registry.locked(lock_timeout):
@@ -948,12 +1017,108 @@ def archive_stale(repo, lock_timeout: float = 10.0) -> dict:
             local, now, moved = here(), utcnow(), []
             for claim in claims:
                 state, _ = holder_state(claim["holder"], local)
-                if blocking_state(claim, state, now) is None:
+                blocks = blocking_state(claim, state, now)
+                if blocks is None or (dead and blocks == "holder-dead-unexpired"):
                     registry.archive(claim["id"])
                     moved.append(claim["id"])
         return {"status": "done", "archived": moved}
     except Unknown as e:
         return {"status": "unknown", "reason": str(e)}
+
+
+def claims_gate(repo, kind: str = "ref") -> dict:
+    """The fast question the git hooks and agent adapters ask before a mutation: {"status": "pass"|"refuse"|"unknown",
+    "reasons": [...]}. It reads claims only: no lock, no process scan, and no claim of the caller's own is needed, so a
+    session working alone is never delayed. It refuses when another session's claim covers the checkout or the
+    current branch, and answers unknown when the registry or a holder cannot be read. A claim is the caller's own
+    when its holder is this process or one of its ancestors. A claim whose holder has provably died delays nothing
+    but a destructive step (kind "destructive"): recover it with `archive-stale --dead`."""
+    try:
+        root = checkout_root(repo)
+        registry = Registry(root)
+        if not registry.exists():
+            return {"status": "pass", "reasons": []}
+        claims, _, problems, _ = registry.read()
+        if problems:
+            return {"status": "unknown", "reasons": ["the claim registry cannot be inspected: " + "; ".join(problems)]}
+        if not claims:
+            return {"status": "pass", "reasons": []}
+        head = git(root, "symbolic-ref", "-q", "--short", "HEAD")
+        scope = ({"type": "branch", "value": head.stdout.strip()} if head.returncode == 0 and head.stdout.strip()
+                 else {"type": "checkout", "value": "."})
+        table = process_table()
+        mine, local, now = set(ancestry(os.getpid(), table)), here(), utcnow()
+        status, reasons = "pass", []
+        for claim in claims:
+            holder = claim["holder"]
+            state, reason = holder_state(holder, local)
+            blocks = blocking_state(claim, state, now)
+            if blocks is None or (state == "live" and holder["pid"] in mine):
+                continue
+            if claim["scope"]["type"] not in ("checkout", "branch") and kind != "destructive":
+                continue                              # a paths or resource claim is not a claim on the ref
+            if not overlap(scope, claim["scope"], root) and kind != "destructive":
+                continue
+            line = (f"claim {claim['id']} ({claim['mode']} {claim['scope']['type']}, {blocks}: {reason}) of "
+                    f"{holder['agent']}: {claim['intent']}")
+            if blocks == "holder-dead-unexpired" and kind != "destructive":
+                reasons.append(line + " (its holder died: no conflict; recover it with archive-stale --dead)")
+            elif blocks in ("unknown", "expired-unknown"):
+                status = "unknown" if status == "pass" else status
+                reasons.append(line)
+            else:
+                status = "refuse"
+                reasons.append(line)
+        return {"status": status, "reasons": reasons}
+    except (Unknown, Usage, OSError, subprocess.SubprocessError) as e:
+        return {"status": "unknown", "reasons": [str(e)]}
+
+
+def hook(name: str, args: list[str], stdin_text: str, repo=".") -> tuple[int, list[str]]:
+    """One installed git hook. (exit status, lines for stderr). Git aborts the operation on a non-zero status."""
+    if name not in HOOKS:
+        return 2, [f"unknown hook {name!r}"]
+    if name == "reference-transaction":
+        if args[:1] != ["prepared"]:
+            return 0, []                              # only this state can still abort the transaction
+        refs = [line.split(" ", 2)[2] for line in stdin_text.splitlines() if line.count(" ") >= 2]
+        if not any(r == "HEAD" or r.startswith("refs/heads/") for r in refs):
+            return 0, []                              # fetches, stashes, remote-tracking refs, notes, backups
+        d = git(Path(repo), "rev-parse", "--absolute-git-dir")
+        if d.returncode == 0 and any((Path(d.stdout.strip()) / n).exists() for n in GIT_IN_PROGRESS if n != "index.lock"):
+            return 0, []                              # a rebase, merge or pick was gated when it began: never half way
+    r = claims_gate(repo)
+    if r["status"] == "pass":
+        return 0, [f"coordination: {line}" for line in r["reasons"]]
+    what = "another session holds a claim here" if r["status"] == "refuse" else "the claims cannot be established"
+    return 1, [f"coordination gate ({name}): refused, {what}."] + [f"  {line}" for line in r["reasons"]] + [
+        "  This is a finding, not an obstacle: wait, hand over (transfer and accept), or work on something that does "
+        "not collide. Do not retry with --no-verify or another hooks path."]
+
+
+def install_hooks(repo) -> dict:
+    """Write the gate into one checkout's git hooks. Nothing existing is replaced: a hook that is not this gate, or a
+    configured core.hooksPath, is the owner's, and is reported instead."""
+    root = checkout_root(repo)
+    if git(root, "config", "--get", "core.hooksPath").stdout.strip():
+        return {"status": "refused", "reason": "core.hooksPath is configured: add `coordination.py hook NAME \"$@\"` "
+                                               "to those hooks instead"}
+    d = git(root, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+    if d.returncode != 0:
+        return {"status": "unknown", "reason": "the hooks folder cannot be found"}
+    folder, written, kept = Path(d.stdout.strip()), [], []
+    folder.mkdir(exist_ok=True)
+    stub = "#!/bin/sh\n{mark} (written by coordination.py install-hooks)\nexec python3 {tool} hook {name} \"$@\"\n"
+    for name in HOOKS:
+        target = folder / name
+        if target.is_symlink() or (target.exists() and HOOK_MARK not in target.read_text(errors="replace")):
+            kept.append(name)
+            continue
+        target.write_text(stub.format(mark=HOOK_MARK, tool=shlex.quote(str(HERE / "coordination.py")), name=name))
+        target.chmod(0o755)
+        written.append(name)
+    return {"status": "installed" if not kept else "partial", "hooks": written, "kept_existing": kept,
+            "folder": str(folder)}
 
 
 def load_path_in_use():
@@ -970,7 +1135,7 @@ def worst_visibility(found: list[str]) -> str:
 
 
 def activity_check(repo, scope: dict | None = None, *, session: str | None = None, disruptive: bool = False,
-                   destructive: bool = False, commit: bool = False, holder_pid: int | None = None, accept_passive=(),
+                   destructive: bool = False, commit: bool = False, holder_pid: int | None = None,
                    own=(), own_preexisting=(), lsof: str = "lsof", show_all: bool = False) -> dict:
     """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}
 
@@ -1091,8 +1256,8 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         elif entries:
             n, record = len(entries), set(record or ())
             paths = [p for e in entries for p in e]
-            earlier = [p for p in paths if within(p, declared) and p in record and not within(p, own_preexisting)]
-            kept = [p for p in paths if commit and not within(p, declared) and p in record]
+            earlier = [p for p in paths if within(p, declared) and within(p, record) and not within(p, own_preexisting)]
+            kept = [p for p in paths if commit and not within(p, declared) and within(p, record)]
             others = [p for p in paths if not within(p, declared) and p not in kept]
             if not disruptive:
                 evidence.append(f"{n} uncommitted or untracked paths")
@@ -1113,7 +1278,7 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
                 if kept:
                     evidence.append(f"preserved: {len(kept)} paths changed before this session's claim was taken stay "
                                     f"out of the commit, such as {', '.join(kept[:3])}")
-                acknowledged = [p for p in paths if within(p, own_preexisting) and p in record]
+                acknowledged = [p for p in paths if within(p, own_preexisting) and within(p, record)]
                 if acknowledged:
                     evidence.append("declared with --own-preexisting (changes from before this session's claim "
                                     f"included, as the assignment covers them): {', '.join(acknowledged[:3])}")
@@ -1156,9 +1321,6 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
                 for pid, cmd, fd, name in matches:
                     if (cmd, fd, name) not in by_pid.setdefault(pid, []):
                         by_pid[pid].append((cmd, fd, name))
-            if accept_passive:
-                evidence.append("--accept-passive is no longer needed and has no effect: a process that is only "
-                                "present is no conflict, and nothing overrides a destructive check")
             names = [str(t) for t in targets]
             modes = open_modes(by_pid, lsof) if any(fd != "cwd" for rows in by_pid.values() for _, fd, _ in rows) else {}
             starts = {pid: process_start(pid) for pid in by_pid}
@@ -1240,12 +1402,29 @@ def main(argv: list[str]) -> int:
             print("FAIL:", f)
         print("coordination self-test: " + ("PASS" if not failures else f"{len(failures)} FAILED"))
         return 1 if failures else 0
+    guarded = None
+    if argv[:1] == ["guard"]:                         # guard [check options] -- COMMAND...
+        if "--" not in argv or not argv[argv.index("--") + 1:]:
+            print("error: guard needs a command: guard [check options] -- COMMAND...", file=sys.stderr)
+            return 2
+        cut = argv.index("--")
+        argv, guarded = ["check"] + argv[1:cut], argv[cut + 1:]
+    if argv[:1] == ["hook"]:                          # hook NAME [ARGS...]: git's own arguments follow, unparsed
+        code, lines = hook(argv[1] if len(argv) > 1 else "", argv[2:], "" if sys.stdin.isatty() else sys.stdin.read())
+        if lines:
+            print("\n".join(lines), file=sys.stderr)
+        return code
     parser = argparse.ArgumentParser(prog="coordination.py", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("acquire", "renew", "release", "transfer", "accept", "adopt", "status", "check", "archive-stale"):
+    for name in ("acquire", "renew", "release", "transfer", "accept", "adopt", "status", "check", "archive-stale",
+                 "gate", "install-hooks"):
         p = sub.add_parser(name)
         p.add_argument("--repo", default=".")
-        if name not in ("status", "archive-stale"):
+        if name == "gate":
+            p.add_argument("--kind", default="ref", choices=("ref", "destructive"))
+        if name == "archive-stale":
+            p.add_argument("--dead", action="store_true", help="also unexpired claims whose holder provably died")
+        if name not in ("status", "archive-stale", "gate", "install-hooks"):
             p.add_argument("--holder-pid", type=int)
         if name in ("acquire", "check"):
             p.add_argument("--scope", default="checkout")
@@ -1268,29 +1447,46 @@ def main(argv: list[str]) -> int:
             group.add_argument("--disruptive", action="store_true")
             group.add_argument("--commit", action="store_true")
             group.add_argument("--destructive", action="store_true")
-            p.add_argument("--accept-passive", action="append", default=[], metavar="IDENTITY")
             p.add_argument("--own", action="append", default=[], metavar="PATH")
             p.add_argument("--own-preexisting", action="append", default=[], metavar="PATH")
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
           "transfer": {"offered": 0}, "accept": {"transferred": 0}, "adopt": {"recovered": 0}, "status": {"ok": 0},
-          "archive-stale": {"done": 0}}
+          "archive-stale": {"done": 0}, "install-hooks": {"installed": 0, "partial": 1}}
     try:
         c = args.command
+        if c == "gate":
+            r = claims_gate(args.repo, args.kind)
+            print(f"gate: {r['status']}")
+            for line in r["reasons"]:
+                print(f"evidence: {line}")
+            return {"pass": 0, "refuse": 1}.get(r["status"], 2)
         if c == "check":
             r = activity_check(args.repo, parse_scope(args.scope), session=args.session, disruptive=args.disruptive,
                                destructive=args.destructive, commit=args.commit, holder_pid=args.holder_pid,
-                               accept_passive=args.accept_passive, own=args.own,
+                               own=args.own,
                                own_preexisting=args.own_preexisting, show_all=args.all)
-            print(f"verdict: {r['verdict']}")
-            print(f"coordination: {r['coordination']}")
-            print(f"visibility: {r['visibility']}")
+            out = sys.stderr if guarded else sys.stdout    # a guarded command keeps standard output to itself
+            print(f"verdict: {r['verdict']}", file=out)
+            print(f"coordination: {r['coordination']}", file=out)
+            print(f"visibility: {r['visibility']}", file=out)
             for line in r["evidence"]:
-                print(f"evidence: {line}")
-            print(f"session holder: {r['holder'] or 'not established (only this command excluded)'}")
-            print(f"excluded as this session's own processes: {len(r['excluded'])}")
-            return {"idle": 0, "busy": 1}.get(r["verdict"], 2)
+                print(f"evidence: {line}", file=out)
+            print(f"session holder: {r['holder'] or 'not established (only this command excluded)'}", file=out)
+            print(f"excluded as this session's own processes: {len(r['excluded'])}", file=out)
+            code = {"idle": 0, "busy": 1}.get(r["verdict"], 2)
+            if not guarded:
+                return code
+            if code != 0:                             # the one place the verdict and the command meet: no chain to cut
+                print(f"guard: not run ({r['verdict']}): {' '.join(guarded)}", file=sys.stderr)
+                return code
+            sys.stderr.flush()
+            try:
+                os.execvp(guarded[0], guarded)
+            except OSError as e:
+                print(f"guard: {guarded[0]} could not be started: {e}", file=sys.stderr)
+                return 127
         if c == "acquire":
             r = acquire(args.repo, parse_scope(args.scope), mode=args.mode, intent=args.intent, ttl_minutes=args.ttl,
                         session=args.session, holder_pid=args.holder_pid, agent=args.agent)
@@ -1306,8 +1502,10 @@ def main(argv: list[str]) -> int:
             r = adopt(args.repo, args.id, args.session, holder_pid=args.holder_pid, agent=args.agent)
         elif c == "status":
             r = status(args.repo)
+        elif c == "install-hooks":
+            r = install_hooks(args.repo)
         else:
-            r = archive_stale(args.repo)
+            r = archive_stale(args.repo, dead=args.dead)
         print(json.dumps(r, indent=2))
         return ok[c].get(r["status"], 2)
     except Usage as e:
@@ -1325,6 +1523,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 import coordination as c
 c.pid_namespace_isolated = lambda: False              # the self-test's processes share one namespace wherever it runs
+c.MIN_HOLDER_AGE = 0                                  # fixture agents are seconds old; the age rule has its own case
 repo, action, stop = sys.argv[2], sys.argv[3], sys.argv[4]
 args = json.loads(sys.argv[5])
 me = os.getpid()
@@ -1576,6 +1775,8 @@ def self_test() -> list[str]:
     module = sys.modules[__name__]
     real_namespace_test = module.pid_namespace_isolated
     module.pid_namespace_isolated = lambda: False     # restored in finally; its own case below sets True
+    real_age = module.MIN_HOLDER_AGE
+    module.MIN_HOLDER_AGE = 0                         # fixture holders are seconds old; the age rule has its own case
     try:
         # ---- races between independent agent processes (the first race also creates the registry)
         root = repo("race")
@@ -1999,7 +2200,7 @@ def self_test() -> list[str]:
                 expect(label, res, "idle", fragment)
             elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
                     e.startswith(("process visibility: partial", "present (no conflict)", "working (no conflict",
-                                  "ended (no conflict)", "--accept-passive is no longer needed"))
+                                  "ended (no conflict)"))
                     or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
                     or "uncommitted" in e or "more not shown" in e
                     or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
@@ -2118,12 +2319,8 @@ def self_test() -> list[str]:
                         activity_check(idle, session=session, holder_pid=me), f"ended (no conflict): process {worker} ")
         finally:
             module.process_start, module.load_path_in_use = real_start, real_loader
-        ident = line.rsplit("identity ", 1)[-1] if line else f"{worker}:0000000000000000"
-        expect_idle("--accept-passive is still accepted, and has no effect",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True, accept_passive=[ident]),
-                    "no longer needed")
-        expect("12/13: a present process blocks a destructive operation, acceptance or not",
-               activity_check(idle, session=session, holder_pid=me, destructive=True, accept_passive=[ident]), "busy",
+        expect("12/13: a present process blocks a destructive operation",
+               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")
         (git_dir / "index.lock").write_text("x")
         expect("a present process never hides a git operation in progress",
@@ -2468,6 +2665,231 @@ def self_test() -> list[str]:
                    "exclusive claim")
         finally:
             module.resolve_holder = saved_resolve
+        # ---- recorded defects: oversized claims, fail-open chaining, missing mutation gates, short-lived holders
+        tool = [sys.executable, "-B", str(HERE / "coordination.py")]
+
+        def cli(root: Path, *args, stdin=None) -> subprocess.CompletedProcess:
+            return subprocess.run([*tool, *args], cwd=root, env=env, capture_output=True, text=True, input=stdin,
+                                  timeout=120)
+
+        def git_in(root: Path, *args) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", "-C", str(root), *args], env=env, capture_output=True, text=True, timeout=60)
+
+        # 1. a large changed-file inventory stays a readable, renewable and releasable claim
+        big = repo("oversized")
+        for d in range(30):
+            (big / "gen" / f"d{d:02d}").mkdir(parents=True)
+            for f in range(40):
+                (big / "gen" / f"d{d:02d}" / f"a-rather-long-generated-file-name-{f:03d}.dat").write_text("x")
+        (big / "docs" / "earlier.md").write_text("earlier\n")
+        got = acquire(big, checkout, intent="large inventory", holder_pid=me)
+        expect("defect 1: acquire with 1201 uncommitted paths", got, "granted")
+        bsession, bid = got.get("session"), got.get("claim", {}).get("id", "")
+        bfile = big / STATE / "claims" / f"{bid}.json"
+        record = got.get("claim", {}).get("preexisting", [])
+        if not bfile.exists() or bfile.stat().st_size > MAX_CLAIM_BYTES or len(record) > PREEXISTING_LIMIT:
+            fail(f"defect 1: the claim is not bounded ({len(record)} recorded paths)")
+        if "docs/earlier.md" not in record or not within("gen/d07/a-rather-long-generated-file-name-003.dat", record):
+            fail(f"defect 1: the bounded record no longer covers what was present: {record[:5]}")
+        expect("defect 1: the registry stays inspectable", status(big), "ok")
+        expect("defect 1: the holder renews it", renew(big, bid, bsession, holder_pid=me), "renewed")
+        r = activity_check(big, session=bsession, holder_pid=me, disruptive=True, own=["gen/d07"])
+        expect("defect 1: a path under a collapsed directory is still an earlier change", r, "busy", "predate this session")
+        legacy = json.loads(bfile.read_text())            # what an earlier revision wrote: every path, far over the limit
+        legacy["preexisting"] = sorted(f"gen/d{d:02d}/a-rather-long-generated-file-name-{f:03d}.dat"
+                                       for d in range(30) for f in range(100))
+        bfile.write_text(json.dumps(legacy, indent=2) + "\n")
+        if bfile.stat().st_size <= MAX_CLAIM_BYTES:
+            fail("defect 1: the fixture of an earlier revision's claim is not oversized")
+        expect("defect 1: an earlier revision's oversized claim is readable", status(big), "ok")
+        expect("defect 1: and renewable, which bounds it", renew(big, bid, bsession, holder_pid=me), "renewed")
+        if bfile.stat().st_size > MAX_CLAIM_BYTES:
+            fail("defect 1: renewal did not bound the earlier revision's claim")
+        expect("defect 1: and releasable", release(big, bid, bsession, holder_pid=me), "released")
+        if compact_paths(["a/b/c", "a/b/d", "e"], 2) != ["a/b", "e"] or compact_paths(["a", "b", "c"], 2) != ["."] \
+                or compact_paths(["a/x", "a"], 5) != ["a"] or not within("anything/at/all", ["."]):
+            fail("defect 1: compact_paths does not cover its input within the limit")
+        saved_limit = module.MAX_CLAIM_BYTES
+        module.MAX_CLAIM_BYTES = 64
+        try:
+            expect("defect 1: nothing larger than the limit is written", acquire(big, checkout, intent="x", holder_pid=me),
+                   "unknown", "not written")
+        finally:
+            module.MAX_CLAIM_BYTES = saved_limit
+        if list((big / STATE / "claims").glob("*.json")):
+            fail("defect 1: a refused oversized claim was written")
+
+        # 2. a busy, unknown or malformed check never lets the guarded command run, piped or not
+        gd = repo("guard")
+        sentinel = gd / "ran"
+        touch = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close(); print('ran'); sys.exit(7)", str(sentinel)]
+        r = cli(gd, "guard", "--", *touch)
+        if r.returncode != 7 or not sentinel.exists() or r.stdout != "ran\n" or "verdict: idle" not in r.stderr:
+            fail(f"defect 2: an idle guard should run the command and return its status: {r.returncode} {r.stderr[:200]}")
+        sentinel.unlink(missing_ok=True)
+        holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], cwd=base)
+        children.append(holder)
+        other = fixture_claim(gd, checkout, pid=holder.pid)
+        r = cli(gd, "guard", "--", *touch)
+        if r.returncode != 1 or sentinel.exists() or "guard: not run (busy)" not in r.stderr:
+            fail(f"defect 2: a busy guard ran the command or hid the verdict: {r.returncode} {r.stderr[:200]}")
+        piped = subprocess.run(f"{shlex.join([*tool, 'guard', '--', *touch])} 2>&1 | head -1", shell=True, cwd=gd, env=env,
+                               capture_output=True, text=True, timeout=120)
+        if sentinel.exists():
+            fail("defect 2: piping the guard through head let the command run")
+        if piped.returncode != 0 or "verdict: busy" not in piped.stdout:
+            fail(f"defect 2: the piped fixture did not behave as the recorded failure did: {piped.stdout[:120]}")
+        (gd / STATE / "claims" / f"{other}.json").write_text("{not json")
+        r = cli(gd, "guard", "--", *touch)
+        if r.returncode != 2 or sentinel.exists():
+            fail(f"defect 2: a malformed registry let the guarded command run: {r.returncode}")
+        expect("defect 2: a malformed registry is unknown to the gate", claims_gate(gd), "unknown", "cannot be inspected")
+        r = cli(gd, "gate")
+        if r.returncode != 2:
+            fail(f"defect 2: gate should exit 2 on a malformed registry, got {r.returncode}")
+        clear(gd)
+        for command in (["status"], ["gate"], ["archive-stale", "--dead"], ["check"]):
+            if cli(gd, *command).returncode != 0:
+                fail(f"the command line fails on an idle checkout: {' '.join(command)}")
+        r = cli(gd, "guard")
+        if r.returncode != 2 or sentinel.exists():
+            fail("defect 2: a guard without a command should be a usage error")
+        r = cli(gd, "guard", "--", "no-such-command-anywhere")
+        if r.returncode != 127:
+            fail(f"defect 2: a command that cannot start should return 127, got {r.returncode}")
+
+        # 3. commits, ref updates and pushes are gated by git itself, for whoever runs them
+        hk = repo("hooks")
+        remote = base / "hooks-remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], env=env, check=True, capture_output=True)
+        git_in(hk, "remote", "add", "origin", str(remote))
+        (hk / ".git" / "hooks" / "pre-push").write_text("#!/bin/sh\n# the owner's own hook\nexit 0\n")
+        r = install_hooks(hk)
+        if r["status"] != "partial" or r["kept_existing"] != ["pre-push"] or "pre-commit" not in r["hooks"]:
+            fail(f"defect 3: install-hooks should keep an existing hook and write the others: {r}")
+        (hk / ".git" / "hooks" / "pre-push").unlink()
+        expect("defect 3: install-hooks", install_hooks(hk), "installed")
+        expect("defect 3: installing twice changes nothing", install_hooks(hk), "installed")
+        git_in(hk, "config", "core.hooksPath", "elsewhere")
+        expect("defect 3: a configured hooks path is the owner's", install_hooks(hk), "refused", "core.hooksPath")
+        git_in(hk, "config", "--unset", "core.hooksPath")
+
+        def commit(root: Path, name: str, *flags) -> subprocess.CompletedProcess:
+            (root / "docs" / name).write_text(name)
+            git_in(root, "add", f"docs/{name}")
+            return git_in(root, "commit", "-q", "-m", name, *flags)
+
+        tip = lambda root: git_in(root, "rev-parse", "HEAD").stdout.strip()   # noqa: E731
+        first = tip(hk)
+        if commit(hk, "alone.md").returncode != 0 or tip(hk) == first:
+            fail("defect 3: a session working alone was delayed by the hooks")
+        if git_in(hk, "push", "-q", "origin", "HEAD:refs/heads/main").returncode != 0:
+            fail("defect 3: a push with no claims present was refused")
+        mine_claim = acquire(hk, checkout, intent="my own claim", holder_pid=me)
+        if commit(hk, "own-claim.md").returncode != 0:
+            fail("defect 3: the hooks refused a commit under the caller's own claim")
+        release(hk, mine_claim["claim"]["id"], mine_claim["session"], holder_pid=me)
+        other = fixture_claim(hk, checkout, pid=holder.pid)
+        before = tip(hk)
+        r = commit(hk, "refused.md")
+        if r.returncode == 0 or tip(hk) != before or "coordination gate (pre-commit): refused" not in r.stderr:
+            fail(f"defect 3: a commit under another session's claim went through: {r.stderr[:200]}")
+        r = git_in(hk, "commit", "-q", "-m", "bypass", "--no-verify")
+        if r.returncode == 0 or tip(hk) != before or "reference-transaction" not in r.stderr:
+            fail(f"defect 3: --no-verify got a commit past the gate: {r.stderr[:200]}")
+        for label, args in [("a reset", ["reset", "-q", "--soft", "HEAD~1"]), ("update-ref", ["update-ref", "HEAD", first]),
+                            ("a branch switch", ["switch", "-q", "-c", "elsewhere"]),
+                            ("a push", ["push", "-q", "origin", "HEAD:refs/heads/other"])]:
+            r = git_in(hk, *args)
+            if r.returncode == 0 or tip(hk) != before or "coordination gate" not in r.stderr:
+                fail(f"defect 3: {label} under another session's claim went through: {r.stderr[:200]}")
+        if git_in(hk, "symbolic-ref", "--short", "HEAD").stdout.strip() == "elsewhere":
+            fail("defect 3: the refused branch switch moved HEAD")
+        if git_in(hk, "fetch", "-q", "origin").returncode != 0:
+            fail("defect 3: a fetch, which moves no branch, was refused")
+        # What a ref gate cannot do: git rewrites the working tree before it updates the ref, so a refused stash, hard
+        # reset or branch switch has already changed files. The stash is reported as failed and keeps the work; the
+        # command-line gates (guard, the agent adapter) are what stop such a command before it starts.
+        staged = git_in(hk, "diff", "--cached", "--name-only").stdout
+        if git_in(hk, "stash", "-q").returncode == 0 or not git_in(hk, "stash", "list").stdout.strip():
+            fail("defect 3: a stash under another session's claim was not reported as refused, or lost the work")
+        git_in(hk, "stash", "pop", "-q", "--index")
+        if git_in(hk, "diff", "--cached", "--name-only").stdout != staged:
+            fail("defect 3: the work a refused stash had taken was not restored")
+        (hk / STATE / "claims" / f"{other}.json").write_text("{not json")
+        r = git_in(hk, "commit", "-q", "-m", "malformed")
+        if r.returncode == 0 or tip(hk) != before or "cannot be established" not in r.stderr:
+            fail(f"defect 3: a malformed registry let a commit through: {r.stderr[:200]}")
+        clear(hk)
+        branch = git_in(hk, "symbolic-ref", "--short", "HEAD").stdout.strip()
+        fixture_claim(hk, parse_scope("branch=some-other-branch"), pid=holder.pid)
+        fixture_claim(hk, parse_scope("paths=src/**"), pid=holder.pid)
+        if git_in(hk, "commit", "-q", "-m", "other branch").returncode != 0:
+            fail("defect 3: a claim on another branch, or on paths, delayed a commit on this one")
+        fixture_claim(hk, parse_scope(f"branch={branch}"), pid=holder.pid)
+        if commit(hk, "branch-claimed.md").returncode == 0:
+            fail("defect 3: a commit on a branch another session claimed went through")
+        expect("defect 3: a destructive step sees every claim of another session", claims_gate(hk, "destructive"), "refuse",
+               "paths")
+        clear(hk)
+
+        # interrupted sessions: a dead holder delays no commit, and its claim is recovered without its token
+        orphaned = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], cwd=base)
+        dead = fixture_claim(hk, checkout, pid=orphaned.pid)
+        orphaned.kill()
+        orphaned.wait()
+        expect("recovery: a dead holder's claim delays no commit", claims_gate(hk), "pass", "its holder died")
+        expect("recovery: but still a destructive step", claims_gate(hk, "destructive"), "refuse")
+        if commit(hk, "after-a-crash.md").returncode != 0:
+            fail("recovery: a dead session's unexpired claim blocked a commit")
+        expect("recovery: plain archive-stale leaves an unexpired claim", archive_stale(hk), "done", '"archived": []')
+        expect("recovery: archive-stale --dead recovers it", archive_stale(hk, dead=True), "done", dead)
+        live = fixture_claim(hk, checkout, pid=holder.pid)
+        expect("recovery: a live holder's claim is never archived", archive_stale(hk, dead=True), "done", '"archived": []')
+        if not (hk / STATE / "claims" / f"{live}.json").exists():
+            fail("recovery: archive-stale --dead moved a live claim")
+        clear(hk)
+
+        # 4. a short-lived process between the session and the tool is not a holder; a takeover names the new token
+        young = repo("young-holder")
+        relay = ("import subprocess, sys; r = subprocess.run(sys.argv[1:], capture_output=True, text=True); "
+                 "print(r.stdout); sys.exit(r.returncode)")
+        r = subprocess.run([sys.executable, "-c", relay, *tool, "acquire", "--scope", "checkout", "--intent", "relayed"],
+                           cwd=young, env=env, capture_output=True, text=True, timeout=120)
+        if r.returncode != 2 or "less than 10 s ago" not in r.stdout or list((young / STATE / "claims").glob("*.json")):
+            fail(f"defect 4: a seconds-old intermediate process became a claim holder: {r.returncode} {r.stdout[:200]}")
+        if process_age(me) is None or process_age(holder.pid) is None or process_age(orphaned.pid) is not None:
+            fail("defect 4: process ages are not read")
+        table = {1: (0, "??", "launchd", "Ss"), 50: (1, "??", "agent", "S"), 60: (50, "??", "make test", "S"),
+                 70: (60, "??", "python3 coordination.py", "R")}
+        saved_age_fn = module.process_age
+        module.MIN_HOLDER_AGE = real_age
+        try:
+            module.process_age = lambda pid: {60: 0.4}.get(pid, 3600.0)
+            if resolve_holder(None, table, start=70) is not None:
+                fail("defect 4: a young `make` was resolved as the holder")
+            if resolve_holder(60, table, start=70) != 60:
+                fail("defect 4: an explicitly named holder should be accepted at any age")
+            module.process_age = lambda pid: 3600.0
+            if resolve_holder(None, table, start=70) != 60:
+                fail("defect 4: an established process was refused as holder")
+            module.process_age = lambda pid: None
+            if resolve_holder(None, table, start=70) is not None:
+                fail("defect 4: a holder whose age cannot be read was accepted")
+        finally:
+            module.process_age, module.MIN_HOLDER_AGE = saved_age_fn, 0
+        gone = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], cwd=base)
+        adoptable = fixture_claim(young, checkout, pid=gone.pid, session="old-token")
+        gone.kill()
+        gone.wait()
+        r = adopt(young, adoptable, "old-token", holder_pid=me)
+        expect("defect 4: adoption says that the token changed", r, "recovered", "the session token changed")
+        if r.get("session") in (None, "old-token"):
+            fail("defect 4: adoption returned no new token")
+        expect("defect 4: the old token stops working", renew(young, adoptable, "old-token", holder_pid=me), "refused")
+        expect("defect 4: the new one works", renew(young, adoptable, r["session"], holder_pid=me), "renewed")
+        holder.kill()
+
         caps = repo("capabilities")
         for label, attr, value, fragment in [("no fcntl", "fcntl", None, "unavailable"),
                                              ("network filesystem", "filesystem_type", lambda p: "nfs", "network"),
@@ -2493,6 +2915,7 @@ def self_test() -> list[str]:
         fail(f"unexpected {type(e).__name__}: {e}")
     finally:
         module.pid_namespace_isolated = real_namespace_test
+        module.MIN_HOLDER_AGE = real_age
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
         stop.touch()

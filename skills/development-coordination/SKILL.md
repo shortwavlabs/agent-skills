@@ -12,6 +12,7 @@ safely. Everything is files, git and the standard library: no daemon, database o
 - The protocol, overlap rules and holder identity: [references/protocol.md](references/protocol.md).
 - The activity check and how to read it: [references/activity-check.md](references/activity-check.md).
 - Safe execution, busy checkouts, fallbacks and composition: [references/procedures.md](references/procedures.md).
+- Checks that run without being remembered (`guard`, git hooks, the agent command gate): [references/gates.md](references/gates.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
   (a generated copy; do not edit it).
 
@@ -49,18 +50,24 @@ python3 $C acquire --scope checkout --intent "Refactor the parser" --ttl 120   #
 # -> {"status": "granted", "claim": {"id": "20261127T184000Z-7f3a1c2b", ...}, "session": "<token>"}
 python3 $C check --session <token>                               # after acquiring: catches non-participants
 # ... edit, build and test normally: no further checks ...
-python3 $C check --session <token> --disruptive && git switch release/1.4     # before a disruptive step
-git add -- src/parser.py && python3 $C check --session <token> --commit --own src/parser.py && git commit -m "..."
+python3 $C guard --session <token> --disruptive -- git switch release/1.4     # before a disruptive step
+git add -- src/parser.py && python3 $C guard --session <token> --commit --own src/parser.py -- git commit -m "..."
 python3 $C renew --id <id> --session <token> --ttl 120                         # long task
 python3 $C release --id <id> --session <token>                                 # task ends
 python3 $C transfer --id <id> --session <token>       # handing over: prints a one-time transfer token for the handoff
 python3 $C accept --id <id> --transfer-token <x>      # the successor takes over and gets its own session token
+python3 $C archive-stale --dead                       # after an interrupted session: its claim, without its token
 ```
 
+`guard` runs the command only when its own check is idle, so a busy or unknown verdict cannot be passed over by a
+pipe or a forgotten `&&`. Routine read-only work needs no claim and no check.
+
 The tool records the session's long-lived process as holder and checks that it stands for this session alone (no
-other terminal and no other claim holder beneath it); it never goes by process names. Leave `--holder-pid` unset
+other terminal and no other claim holder beneath it, and running for ten seconds, so that a `timeout`, `make` or
+script in between never becomes the holder); it never goes by process names. Leave `--holder-pid` unset
 unless that choice is wrong. A token alone is not ownership: a session that only copied another's token cannot renew
-the claim, so hand over with `transfer` and `accept` ([ownership lifecycle](references/protocol.md#ownership-lifecycle)).
+the claim, so hand over with `transfer` and `accept`, which give the successor a new token and say that the old one
+is dead ([ownership lifecycle](references/protocol.md#ownership-lifecycle)).
 
 **Presence is not a conflict.** A process in the checkout is judged by what it does there, never by its name:
 
@@ -100,7 +107,10 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 | `transfer --id I --session T` / `accept --id I --transfer-token X` | Hand a claim to a successor, atomically | 0 done, 2 otherwise |
 | `adopt --id I --session T` | Recover a claim whose holder provably died | 0 done, 2 otherwise |
 | `status` | List claims with their holder state | 0, or 2 if uninspectable |
-| `archive-stale` | Move claims that are expired **and** whose holder is dead to `claims/stale/` | 0, or 2 |
+| `archive-stale [--dead]` | Move claims that are expired **and** whose holder is dead to `claims/stale/`; with `--dead`, also unexpired ones of a dead holder | 0, or 2 |
+| `guard [check options] -- COMMAND...` | Run COMMAND only when the check is idle | COMMAND's own, or 1 busy, 2 unknown |
+| `gate [--kind ref\|destructive]` | Claims only, fast: what the hooks ask | 0 pass, 1 refuse, 2 unknown |
+| `install-hooks` | Write this checkout's git hooks | 0 installed, 1 partial, 2 refused |
 
 ## Scopes
 
@@ -119,7 +129,7 @@ Shared mode lets several holders read the same scope; it never authorizes writes
 | Mechanism | Strength |
 |---|---|
 | The registry lock serializes acquire, renew, release and stale archival among agents using this tool | Enforced between cooperating agents only |
-| Claims | Advisory: an agent that ignores them is not stopped |
+| Claims | Advisory by themselves. With the git hooks installed, git refuses commits, pushes and branch updates under another session's claim, for whoever runs it; with the agent gate, the runtime refuses such commands before they start ([gates](references/gates.md), with what gets past) |
 | The activity check (working directories, open files, claims, git state, uncommitted work) | Detection, not prevention; partial visibility is reported |
 | git's own refusals (index lock, non-fast-forward push, unmerged branch deletion) | Enforced by git unless forced, which is never done |
 | Operating-system permissions, branch protection, owner-installed harness rules | Enforced outside this skill |
@@ -178,6 +188,8 @@ B does not switch, stash or open a worktree. It tells the owner the checkout is 
 | Ignoring a process because its name looks harmless | Judge by identity and evidence; see [benign activity](references/activity-check.md#interpreting-benign-system-activity) |
 | Opening a worktree because the checkout is busy | Defer, hand off or pick a non-conflicting task; worktrees need explicit authorization |
 | Retrying with `--force` after git refuses | Investigate the refusal |
+| `check ... \| head && git push` | The chain follows `head`. Use `guard ... -- git push` |
+| Running `acquire` through `timeout`, `make` or a background subshell | Run it directly from the session: a short-lived process is refused as holder |
 | Using a branch claim to edit the working tree | Branch claims cover the ref only; edits need a checkout or independent paths claim |
 | Pasting another session's token to take over its claim | `transfer` then `accept`; `adopt` only once the holder has provably died |
 | Asking the owner about an idle terminal, an open agent session or a commit of your own declared paths | None is a conflict: proceed. The owner decides authorization, not whether processes exist |
