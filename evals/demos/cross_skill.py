@@ -90,7 +90,7 @@ def scenarios(tmp: Path) -> None:
     r = c.run("grow", f"import os; f = open({str(store / 'x')!r}, 'wb'); f.write(os.urandom(2 * 2**20)); f.flush(); os.fsync(f.fileno())", "--write", store)
     step("shared: charged, and in no private total", r[0] == 0 and c.project()["storage"]["shared"][0]["charged"] >= 2**21 > c.project()["storage"]["observed"]["retained"], r)
     step("shared: the handoff has the charge, the unknown cause, and no authority", all(x in c.handoff() for x in ("budget charge 0.00", "causal contribution unknown", "grants no capacity and no deletion")), c.handoff())
-    claim = ("acquire", "--scope", "resource=store", "--intent", "x", "--ttl", "5")
+    claim = ("acquire", "--scope", "resource=store", "--intent", "x", "--ttl", "5", "--holder-pid", os.getpid())   # this script is seconds old: a holder found automatically must be older
     step("shared: a claim by name excludes another session of this checkout", c.call("coordination", *claim)[0] == 0 and c.call("coordination", *claim)[0] == 1)
     step("shared: and none of another checkout", Checkout(tmp, "other").call("coordination", *claim)[0] == 0)
 

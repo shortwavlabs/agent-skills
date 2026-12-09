@@ -47,6 +47,13 @@ The format is `claim` version 1 (RFC 0001, document 05). The tool writes it; you
 }
 ```
 
+`preexisting` lists the uncommitted paths present when the claim was taken. **The record is bounded:** beyond 400
+entries the deepest paths are replaced by their directory, which then stands for everything beneath it (`.` for the
+whole checkout), so it only ever covers more than was there. A path under such a directory counts as an earlier change
+until it is declared with `--own-preexisting`. No claim larger than 64 KiB is written; a larger one written by an
+earlier revision is still read, and shrinks at its next renewal. An earlier revision reads a directory entry as one
+path and misses what lies beneath it: use one revision per project.
+
 Two optional fields record ownership changes. `transfer` is a pending offer: the SHA-256 of a one-time transfer token
 (never the token), when it was offered and when it lapses. `history` lists each change of holder (`transferred` or
 `recovered`), when, and the public identities of the former and new holders, never their session tokens.
@@ -62,6 +69,11 @@ Two optional fields record ownership changes. `transfer` is a pending offer: the
   beneath it holds another registered claim (a shell that started two agents). These tests use the process tree, terminals and the registry;
   no process name is consulted. If the nearest candidate is not a boundary, there is no holder: the tool does not
   climb further, because anything higher is broader still.
+- **It must have been running for ten seconds.** A `timeout`, a `make`, a script or a backgrounded subshell between
+  the session and the tool would otherwise become the holder and end at once, leaving a claim that looks abandoned
+  and that nobody can renew. A younger candidate, or one whose age cannot be read, is refused: run the command
+  directly from the session, wait a moment in a session that has just started, or name the process with
+  `--holder-pid`, which is accepted at any age.
 - **`--holder-pid`** overrides the choice, but only with this process or one of its ancestors, and only if it passes
   the same boundary test. A claim can never be made on behalf of an unrelated or shared process.
 - **Process identity** is read by `scripts/process_identity.py`, a generated copy of `operational/process_identity.py`
@@ -126,6 +138,8 @@ identity (host, boot, PID, start time) both match the caller.
 
 - **The token is not ownership.** A process with the right token but another identity cannot renew; the activity
   check reports such a claim as someone else's, never as this session's.
+- **A takeover changes the token, and says so.** `accept` and `adopt` return the new session token with a note that
+  the previous one no longer works. Use the new one from then on, and put it in the handoff record.
 - **A transfer leaves no window.** The registry never shows the claim as released between holders, so a third agent
   cannot acquire in between. The former holder's token stops working at once. An open offer also protects the claim
   if the former holder dies before the successor accepts.
@@ -136,6 +150,9 @@ identity (host, boot, PID, start time) both match the caller.
   recorded, stays until it releases, its claim expires and the owner moves it, or the owner decides otherwise.
 - A renewal that loses the race with a release finds no claim and reports `missing`: a released claim is never
   resurrected. `archive-stale` moves every stale claim to `claims/stale/`.
+- **After an interrupted session,** `archive-stale --dead` also moves unexpired claims whose holder has provably died
+  and that no successor was offered. It needs no token, never touches a live or unknown holder, and loses no work:
+  what the dead session left uncommitted is recorded as present before the next claim.
 
 ## Overlap rules
 
@@ -162,12 +179,12 @@ identity (host, boot, PID, start time) both match the caller.
 |---|---|
 | `.agent-state`, `claims/` or `claims/stale/` is a symlink, not a directory, or resolves outside the checkout | Unknown: unsafe registry location |
 | git would track `.agent-state` | Unknown: refusing to use it |
-| A malformed, symlinked, oversized, unexpected or hidden entry in `claims/` (a regular `.DS_Store` excepted) | Unknown: registry cannot be inspected |
+| A malformed, symlinked, unexpected or hidden entry in `claims/` (a regular `.DS_Store` excepted), or one over 16 MiB | Unknown: registry cannot be inspected |
 | The lock stays busy beyond the timeout | Unknown: try again later |
 | `fcntl` is missing (Windows) or `flock` fails on this filesystem | Unknown: claims unavailable |
 | The checkout is on a network filesystem, or its filesystem cannot be identified | Unknown: advisory claims are unreliable there |
 | The tool runs in a Linux PID namespace other than the initial one (most containers) | Unknown: processes and holders outside it cannot be verified |
-| This session's holder cannot be established as a session boundary | Unknown: no claim is written |
+| This session's holder cannot be established as a long-lived session boundary | Unknown: no claim is written |
 
 None of these is ever reported as a grant, as "no conflict" or as "idle". The read-only `check` reports the same
 conditions as coordination being unavailable.

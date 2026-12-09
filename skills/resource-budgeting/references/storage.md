@@ -60,7 +60,8 @@ python3 $B workspace add /Volumes/Fast/eq-cache --purpose "reference cache" --re
 python3 $B status
 ```
 
-The numbers are examples. There are no defaults: the owner declares the limits.
+The numbers are examples. `budget.py` has no defaults of its own; the [storage guard](guard.md) applies default
+budgets to every project, and a limit declared here takes their place.
 
 | Limit | Stops or refuses when |
 |---|---|

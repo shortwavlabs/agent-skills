@@ -38,6 +38,7 @@ The four implementation phases of RFC 0001 that were built (1, 2, 3a and 4) were
 - The cost of the dependency searches on a large checkout has not been measured.
 - Where the older references say "untested" or "documented fallback" about Windows, the accepted statement is: unsupported.
 - Process lists are complete only for the user who runs the check.
+- The storage guard, the mutation gates and the agent gate are **implemented and self-tested on small fixtures, not independently reviewed, not mutation-tested and not used in a product project**; the earlier acceptance does not extend to them, nor to the parts of `coordination.py` that changed with them. Their [limits](storage-and-gates.md#what-it-still-cannot-prevent) are listed.
 
 ## Domain skills
 

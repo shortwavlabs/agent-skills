@@ -45,7 +45,8 @@ It is never silently treated as equivalent.
 
 - **Render goldens from the frozen reference.** Keep the large audio out of version control, but **commit a manifest:** per-case SHA-256 of the float32 output, the input hashes, and the generating binary's hash. Record that they reproduce only with the same numerical libraries.
 - **When an approved real-time build replaces the reference as the authority** (after listening approval), render new goldens from that build, from the same inputs, with float32-rounded parameter values. Regenerating them with the approved build must give byte-identical files.
-- **Keep old goldens labelled as superseded,** with the reason. Never re-threshold them.
+- **Keep the record of old goldens, labelled as superseded,** with the reason: their manifest and per-case hashes and statistics. Never re-threshold them. The superseded audio itself is kept only while an open decision still compares against it; after that the manifest is the record.
+- **Compare in memory where you can.** A regression run renders and compares in one process and writes audio only for cases that fail or that someone will audition. Rendered caches of every variant are not evidence, and they are how research storage grows without bound.
 - **Record, per case,** beyond the hash: peak, last-2-seconds RMS, and whether L = R. A mismatch can then be characterized without re-rendering.
 
 ## Freezing and Guarding References

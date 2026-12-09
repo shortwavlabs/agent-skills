@@ -12,6 +12,8 @@ small, without losing evidence and without getting in the way of development. It
 - The full policy, storage classes and deletion rules: [references/policy.md](references/policy.md).
 - Commands and verification recipes: [references/procedures.md](references/procedures.md).
 - Before creating anything, and what its record needs: [references/lifecycle.md](references/lifecycle.md).
+- Build storage for JUCE and CMake, Cargo, Tauri, Node, SPICE and Blender: [references/build-storage.md](references/build-storage.md).
+- Retiring a project while keeping its technical value: [references/retirement.md](references/retirement.md).
 - By ecosystem, with dated sources: [Rust](references/eco-rust.md), [Python](references/eco-python.md), [Node, Nuxt, Vite, Nitro](references/eco-node.md), [Cloudflare](references/eco-cloudflare.md),
   [native and Apple](references/eco-native.md), [Docker](references/eco-docker.md), [Blender](references/eco-blender.md), [research and AI](references/eco-research-ai.md).
   Read the one that applies before creating, reusing or proposing anything of it. A documented default is not this machine's setting.
@@ -28,8 +30,8 @@ small, without losing evidence and without getting in the way of development. It
 Use it before any cleanup, deletion, move, archiving, backup, worktree or checkout operation; before creating another
 persistent build tree, environment, toolchain, dependency store, cache or copy of a project; before citing a binary or research result; and when reporting disk usage.
 
-Do **not** use it for routine edits, test-fixture teardown, or temporary files your own task created and that are
-demonstrably disposable (R0). It is not a budget (`resource-budgeting`), a claim (`development-coordination`) or a release
+Do **not** use it for routine edits, test-fixture teardown, temporary files your own task created, or the storage
+guard's cleanup of classified disposable artifacts (all R0). It is not a budget (`resource-budgeting`), a claim (`development-coordination`) or a release
 decision (`release-governance`).
 
 ## Principles
@@ -45,9 +47,11 @@ decision (`release-governance`).
    Re-obtainable means a network still offers it today. Unique evidence is neither.
 5. **Whole-tree preservation.** A preserved bundle or tree matches in paths, contents, permission bits and symlinks.
 6. **Project rules come first** where stricter: protected sets, freeze manifests, "never delete" records.
-7. **Manifest-driven cleanup.** Deliberate cleanup, destructive operations and evidence-sensitive deletion go through a
-   written, owner-approved manifest, revalidated immediately before execution. The one deletion without its own manifest
-   is a run's own registered scratch, with the owner's words for that removal ([policy](references/policy.md#6-deletion)).
+7. **Classified disposable is cleaned without asking; everything else by manifest.** A session's own marked scratch,
+   and folders the project's committed, owner-authorized storage file lists as disposable, are removed by `resource-budgeting`'s storage
+   guard after its checks, at checkpoints and at the end of a session: no approval, no manifest. Every other cleanup,
+   and anything evidence-sensitive, goes through a written, owner-approved manifest, revalidated immediately before
+   execution ([policy](references/policy.md#6-deletion)).
 8. **No unauthorized worktrees, clones or duplicate checkouts,** including tool-managed ones.
 9. **Do not interrupt or block development.** Never switch branches, reset, clean or rebuild in a checkout someone else is
    using (`development-coordination` says whether); keep working environments and primary builds; run destructive steps
@@ -130,7 +134,8 @@ If a sibling is not installed: keep the stricter reading, delete nothing that is
 temporary file, and ask the owner.
 
 **Accepted design, not implemented** (do not act as if it were): executable inventory queries; a machine-wide record, so nothing
-here excludes or limits several checkouts together. No scheduled or automatic cleanup exists or is planned by this skill.
+here excludes or limits several checkouts together. Nothing is cleaned on a schedule: the storage guard cleans when
+an agent calls it, and only what is classified.
 
 ## Pitfalls
 

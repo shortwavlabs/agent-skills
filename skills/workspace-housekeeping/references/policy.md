@@ -69,6 +69,7 @@ generic policy wherever they are stricter. Between this policy and another skill
    - move any ignored evidence (test outputs, logs, renders) into the primary checkout.
 
 ## 2. Builds
+What this means for each build system, and the evaluation of shared caches: [build-storage.md](build-storage.md).
 1. **One canonical persistent build tree per justified compatibility configuration,** reused across branches. A
    configuration is justified when its outputs cannot be built in an existing tree: another source, generator, toolchain,
    target or configuration (for example a sanitizer). A branch, an experiment or an agent session is not one.
@@ -181,13 +182,15 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
    lies inside the approved entries: some remove more than a path. Verify afterwards against the project's preservation checks.
 6. **Failures propagate.** A failed removal stops every dependent one. Record what was removed and what is left; re-establish identities
    before resuming. Never hide a status behind a pipe or an ignored error.
-7. **Run-owned scratch** (RFC 0001, D11: task-owned temporary files) is the only thing removed without its own manifest within that scope: with the
-   owner's words given for that removal, by `artifact_ops.py`'s one deletion path, after marker, device, inode, volume and in-use checks and only with complete, declared dependency
-   coverage.
+7. **Two things are removed without a manifest.** (a) Classified disposable artifacts, by `resource-budgeting`'s storage guard, with no approval: a session's own marked
+   scratch, and folders the committed, owner-authorized `ops/storage.json` lists as disposable, each only if it is a real directory in the project, ignored by git, with no tracked file, no repository
+   and no unique-looking file inside, and unused. (b) A run's own registered scratch from `budget.py run --scratch` (RFC 0001, D11), which keeps its stricter path: the owner's words
+   for that removal, `artifact_ops.py`'s one deletion path, marker, device, inode, volume and in-use checks, and complete, declared dependency coverage.
 8. Reconcile counts and identities against the exact manifest, each under its own name. Report the tree's change, and the volume's free space before and
    after with concurrent writers as its uncertainty, named apart; never an estimate as if measured.
 9. **No blanket cleaning,** whatever a limit, an age or a tool's documentation says: no purge of a shared cache, no recursive removal of environments across projects,
-   no removal of a local-state folder as a whole, no broad container pruning. Nothing is cleaned on a schedule or automatically.
+   no removal of a local-state folder as a whole, no broad container pruning. Nothing is cleaned on a schedule. The storage guard's cleanup (item 7a) is not blanket cleaning: it
+   takes named, classified folders one by one and refuses each that fails a test. A shared cache is reduced only by its own tool's pruning command, within its budget.
 
 ## 7. Backups and archives
 1. **Irreplaceable local-only evidence must have an independent backup.** A second copy on the same disk, including a filesystem clone, does not

@@ -9,7 +9,9 @@ Lets an agent say, with numbers, what a task has consumed, what it is about to c
 what the owner agreed, and makes it stop and ask before crossing a limit. It is advisory unless an executor enforces
 it; `budget.py run` is one such executor, for local commands. **The owner must not be the resource monitoring system.**
 
-- Storage: accounting, the project record, live enforcement, scratch, suspensions: [references/storage.md](references/storage.md).
+- The storage guard: default budgets, preflight, live monitoring, session cleanup: [references/guard.md](references/guard.md).
+- Development profiles, and what each asks for: [references/profiles.md](references/profiles.md).
+- Storage for accounted work: the project record, reservations, shared locations, scratch, suspensions: [references/storage.md](references/storage.md).
 - The ledger, verdicts, unknowns and authorization: [references/ledger.md](references/ledger.md).
 - Measuring, CI spending, inference spending and long-running jobs: [references/measuring.md](references/measuring.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
@@ -45,7 +47,30 @@ Do **not** use it for a command that takes seconds and costs nothing, for deleti
 8. **Money, not minutes, for CI.** Billed minutes per runner type, priced from a dated price list, kept apart from
    elapsed time.
 
+## Storage first: the guard
+
+Every project has a storage budget from the start, by its [profile](references/profiles.md), and the workstation a
+minimum of free space. `storage_guard.py` checks them before work, watches while a command runs, and cleans up a
+session's own temporary files afterwards. Routine building and testing inside the budget needs no estimate, ledger or
+question.
+
+```bash
+G=skills/resource-budgeting/scripts/storage_guard.py      # or this skill's installed scripts/ folder
+python3 $G preflight                                      # before storage-heavy work: 0 within, 2 unknown, 3 refused
+python3 $G run -- cmake --build build                     # checked, watched, stopped at the budget; 124 if the end is over
+python3 $G session start                                  # a marked scratch folder: put temporary files there
+python3 $G clean --session <id> --disposable              # at checkpoints and at the end: no approval needed
+python3 $G scan                                           # build trees, worktrees, unique-looking files in them
+```
+
+A refusal means the budget is or would be exceeded: clean what is classified disposable, and if the work really needs
+more, the owner authorizes a committed, justified override (`authorize`): a commit alone raises nothing. Run builds,
+installs, simulations and renders under `run`, not after a preflight. Passing a budget is never routine. Details, the three measured figures
+and what is not enforced: [the guard](references/guard.md).
+
 ## The tool
+
+`budget.py` is for work that needs accounting: an estimate with a basis, a ledger, shared-location charges.
 
 ```bash
 B=skills/resource-budgeting/scripts/budget.py      # or this skill's installed scripts/ folder

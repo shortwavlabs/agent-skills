@@ -60,6 +60,7 @@ Each fixture family records, in its own file:
 - Make regeneration **byte-identical**: no timestamps or host paths in hashed content, stable key and case order, fixed float formats. Regenerate twice and compare before claiming determinism.
 - Bump `fixture_version` when a stimulus or metric definition changes, regenerate every family, and show that the unaffected families came out byte-identical.
 - Track small tiers in version control deliberately (binary-file ignore rules with explicit negations for the tracked tiers); keep large tiers generated on demand and ignored.
+- **Raw simulator output is not a fixture.** Write rawfiles into the session's temporary folder, reduce them, and let them go with the session's cleanup (decks and recordings left there are kept, so delete your own): a fixture is the reduced data and its metadata. Prefer `.meas` and saving only the compared nodes to writing every vector. Keep a full waveform only where a test loads it or a finding cites it, and say so in the fixture's metadata. A project's storage budget counts generated tiers too.
 - Tests verify fixture provenance (oracle hashes, blob hash, schema version) before using any number.
 
 ## Tiers And Populations

@@ -1,6 +1,6 @@
 # Operational core
 
-Revision: 4
+Revision: 6
 
 The rules every Operational Skills skill applies. This file is the single source: each skill carries a generated,
 byte-checked copy, so every skill installs on its own. Rationale and examples: RFC 0001 in this repository
@@ -13,7 +13,7 @@ highest any dimension reaches.
 
 | Level | Meaning | Required |
 |---|---|---|
-| **R0** routine | Reversible, inside your own scope: edits, tests and commits on your own branch, fixture teardown, deleting temporary files your task created **only** when they are demonstrably disposable and no stronger preservation rule applies | Nothing extra: no question, claim, record or manifest |
+| **R0** routine | Reversible, inside your own scope: edits, builds, tests and commits on your own branch inside the storage budgets, read-only audits, ordinary project files, fixture teardown, and removing what is classified disposable (below) | Nothing extra: no question, claim, record or manifest |
 | **R1** shared state | Shared but not public, reversible with effort: a private remote, a checkout others may use, CI configuration below the cost threshold | A shared-state preflight, only where another party could be affected |
 | **R2** consequential | Public or external (**any push to a public remote**, a public PR, a release, a message, global instructions, hooks), at or above a cost threshold, or hard to reverse | The owner's explicit instruction in this session, or a **verified** standing authorization |
 | **R3** irreversible or evidence-sensitive | Destroying data, rewriting shared history, changing frozen evidence or criteria, withdrawing a publication | Controls that match the consequence (below), never standing |
@@ -41,6 +41,28 @@ R3 controls by consequence:
    only through a narrowly scoped, commented negation pattern, never through `git add -f` or plumbing.
 5. **Revalidate immediately before a destructive step**, chained with it.
 6. **Ignored is not disposable.** Never assume a file is safe to delete because git ignores it.
+
+## Routine and reserved
+
+The owner is not the monitoring system, and is not asked twice. What an assignment covers is done without a question,
+and an approval given in this session is not requested again for the same kind of action.
+
+| Routine: proceed | Reserved: the owner's explicit approval |
+|---|---|
+| Building and testing inside the storage budgets | Passing a storage budget, or raising one |
+| Ordinary development commands and project files | Deleting anything unique or unclassified: source, recordings, sealed candidates, authoritative references, evidence |
+| Read-only audits and measurements | Installation into production, releases, publication, merges, where not already authorized |
+| Removing classified disposable artifacts | Security-sensitive operations: credentials, permissions, hooks, trust policy, system configuration |
+| Commits and pushes on the assigned branch, draft pull requests | A material change of the project's scope |
+
+**Classified disposable** means exactly: temporary files your own task created; a session's own scratch directory,
+that the session owns; and directories that the project's committed storage record lists as disposable once the owner
+has authorized that record, when they are ignored by git, hold no tracked or staged file, no repository and nothing
+that looks unique, no record names them, and no process uses them. The storage guard of `resource-budgeting` checks
+all of that and removes nothing else. A commit does not classify anything by itself, and neither does an agent.
+
+A safeguard that refuses is still a finding (rule 4). Fewer questions never means a weaker check: the checks run by
+themselves, and only their refusals reach the owner.
 
 ## Authorization
 

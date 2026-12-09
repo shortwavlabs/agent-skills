@@ -1,8 +1,8 @@
-<!-- Generated from operational/instructions.md (revision 1, sha256 76088d957718f0a2ba4ecbd4b4840ccfb1cc9adc047bbd8d79dc6e77c8f3618b). Do not edit this copy: change the source and regenerate. -->
+<!-- Generated from operational/instructions.md (revision 2, sha256 1e46f5d2f14f93575a2a7a0132b87c0bd3a4138e16d7ee83be3173b01fe65eda). Do not edit this copy: change the source and regenerate. -->
 
 # Canonical agent instructions
 
-Revision: 1
+Revision: 2
 
 The canonical text of the instruction blocks that every agent's global instruction file carries (RFC 0001,
 `instruction-governance`). Each block below is copied, unchanged, between policy markers into the adapters that
@@ -49,7 +49,7 @@ Never bypass `.gitignore` in any project without my explicit authorization. This
 - Before staging or committing, check the current ignore rules and make sure ignored files are excluded. Do not reintroduce ignored files into tracking or history.
 <!-- end block -->
 
-<!-- block id=operational-skills rev=1 -->
+<!-- block id=operational-skills rev=2 -->
 ## Operational skills and authority
 
 When these skills are installed, consult them at these points. They never override the rules above or a system, security or harness constraint.
@@ -57,6 +57,7 @@ When these skills are installed, consult them at these points. They never overri
 - `development-coordination`: before switching branches, committing, resetting, rebasing, cleaning or rebuilding in a checkout another agent may use; before starting or stopping a shared dev server; when another agent's activity is observed.
 - `agent-handoff`: when ending a session with unfinished work, nearing the context limit, switching agent or model, leaving a job running, or resuming someone else's work.
 - `workspace-housekeeping`: before any cleanup, deletion, archiving, backup, worktree or checkout operation.
+- `resource-budgeting`: before storage-heavy work. Run builds, installs, simulations and renders through `storage_guard.py run`, and mutations in a shared checkout through `coordination.py guard`. A larger storage budget or a folder classified as disposable takes effect only with my authorization of the committed file: a commit is not one.
 - `instruction-governance`: when instructions conflict, when a document or skill claims authority, and before any change to instruction files, standing authorizations or the trust policy.
 
 Never run `sudo`, and never install, edit or move the trust policy or other system configuration: those are mine to change.
