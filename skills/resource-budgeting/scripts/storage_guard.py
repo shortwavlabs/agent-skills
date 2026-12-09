@@ -833,8 +833,8 @@ def self_test() -> list[str]:
 
         # ---- growth is watched while a command runs: a warning, then a stop of the whole process group
         grow = project("grow", {"overrides": {**roomy, "project_gb": 0.002}})        # 2 MB
-        writer = ("import sys, time\nfor i in range(400):\n    open(sys.argv[1] + '/build/f%d' % i, 'wb').write(b'x' * 65536)\n"
-                  "    time.sleep(0.01)\n")
+        writer = ("import sys, time\nfor i in range(400):\n    open(sys.argv[1] + '/build/f%d' % i, 'wb').write(b'x' * 16384)\n"
+                  "    time.sleep(0.02)\n")                # about half a second between the warning and the budget
         (grow / "build").mkdir()
         log = open(base / "grow.log", "w+")
         status = run(grow, [sys.executable, "-c", writer, str(grow)], interval=0.05, out=log)

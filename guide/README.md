@@ -10,6 +10,7 @@ Documentation for people who use, evaluate or work on this repository. It explai
 | [Skill catalog](skill-catalog.md) | Which skills exist, what is each responsible for, which work together? |
 | [Architecture](architecture.md) | How is the repository organized, and why? |
 | [Operational governance](operational-governance.md) | How do the operational skills handle authority, shared checkouts, resources, preservation and releases? |
+| [Storage budgets and mutation gates](storage-and-gates.md) | What are the default budgets and gates, how do I adopt them, what did they replace, and what can they not prevent? |
 | [Runtime integration](runtime-integration.md) | What is different in Claude Code, Codex and OpenCode, and on each operating system? |
 | [Configuration](configuration.md) | Which files and records exist, where, and who writes them? |
 | [Development](development.md) | How do I change a skill, a shared source or a document, and check it? |

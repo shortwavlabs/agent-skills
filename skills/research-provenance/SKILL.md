@@ -11,7 +11,8 @@ reuse it safely.
 
 - The register: sources, findings, classes, contradictions, reuse: [references/register.md](references/register.md).
 - Run manifests, qualification, independence and amendments: [references/runs.md](references/runs.md).
-- What to keep, streaming, reuse, graders, retirement: [references/methodology.md](references/methodology.md).
+- The five kinds of material, in-memory and streaming work, listening, what to keep, graders, retirement:
+  [references/methodology.md](references/methodology.md).
 - Worked circuit-research examples: [references/circuit-research.md](references/circuit-research.md).
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
   (a generated copy; do not edit it).

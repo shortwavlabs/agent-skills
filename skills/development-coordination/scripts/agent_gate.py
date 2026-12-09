@@ -214,6 +214,8 @@ def decide(command: str, cwd: str) -> tuple[str, list[str]]:
 
 
 def main(argv: list[str]) -> int:
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     if argv == ["--self-test"]:
         failures = self_test()
         for f in failures:

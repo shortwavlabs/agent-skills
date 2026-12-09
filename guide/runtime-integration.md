@@ -18,10 +18,11 @@ These are the conventions recorded in [instruction-governance](../skills/instruc
 |---|---|---|---|
 | Metadata | `SKILL.md` frontmatter | The same, and `agents/openai.yaml` (display name, default prompt) | `SKILL.md` frontmatter |
 | Before context is compacted | A `PreCompact` hook can be configured by the owner | The same | None was established: handoffs rely on milestones |
+| Before a shell command | A `PreToolUse` hook in its settings can run `agent_gate.py` | The same handler, from its hooks file, once the owner has reviewed and trusted it | Not established |
 | A read-only `.git` in its sandbox | — | Possible by default; `.agent-state/` ignores itself, so nothing in `.git` needs writing | — |
 | Naming a skill | As that runtime offers | `$skill-name` | As that runtime offers |
 
-No skill installs a hook or changes a runtime's settings. Handing work from one runtime to another is what [`agent-handoff`](../skills/agent-handoff/references/continuity.md) is for; commands are spelled out there, because the next agent does not share aliases or memory.
+No skill changes a runtime's settings: the owner registers the [agent gate](storage-and-gates.md#adopting-it), and `coordination.py install-hooks` writes git hooks only into the checkout it is run in, when asked. The gate is one program for both runtimes, which share the hook's input and refusal format; only where it is registered differs. Handing work from one runtime to another is what [`agent-handoff`](../skills/agent-handoff/references/continuity.md) is for; commands are spelled out there, because the next agent does not share aliases or memory.
 
 ## What has been qualified
 

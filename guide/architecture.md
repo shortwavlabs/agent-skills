@@ -52,7 +52,7 @@ The operational skills keep plain files: JSON, or Markdown with fixed headings. 
 - **Evidence over names.** A folder called `cache` is not thereby disposable; a process with a harmless name is not thereby harmless.
 - **Unknown is an answer.** A check that could not establish something says so, and nothing is built on it.
 - **Authority flows down.** The owner decides; a record, a document or a skill never authorizes anything by itself.
-- **Detection, not enforcement.** The tools see what uses them and tell the truth about it. What actually prevents an operation is the operating system, the host's branch protection or the agent's own permission system.
+- **Detection first, and gates where a command can be wrapped.** The tools see what uses them and tell the truth about it. Where an operation passes through them (a guarded command, a git hook, an agent's pre-tool hook, a watched build) they refuse it; [what gets past](storage-and-gates.md#what-it-still-cannot-prevent) is listed. What prevents an operation unconditionally is the operating system, the host's branch protection or the agent's own permission system.
 - **Standard library only** for the operational tools and the validator, so that they run wherever Python does and can be read in full. (Some domain tools need their software: Blender, a JUCE build.)
 
 The reasons, alternatives and decisions: [RFC 0001](../rfcs/0001-agent-operations/README.md). What is planned on top: [RFC 0002](../rfcs/0002-composable-workflows/README.md), which is requirements only.
