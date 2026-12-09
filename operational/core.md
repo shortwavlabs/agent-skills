@@ -1,6 +1,6 @@
 # Operational core
 
-Revision: 5
+Revision: 6
 
 The rules every Operational Skills skill applies. This file is the single source: each skill carries a generated,
 byte-checked copy, so every skill installs on its own. Rationale and examples: RFC 0001 in this repository
@@ -56,10 +56,10 @@ and an approval given in this session is not requested again for the same kind o
 | Commits and pushes on the assigned branch, draft pull requests | A material change of the project's scope |
 
 **Classified disposable** means exactly: temporary files your own task created; a session's own scratch directory,
-marked by the tool that made it; and directories that the project's committed storage record lists as disposable, when
-they are ignored by git, hold no tracked file, no repository and nothing that looks unique, and no process uses them.
-The storage guard of `resource-budgeting` checks all of that and removes nothing else. A classification made in the
-working tree, by the agent, in the same session, does not count: it counts once committed.
+that the session owns; and directories that the project's committed storage record lists as disposable once the owner
+has authorized that record, when they are ignored by git, hold no tracked or staged file, no repository and nothing
+that looks unique, no record names them, and no process uses them. The storage guard of `resource-budgeting` checks
+all of that and removes nothing else. A commit does not classify anything by itself, and neither does an agent.
 
 A safeguard that refuses is still a finding (rule 4). Fewer questions never means a weaker check: the checks run by
 themselves, and only their refusals reach the owner.

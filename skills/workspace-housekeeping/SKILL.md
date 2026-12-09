@@ -48,7 +48,7 @@ decision (`release-governance`).
 5. **Whole-tree preservation.** A preserved bundle or tree matches in paths, contents, permission bits and symlinks.
 6. **Project rules come first** where stricter: protected sets, freeze manifests, "never delete" records.
 7. **Classified disposable is cleaned without asking; everything else by manifest.** A session's own marked scratch,
-   and folders the project's committed storage file lists as disposable, are removed by `resource-budgeting`'s storage
+   and folders the project's committed, owner-authorized storage file lists as disposable, are removed by `resource-budgeting`'s storage
    guard after its checks, at checkpoints and at the end of a session: no approval, no manifest. Every other cleanup,
    and anything evidence-sensitive, goes through a written, owner-approved manifest, revalidated immediately before
    execution ([policy](references/policy.md#6-deletion)).

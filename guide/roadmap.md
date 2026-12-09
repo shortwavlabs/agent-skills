@@ -9,7 +9,7 @@ Where things stand, for a reader. The authoritative records are the [RFC 0001 ro
 | 15 domain skills | Implemented |
 | 7 operational skills (RFC 0001, phases 1, 2, 3a and 4) | Implemented, reviewed and accepted within the [documented scope](qualification.md) |
 | Use of the operational skills in a product project | Needs adoption; none has happened |
-| Canonical instruction blocks in agents' global files | Need adoption; a [change to them](../rfcs/0001-agent-operations/10-proposed-consultation-triggers.md) is proposed and not applied |
+| Canonical instruction blocks in agents' global files | Need adoption; a [change to them](../rfcs/0001-agent-operations/10-proposed-consultation-triggers.md) is proposed and not applied, and the `operational-skills` block is at revision 2, for the owner to apply |
 | This guide and the short README | Accepted; validated like the other documents |
 | Storage guard, mutation gates, profiles ([overview](storage-and-gates.md)) | Implemented; self-tested on fixtures; not yet used in a product project; hooks need installation by the owner |
 | Trust policy | Needs configuration by the owner |

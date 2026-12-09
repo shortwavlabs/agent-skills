@@ -9,7 +9,8 @@ measurement is named.
 1. **Active configurations only.** One build tree per configuration that is in use now, at most three per project.
    Another one is an exception with a reason and an end, recorded in the project.
 2. **Source and release artifacts are kept; intermediates are not.** What compiles from committed source and a lock
-   file is regenerable: classify its folder as disposable in `ops/storage.json`, and let the storage guard clean it.
+   file is regenerable: list its folder as disposable in `ops/storage.json`, have the owner authorize the file, and let
+   the storage guard clean it.
 3. **A build tree is not a place to keep things.** No source that exists only there, no recording, no research
    output, no audition or release build as its only copy. `storage_guard.py scan` lists files in build trees that
    look unique; move them out before anything is cleaned. Preserved binaries go where the policy on preserved

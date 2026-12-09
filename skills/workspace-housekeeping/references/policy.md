@@ -183,7 +183,7 @@ Auditions, approved and released builds, rollback targets, cited diagnostic buil
 6. **Failures propagate.** A failed removal stops every dependent one. Record what was removed and what is left; re-establish identities
    before resuming. Never hide a status behind a pipe or an ignored error.
 7. **Two things are removed without a manifest.** (a) Classified disposable artifacts, by `resource-budgeting`'s storage guard, with no approval: a session's own marked
-   scratch, and folders the committed `ops/storage.json` lists as disposable, each only if it is a real directory in the project, ignored by git, with no tracked file, no repository
+   scratch, and folders the committed, owner-authorized `ops/storage.json` lists as disposable, each only if it is a real directory in the project, ignored by git, with no tracked file, no repository
    and no unique-looking file inside, and unused. (b) A run's own registered scratch from `budget.py run --scratch` (RFC 0001, D11), which keeps its stricter path: the owner's words
    for that removal, `artifact_ops.py`'s one deletion path, marker, device, inode, volume and in-use checks, and complete, declared dependency coverage.
 8. Reconcile counts and identities against the exact manifest, each under its own name. Report the tree's change, and the volume's free space before and
