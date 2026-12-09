@@ -2836,8 +2836,8 @@ def self_test() -> list[str]:
         mine_b = acquire(bc, parse_scope(f"branch={current}"), intent="branch work", holder_pid=me)
         (bc / "docs" / "new.md").write_text("mine\n")
         git_in(bc, "add", "docs/new.md")
-        expect("review: a commit under this session's claim on the current branch needs no other claim",
-               activity_check(bc, session=mine_b["session"], holder_pid=me, commit=True, own=["docs/new.md"]), "idle")
+        expect_idle("review: a commit under this session's claim on the current branch needs no other claim",
+                    activity_check(bc, session=mine_b["session"], holder_pid=me, commit=True, own=["docs/new.md"]))
         expect("review: but a disruptive step still needs the checkout",
                activity_check(bc, session=mine_b["session"], holder_pid=me, disruptive=True, own=["docs/new.md"]), "busy")
         git_in(bc, "commit", "-q", "-m", "under the branch claim")
@@ -2857,8 +2857,8 @@ def self_test() -> list[str]:
         release(bc, other_b["claim"]["id"], other_b["session"], holder_pid=me)
         mine_p = acquire(bc, parse_scope("paths=docs"), intent="docs work", holder_pid=me)
         stage("c.md")
-        expect("review: a claim on the paths covers a commit of them",
-               activity_check(bc, session=mine_p["session"], holder_pid=me, commit=True, own=["docs/c.md"]), "idle")
+        expect_idle("review: a claim on the paths covers a commit of them",
+                    activity_check(bc, session=mine_p["session"], holder_pid=me, commit=True, own=["docs/c.md"]))
         (bc / "src").mkdir(exist_ok=True)
         (bc / "src" / "outside.py").write_text("x = 1\n")
         git_in(bc, "add", "src/outside.py")
