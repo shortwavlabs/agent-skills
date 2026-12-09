@@ -62,7 +62,9 @@ A warning is printed at 80 % of a budget. At the budget, the next storage-heavy 
   profile, an override that relaxes, and every `disposable` entry apply only when the file is committed and the owner
   authorized that exact content: `storage_guard.py authorize --owner-quote "TEXT" --by github:LOGIN`, with the
   owner's words from the session, as `budget.py` records them. A commit alone authorizes nothing, and a changed file
-  needs a new authorization. The tool records the quotation; it cannot verify it. The same holds outside git.
+  needs a new authorization. The same holds outside git. This is a cooperative, auditable record, not authenticated
+  permission: the tool writes down who is said to have said what and cannot verify it. It makes an invented
+  approval visible in the record; it does not make one impossible.
 - **`disposable`** lists folders below the project that are regenerable: build trees, package folders, framework
   caches. Never the project itself, `src`, `docs`, `ops`, `research`, `.git` or `.agent-state`.
 - **`protect`** adds patterns to the built-in ones for files that look unique (recordings, session files, Blender and
@@ -96,6 +98,9 @@ printing the three figures below.
 | 125 | The guard stopped it |
 | 2, 3 | Not started: unknown, refused. 2 also when the end could not be measured |
 
+The end is judged against the project's budget, the minimum free space, the session's scratch and the shared
+caches, which are measured again then: a build is what fills them.
+
 Without `--need` a command reserves a tenth of the project's budget, or what is left of it. The command must run
 inside the monitored project or one of its worktrees. A monitor that is terminated takes its command with it.
 
@@ -123,7 +128,7 @@ shell), or the one named with `--holder-pid`. `clean` removes two things without
 
 Every one, with no exception and no switch, must be a real directory inside the project (never a symlink), ignored
 by git, with nothing in git's index (tracked or staged), no repository at any depth, no file that matches a
-protected pattern (in a session's scratch, source files count as protected too), named by no record under `ops/` or `research/` (a release record, a provenance register),
+protected pattern, named by no record under `ops/` or `research/` (a release record, a provenance register),
 inspected completely, in use by no process and by no running guarded command. A failed git query, an unreadable
 subfolder or an in-use check answering UNKNOWN refuses. Cleanup holds the project's lock, so no session starts or
 reserves meanwhile. Whatever fails a test is listed with its reason and left alone: it then needs classification,
@@ -133,9 +138,18 @@ So a recording, a netlist or a source file written into scratch keeps the scratc
 or moves what matters out, and cleans again.
 
 Recordings, design sources, sealed candidates and reference data that a record names, tracked or staged files and
-anything unclassified are never removed. What the checks cannot recognize is an untracked source file inside an
-authorized disposable build tree: there it is taken for generated code, so keep hand-written files out of build
-trees (`scan` reports the unique-looking ones).
+anything unclassified are never removed.
+
+**Source files are not assumed to be generated.** A source file here is one with a common source extension (C,
+C++, Objective-C, Swift, Rust, Python, JavaScript and TypeScript, Vue, Faust, Pure Data, Vult, schematics, TeX: the
+tool's `SOURCE` list); name other evidence, such as notebooks, result tables or netlist variants, in `protect`. It
+counts as a tool's own only in a folder a build tool
+owns (`CMakeFiles`, `_deps`, `node_modules`, `JuceLibraryCode`, `.next` and the like), in a tree its tool marked as
+a cache (`CACHEDIR.TAG`, as Cargo writes), or in a tool's output folder beside its manifest (`target` beside
+`Cargo.toml`, `node_modules` or `dist` beside `package.json`). A directory holding any other source file, scratch
+or build tree, is not removed: `clean` lists it under `candidates` with the files, and exits 1. Look at them, move
+out what is unique, and clean again. What this cannot see: a hand-written file placed inside one of those
+tool-owned folders.
 
 ## Concurrent sessions
 
@@ -143,12 +157,16 @@ Sessions of one repository share its budget: a linked worktree counts toward its
 state. A passing `run` reserves what it needs under a lock, the next session's check counts it, and a running command
 is stopped before it takes the room another one reserved. Reservations are also kept for the machine
 (`~/.local/state/agent-operations/storage/`), so another project's running work counts against the free space.
-A reservation ends with its command, when its time is up, or when its holder is found dead. Malformed state is
-unknown, with the file to move aside. Where the machine's state cannot be written (a sandbox), the check says so and
-judges the project alone.
+Reading the other projects' reservations and recording one's own happen under one lock, so two projects cannot
+both take the same free space. A reservation ends with its command, when its time is up, or when its holder is
+found dead. Malformed state is unknown, with the file to move aside.
 
-The shared caches are measured at most every six hours. Over their budget, storage-heavy work is refused until
-`caches --evict` or the owner brings them back under it.
+**A constraint that cannot be established is unknown, never within budget.** Where the machine's state cannot be
+read or written (a sandbox without access to the home folder), or a shared cache cannot be measured, the check
+answers unknown and nothing storage-heavy starts.
+
+The shared caches are measured before a command (a measurement up to six hours old is reused) and again after it.
+Over their budget, storage-heavy work is refused until `caches --evict` or the owner brings them back under it.
 
 ## With `budget.py`
 
@@ -170,5 +188,6 @@ registered workspaces: a qualification campaign, a paid sweep. The guard is the 
   the command (124); it does not prevent it. Only a quota of the filesystem would.
 - A process that leaves the command's process group is not followed.
 - Nothing limits several projects together except the minimum free space and the cache budget.
-- An authorization is a recorded quotation: an agent that invents one has broken a rule, not a lock.
+- An authorization is a recorded quotation, cooperative and auditable: an agent that invents one has broken a rule,
+  not a lock.
 - Windows: unsupported.

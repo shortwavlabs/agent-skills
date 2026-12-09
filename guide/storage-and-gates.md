@@ -68,6 +68,29 @@ Existing project records keep working: limits declared with `budget.py project l
 (a more generous one needs the authorization of step 2), claims written
 by earlier revisions are read, renewed and released, and oversized ones are compacted when next written.
 
+## A reversible pilot
+
+Before anything is installed for every session, try it in one project, with files that are deleted afterwards. The
+owner runs these; an agent prepares them. The flags are from each runtime's own `--help` (Claude Code 2.1, Codex
+0.173); neither was driven end to end, so the pilot is the first real test.
+
+| Step | Do | Undo |
+|---|---|---|
+| Git hooks, one checkout | `coordination.py install-hooks` | `coordination.py uninstall-hooks` |
+| Claude Code, one session | Put the [hook entry](../skills/development-coordination/references/gates.md#the-agent-command-gate) in a file outside the project, such as `/tmp/pilot-claude.json`, and start `claude --settings /tmp/pilot-claude.json` in the pilot project | End the session; delete the file. No settings file of the owner was changed |
+| Codex, one project | Put the same entry in the pilot project's `.codex/hooks.json`, start Codex there, trust the project and review the hook when asked (`/hooks`) | Delete `.codex/hooks.json`. Where Codex keeps the project's trust was not confirmed here: withdraw it as Codex's own documentation says, if it should not stay trusted |
+| Storage budget, one project | Nothing: the defaults apply. Optionally commit `ops/storage.json` and authorize it | Delete `.agent-state/storage/approvals.json`; revert the commit |
+| Machine values | Skip for the pilot unless the defaults refuse everything (3 TB free, 30 GB caches) | Delete the machine file |
+
+Codex's default sandbox writes only to the working folder and temporary folders. The storage monitor keeps the
+machine's shared state in `~/.local/state/agent-operations/storage/`, and answers unknown when it cannot write
+there, so every monitored build is refused until the owner makes that folder writable for the pilot. Git commits
+in that sandbox fail for the same kind of reason, before any gate.
+
+What to try: a commit alone; a build without and with `storage_guard.py run --`; a second session holding a claim;
+`clean --session` on scratch with a source file in it. What the tools leave behind is `.agent-state/` in the pilot
+project (ignored by git) and `~/.local/state/agent-operations/storage/`: both can be deleted when no session runs.
+
 ## What was removed or replaced
 
 | Before | Now |
@@ -92,7 +115,9 @@ These are cooperative tools for agents that mean to follow them. They are not a 
   common build commands on a command line there; a build inside a script, a Makefile target, an IDE or another
   program is not seen until the next check. Polling can be overshot by a burst: the final measurement then fails
   the command, it does not undo the write. Nothing here is a filesystem quota. An owner's authorization is a
-  recorded quotation the tool cannot verify.
+  cooperative, auditable record of a quotation, not authenticated permission. Where the machine's shared state or a
+  cache cannot be read, the answer is unknown and builds do not start: a sandbox without access to the home folder
+  needs that access, not a workaround.
 - **Git hooks.** `--no-verify` skips `pre-commit` and `pre-push`; the `reference-transaction` hook still refuses
   local ref updates, but not a push, whose refs change on the remote. `-c core.hooksPath=` and editing or deleting
   the hook files disable all of them. Git rewrites the working tree before it updates a ref, so a refused

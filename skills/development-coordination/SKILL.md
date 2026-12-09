@@ -88,6 +88,7 @@ See [what a matching process is](references/activity-check.md#what-a-matching-pr
   `git commit` of the index, chained. The check verifies what is staged. It preserves changes recorded when the claim
   was taken, refuses to count them as yours, and is not delayed by processes that work without writing. Any other
   uncommitted path still blocks.
+  An exclusive claim on the checkout, on the current branch or on the declared paths covers it: no second claim.
 - **Earlier changes the assignment covers** (a handoff, work the owner asked you to commit): declare them with
   `--own-preexisting PATH`, which the evidence records. Otherwise leave them uncommitted.
 - **A branch switch, reset, rebase, merge or rebuild** that carries your changes is `--disruptive --own`. Working
@@ -111,6 +112,7 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 | `guard [check options] -- COMMAND...` | Run COMMAND only when the check is idle | COMMAND's own, or 1 busy, 2 unknown |
 | `gate [--kind ref\|destructive]` | Claims only, fast: what the hooks ask | 0 pass, 1 refuse, 2 unknown |
 | `install-hooks` | Write this checkout's git hooks | 0 installed, 1 partial, 2 refused |
+| `uninstall-hooks` | Remove the hooks `install-hooks` wrote, and nothing else | 0 removed |
 
 ## Scopes
 

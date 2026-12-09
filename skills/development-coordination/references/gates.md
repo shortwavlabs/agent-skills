@@ -50,7 +50,8 @@ python3 $C install-hooks        # pre-commit, pre-merge-commit, pre-rebase, pre-
 
 It writes five small scripts into the checkout's own hooks folder, each calling this tool by its installed path. An
 existing hook that is not this gate is kept and reported; a configured `core.hooksPath` is refused, and the owner adds
-the one-line call to those hooks instead. Nothing is installed globally, and no checkout is touched until someone runs
+the one-line call to those hooks instead. `uninstall-hooks` is the rollback: it removes the hooks that carry this
+gate's mark and nothing else. Nothing is installed globally, and no checkout is touched until someone runs
 the command in it.
 
 - `reference-transaction` gates every update of a protected ref, whoever asked and from whichever branch: a commit,
@@ -85,8 +86,9 @@ settings entries. It refuses:
 - working-tree rewrites and recursive deletions under any claim of another session, in the checkout that is changed:
   git's `-C`, or the checkout each `rm -r` target lies in, wherever the command is run from;
 - builds, installs, simulations and renders it recognizes inside a project, unless they run under
-  `storage_guard.py run -- COMMAND` (of `resource-budgeting`): the refusal gives the command to put in front. If that
-  skill is not installed beside this one the build is refused, not waved through;
+  `storage_guard.py run -- COMMAND` (of `resource-budgeting`): the refusal gives the command to put in front. Only
+  the monitor installed beside this skill counts, by its resolved path; another file of that name is refused like
+  no wrapper at all. If that skill is not installed the build is refused, not waved through;
 - every bypass: `--no-verify`, another hooks path, `git add -f`.
 
 It reads the words of the command line; it does not interpret the shell. A variable or a glob in a target is treated

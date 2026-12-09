@@ -25,8 +25,10 @@ Budgets:
 A value that tightens applies at once, committed or not. A value that relaxes a default (a larger profile, an override,
 any `disposable` entry) applies only when it is committed AND the owner authorized that exact content
 (`authorize --owner-quote TEXT --by ID`, recorded as an authorization reference bound to the content's digest). A
-commit alone authorizes nothing, and a changed file needs a new authorization. The tool cannot verify a quotation: it
-records who is said to have said what, as budget.py does. An invalid file is unknown, never "no limit".
+commit alone authorizes nothing, and a changed file needs a new authorization. That record is cooperative and
+auditable, not authenticated: the tool writes down who is said to have said what, as budget.py does, and cannot
+verify it. An invalid file is unknown, never "no limit". So is a constraint that cannot be established: when the
+shared caches or the machine's shared state cannot be read, the answer is unknown, not within budget.
 
 A linked worktree shares the budget and the state of its primary checkout, and counts toward it. Reservations of
 running commands are shared by every session of a project, and across projects for the machine's free space.
@@ -41,9 +43,10 @@ process is the caller or one of its ancestors), or with --abandoned when its hol
 passed; and, with --disposable, directories that the committed and authorized `ops/storage.json` lists. Every one, with
 no exception and no switch, must be a real directory inside the project, ignored by git, with nothing in git's index,
 no repository, no file matching a protected pattern (recordings, session files, design sources: the built-in patterns
-always apply, and a project can only add to them; in a session's scratch, source files as well), named by no record under `ops/` or `research/`, completely
+always apply, and a project can only add to them), named by no record under `ops/` or `research/`, completely
 inspected, unused by any process and by any running guarded command. Anything else is refused with its reason and
-left alone. Removal goes through artifact_ops.py's one deletion path. Nothing else is ever deleted by this tool.
+left alone. A directory that holds source files nothing identifies as generated (see GENERATED) is not removed
+either: it is reported as a cleanup candidate, for a person to look at. Removal goes through artifact_ops.py's one deletion path. Nothing else is ever deleted by this tool.
 
 What this does not enforce: it stops only the commands it runs (their process group; a process that leaves the group
 is not followed). A command started without it, another user and a write outside the project are seen only as falling
@@ -69,7 +72,7 @@ import sys
 import tempfile
 import time
 import traceback
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -92,7 +95,10 @@ MACHINE_FILE = Path("/Library/Application Support/AgentOperations/storage.json" 
 # Always protected, in every automatic removal. A project's `protect` adds patterns; nothing removes one.
 PROTECT = ("*.wav", "*.wave", "*.aif", "*.aiff", "*.flac", "*.caf", "*.mp3", "*.m4a", "*.ogg", "*.als", "*.logicx",
            "*.ptx", "*.rpp", "*.cpr", "*.blend", "*.kicad_sch", "*.kicad_pcb", "*.kicad_pro", "*.asc", "*.cir")
-# In a session's scratch, source files too: a build tree is full of generated source, a scratch folder is not.
+# Source files are never assumed to be generated. One is identified as a tool's own only inside a folder a build
+# tool owns (GENERATED), in a tree its tool marked as a cache (CACHEDIR.TAG), or in a tool's output folder beside its
+# manifest (BUILD_SIBLINGS). Any other source file makes its directory a cleanup candidate, not a removal.
+GENERATED = {"CMakeFiles", "_deps", "node_modules", "JuceLibraryCode", ".next", ".nuxt", ".output", ".svelte-kit", ".turbo"}
 SOURCE = ("*.c", "*.cc", "*.cpp", "*.cxx", "*.h", "*.hh", "*.hpp", "*.m", "*.mm", "*.swift", "*.rs", "*.py", "*.js",
           "*.jsx", "*.ts", "*.tsx", "*.vue", "*.dsp", "*.pd", "*.vult", "*.sch", "*.tex")
 REPOSITORIES = (".git", ".hg", ".svn", ".jj")
@@ -115,6 +121,7 @@ CACHES_SECONDS = 6 * 3600.0                           # how long a measurement o
 MIN_HOLDER_AGE = 10.0                                 # a younger ancestor is a relay shell, not a session
 EXIT = {"ok": 0, "warn": 0, "unknown": 2, "refuse": 3}
 OVER_BUDGET, STOPPED = 124, 125
+CANDIDATE = "cleanup candidate:"
 
 
 class Unknown(Exception):
@@ -430,8 +437,9 @@ def authorize(root, quote: str, by: str) -> dict:
         tmp.write_text(json.dumps({"kind": "storage-approvals", "version": 1, "approvals": found}, indent=2) + "\n")
         os.replace(tmp, path)
     return {"authorized": digest(committed), "by": by, "limits": effective(root, in_git)["limits"],
-            "note": "recorded as the owner's words in this session: a quotation this tool cannot verify. It covers this "
-                    "exact content; a changed file needs a new authorization"}
+            "note": "recorded as the owner's words in this session: a cooperative, auditable record, not authenticated "
+                    "permission. This tool cannot verify the quotation. It covers this exact content; a changed file "
+                    "needs a new authorization"}
 
 
 # ------------------------------------------------------------------------------------- shared state, under a lock
@@ -590,13 +598,27 @@ def caches_known(extra=(), sizes=measure) -> dict:
     folder = machine_state_dir()
     with state(folder) as data:
         last = data.get("caches")
-    if not isinstance(last, dict) or time.time() - number(last.get("at"), "the caches' measurement time") > CACHES_SECONDS:
+    if not isinstance(last, dict) or last.get("unknown") or \
+            time.time() - number(last.get("at"), "the caches' measurement time") > CACHES_SECONDS:
         last = caches_measured(extra, sizes=sizes)
         if not last["unknown"]:                       # a failed measurement is tried again, not remembered
             with state(folder) as data:
                 data["caches"] = last
     number(last.get("total_gb"), "the caches' size")
     return last
+
+
+def caches_problem(known: dict, limit: float) -> tuple[str, str] | None:
+    """(verdict, reason) when the shared caches are over their budget, near it or unmeasured; None within it."""
+    if known["unknown"]:
+        return "unknown", "the shared caches could not be measured: " + "; ".join(known["unknown"])
+    if known["total_gb"] > limit:
+        return "refuse", (f"the shared caches hold {known['total_gb']:.1f} GB, over their budget of {limit:g} GB: run "
+                          "`storage_guard.py caches --evict`; what no tool evicts (Cargo's registry) is the owner's to "
+                          "prune, or to budget in the machine file")
+    if known["total_gb"] > WARN_AT * limit:
+        return "warn", f"the shared caches hold {known['total_gb']:.1f} GB of {limit:g} GB"
+    return None
 
 
 def preflight(root, need_gb: float | None = 0.0, session: str | None = None, cached: bool = False, machine=None,
@@ -620,31 +642,30 @@ def preflight(root, need_gb: float | None = 0.0, session: str | None = None, cac
         limits = out["limits"] = cfg["limits"]
         out["profile"], out["reasons"] = cfg["profile"], list(cfg["notes"])
         paths = project_paths(root, in_git)
-        elsewhere, shared = 0.0, True
-        try:                                          # the machine's state: other projects' reservations, and the caches
-            known = caches_known(cfg["caches"], cache_sizes)
-            if known["unknown"]:
-                worse("unknown", "the shared caches could not be measured: " + "; ".join(known["unknown"]))
-            elif known["total_gb"] > limits["shared_caches_gb"]:
-                worse("refuse", f"the shared caches hold {known['total_gb']:.1f} GB, over their budget of "
-                                f"{limits['shared_caches_gb']:g} GB: run `storage_guard.py caches --evict`; what no tool "
-                                "evicts (Cargo's registry) is the owner's to prune, or to budget in the machine file")
-            elif known["total_gb"] > WARN_AT * limits["shared_caches_gb"]:
-                worse("warn", f"the shared caches hold {known['total_gb']:.1f} GB of {limits['shared_caches_gb']:g} GB")
-            with state(machine_state_dir()) as mdata:
-                elsewhere = sum(r["gb"] for r in live_reservations(mdata) if r.get("project") != str(root))
+        out["cache_folders"] = cfg["caches"]
+        try:
+            why = caches_problem(caches_known(cfg["caches"], cache_sizes), limits["shared_caches_gb"])
+            if why:
+                worse(*why)
         except Unknown as e:
-            shared = False
-            out["reasons"].append(f"the machine's shared state is not available here ({e}): the shared caches were not "
-                                  "checked, and reservations of other projects are not counted. Free space is still "
-                                  "judged as measured")
-        with state(root / STATE / "storage", root) as data:
+            worse("unknown", f"the shared caches' budget could not be checked ({e})")
+        with ExitStack() as stack:
+            data = stack.enter_context(state(root / STATE / "storage", root))
             held = sum(r["gb"] for r in live_reservations(data))
             last = data.get("measured")
             if cached and isinstance(last, dict) and time.time() - number(last.get("at"), "a measurement time") < CACHE_SECONDS:
                 size = last
             else:
                 size = data["measured"] = {**sizes(paths), "at": time.time()}
+            # The machine's lock is held from reading the other projects' reservations to recording this one, so two
+            # projects cannot both take the same free space. Order everywhere: the project's lock, then the machine's.
+            try:
+                mdata = stack.enter_context(state(machine_state_dir()))
+                elsewhere = sum(r["gb"] for r in live_reservations(mdata) if r.get("project") != str(root))
+            except Unknown as e:
+                mdata, elsewhere = None, 0.0
+                worse("unknown", f"the machine's shared state is not available ({e}): what other projects reserved "
+                                 "cannot be counted, so the minimum free space cannot be established")
             avail, used = free(root), number(size["allocated"], "a measurement") / GB
             room = max(0.0, limits["project_gb"] - used - held)
             need = min(DEFAULT_SHARE * limits["project_gb"], room) if need_gb is None else number(need_gb, "the need")
@@ -674,13 +695,8 @@ def preflight(root, need_gb: float | None = 0.0, session: str | None = None, cac
                     worse("warn", f"this session's temporary artifacts hold {temp:.2f} GB of {limits['session_temp_gb']:g} GB")
             if reserve_as and out["verdict"] in ("ok", "warn"):
                 reserve(data, reserve_as, need, str(root), session)
+                reserve(mdata, reserve_as, need, str(root), session)
                 out["reservation"] = reserve_as
-                if shared:
-                    try:
-                        with state(machine_state_dir()) as mdata:
-                            reserve(mdata, reserve_as, need, str(root), session)
-                    except Unknown as e:
-                        out["reasons"].append(f"the reservation is not visible to other projects ({e})")
     except Unknown as e:
         worse("unknown", str(e))
     return out
@@ -711,13 +727,13 @@ def signal_group(pgid: int, sig: int) -> bool:
 
 
 def run(root, command: list[str], need_gb: float | None = None, session: str | None = None, machine=None,
-        free=free_bytes, sizes=measure, interval: float = 1.0, out=sys.stderr, cwd=None) -> int:
+        free=free_bytes, sizes=measure, interval: float = 1.0, out=sys.stderr, cwd=None, cache_sizes=measure) -> int:
     """Check, reserve, run the command in its own process group, watch free space and growth, stop the group when a
     budget is reached, and judge the final measurement against every limit. Without need_gb the command reserves the
     default share. The room other running commands reserved is protected: this one is stopped before it takes it."""
     cwd = Path(cwd or os.getcwd()).resolve()
     rid = secrets.token_hex(6)
-    pre = preflight(root, need_gb, session, machine=machine, free=free, sizes=sizes, reserve_as=rid)
+    pre = preflight(root, need_gb, session, machine=machine, free=free, sizes=sizes, reserve_as=rid, cache_sizes=cache_sizes)
     show(pre, out)
     if EXIT[pre["verdict"]]:
         print(f"storage: not started ({pre['verdict']}): {' '.join(command)}", file=out)
@@ -825,6 +841,14 @@ def run(root, command: list[str], need_gb: float | None = None, session: str | N
             temp = sizes([scratch_dir(root, session)])["allocated"] / GB
             if temp > limits["session_temp_gb"]:
                 over.append(f"the session's temporary artifacts hold {temp:.3f} GB, over {limits['session_temp_gb']:g} GB")
+        found = caches_measured(pre["cache_folders"], sizes=cache_sizes)      # a build fills them: judged again, now
+        why = caches_problem(found, limits["shared_caches_gb"])
+        if why and why[0] == "unknown":
+            raise Unknown(why[1])
+        with state(mfolder) as data:
+            data["caches"] = found
+        if why and why[0] == "refuse":
+            over.append(why[1])
     except Unknown as e:
         print(f"storage: the end could not be measured ({e}): its growth is unknown, not zero. The command's own "
               f"status was {status}", file=out)
@@ -924,19 +948,28 @@ def removal_problem(root: Path, path: Path, in_git: bool, protect, use=in_use) -
                 return "git does not ignore it: only ignored, untracked artifacts are disposable"
             if ignored != 0:
                 return "git could not say whether it is ignored"
-        errors, kept = [], []
+        errors, kept, unidentified = [], [], []
+        sibling = BUILD_SIBLINGS.get(real.name)
+        owned = (real / "CACHEDIR.TAG").is_file() or bool(sibling and sibling[0] and (real.parent / sibling[0]).is_file())
         for folder, dirs, files in os.walk(real, onerror=errors.append, followlinks=False):
             for name in dirs + files:
                 if name in REPOSITORIES:
                     return f"it holds a repository ({Path(folder, name).relative_to(root)})"
                 if any(fnmatch.fnmatch(name.lower(), pat) for pat in protect):
                     kept.append(str(Path(folder, name).relative_to(root)))
+                elif name in files and not owned and any(fnmatch.fnmatch(name.lower(), pat) for pat in SOURCE) \
+                        and not GENERATED & set(Path(folder).relative_to(real).parts):
+                    unidentified.append(str(Path(folder, name).relative_to(root)))
         if errors:
             return f"it could not be inspected completely ({errors[0]})"
         if kept:
-            return (f"it holds {len(kept)} file(s) that look like recordings, sessions, design sources or source code "
+            return (f"it holds {len(kept)} file(s) that look like recordings, sessions or design sources "
                     f"({', '.join(sorted(kept)[:3])}): automatic cleanup never removes these. Delete the ones this "
                     "session made itself, move the others out, or have the owner decide")
+        if unidentified:
+            return (f"{CANDIDATE} it holds {len(unidentified)} source file(s) that nothing identifies as generated "
+                    f"({', '.join(sorted(unidentified)[:3])}). It was not removed: look at them, move out what is "
+                    "unique, then clean again or remove it through workspace-housekeeping's manifest")
         for tree in RECORD_TREES:                     # release and provenance records: what they name is evidence
             if not (root / tree).is_dir():
                 continue
@@ -962,11 +995,12 @@ def removal_problem(root: Path, path: Path, in_git: bool, protect, use=in_use) -
 def clean(root, session: str | None = None, abandoned: bool = False, disposable: bool = False, dry_run: bool = False,
           use=in_use, free=free_bytes, sizes=measure, now: float | None = None) -> dict:
     """Remove this session's own scratch, scratch whose holder died and whose lease passed, and committed, authorized
-    disposable directories. {"removed": [...], "refused": [{"path", "reason"}], "freed": {...}}. It runs under the
+    disposable directories. {"removed": [...], "refused": [{"path", "reason"}], "candidates": [...], "freed": {...}}.
+    A candidate is a directory left in place because it holds source files nothing identifies as generated. It runs under the
     project's lock, so no session starts, renews or reserves meanwhile. A failed removal stops the rest."""
     root, in_git = project_root(root)
     cfg, now = effective(root, in_git), time.time() if now is None else now
-    out = {"removed": [], "refused": [], "freed": None, "dry_run": dry_run}
+    out = {"removed": [], "refused": [], "candidates": [], "freed": None, "dry_run": dry_run}
     base = root / STATE / "scratch"
     mine = {p for p, _ in ancestors()}
     free0, gone = free(root), 0
@@ -1006,11 +1040,11 @@ def clean(root, session: str | None = None, abandoned: bool = False, disposable:
                 if sid and not dry_run:
                     sessions.pop(sid, None)
                 continue
-            why = removal_problem(root, path, in_git, [*cfg["protect"], *SOURCE] if sid else cfg["protect"], use)
+            why = removal_problem(root, path, in_git, cfg["protect"], use)
             if why is None and sid is not None and path.parent != base:
                 why = "it is not directly in the scratch folder"
             if why:
-                out["refused"].append({"path": rel, "reason": why})
+                out["candidates" if why.startswith(CANDIDATE) else "refused"].append({"path": rel, "reason": why})
                 continue
             size = sizes([path])
             if not dry_run:
@@ -1128,7 +1162,7 @@ def main(argv: list[str]) -> int:
         else:
             r = caches(evict=a.evict)
         print(json.dumps(r, indent=2))
-        return {"refuse": 3, "unknown": 2}.get(r.get("verdict"), 1 if r.get("refused") else 0)
+        return {"refuse": 3, "unknown": 2}.get(r.get("verdict"), 1 if r.get("refused") or r.get("candidates") else 0)
     except Unknown as e:
         print(f"storage: unknown: {e}", file=sys.stderr)
         return 2
@@ -1196,7 +1230,7 @@ def self_test() -> list[str]:
         return False
 
     def refusals(result: dict) -> str:
-        return " ".join(x["reason"] for x in result["refused"])
+        return " ".join(x["reason"] for x in result["refused"] + result["candidates"])
 
     roomy = {"min_free_gb": 0, "justification": "fixture: the test machine's disk is not the subject"}
     fake = lambda gb: (lambda paths: {"allocated": int(gb * GB), "apparent": int(gb * GB)})   # noqa: E731
@@ -1476,7 +1510,50 @@ def self_test() -> list[str]:
         os.environ["HOME"] = str(base / "no-home" / "x")
         sandboxed = preflight(tiny, 0.01, sizes=fake(0.01))
         os.environ["HOME"] = str(base / "home")
-        expect("without the machine's state the project's budget is still judged, and the gap is said", sandboxed, "ok", "shared state is not available")
+        expect("REVIEW 1: without the machine's shared state the constraints are not established: unknown, never ok",
+               sandboxed, "unknown", "shared state is not available")
+        if run(tiny, touch, sizes=fake(0.01), out=quiet, cwd=tiny) != 0:
+            fail("the fixture command should run once the shared state is back")
+        sentinel.unlink()
+
+        def no_caches(paths):
+            raise Unknown("a cache folder could not be read")
+        (base / "home" / ".npm" / "_cacache").mkdir(parents=True)
+        with state(machine_state_dir()) as data:
+            data.pop("caches", None)
+        expect("REVIEW 1: caches that cannot be measured are unknown, never ok",
+               preflight(tiny, 0.01, sizes=fake(0.01), cache_sizes=no_caches), "unknown", "could not be measured")
+        if run(tiny, touch, sizes=fake(0.01), out=quiet, cwd=tiny, cache_sizes=no_caches) != 2 or sentinel.exists():
+            fail("REVIEW 1: run started a command although the shared caches could not be measured")
+        shutil.rmtree(base / "home" / ".npm")
+        # REVIEW 4: the caches are judged again after the command, which is what fills them
+        grown = base / "home" / ".cargo" / "registry"
+        status = run(tiny, [sys.executable, "-c", "import os, sys; os.makedirs(sys.argv[1]); "
+                            "open(sys.argv[1] + '/crate', 'wb').write(b'x' * 2_000_000)", str(grown)],
+                     machine={"shared_caches_gb": 0.001, "min_free_gb": 0}, out=quiet, cwd=tiny)
+        if status != OVER_BUDGET:
+            fail(f"REVIEW 4: a command that filled the shared caches past their budget returned {status}")
+        expect("REVIEW 4: and the next check refuses", preflight(tiny, 0.0, machine={"shared_caches_gb": 0.001, "min_free_gb": 0}),
+               "refuse", "caches --evict")
+        shutil.rmtree(grown)
+        with state(machine_state_dir()) as data:
+            data.pop("caches", None)
+        # REVIEW 4: four projects racing for the machine's free space: reading and recording are one step
+        contenders = [project(f"contender{i}", {"overrides": {"min_free_gb": 1, "justification": "fixture"}}) for i in range(4)]
+        racers = [subprocess.Popen([sys.executable, "-B", "-c",
+                                    "import sys, os, time; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1])\n"
+                                    "import storage_guard as g\n"
+                                    "f = lambda paths: {'allocated': 0, 'apparent': 0}\n"
+                                    "r = g.preflight(sys.argv[2], 0.1, sizes=f, free=lambda p: 1_250_000_000, reserve_as='m%d' % os.getpid())\n"
+                                    "print(r['verdict'], flush=True); time.sleep(30)", str(HERE), str(c)],
+                                   stdout=subprocess.PIPE, text=True, env=env) for c in contenders]
+        extra.extend(racers)
+        verdicts = sorted(p.stdout.readline().strip() for p in racers)
+        for p in racers:
+            p.kill()
+            p.wait()
+        if verdicts != ["ok", "ok", "refuse", "refuse"]:
+            fail(f"REVIEW 4: four projects needing 0.1 GB each with 0.25 GB above the minimum: {verdicts}")
 
         # ---- cleanup: what is removed, and what never is
         work = project("work", {"profile": "circuit-research", "overrides": roomy, "disposable": ["build", "target", "renders", "cited"]},
@@ -1532,7 +1609,8 @@ def self_test() -> list[str]:
         (risky / "take.wav").rename(base / "take.wav")
         r = clean(work, session="risky", use=clear)
         (base / "take.wav").rename(risky / "take.wav")
-        if r["removed"] or not (risky / "filter.cpp").exists() or "filter.cpp" not in refusals(r):
+        if r["removed"] or not (risky / "filter.cpp").exists() or "filter.cpp" not in refusals(r) or \
+                [x["path"] for x in r["candidates"]] != [".agent-state/scratch/session-risky"]:
             fail(f"REVIEW P0: session scratch with an untracked source file was deleted: {r}")
         r = cli(work, "clean", "--session", "risky")
         if r.returncode != 1 or not (risky / "take.wav").exists():
@@ -1546,6 +1624,28 @@ def self_test() -> list[str]:
             fail(f"REVIEW P0: custom protect patterns replaced the mandatory ones: {r}")
         (risky / "take.wav").unlink()                                    # the session deletes what it made itself
         (risky / "filter.cpp").unlink()
+        # REVIEW 3: source in a build tree is not assumed generated; only what a build tool owns is identified
+        srcs = project("srcs", {"overrides": roomy, "disposable": ["build", "target", "node_modules"]},
+                       ignore="build/\ntarget/\nnode_modules/\n")
+        (srcs / "build" / "CMakeFiles" / "3.28" / "CompilerIdC").mkdir(parents=True)
+        (srcs / "build" / "CMakeFiles" / "3.28" / "CompilerIdC" / "CMakeCCompilerId.c").write_text("/* generated */\n")
+        (srcs / "build" / "experiment.cpp").write_text("// written by hand, kept nowhere else\n")
+        (srcs / "target" / "debug" / "build" / "x" / "out").mkdir(parents=True)
+        (srcs / "target" / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+        (srcs / "target" / "debug" / "build" / "x" / "out" / "gen.rs").write_text("// generated\n")
+        (srcs / "node_modules" / "left-pad").mkdir(parents=True)
+        (srcs / "node_modules" / "left-pad" / "index.js").write_text("module.exports = 1\n")
+        r = clean(srcs, disposable=True, use=clear)
+        if [x["path"] for x in r["removed"]] != ["target"] or not (srcs / "build" / "experiment.cpp").exists() or \
+                sorted(x["path"] for x in r["candidates"]) != ["build", "node_modules"] or "experiment.cpp" not in refusals(r):
+            fail(f"REVIEW 3: unidentified source in a build tree must make it a candidate, not a removal: {r}")
+        if cli(srcs, "clean", "--disposable").returncode != 1 or not (srcs / "build" / "experiment.cpp").exists():
+            fail("REVIEW 3: the command line removed a build tree with unidentified source, or reported success")
+        (srcs / "build" / "experiment.cpp").unlink()
+        (srcs / "package.json").write_text("{}")
+        r = clean(srcs, disposable=True, use=clear)
+        if sorted(x["path"] for x in r["removed"]) != ["build", "node_modules"] or r["candidates"]:
+            fail(f"REVIEW 3: build trees whose source is all identified should be removed: {r}")
         (risky / "sub").mkdir()
         os.chmod(risky / "sub", 0)
         r = clean(work, session="risky", use=clear)

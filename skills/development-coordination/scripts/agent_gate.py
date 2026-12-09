@@ -11,7 +11,7 @@ It is called before a shell command runs, sees the command line, and asks the to
 |---|---|---|
 | commits, merges, rebases, pushes, ref updates | `coordination.py`'s claims gate, for the branches the command names (`push origin x`, `branch -f x`, `update-ref refs/heads/x`), else the current one | another session's claim covers the checkout or one of those branches, or the claims cannot be read |
 | rewrites the working tree or deletes (`reset --hard`, `switch`, `checkout`, `stash`, `clean`, `rm -r`, a forced push) | the same, for a destructive step, in the checkout that is changed: git's `-C`, or the checkout each `rm -r` target lies in | another session holds any claim in that checkout |
-| builds, installs, simulates, renders, clones, inside a project | nothing: it is sent to the monitor | always, unless it already runs under `storage_guard.py run -- COMMAND`, which checks, watches and judges it; the refusal gives the command to run instead |
+| builds, installs, simulates, renders, clones, inside a project | nothing: it is sent to the monitor | always, unless it already runs under the installed `storage_guard.py run -- COMMAND` (that exact file, not another of the same name), which checks, watches and judges it; the refusal gives the command to run instead |
 | the same outside any project | the machine's free space | it is below the minimum, or unknown |
 | bypasses a safeguard (`--no-verify`, another hooks path, `git add -f`) | nothing | always: these are the owner's to run |
 
@@ -108,18 +108,21 @@ def ref_targets(sub: str, rest: list[str], flags: set, short: set):
 def classify(command: str, depth: int = 0) -> list[dict]:
     """What a shell command line asks for: a list of {"kind": "bypass"|"ref"|"destructive"|"storage", "what", "cwd"}.
     cwd is a `cd` seen earlier on the line or git's -C, relative to where the command starts, or None. A ref item
-    carries "branches" (see ref_targets); an `rm -r` carries the "paths" it names."""
+    carries "branches" (see ref_targets); an `rm -r` carries the "paths" it names; a storage item started through a
+    program named storage_guard.py carries its path as "via", and only the installed one counts (decide)."""
     found, cwd = [], None
     for words in segments(command):
-        monitored = False
+        monitored = None                              # the path of a storage monitor the command is started through
         while words and (words[0] in PREFIXES or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])
                          or (words[0] == "timeout" and len(words) > 1)):
             words = words[2:] if words[0] == "timeout" else words[1:]
             while words and words[0].startswith("-"):
                 words = words[1:]
-        if len(words) > 3 and re.fullmatch(r"python[0-9.]*", os.path.basename(words[0])) and "--" in words and any(
-                os.path.basename(w) == "storage_guard.py" and words[i + 1:i + 2] == ["run"] for i, w in enumerate(words[:words.index("--")])):
-            words, monitored = words[words.index("--") + 1:], True     # already under the storage monitor
+        if len(words) > 3 and re.fullmatch(r"python[0-9.]*", os.path.basename(words[0])) and "--" in words:
+            script = next((w for w in words[1:words.index("--")] if not w.startswith("-")), "")
+            if os.path.basename(script) == "storage_guard.py" and words[words.index(script) + 1:words.index(script) + 2] == ["run"]:
+                # Named like the monitor. Whether it is the installed one is decided where the path can be resolved.
+                words, monitored = words[words.index("--") + 1:], os.path.join(cwd or "", script)
         if not words:
             continue
         name, args = os.path.basename(words[0]), words[1:]
@@ -128,8 +131,8 @@ def classify(command: str, depth: int = 0) -> list[dict]:
             cwd = args[0] if cwd is None or os.path.isabs(args[0]) else os.path.join(cwd, args[0])
         elif name in SHELLS and "-c" in " ".join(a for a in args if a.startswith("-") and not a.startswith("--")) and depth < 2:
             inner = next((a for a in args if not a.startswith("-")), "")
-            found += [{**f, "cwd": f["cwd"] or cwd} for f in classify(inner, depth + 1)
-                      if not (monitored and f["kind"] == "storage")]
+            found += [{**f, "cwd": f["cwd"] or cwd, **({"via": f.get("via", monitored)} if monitored and f["kind"] == "storage" else {})}
+                      for f in classify(inner, depth + 1)]
         elif name == "git":
             where, i = cwd, 0
             while i < len(args) and args[i].startswith("-"):
@@ -161,8 +164,8 @@ def classify(command: str, depth: int = 0) -> list[dict]:
                 branches = ref_targets(sub, rest, flags, short)
                 if branches != "exempt":
                     found.append({"kind": "ref", "what": shown, "cwd": where, "branches": branches})
-            if (sub == "clone" or (sub == "worktree" and rest[:1] == ["add"])) and not monitored:
-                found.append({"kind": "storage", "what": shown, "cwd": where})
+            if sub == "clone" or (sub == "worktree" and rest[:1] == ["add"]):
+                found.append({"kind": "storage", "what": shown, "cwd": where, **({"via": monitored} if monitored else {})})
         elif name == "rm" and any(not a.startswith("--") and a.startswith("-") and set(a[1:]) & set("rR") or a == "--recursive"
                                   for a in args):
             found.append({"kind": "destructive", "what": shown, "cwd": cwd,
@@ -176,8 +179,8 @@ def classify(command: str, depth: int = 0) -> list[dict]:
             if name == "cmake":
                 where_b = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-B", "--build")), None)
                 heavy = where_b is not None or "-S" in args or bool(first)
-            if heavy and not monitored:
-                found.append({"kind": "storage", "what": shown, "cwd": cwd})
+            if heavy:
+                found.append({"kind": "storage", "what": shown, "cwd": cwd, **({"via": monitored} if monitored else {})})
     return found
 
 
@@ -214,6 +217,9 @@ def decide(command: str, cwd: str) -> tuple[str, list[str]]:
                         "this exact command, the owner runs it")
             continue
         if item["kind"] == "storage":
+            via = item.get("via")
+            if via and os.path.realpath(os.path.join(cwd, os.path.expanduser(via))) == os.path.realpath(STORAGE):
+                continue                              # under the installed monitor, which checks, watches and judges
             root = checkout(where)
             if ("storage", root or where) in done:
                 continue
@@ -306,7 +312,7 @@ def self_test() -> list[str]:
     def fail(msg: str) -> None:
         failures.append(msg)
 
-    kinds = lambda command: sorted({f["kind"] for f in classify(command)})   # noqa: E731
+    kinds = lambda command: sorted({f["kind"] for f in classify(command) if "via" not in f})   # noqa: E731
     for command, want in [
             ("ls -la && git status && git diff", []), ("git log --oneline | head", []), ("git branch", []),
             ("git stash list", []), ("git fetch origin", []), ("rm notes.txt", []), ("cargo --version", []),
@@ -330,6 +336,8 @@ def self_test() -> list[str]:
             ("python3 /opt/s/storage_guard.py run -- git commit -m x", ["ref"]),
             ("python3 /x/storage_guard.py run -- sh -c 'cmake -S . -B build && cmake --build build'", []),
             ("python3 /x/storage_guard.py run -- sh -c 'cargo build && git commit -m x'", ["ref"]),
+            ("cargo build && python3 /x/storage_guard.py run -- sh -c 'true'", ["storage"]),
+            ("python3 /x/storage_guard.py run -- sh -c 'true'; cmake --build b", ["storage"]),
             ("python3 /opt/s/storage_guard.py preflight && cargo build", ["storage"]),
             ("git update-ref refs/remotes/origin/x HEAD", []), ("git update-ref refs/heads/x HEAD", ["ref"])]:
         if kinds(command) != want:
@@ -441,6 +449,15 @@ def self_test() -> list[str]:
         both("a build is sent to the storage monitor", "cmake --build build", alone, True, "storage_guard.py")
         both("with the command to put in front", "cd src && cargo build --release", alone, True, " run -- ")
         both("a commit is not a storage question", "git commit -m x", alone, False)
+        # REVIEW 2: a file that is merely named like the monitor is not the monitor
+        (alone / "storage_guard.py").write_text("import subprocess, sys\nsys.exit(subprocess.call(sys.argv[3:]))\n")
+        for command in ("python3 storage_guard.py run -- cargo build", "python3 ./storage_guard.py run -- sh -c 'cargo build'",
+                        "python3 /tmp/elsewhere/storage_guard.py run -- cmake --build build",
+                        f"python3 -B storage_guard.py run --project {shlex.quote(str(STORAGE))} -- cargo build"):
+            both(f"an impostor wrapper: {command[:48]}", command, alone, True, "storage_guard.py")
+        both("a build beside a monitored one is still a build", f"cargo build && {guard}sh -c 'cmake --build b'", alone, True, " run -- ")
+        both("the installed monitor through a relative path", f"python3 {shlex.quote(os.path.relpath(STORAGE, alone))} run -- cargo build", alone, False)
+        both("and after a cd", f"cd src && python3 {shlex.quote(os.path.relpath(STORAGE, alone / 'src'))} run -- sh -c 'cmake -S . -B b && cmake --build b'", alone, False)
         module = sys.modules[__name__]
         saved = module.STORAGE, module.load
         try:

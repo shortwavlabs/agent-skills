@@ -13,7 +13,7 @@
     coordination.py guard    [the options of check] -- COMMAND...      (runs COMMAND only when the check is idle)
     coordination.py gate     [--kind ref|destructive] [--branch NAME]...   (claims only, fast: what the hooks ask)
     coordination.py hook     NAME [ARGS...]                            (called by the installed git hooks)
-    coordination.py install-hooks                                      (writes the git hooks of one checkout)
+    coordination.py install-hooks | uninstall-hooks                    (writes, or removes, the git hooks of one checkout)
     coordination.py archive-stale [--dead]
     coordination.py --self-test
 Every command takes [--repo DIR]; all but status and archive-stale take [--holder-pid PID].
@@ -1160,6 +1160,21 @@ def install_hooks(repo) -> dict:
             "folder": str(folder)}
 
 
+def uninstall_hooks(repo) -> dict:
+    """The rollback of install_hooks: remove the hooks that carry this gate's mark, and nothing else."""
+    root = checkout_root(repo)
+    d = git(root, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+    if d.returncode != 0:
+        return {"status": "unknown", "reason": "the hooks folder cannot be found"}
+    removed = []
+    for name in HOOKS:
+        target = Path(d.stdout.strip()) / name
+        if target.is_file() and not target.is_symlink() and HOOK_MARK in target.read_text(errors="replace"):
+            target.unlink()
+            removed.append(name)
+    return {"status": "removed", "hooks": removed}
+
+
 def load_path_in_use():
     spec = importlib.util.spec_from_file_location("path_in_use_copy", HERE / "path_in_use.py")
     module = importlib.util.module_from_spec(spec)
@@ -1263,8 +1278,12 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
             continue
         token_match = session is not None and claim["holder"]["session"] == session
         if token_match and same_holder(claim["holder"], me):
-            if claim["mode"] == "exclusive" and blocks == "live" and covers(claim["scope"], scope, root):
-                own_exclusive = claim
+            # A commit of declared paths changes those paths and the current branch: a claim on either covers it.
+            ordinary = commit and scope["type"] == "checkout" and (
+                (claim["scope"]["type"] == "branch" and claim["scope"]["value"] in current_branches(root)) or
+                (claim["scope"]["type"] == "paths" and covers(claim["scope"], {"type": "paths", "value": declared}, root)))
+            if claim["mode"] == "exclusive" and blocks == "live" and (covers(claim["scope"], scope, root) or ordinary):
+                own_exclusive = own_exclusive if own_exclusive and own_exclusive["scope"]["type"] == "checkout" else claim
             continue
         if token_match:
             busy(f"claim {claim['id']} carries your session token but another process identity ({reason}): it is not "
@@ -1456,7 +1475,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="coordination.py", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("acquire", "renew", "release", "transfer", "accept", "adopt", "status", "check", "archive-stale",
-                 "gate", "install-hooks"):
+                 "gate", "install-hooks", "uninstall-hooks"):
         p = sub.add_parser(name)
         p.add_argument("--repo", default=".")
         if name == "gate":
@@ -1464,7 +1483,7 @@ def main(argv: list[str]) -> int:
             p.add_argument("--branch", action="append", help="a branch the operation changes (default: the current one)")
         if name == "archive-stale":
             p.add_argument("--dead", action="store_true", help="also unexpired claims whose holder provably died")
-        if name not in ("status", "archive-stale", "gate", "install-hooks"):
+        if name not in ("status", "archive-stale", "gate", "install-hooks", "uninstall-hooks"):
             p.add_argument("--holder-pid", type=int)
         if name in ("acquire", "check"):
             p.add_argument("--scope", default="checkout")
@@ -1493,7 +1512,8 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
           "transfer": {"offered": 0}, "accept": {"transferred": 0}, "adopt": {"recovered": 0}, "status": {"ok": 0},
-          "archive-stale": {"done": 0}, "install-hooks": {"installed": 0, "partial": 1}}
+          "archive-stale": {"done": 0}, "install-hooks": {"installed": 0, "partial": 1},
+          "uninstall-hooks": {"removed": 0}}
     try:
         c = args.command
         if c == "gate":
@@ -1544,6 +1564,8 @@ def main(argv: list[str]) -> int:
             r = status(args.repo)
         elif c == "install-hooks":
             r = install_hooks(args.repo)
+        elif c == "uninstall-hooks":
+            r = uninstall_hooks(args.repo)
         else:
             r = archive_stale(args.repo, dead=args.dead)
         print(json.dumps(r, indent=2))
@@ -2808,6 +2830,43 @@ def self_test() -> list[str]:
         if r.returncode != 127 and not blind(r):
             fail(f"defect 2: a command that cannot start should return 127, got {r.returncode}")
 
+        # an ordinary commit needs no second claim: a claim on the current branch, or on the paths, covers it
+        bc = repo("branch-commit")
+        current = git_in(bc, "symbolic-ref", "--short", "HEAD").stdout.strip()
+        mine_b = acquire(bc, parse_scope(f"branch={current}"), intent="branch work", holder_pid=me)
+        (bc / "docs" / "new.md").write_text("mine\n")
+        git_in(bc, "add", "docs/new.md")
+        expect("review: a commit under this session's claim on the current branch needs no other claim",
+               activity_check(bc, session=mine_b["session"], holder_pid=me, commit=True, own=["docs/new.md"]), "idle")
+        expect("review: but a disruptive step still needs the checkout",
+               activity_check(bc, session=mine_b["session"], holder_pid=me, disruptive=True, own=["docs/new.md"]), "busy")
+        git_in(bc, "commit", "-q", "-m", "under the branch claim")
+        release(bc, mine_b["claim"]["id"], mine_b["session"], holder_pid=me)
+
+        def stage(name: str) -> None:
+            (bc / "docs" / name).write_text("mine\n")
+            git_in(bc, "add", f"docs/{name}")
+
+        other_b = acquire(bc, parse_scope("branch=elsewhere"), intent="other branch", holder_pid=me)
+        stage("b.md")
+        expect("review: a claim on another branch does not cover a commit here",
+               activity_check(bc, session=other_b["session"], holder_pid=me, commit=True, own=["docs/b.md"]), "busy",
+               "no live exclusive claim")
+        git_in(bc, "rm", "-q", "-f", "--cached", "docs/b.md")
+        (bc / "docs" / "b.md").unlink()
+        release(bc, other_b["claim"]["id"], other_b["session"], holder_pid=me)
+        mine_p = acquire(bc, parse_scope("paths=docs"), intent="docs work", holder_pid=me)
+        stage("c.md")
+        expect("review: a claim on the paths covers a commit of them",
+               activity_check(bc, session=mine_p["session"], holder_pid=me, commit=True, own=["docs/c.md"]), "idle")
+        (bc / "src").mkdir(exist_ok=True)
+        (bc / "src" / "outside.py").write_text("x = 1\n")
+        git_in(bc, "add", "src/outside.py")
+        expect("review: and not a commit of other paths",
+               activity_check(bc, session=mine_p["session"], holder_pid=me, commit=True, own=["docs/c.md", "src/outside.py"]),
+               "busy", "no live exclusive claim")
+        release(bc, mine_p["claim"]["id"], mine_p["session"], holder_pid=me)
+
         # 3. commits, ref updates and pushes are gated by git itself, for whoever runs them
         hk = repo("hooks")
         remote = base / "hooks-remote.git"
@@ -2820,6 +2879,12 @@ def self_test() -> list[str]:
         (hk / ".git" / "hooks" / "pre-push").unlink()
         expect("defect 3: install-hooks", install_hooks(hk), "installed")
         expect("defect 3: installing twice changes nothing", install_hooks(hk), "installed")
+        (hk / ".git" / "hooks" / "post-checkout").write_text("#!/bin/sh\n# the owner's own hook\n")
+        r = uninstall_hooks(hk)
+        if sorted(r["hooks"]) != sorted(HOOKS) or not (hk / ".git" / "hooks" / "post-checkout").exists() or \
+                any((hk / ".git" / "hooks" / n).exists() for n in HOOKS):
+            fail(f"rollback: uninstall-hooks should remove this gate's hooks and nothing else: {r}")
+        expect("rollback: and install again", install_hooks(hk), "installed")
         git_in(hk, "config", "core.hooksPath", "elsewhere")
         expect("defect 3: a configured hooks path is the owner's", install_hooks(hk), "refused", "core.hooksPath")
         git_in(hk, "config", "--unset", "core.hooksPath")
