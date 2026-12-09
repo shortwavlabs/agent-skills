@@ -51,7 +51,7 @@ The default for audio and circuit work is that large data never reaches the disk
 - **Representative traces only,** where the science needs them: an independent reference waveform, a boundary case,
   a failure that a finding cites, a short window around an event. Say beside each why it is there.
 - **Retire diagnostics at once.** A trace made to answer one question is removed when the question is answered, in
-  the same session: write it into the session's scratch and it goes with the session.
+  the same session: write it into the session's scratch and delete it when it has been reduced. Cleanup never removes a recording or a netlist for you.
 
 None of this lowers a criterion. Accuracy, real-time safety and the acceptance gates are unchanged; what changes is
 that evidence is a number with its provenance, not a folder of everything that was computed.

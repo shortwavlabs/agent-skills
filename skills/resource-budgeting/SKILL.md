@@ -57,14 +57,15 @@ question.
 ```bash
 G=skills/resource-budgeting/scripts/storage_guard.py      # or this skill's installed scripts/ folder
 python3 $G preflight                                      # before storage-heavy work: 0 within, 2 unknown, 3 refused
-python3 $G run --need 2 -- cmake --build build            # checked, watched, stopped at the budget
+python3 $G run -- cmake --build build                     # checked, watched, stopped at the budget; 124 if the end is over
 python3 $G session start                                  # a marked scratch folder: put temporary files there
 python3 $G clean --session <id> --disposable              # at checkpoints and at the end: no approval needed
 python3 $G scan                                           # build trees, worktrees, unique-looking files in them
 ```
 
 A refusal means the budget is or would be exceeded: clean what is classified disposable, and if the work really needs
-more, the owner records a justified override. Passing a budget is never routine. Details, the three measured figures
+more, the owner authorizes a committed, justified override (`authorize`): a commit alone raises nothing. Run builds,
+installs, simulations and renders under `run`, not after a preflight. Passing a budget is never routine. Details, the three measured figures
 and what is not enforced: [the guard](references/guard.md).
 
 ## The tool

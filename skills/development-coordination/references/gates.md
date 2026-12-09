@@ -22,14 +22,19 @@ None of them needs a claim of your own, and a session working alone is never del
 
 ## The claims gate
 
-`coordination.py gate [--kind ref|destructive]` is the question the hooks and the agent gate ask. It reads the claims
-and nothing else: no lock, no process scan. Exit 0 pass, 1 refuse, 2 unknown.
+`coordination.py gate [--kind ref|destructive] [--branch NAME]...` is the question the hooks and the agent gate ask.
+It reads the claims and nothing else: no lock, no process scan. Exit 0 pass, 1 refuse, 2 unknown.
+
+It judges what the operation changes, not where the caller stands: the branches named with `--branch`, which the
+hooks take from git itself (the refs of the transaction, the remote refs of a push) and the agent gate from the
+command line. Without a name it is the current branch; a target that cannot be named is stopped by every branch
+claim.
 
 | Found | `ref` | `destructive` |
 |---|---|---|
 | No registry, or no claims | pass | pass |
 | Your own claim (its holder is this process or an ancestor) | pass | pass |
-| Another session's live claim on the checkout or on the current branch | refuse | refuse |
+| Another session's live claim on the checkout or on a branch the operation changes | refuse | refuse |
 | Another session's claim on other paths, a resource or another branch | pass | refuse |
 | A claim whose holder provably died | pass, with a note | refuse until `archive-stale --dead` |
 | A holder that cannot be judged (another host, no identity), or an unreadable registry | unknown | unknown |
@@ -48,11 +53,23 @@ existing hook that is not this gate is kept and reported; a configured `core.hoo
 the one-line call to those hooks instead. Nothing is installed globally, and no checkout is touched until someone runs
 the command in it.
 
-- `reference-transaction` gates every update of `HEAD` or a branch: a commit, a soft reset, `update-ref`, a
-  fast-forward, a branch rename. git does not skip it for `--no-verify`.
-- Updates of other refs pass: fetches, remote-tracking refs, stashes, notes, `refs/backup/*`.
-- While a rebase, merge, cherry-pick or revert is in progress it does not refuse: that operation was gated when it
-  began, and stopping it half way would do more harm than letting it finish.
+- `reference-transaction` gates every update of a protected ref, whoever asked and from whichever branch: a commit,
+  a soft reset, `update-ref`, a fast-forward, `branch -f`, a branch rename or deletion. git does not skip it for
+  `--no-verify`. `pre-push` judges the remote branches being pushed to.
+
+  | Namespace | Protected by |
+  |---|---|
+  | `HEAD` | Claims on the checkout and on the current branch; when detached, on the branch a rebase in progress is rewriting |
+  | `refs/heads/NAME` | Claims on the checkout and on branch `NAME` |
+  | `refs/tags/` | Claims on the checkout only |
+  | `refs/remotes/`, `refs/stash`, `refs/notes/`, `refs/original/`, `refs/bisect/`, pseudo-refs such as `ORIG_HEAD` | Exempt: a fetch or a stash moves no branch |
+
+- An operation in progress is no exemption. A rebase or merge under way is gated at each ref update like anything
+  else, so a leftover `MERGE_HEAD` opens nothing. If another session claims the branch while yours is half way
+  through a rebase, the rebase stops there: `git rebase --abort` is refused too until the claim is settled, so
+  resolve the claim first (wait, or transfer and accept).
+- Recovery commands do not go round a live claim: `archive-stale --dead` moves only claims whose holder provably
+  died, and `adopt`, `release` and `renew` need the claim's own session token.
 - **A hook protects refs, not files.** git rewrites the working tree before it updates the ref, so a refused
   `reset --hard`, branch switch or stash has already changed files (a refused stash keeps the work in its entry:
   `git stash pop`). Only `guard` and the agent command gate stop such a command before it starts.
@@ -61,10 +78,19 @@ the command in it.
 
 `scripts/agent_gate.py` is one program for the `PreToolUse` hook of Claude Code and of Codex. Both pass the pending
 shell command as JSON on standard input and accept the same refusal, so there is one implementation and two short
-settings entries. It refuses commits and pushes under another session's claim, working-tree rewrites and recursive
-deletions under any claim of another session, builds and installs that would pass a storage budget (through the
-storage guard of `resource-budgeting`, when that skill is installed beside this one), and every bypass: `--no-verify`,
-another hooks path, `git add -f`.
+settings entries. It refuses:
+
+- commits, pushes and branch changes under another session's claim, judged by the branches the command names
+  (`git push origin x`, `git branch -f x`, `git update-ref refs/heads/x`), else the current one;
+- working-tree rewrites and recursive deletions under any claim of another session, in the checkout that is changed:
+  git's `-C`, or the checkout each `rm -r` target lies in, wherever the command is run from;
+- builds, installs, simulations and renders it recognizes inside a project, unless they run under
+  `storage_guard.py run -- COMMAND` (of `resource-budgeting`): the refusal gives the command to put in front. If that
+  skill is not installed beside this one the build is refused, not waved through;
+- every bypass: `--no-verify`, another hooks path, `git add -f`.
+
+It reads the words of the command line; it does not interpret the shell. A variable or a glob in a target is treated
+as a target that cannot be named, and the wider rule applies.
 
 Claude Code, in the owner's `~/.claude/settings.json` or a project's `.claude/settings.json`:
 
@@ -82,8 +108,7 @@ Codex, in `~/.codex/hooks.json` or a trusted project's `.codex/hooks.json`:
 
 Hook settings are the owner's to change: an agent proposes the entry and never installs it. Codex runs a new or
 changed hook only after the owner has reviewed and trusted it (`/hooks`). The contracts were read from each runtime's
-hook documentation on 2026-12-08; neither runtime was driven end to end here, so the first use in each is the test
-of the entry itself.
+hook documentation on 2026-12-08, and the self-test answers both documented payloads. Neither runtime has run the hook end to end here. Codex ignores an untrusted project's hooks file: until the owner trusts the entry, commands run ungated. The first use after the owner installs each entry is the test of the entry itself.
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -104,7 +129,9 @@ Say this plainly whenever the gates are described as enforcement:
 - The working tree, from git itself (above), and anything that is not git: `rm`, a build, an editor.
 - A terminal the owner or another tool uses, and any runtime without a hook: OpenCode had none established, and an
   orchestrator that starts agents has to call `gate` or `guard` itself.
-- The time between a check and the operation, for whoever does not ask.
+- The time between a check and the operation. `guard` and the agent gate check before the command starts; a claim
+  taken after that is seen only by git's own hooks, at the ref update, where they are installed. Without the hooks
+  nothing sees it. Nothing closes this window for files: no gate holds a lock while a command runs.
 
 They are seat belts for cooperating agents. Operating-system permissions and the host's branch protection are the
 only things that stop a process that does not cooperate.

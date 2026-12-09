@@ -11,7 +11,7 @@
     coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH... |
                              --destructive] [--own-preexisting PATH]... [--all]
     coordination.py guard    [the options of check] -- COMMAND...      (runs COMMAND only when the check is idle)
-    coordination.py gate     [--kind ref|destructive]                  (claims only, fast: what the hooks ask)
+    coordination.py gate     [--kind ref|destructive] [--branch NAME]...   (claims only, fast: what the hooks ask)
     coordination.py hook     NAME [ARGS...]                            (called by the installed git hooks)
     coordination.py install-hooks                                      (writes the git hooks of one checkout)
     coordination.py archive-stale [--dead]
@@ -101,6 +101,11 @@ PREEXISTING_LIMIT = 400                               # recorded paths; beyond i
 MIN_HOLDER_AGE = 10.0                                 # seconds a process found automatically must have been running
 HOOKS = ("pre-commit", "pre-merge-commit", "pre-rebase", "pre-push", "reference-transaction")
 HOOK_MARK = "# agent-skills coordination gate"
+# Refs a claim protects: a transaction that touches one is gated. Branches are judged by name against branch claims;
+# HEAD is the current branch; tags answer only to a claim on the whole checkout. Every other namespace is exempt:
+# refs/remotes/ (a fetch), refs/stash, refs/notes/, refs/original/, refs/bisect/, and pseudo-refs such as ORIG_HEAD.
+PROTECTED_REFS = ("HEAD", "refs/heads/", "refs/tags/")
+ANY_BRANCH = "*"                                      # a target that cannot be named: every branch claim applies
 DISPLAY_LIMIT = 10
 GLOB_CHARS = set("*?[")
 NO_TTY = {"", "?", "??", "-"}
@@ -1026,13 +1031,34 @@ def archive_stale(repo, lock_timeout: float = 10.0, dead: bool = False) -> dict:
         return {"status": "unknown", "reason": str(e)}
 
 
-def claims_gate(repo, kind: str = "ref") -> dict:
+def current_branches(root: Path) -> list[str]:
+    """The branch HEAD stands for: the current branch; on a detached HEAD the branch a rebase in progress is
+    rewriting, else none (a detached HEAD moves no branch, and only a claim on the checkout stops it)."""
+    head = git(root, "symbolic-ref", "-q", "--short", "HEAD")
+    if head.returncode == 0 and head.stdout.strip():
+        return [head.stdout.strip()]
+    d = git(root, "rev-parse", "--absolute-git-dir")
+    for folder in ("rebase-merge", "rebase-apply"):
+        try:
+            name = (Path(d.stdout.strip()) / folder / "head-name").read_text().strip()
+        except OSError:
+            continue
+        if d.returncode == 0 and name.startswith("refs/heads/"):
+            return [name[len("refs/heads/"):]]
+    return []
+
+
+def claims_gate(repo, kind: str = "ref", branches=None) -> dict:
     """The fast question the git hooks and agent adapters ask before a mutation: {"status": "pass"|"refuse"|"unknown",
     "reasons": [...]}. It reads claims only: no lock, no process scan, and no claim of the caller's own is needed, so a
-    session working alone is never delayed. It refuses when another session's claim covers the checkout or the
-    current branch, and answers unknown when the registry or a holder cannot be read. A claim is the caller's own
-    when its holder is this process or one of its ancestors. A claim whose holder has provably died delays nothing
-    but a destructive step (kind "destructive"): recover it with `archive-stale --dead`."""
+    session working alone is never delayed. It refuses when another session's claim covers the checkout or a branch
+    the operation changes, and answers unknown when the registry or a holder cannot be read.
+
+    branches: the branches the operation changes. None is what HEAD stands for (current_branches); a list names them, and an empty list is an operation that changes no branch (a tag), which only a
+    claim on the checkout stops; ANY_BRANCH is a target that could not be named, which every branch claim stops.
+    A claim is the caller's own when its holder is this process or one of its ancestors. A claim whose holder has
+    provably died delays nothing but a destructive step (kind "destructive"): recover it with `archive-stale --dead`.
+    A destructive step is stopped by every claim of another session in the checkout, whatever its scope."""
     try:
         root = checkout_root(repo)
         registry = Registry(root)
@@ -1043,9 +1069,10 @@ def claims_gate(repo, kind: str = "ref") -> dict:
             return {"status": "unknown", "reasons": ["the claim registry cannot be inspected: " + "; ".join(problems)]}
         if not claims:
             return {"status": "pass", "reasons": []}
-        head = git(root, "symbolic-ref", "-q", "--short", "HEAD")
-        scope = ({"type": "branch", "value": head.stdout.strip()} if head.returncode == 0 and head.stdout.strip()
-                 else {"type": "checkout", "value": "."})
+        if branches is None:
+            branches = current_branches(root)
+        scopes = ([{"type": "checkout", "value": "."}] if branches == ANY_BRANCH else
+                  [{"type": "branch", "value": b} for b in branches])
         table = process_table()
         mine, local, now = set(ancestry(os.getpid(), table)), here(), utcnow()
         status, reasons = "pass", []
@@ -1057,7 +1084,8 @@ def claims_gate(repo, kind: str = "ref") -> dict:
                 continue
             if claim["scope"]["type"] not in ("checkout", "branch") and kind != "destructive":
                 continue                              # a paths or resource claim is not a claim on the ref
-            if not overlap(scope, claim["scope"], root) and kind != "destructive":
+            if kind != "destructive" and claim["scope"]["type"] != "checkout" and \
+                    not any(overlap(scope, claim["scope"], root) for scope in scopes):
                 continue
             line = (f"claim {claim['id']} ({claim['mode']} {claim['scope']['type']}, {blocks}: {reason}) of "
                     f"{holder['agent']}: {claim['intent']}")
@@ -1078,16 +1106,27 @@ def hook(name: str, args: list[str], stdin_text: str, repo=".") -> tuple[int, li
     """One installed git hook. (exit status, lines for stderr). Git aborts the operation on a non-zero status."""
     if name not in HOOKS:
         return 2, [f"unknown hook {name!r}"]
+    branches = None                                   # pre-commit, pre-merge-commit: the current branch
     if name == "reference-transaction":
         if args[:1] != ["prepared"]:
             return 0, []                              # only this state can still abort the transaction
         refs = [line.split(" ", 2)[2] for line in stdin_text.splitlines() if line.count(" ") >= 2]
-        if not any(r == "HEAD" or r.startswith("refs/heads/") for r in refs):
-            return 0, []                              # fetches, stashes, remote-tracking refs, notes, backups
-        d = git(Path(repo), "rev-parse", "--absolute-git-dir")
-        if d.returncode == 0 and any((Path(d.stdout.strip()) / n).exists() for n in GIT_IN_PROGRESS if n != "index.lock"):
-            return 0, []                              # a rebase, merge or pick was gated when it began: never half way
-    r = claims_gate(repo)
+        refs = [r for r in refs if r == "HEAD" or r.startswith(PROTECTED_REFS[1:])]
+        if not refs:
+            return 0, []                              # an exempt namespace: see PROTECTED_REFS
+        # What the transaction really changes. An operation in progress (a rebase, a merge) is no exemption: a
+        # leftover MERGE_HEAD would otherwise open the gate for every ref update.
+        branches = [r[len("refs/heads/"):] for r in refs if r.startswith("refs/heads/")]
+        if "HEAD" in refs:
+            branches += current_branches(Path(repo))
+    elif name == "pre-push":                          # "<local ref> <local sha> <remote ref> <remote sha>" per line
+        remote = [line.split()[2] for line in stdin_text.splitlines() if len(line.split()) == 4]
+        branches = [r[len("refs/heads/"):] for r in remote if r.startswith("refs/heads/")]
+        if len(remote) != len(stdin_text.splitlines()):
+            branches = ANY_BRANCH
+    elif name == "pre-rebase" and len(args) > 1:      # upstream, then the branch being rebased when it was named
+        branches = [args[1]]
+    r = claims_gate(repo, branches=branches)
     if r["status"] == "pass":
         return 0, [f"coordination: {line}" for line in r["reasons"]]
     what = "another session holds a claim here" if r["status"] == "refuse" else "the claims cannot be established"
@@ -1422,6 +1461,7 @@ def main(argv: list[str]) -> int:
         p.add_argument("--repo", default=".")
         if name == "gate":
             p.add_argument("--kind", default="ref", choices=("ref", "destructive"))
+            p.add_argument("--branch", action="append", help="a branch the operation changes (default: the current one)")
         if name == "archive-stale":
             p.add_argument("--dead", action="store_true", help="also unexpired claims whose holder provably died")
         if name not in ("status", "archive-stale", "gate", "install-hooks"):
@@ -1457,7 +1497,7 @@ def main(argv: list[str]) -> int:
     try:
         c = args.command
         if c == "gate":
-            r = claims_gate(args.repo, args.kind)
+            r = claims_gate(args.repo, args.kind, args.branch)
             print(f"gate: {r['status']}")
             for line in r["reasons"]:
                 print(f"evidence: {line}")
@@ -2723,8 +2763,17 @@ def self_test() -> list[str]:
         gd = repo("guard")
         sentinel = gd / "ran"
         touch = [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close(); print('ran'); sys.exit(7)", str(sentinel)]
+        def blind(r) -> bool:
+            """This real check could not see every process (a hosted runner, a process that ended meanwhile): then it
+            must have answered unknown, and that is all that can be asserted about it."""
+            return r.returncode == 2 and "visibility: partial" in r.stdout + r.stderr
+
         r = cli(gd, "guard", "--", *touch)
-        if r.returncode != 7 or not sentinel.exists() or r.stdout != "ran\n" or "verdict: idle" not in r.stderr:
+        if blind(r):
+            if sentinel.exists():
+                fail("defect 2: a guard that could not see every process ran its command")
+            print("NOTE: the idle guard was not exercised: this machine's process list is only partly visible", file=sys.stderr)
+        elif r.returncode != 7 or not sentinel.exists() or r.stdout != "ran\n" or "verdict: idle" not in r.stderr:
             fail(f"defect 2: an idle guard should run the command and return its status: {r.returncode} {r.stderr[:200]}")
         sentinel.unlink(missing_ok=True)
         holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], cwd=base)
@@ -2748,14 +2797,15 @@ def self_test() -> list[str]:
         if r.returncode != 2:
             fail(f"defect 2: gate should exit 2 on a malformed registry, got {r.returncode}")
         clear(gd)
-        for command in (["status"], ["gate"], ["archive-stale", "--dead"], ["check"]):
-            if cli(gd, *command).returncode != 0:
+        for command in (["status"], ["gate"], ["gate", "--branch", "x", "--kind", "destructive"], ["archive-stale", "--dead"], ["check"]):
+            r = cli(gd, *command)
+            if r.returncode != 0 and not (command == ["check"] and blind(r)):
                 fail(f"the command line fails on an idle checkout: {' '.join(command)}")
         r = cli(gd, "guard")
         if r.returncode != 2 or sentinel.exists():
             fail("defect 2: a guard without a command should be a usage error")
         r = cli(gd, "guard", "--", "no-such-command-anywhere")
-        if r.returncode != 127:
+        if r.returncode != 127 and not blind(r):
             fail(f"defect 2: a command that cannot start should return 127, got {r.returncode}")
 
         # 3. commits, ref updates and pushes are gated by git itself, for whoever runs them
@@ -2822,13 +2872,55 @@ def self_test() -> list[str]:
             fail(f"defect 3: a malformed registry let a commit through: {r.stderr[:200]}")
         clear(hk)
         branch = git_in(hk, "symbolic-ref", "--short", "HEAD").stdout.strip()
+        git_in(hk, "branch", "some-other-branch")
         fixture_claim(hk, parse_scope("branch=some-other-branch"), pid=holder.pid)
         fixture_claim(hk, parse_scope("paths=src/**"), pid=holder.pid)
         if git_in(hk, "commit", "-q", "-m", "other branch").returncode != 0:
             fail("defect 3: a claim on another branch, or on paths, delayed a commit on this one")
+        # the gate judges what the operation changes, not where the caller stands
+        claimed = git_in(hk, "rev-parse", "some-other-branch").stdout.strip()
+        for label, args in [("moving another session's branch", ["branch", "-f", "some-other-branch", "HEAD~1"]),
+                            ("update-ref on another session's branch", ["update-ref", "refs/heads/some-other-branch", first]),
+                            ("deleting another session's branch", ["branch", "-D", "some-other-branch"]),
+                            ("renaming another session's branch", ["branch", "-m", "some-other-branch", "renamed"]),
+                            ("pushing to another session's branch", ["push", "-q", "origin", "HEAD:refs/heads/some-other-branch"])]:
+            r = git_in(hk, *args)
+            if r.returncode == 0 or git_in(hk, "rev-parse", "some-other-branch").stdout.strip() != claimed or "coordination gate" not in r.stderr:
+                fail(f"review: {label} from a different branch went through: {r.stderr[:200]}")
+        if git_in(hk, "ls-remote", "origin", "refs/heads/some-other-branch").stdout.strip():
+            fail("review: a push to a branch another session claimed reached the remote")
+        if git_in(hk, "push", "-q", "origin", f"HEAD:refs/heads/{branch}-mine").returncode != 0 or \
+                git_in(hk, "branch", "unclaimed").returncode != 0 or git_in(hk, "tag", "v-test").returncode != 0:
+            fail("review: a push, a new branch or a tag that touches no claimed branch was delayed")
+        expect("review: a named target is judged, not the current branch", claims_gate(hk, branches=["some-other-branch"]), "refuse")
+        expect("review: an unclaimed target passes", claims_gate(hk, branches=["unclaimed"]), "pass")
+        expect("review: a tag answers only to a checkout claim", claims_gate(hk, branches=[]), "pass")
+        expect("review: a target that cannot be named is stopped by every branch claim", claims_gate(hk, branches=ANY_BRANCH), "refuse")
+        r = cli(hk, "gate", "--branch", "some-other-branch")
+        if r.returncode != 1:
+            fail(f"review: gate --branch did not refuse a claimed branch: {r.returncode}")
+        # exempt and protected namespaces, as git reports them to the hook
+        zero, one = "0" * 40, "1" * 40
+        for ref, want in [("refs/remotes/origin/some-other-branch", 0), ("refs/stash", 0), ("refs/notes/commits", 0),
+                          ("ORIG_HEAD", 0), ("refs/heads/some-other-branch", 1), ("refs/heads/unclaimed", 0), ("refs/tags/v2", 0)]:
+            if hook("reference-transaction", ["prepared"], f"{zero} {one} {ref}\n", hk)[0] != want:
+                fail(f"review: a transaction on {ref} should {'be refused' if want else 'pass'} under a claim on another branch")
+        if hook("reference-transaction", ["committed"], f"{zero} {one} refs/heads/some-other-branch\n", hk)[0] != 0:
+            fail("review: a transaction that can no longer be aborted was answered with a refusal")
+        if hook("pre-push", ["origin", "url"], f"refs/heads/x {one} refs/heads/some-other-branch {zero}\n", hk)[0] != 1 or \
+                hook("pre-push", ["origin", "url"], f"refs/heads/x {one} refs/heads/free {zero}\n", hk)[0] != 0 or \
+                hook("pre-push", ["origin", "url"], "unreadable\n", hk)[0] != 1:
+            fail("review: pre-push does not judge the remote branches it is given, or passed input it could not read")
         fixture_claim(hk, parse_scope(f"branch={branch}"), pid=holder.pid)
         if commit(hk, "branch-claimed.md").returncode == 0:
             fail("defect 3: a commit on a branch another session claimed went through")
+        # a leftover operation marker is no way round a live claim, and a session's own rebase still completes
+        (hk / ".git" / "MERGE_HEAD").write_text(first + "\n")
+        before = tip(hk)
+        r = git_in(hk, "update-ref", "HEAD", first)
+        (hk / ".git" / "MERGE_HEAD").unlink()
+        if r.returncode == 0 or tip(hk) != before:
+            fail("review: a leftover MERGE_HEAD opened the gate under a live claim")
         expect("defect 3: a destructive step sees every claim of another session", claims_gate(hk, "destructive"), "refuse",
                "paths")
         clear(hk)
@@ -2844,10 +2936,62 @@ def self_test() -> list[str]:
             fail("recovery: a dead session's unexpired claim blocked a commit")
         expect("recovery: plain archive-stale leaves an unexpired claim", archive_stale(hk), "done", '"archived": []')
         expect("recovery: archive-stale --dead recovers it", archive_stale(hk, dead=True), "done", dead)
+        git_in(hk, "reset", "-q", "--hard")
+        git_in(hk, "switch", "-q", "-c", "topic", "HEAD~1")
+        commit(hk, "topic.md")
+        r = git_in(hk, "rebase", "-q", branch)
+        if r.returncode != 0 or (hk / ".git" / "rebase-merge").exists():
+            fail(f"review: a session's own rebase, with no claim of another session, did not complete: {r.stderr[:200]}")
+        git_in(hk, "switch", "-q", "-c", "topic2", "HEAD~1")
+        commit(hk, "topic2.md")
+        fixture_claim(hk, parse_scope("branch=unrelated"), pid=holder.pid)
+        if git_in(hk, "rebase", "-q", "topic").returncode != 0:
+            fail("review: a rebase was refused because of a claim on an unrelated branch")
+        git_in(hk, "switch", "-q", "-c", "topic3", "HEAD~1")
+        commit(hk, "topic3.md")
+        fixture_claim(hk, parse_scope("branch=topic3"), pid=holder.pid)
+        r = git_in(hk, "rebase", "-q", "topic2")
+        git_in(hk, "rebase", "--abort")
+        if r.returncode == 0:
+            fail("review: a rebase of a branch another session claimed went through")
+        clear(hk)
+        git_in(hk, "rebase", "--abort")
+        git_in(hk, "switch", "-q", "topic")
         live = fixture_claim(hk, checkout, pid=holder.pid)
         expect("recovery: a live holder's claim is never archived", archive_stale(hk, dead=True), "done", '"archived": []')
         if not (hk / STATE / "claims" / f"{live}.json").exists():
             fail("recovery: archive-stale --dead moved a live claim")
+        # maintenance and recovery commands are no way round a live claim either
+        for label, attempt in [("adopt", lambda: adopt(hk, live, "fixture-session", holder_pid=me)),
+                               ("adopt with a guessed token", lambda: adopt(hk, live, "guess", holder_pid=me)),
+                               ("release with a guessed token", lambda: release(hk, live, "guess", holder_pid=me)),
+                               ("renew with a guessed token", lambda: renew(hk, live, "guess", holder_pid=me))]:
+            r = None
+            try:
+                r = attempt()
+                took = r.get("status") in ("adopted", "released", "renewed")
+            except (Usage, Unknown):
+                took = False
+            if took or not (hk / STATE / "claims" / f"{live}.json").exists():
+                fail(f"review: {label} got past a live session's claim: {r}")
+        if claims_gate(hk)["status"] != "refuse":
+            fail("review: after the recovery commands the live claim no longer stops a commit")
+        clear(hk)
+        # between the check and the command: the guard saw an idle checkout, another session claimed it before the
+        # commit, and git's own hook, which runs at the mutation, is what stops it. Without hooks nothing would.
+        late = base / "late-claim.py"
+        late.write_text("import json, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, sys.argv[1])\nimport coordination as c\n"
+                        "reg = c.Registry(c.checkout_root(sys.argv[2]))\nreg.ensure()\nreg.publish(json.loads(sys.argv[3]))\n")
+        template = json.loads((hk / STATE / "claims" / f"{fixture_claim(hk, checkout, pid=holder.pid)}.json").read_text())
+        clear(hk)
+        own = acquire(hk, checkout, intent="the racing session's own claim", holder_pid=me)
+        (hk / "docs" / "raced.md").write_text("raced")
+        git_in(hk, "add", "docs/raced.md")
+        before = tip(hk)
+        r = cli(hk, "guard", "--session", own["session"], "--commit", "--own", "docs", "--", "sh", "-c",
+                f"{shlex.join([sys.executable, str(late), str(HERE), str(hk), json.dumps(template)])} && git commit -q -m raced")
+        if not blind(r) and (r.returncode == 0 or tip(hk) != before or "verdict: idle" not in r.stderr or "coordination gate" not in r.stderr):
+            fail(f"review: a claim taken between the guard's check and the commit did not stop the commit: {r.returncode} {r.stderr[:900]}")
         clear(hk)
 
         # 4. a short-lived process between the session and the tool is not a holder; a takeover names the new token

@@ -27,7 +27,7 @@ The domain skills need none. The operational skills work with plain files, most 
 |---|---|---|---|
 | Trust policy: `/Library/Application Support/AgentOperations/trust-policy.json` (macOS), `/etc/agent-operations/trust-policy.json` (Linux) | Who the owner is, which repositories are trusted | The owner, with administrator rights | [Trust policy](../skills/instruction-governance/references/trust-policy.md) |
 | `~/.local/state/agent-operations/` | The last reviewed policy revision; backups of instruction files | `trust_policy.py remember`, `policy_audit.py apply`, each run by the owner or with the owner's approval | [Trust policy](../skills/instruction-governance/references/trust-policy.md), [governance](../skills/instruction-governance/references/governance.md) |
-| `~/.config/agent-skills/storage.json` | Machine-wide storage values that differ from the defaults; extra cache folders | The owner | [Guard](../skills/resource-budgeting/references/guard.md#budgets) |
+| `storage.json` beside the trust policy (`/Library/Application Support/AgentOperations/`, `/etc/agent-operations/`) | Machine-wide storage values that differ from the defaults; extra cache folders | The owner | [Guard](../skills/resource-budgeting/references/guard.md#budgets) |
 | Global instruction files | Canonical blocks between markers, and everything else of the owner's | The owner places the markers; `policy_audit.py apply` updates a block for an approved digest | [Governance](../skills/instruction-governance/references/governance.md) |
 
 Without a trust policy, standing authorizations read as unknown. Without a budget file, thresholds are unknown. Without a project record, `run --scratch` is refused; storage limits are then the storage guard's defaults.

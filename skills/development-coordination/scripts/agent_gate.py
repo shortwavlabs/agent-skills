@@ -9,9 +9,10 @@ It is called before a shell command runs, sees the command line, and asks the to
 
 | The command | Asked | Refused when |
 |---|---|---|
-| commits, merges, rebases, pushes, ref updates | `coordination.py`'s claims gate | another session's claim covers the checkout or branch, or the claims cannot be read |
-| rewrites the working tree or deletes (`reset --hard`, `switch`, `checkout`, `stash`, `clean`, `rm -r`, a forced push) | the same, for a destructive step | another session holds any claim in the checkout |
-| builds, installs, simulates, renders, clones | `storage_guard.py`'s preflight | a storage budget is or would be exceeded, or cannot be established |
+| commits, merges, rebases, pushes, ref updates | `coordination.py`'s claims gate, for the branches the command names (`push origin x`, `branch -f x`, `update-ref refs/heads/x`), else the current one | another session's claim covers the checkout or one of those branches, or the claims cannot be read |
+| rewrites the working tree or deletes (`reset --hard`, `switch`, `checkout`, `stash`, `clean`, `rm -r`, a forced push) | the same, for a destructive step, in the checkout that is changed: git's `-C`, or the checkout each `rm -r` target lies in | another session holds any claim in that checkout |
+| builds, installs, simulates, renders, clones, inside a project | nothing: it is sent to the monitor | always, unless it already runs under `storage_guard.py run -- COMMAND`, which checks, watches and judges it; the refusal gives the command to run instead |
+| the same outside any project | the machine's free space | it is below the minimum, or unknown |
 | bypasses a safeguard (`--no-verify`, another hooks path, `git add -f`) | nothing | always: these are the owner's to run |
 
 A session working alone, inside its budgets, is never delayed and never asked anything: the gate then prints nothing.
@@ -20,8 +21,8 @@ the gate itself fails on a command it would have checked, it exits 2, which both
 
 What it cannot see: a command inside a script, a Makefile, an alias or an `eval`; a tool that is not the shell; a
 terminal the agent does not run. It reads the command line, so it is a seat belt for cooperating agents and not a
-sandbox. The storage check needs the `resource-budgeting` skill installed beside this one; without it that check is
-skipped and said so. Standard library only.
+sandbox. The storage route needs the `resource-budgeting` skill installed beside this one; without it a build is
+refused, never waved through. Standard library only.
 """
 
 from __future__ import annotations
@@ -77,16 +78,48 @@ def segments(command: str) -> list[list[str]]:
     return out
 
 
+def ref_targets(sub: str, rest: list[str], flags: set, short: set):
+    """The branches a git command changes, as far as its arguments name them: a list (empty: none, a tag), None for
+    the current branch, "*" when they cannot be named (then every branch claim applies), or "exempt" for a ref in a
+    namespace no claim protects. Git's own hooks see the real refs; this is what can be read before it runs."""
+    names = [a for a in rest if not a.startswith("-")]
+    if sub == "tag":
+        return []
+    if sub == "push":
+        specs = names[1:]
+        if flags & {"--all", "--mirror", "--branches", "--tags"} or any(set(x) & set("*$`") for x in names):
+            return "*"
+        if not specs:
+            return None
+        targets = [x.lstrip("+").rpartition(":")[2] for x in specs]
+        if any(t in ("HEAD", "@", "") for t in targets):
+            return None if len(targets) == 1 else "*"
+        return [t.removeprefix("refs/heads/") for t in targets if not t.startswith("refs/tags/")]
+    if sub == "branch":
+        return names if short & set("dDmMcC") else names[:1]
+    if sub == "update-ref":
+        ref = names[0] if names else ""
+        if ref.startswith("refs/heads/"):
+            return [ref.removeprefix("refs/heads/")]
+        return None if ref == "HEAD" else [] if ref.startswith("refs/tags/") else "*" if set(ref) & set("*$`") or not ref else "exempt"
+    return None
+
+
 def classify(command: str, depth: int = 0) -> list[dict]:
     """What a shell command line asks for: a list of {"kind": "bypass"|"ref"|"destructive"|"storage", "what", "cwd"}.
-    cwd is a `cd` seen earlier on the line or git's -C, relative to where the command starts, or None."""
+    cwd is a `cd` seen earlier on the line or git's -C, relative to where the command starts, or None. A ref item
+    carries "branches" (see ref_targets); an `rm -r` carries the "paths" it names."""
     found, cwd = [], None
     for words in segments(command):
+        monitored = False
         while words and (words[0] in PREFIXES or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])
                          or (words[0] == "timeout" and len(words) > 1)):
             words = words[2:] if words[0] == "timeout" else words[1:]
             while words and words[0].startswith("-"):
                 words = words[1:]
+        if len(words) > 3 and re.fullmatch(r"python[0-9.]*", os.path.basename(words[0])) and "--" in words and any(
+                os.path.basename(w) == "storage_guard.py" and words[i + 1:i + 2] == ["run"] for i, w in enumerate(words[:words.index("--")])):
+            words, monitored = words[words.index("--") + 1:], True     # already under the storage monitor
         if not words:
             continue
         name, args = os.path.basename(words[0]), words[1:]
@@ -95,7 +128,8 @@ def classify(command: str, depth: int = 0) -> list[dict]:
             cwd = args[0] if cwd is None or os.path.isabs(args[0]) else os.path.join(cwd, args[0])
         elif name in SHELLS and "-c" in " ".join(a for a in args if a.startswith("-") and not a.startswith("--")) and depth < 2:
             inner = next((a for a in args if not a.startswith("-")), "")
-            found += [{**f, "cwd": f["cwd"] or cwd} for f in classify(inner, depth + 1)]
+            found += [{**f, "cwd": f["cwd"] or cwd} for f in classify(inner, depth + 1)
+                      if not (monitored and f["kind"] == "storage")]
         elif name == "git":
             where, i = cwd, 0
             while i < len(args) and args[i].startswith("-"):
@@ -122,14 +156,17 @@ def classify(command: str, depth: int = 0) -> list[dict]:
                    (sub == "gc" and any(a.startswith("--prune") for a in flags))
             if hard:
                 found.append({"kind": "destructive", "what": shown, "cwd": where})
-            elif sub in GIT_REF and not (sub in ("branch", "tag") and not (short & set("dDmMfc") or
+            elif sub in GIT_REF and not (sub in ("branch", "tag") and not (short & set("dDmMfcC") or
                                          [a for a in rest if not a.startswith("-")])):
-                found.append({"kind": "ref", "what": shown, "cwd": where})
-            if sub == "clone" or (sub == "worktree" and rest[:1] == ["add"]):
+                branches = ref_targets(sub, rest, flags, short)
+                if branches != "exempt":
+                    found.append({"kind": "ref", "what": shown, "cwd": where, "branches": branches})
+            if (sub == "clone" or (sub == "worktree" and rest[:1] == ["add"])) and not monitored:
                 found.append({"kind": "storage", "what": shown, "cwd": where})
         elif name == "rm" and any(not a.startswith("--") and a.startswith("-") and set(a[1:]) & set("rR") or a == "--recursive"
                                   for a in args):
-            found.append({"kind": "destructive", "what": shown, "cwd": cwd})
+            found.append({"kind": "destructive", "what": shown, "cwd": cwd,
+                          "paths": [a for a in args if not a.startswith("-")]})
         elif name in HEAVY or (name in ("npx", "pnpx", "bunx") and args[:1] == ["tauri"]):
             subs = HEAVY.get(name)
             first = next((a for a in args if not a.startswith("-")), "")
@@ -139,12 +176,15 @@ def classify(command: str, depth: int = 0) -> list[dict]:
             if name == "cmake":
                 where_b = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-B", "--build")), None)
                 heavy = where_b is not None or "-S" in args or bool(first)
-            if heavy:
+            if heavy and not monitored:
                 found.append({"kind": "storage", "what": shown, "cwd": cwd})
     return found
 
 
 def checkout(path: str) -> str | None:
+    """The checkout a path lies in, asked from its nearest existing folder; None when it lies in none."""
+    while path and not os.path.isdir(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
     try:
         r = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
@@ -166,50 +206,54 @@ def decide(command: str, cwd: str) -> tuple[str, list[str]]:
     if not asked:
         return "allow", []
     deny, notes, done = [], [], set()
-    coordination = storage = None
+    coordination = None
     for item in asked:
         where = os.path.normpath(os.path.join(cwd, item["cwd"])) if item["cwd"] else cwd
         if item["kind"] == "bypass":
             deny.append(f"{item['what']} bypasses a safeguard. A refusal is a finding: investigate it. If the owner wants "
                         "this exact command, the owner runs it")
             continue
-        root = checkout(where) if os.path.isdir(where) else None
-        kind = "storage" if item["kind"] == "storage" else item["kind"]
-        if (kind, root or where) in done:
-            continue
-        done.add((kind, root or where))
-        if kind in ("ref", "destructive"):
-            if root is None:
-                continue                              # no checkout, so no claims and nobody to collide with
-            coordination = coordination or load(HERE / "coordination.py", "agent_gate_coordination")
-            r = coordination.claims_gate(root, kind)
-            if r["status"] != "pass":
-                what = "another session holds a claim here" if r["status"] == "refuse" else "the claims cannot be established"
-                deny.append(f"`{item['what']}` was not run: {what} ({'; '.join(r['reasons'])}). Wait, hand over with "
-                            "transfer and accept, or do work that does not collide; a dead session's claim is recovered "
-                            "with `coordination.py archive-stale --dead`")
-            else:
-                notes += r["reasons"]
-        elif not STORAGE.exists():
-            notes.append("storage budgets were not checked: the resource-budgeting skill is not installed beside this one")
-        else:
-            storage = storage or load(STORAGE, "agent_gate_storage")
-            if root is None:                          # not a project: only the machine's free space can be judged
+        if item["kind"] == "storage":
+            root = checkout(where)
+            if ("storage", root or where) in done:
+                continue
+            done.add(("storage", root or where))
+            if not STORAGE.exists():                  # a missing dependency is a refusal, never a silent pass
+                deny.append(f"`{item['what']}` was not run: its storage cannot be checked, because the resource-budgeting "
+                            "skill is not installed beside this one. Install the operational skills together")
+            elif root is not None:                    # inside a project: sent to the monitor, which checks and watches
+                deny.append(f"`{item['what']}` was not run by itself: run it under the storage monitor, which checks the "
+                            f"budget, watches the command and judges the result. Put this in front of it: "
+                            f"python3 {shlex.quote(str(STORAGE))} run -- ")
+            else:                                     # not a project: only the machine's free space can be judged
+                storage = load(STORAGE, "agent_gate_storage")
                 try:
-                    limit = float(storage.machine_config().get("min_free_gb", storage.DEFAULTS["min_free_gb"]))
+                    limit = storage.base_limits(storage.machine_config())["min_free_gb"]
                     free = storage.free_bytes(where if os.path.isdir(where) else cwd) / storage.GB
                     if free < limit:
                         deny.append(f"`{item['what']}` was not run: {free:.1f} GB free is below the minimum of {limit:g} GB")
                 except storage.Unknown as e:
                     deny.append(f"`{item['what']}` was not run: free space could not be established ({e})")
+            continue
+        # a mutation is judged in the checkout it changes: git's -C, or wherever each deleted path lies
+        targets = [os.path.normpath(os.path.join(where, os.path.expanduser(p))) for p in item.get("paths", [])]
+        unnamed = not targets or any(set(p) & set("*?$`") for p in item.get("paths", []))
+        roots = {checkout(t) for t in targets} | ({checkout(where)} if unnamed else set())
+        branches = item.get("branches")
+        for root in sorted(r for r in roots if r):    # no checkout: no claims, and nobody to collide with
+            key = (item["kind"], root, "*" if branches == "*" else tuple(branches or ()) if branches is not None else None)
+            if key in done:
                 continue
-            r = storage.preflight(root, cached=True)
-            if r["verdict"] in ("refuse", "unknown"):
-                deny.append(f"`{item['what']}` was not run: storage {r['verdict']} for {r['project']} "
-                            f"({'; '.join(r['reasons'])}). Free space with `storage_guard.py clean` and `scan`; exceeding "
-                            "a budget needs the owner's justified override in ops/storage.json, committed")
-            elif r["verdict"] == "warn":
-                notes += [f"storage warning for {r['project']}: {line}" for line in r["reasons"]]
+            done.add(key)
+            coordination = coordination or load(HERE / "coordination.py", "agent_gate_coordination")
+            r = coordination.claims_gate(root, item["kind"], branches)
+            if r["status"] != "pass":
+                what = "another session holds a claim there" if r["status"] == "refuse" else "the claims cannot be established"
+                deny.append(f"`{item['what']}` was not run: in {root}, {what} ({'; '.join(r['reasons'])}). Wait, hand over "
+                            "with transfer and accept, or do work that does not collide; a dead session's claim is "
+                            "recovered with `coordination.py archive-stale --dead`")
+            else:
+                notes += r["reasons"]
     return ("deny", deny) if deny else ("allow", notes)
 
 
@@ -280,9 +324,24 @@ def self_test() -> list[str]:
             ("npm run tauri build", ["storage"]), ("pnpm install", ["storage"]), ("ngspice -b deck.cir", ["storage"]),
             ("blender -b scene.blend -a", ["storage"]), ("git clone https://example.invalid/x.git", ["storage"]),
             ("git worktree add ../wt", ["storage"]), ("git worktree remove ../wt", ["destructive"]),
-            ("echo 'unterminated && git commit -m x", ["ref"]), ("git status\ngit commit -m x", ["ref"])]:
+            ("echo 'unterminated && git commit -m x", ["ref"]), ("git status\ngit commit -m x", ["ref"]),
+            ("python3 skills/x/storage_guard.py run -- cargo build", []),
+            ("cd app && FOO=1 python3 -B /opt/s/storage_guard.py run --need 2 -- cmake --build build 2>&1 | tee log", []),
+            ("python3 /opt/s/storage_guard.py run -- git commit -m x", ["ref"]),
+            ("python3 /x/storage_guard.py run -- sh -c 'cmake -S . -B build && cmake --build build'", []),
+            ("python3 /x/storage_guard.py run -- sh -c 'cargo build && git commit -m x'", ["ref"]),
+            ("python3 /opt/s/storage_guard.py preflight && cargo build", ["storage"]),
+            ("git update-ref refs/remotes/origin/x HEAD", []), ("git update-ref refs/heads/x HEAD", ["ref"])]:
         if kinds(command) != want:
             fail(f"classify({command!r}) = {kinds(command)}, expected {want}")
+    targets = lambda command: classify(command)[0].get("branches")   # noqa: E731
+    for command, want in [("git push origin topic", ["topic"]), ("git push -u origin HEAD:refs/heads/topic +a:b", ["topic", "b"]),
+                          ("git push", None), ("git push origin HEAD", None), ("git push --all origin", "*"),
+                          ("git push origin $BRANCH", "*"), ("git branch -f topic HEAD~1", ["topic"]),
+                          ("git branch -m old new", ["old", "new"]), ("git update-ref refs/heads/topic HEAD", ["topic"]),
+                          ("git update-ref HEAD HEAD~1", None), ("git tag v1", []), ("git commit -m x", None)]:
+        if targets(command) != want:
+            fail(f"the branches {command!r} changes: {targets(command)}, expected {want}")
     if classify("cd app && git -C core commit -m x")[0]["cwd"] != os.path.join("app", "core"):
         fail("a cd and git -C on one line do not add up to the checkout the command works in")
 
@@ -332,7 +391,9 @@ def self_test() -> list[str]:
 
         room = {"min_free_gb": 0, "justification": "fixture: the test machine's disk is not the subject"}
         alone = repo("alone", {"overrides": room})
-        for command in ("git commit -m x", "git reset --hard", "rm -rf build", "cargo build", "ls"):
+        guard = f"python3 {shlex.quote(str(STORAGE))} run -- "
+        for command in ("git commit -m x", "git reset --hard", "rm -rf build", guard + "cargo build",
+                        f"cd src && FOO=1 {guard}cmake --build ../build 2>&1 | tee log", "ls"):
             code, out, _ = ask(claude(command, alone))
             if code != 0 or out is not None:
                 fail(f"a session working alone inside its budget was delayed or told something: {command}: {code} {out}")
@@ -355,16 +416,53 @@ def self_test() -> list[str]:
         both("a destructive step under another session's claim", "cd src && rm -rf ../build", claimed, True, "another session holds")
         both("named through git -C from elsewhere", f"git -C {shlex.quote(str(claimed))} push origin main", base, True, "another session")
         both("reading is never gated", "git status && git log -1", claimed, False)
+
+        # the gate judges what is changed, not where the caller stands
+        both("deleting inside another checkout that a session claimed", f"rm -rf {shlex.quote(str(claimed / 'build'))}", alone, True, "another session holds")
+        both("and through a relative path", "rm -rf ../claimed/src/gen", alone, True, str(claimed))
+        both("while deleting in one's own stays free", f"cd {shlex.quote(str(claimed))} && rm -rf {shlex.quote(str(alone / 'build'))}", base, False)
         (claimed / ".agent-state" / "claims" / f"{cid}.json").write_text("{not json")
         both("a failed coordination check blocks the mutation", "git commit -m x", claimed, True, "cannot be established")
+        (claimed / ".agent-state" / "claims" / f"{cid}.json").unlink()
+        branch = {"kind": "claim", "version": 1, "id": cid, "scope": {"type": "branch", "value": "topic"},
+                  "holder": {"agent": "other-agent", "session": "s", "host": coordination.here()["host"], "pid": holder.pid,
+                             "process_start": coordination.process_start(holder.pid), "boot": coordination.boot_id()},
+                  "mode": "exclusive", "intent": "topic work", "created": coordination.stamp(now),
+                  "expires": coordination.stamp(now + coordination.datetime.timedelta(minutes=30))}
+        registry.publish(branch)
+        for command in ("git push origin topic", "git push origin HEAD:refs/heads/topic", "git branch -f topic HEAD",
+                        "git update-ref refs/heads/topic HEAD", "git push --all", "git branch -m topic other"):
+            both(f"`{command}` from another branch, under a claim on topic", command, claimed, True, "topic work")
+        for command in ("git commit -m x", "git push origin main", "git push", "git branch -f mine HEAD", "git tag v1",
+                        "git update-ref refs/remotes/origin/topic HEAD"):
+            both(f"`{command}` touches no claimed branch", command, claimed, False)
 
-        full = repo("full", {"overrides": {**room, "project_gb": 0.000001}})
-        both("a build over the project's budget", "cmake --build build", full, True, "over its audio-plugin budget")
-        both("but a commit there is not a storage question", "git commit -m x", full, False)
-        broken = repo("broken", {"overrides": {"project_gb": 99}})
-        both("an override without a justification is unknown, so refused", "cargo build", broken, True, "justification")
-        tight = repo("tight", {"overrides": {"min_free_gb": 10 ** 9, "justification": "fixture: more than any disk has"}})
-        both("too little free space", "npm install", tight, True, "below the minimum")
+        # builds are sent to the monitor, which checks, watches and judges; a missing dependency refuses
+        both("a build is sent to the storage monitor", "cmake --build build", alone, True, "storage_guard.py")
+        both("with the command to put in front", "cd src && cargo build --release", alone, True, " run -- ")
+        both("a commit is not a storage question", "git commit -m x", alone, False)
+        module = sys.modules[__name__]
+        saved = module.STORAGE, module.load
+        try:
+            class Fake:
+                GB, Unknown = 10 ** 9, RuntimeError
+                machine_config = staticmethod(lambda: ({}, False))
+                base_limits = staticmethod(lambda machine: {"min_free_gb": 100.0})
+                free_bytes = staticmethod(lambda path: 50 * 10 ** 9)
+            module.load = lambda path, name: Fake if path == STORAGE else saved[1](path, name)
+            verdict, lines = decide("git clone https://example.invalid/x.git", str(base))
+            if verdict != "deny" or "below the minimum" not in " ".join(lines):
+                fail(f"outside any project a clone should be judged by the machine's free space: {verdict} {lines}")
+            Fake.free_bytes = staticmethod(lambda path: 500 * 10 ** 9)
+            if decide("git clone https://example.invalid/x.git", str(base))[0] != "allow":
+                fail("outside any project a clone with enough free space was refused")
+            module.STORAGE = base / "not-installed" / "storage_guard.py"
+            for where in (alone, base):
+                verdict, lines = decide("cargo build", str(where))
+                if verdict != "deny" or "not installed" not in " ".join(lines):
+                    fail(f"review: a missing storage guard let a build through in {where.name}: {verdict} {lines}")
+        finally:
+            module.STORAGE, module.load = saved
 
         code, out, err = ask("this is not json")
         if code != 2 or "blocked" not in err:
