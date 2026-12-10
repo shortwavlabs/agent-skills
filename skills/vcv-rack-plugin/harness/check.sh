@@ -16,15 +16,18 @@ echo "work folder: $WORK"
 CXX=${CXX:-c++}
 # The SDK has its own include/plugin.hpp: put -Isrc first so the harness's is found.
 FLAGS=(-std=c++11 -Wall -Wextra -Wno-unused-parameter -I"$RACK_DIR/include" -I"$RACK_DIR/dep/include")
+WERROR="-Werror"
 if [ "$(uname)" = Darwin ]; then
 	FLAGS+=(-stdlib=libc++)
+	# Clang only: keep libc++'s #warning about the SDK's macOS 10.9 target a warning. GCC rejects this flag.
+	WERROR+=" -Wno-error=#warnings"
 	LIBPATH=DYLD_LIBRARY_PATH
 else
 	LIBPATH=LD_LIBRARY_PATH
 fi
 
-build() {  # build DIR LOG: make dist with every warning an error, except libc++'s #warning about the SDK's macOS 10.9 target
-	if ! make -C "$1" -j4 dist RACK_DIR="$RACK_DIR" EXTRA_FLAGS="-Werror -Wno-error=#warnings" > "$2" 2>&1; then
+build() {  # build DIR LOG: make dist with every warning an error (on macOS, except the one above)
+	if ! make -C "$1" -j4 dist RACK_DIR="$RACK_DIR" EXTRA_FLAGS="$WERROR" > "$2" 2>&1; then
 		tail -40 "$2"
 		return 1
 	fi
@@ -71,6 +74,17 @@ if [ "$failing" -ne 1 ] || [ "$passing" -ne 0 ] || grep -q module "$F/out-pass.t
 	echo "runner: exit $failing with a failing test, $passing without"; exit 1
 fi
 echo "runner: exit 1 with a test returning 7, exit 0 without, tests/module/ not built"
+
+echo "== smoke.sh fails when Rack exits nonzero, even with a clean log (stand-in Rack)"
+set +e
+RACK="$WORK/tests/fake_rack.sh" FAKE_RACK_EXIT=7 ./smoke.sh "$WORK" > smoke-fail.txt 2>&1; failing=$?
+RACK="$WORK/tests/fake_rack.sh" FAKE_RACK_EXIT=0 ./smoke.sh "$WORK" > smoke-pass.txt 2>&1; passing=$?
+set -e
+if [ "$failing" -eq 0 ] || ! grep -q "^Rack exited 7; its output" smoke-fail.txt || [ "$passing" -ne 0 ]; then
+	cat smoke-fail.txt smoke-pass.txt
+	echo "smoke.sh: exit $failing when Rack exits 7, $passing when it exits 0"; exit 1
+fi
+echo "smoke.sh: exit $failing when Rack exits 7 with a clean log, exit 0 when it exits 0"
 
 echo "== benchmark (informational)"
 "$CXX" -Isrc "${FLAGS[@]}" -O3 -o build/bench_process tests/bench_process.cpp \

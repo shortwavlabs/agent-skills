@@ -82,12 +82,13 @@ few seconds. Pass a patch that places your modules; a plain JSON file loads as a
 ```
 
 ```bash
-sleep 3 | "$RACK" -u "$PROFILE" -h smoke.vcv
+sleep 3 | "$RACK" -u "$PROFILE" -h smoke.vcv; echo "Rack exited $?"
 ```
 
-A pass is `Loaded plugin <slug> <version>`, one `Creating module` and one `Creating module widget` per module, and no
-error lines. Adding saved `"data"` with wrong types to a module's entry checks that `dataFromJson` survives bad
-input in the real host. This proves the package loads and constructs on this OS and CPU only; it does not exercise
+A pass is Rack exiting 0, `Loaded plugin <slug> <version>`, one `Creating module` and one `Creating module widget` per
+module, and no error lines: a crash can come after a clean log. The skill's `harness/smoke.sh` checks all of these.
+Adding saved `"data"` with wrong types to a module's entry checks that `dataFromJson` survives bad input in the real
+host. This proves the package loads and constructs on this OS and CPU only; it does not exercise
 other platforms or audio quality.
 
 Other Rack options: `-d` development mode (user folder = system folder, plugins loaded from `plugins/`), `-a` safe
