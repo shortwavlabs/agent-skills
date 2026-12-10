@@ -1,127 +1,104 @@
-# Component Library Reference
+# Component library
 
-VCV Rack includes a built-in component library with SVG graphics for knobs, ports, switches, buttons, screws, and sliders. These live in the Rack SDK's `componentlibrary.hpp` header and are the standard components used across all VCV modules.
+Rack's stock knobs, ports, switches, lights and screws are declared in `$RACK_DIR/include/componentlibrary.hpp`
+(namespace `rack::componentlibrary`, available through `<rack.hpp>`). Every name below is in the SDK 2.6.6 header;
+if a name is not there, it does not exist. Check the header before using one from memory or from an older plugin.
 
 ## Knobs
 
-| Class Name | Style | Best For |
-|-----------|-------|----------|
-| `RoundSmallBlackKnob` | Small black knob | Secondary controls, CV amount, fine tuning |
-| `RoundBlackKnob` | Medium black knob | Standard parameters |
-| `RoundLargeBlackKnob` | Large black knob | Primary controls (frequency, gain) |
-| `RoundBigBlackKnob` | Extra-large black knob | Main module control |
-| `RoundHugeBlackKnob` | Very large knob | Feature centerpiece |
-| `RoundBlackSnapKnob` | Medium knob with snap | Discrete selection (waveform, mode) |
-| `Trimpot` | Tiny trim pot | CV attenuverters, hidden settings |
-| `Davies1900hSmallBlackKnob` | Small vintage knob | Retro-style modules |
-| `Davies1900hBlackKnob` | Medium vintage knob | Vintage-style parameters |
-| `Davies1900hWhiteKnob` | Medium vintage white | Contrast control |
-| `Davies1900hLargeBlackKnob` | Large vintage black | Primary vintage control |
-| `Davies1900hLargeWhiteKnob` | Large vintage white | Primary contrast control |
-| `Davies1900hLargeRedKnob` | Large vintage red | Accent/emphasis control |
-| `BefacoBigKnob` | Befaco-style large | Befaco hardware clones |
-| `BefacoTinyKnobWhite` | Befaco-style tiny | Befaco secondary controls |
-| `SynthTechAlco` | SynthTech-style | Specific hardware clones |
-| `Rogan1P...` | Rogan small series | Available in Blue/Green/Red/White |
-| `Rogan1PS...` | Rogan small snap | Stepped selection |
-| `Rogan2P...` | Rogan medium series | Available in Blue/Green/Red/White |
-| `Rogan2PS...` | Rogan medium snap | Stepped selection |
-| `Rogan3P...` | Rogan large series | Available in Blue/Green/Red/White |
-| `Rogan3PS...` | Rogan large snap | Stepped selection |
-| `Rogan5PSGray` | Rogan extra-large snap | Large stepped control |
-| `Rogan6PSWhite` | Rogan huge snap | Very large stepped control |
+| Family | Classes |
+|---|---|
+| Round (VCV) | `RoundSmallBlackKnob`, `RoundBlackKnob`, `RoundLargeBlackKnob`, `RoundBigBlackKnob`, `RoundHugeBlackKnob`, `RoundBlackSnapKnob` (snaps) |
+| Trimmer | `Trimpot` |
+| Davies 1900h | `Davies1900hBlackKnob`, `Davies1900hWhiteKnob`, `Davies1900hRedKnob`, `Davies1900hLargeBlackKnob`, `Davies1900hLargeWhiteKnob`, `Davies1900hLargeRedKnob` (no small size) |
+| Rogan | `Rogan1P*`, `Rogan1PS*`, `Rogan2P*`, `Rogan2PS*`, `Rogan3P*`, `Rogan3PS*` in `Blue`, `Green`, `Red`, `White` (for example `Rogan2PWhite`, `Rogan1PSRed`); also `Rogan2SGray`, `Rogan5PSGray`, `Rogan6PSWhite` |
+| Others | `SynthTechAlco`, `BefacoBigKnob`, `BefacoTinyKnob` |
 
-## Ports (Jacks)
-
-| Class Name | Style | Best For |
-|-----------|-------|----------|
-| `PJ301MPort` | Standard 3.5mm jack (silver) | Most inputs/outputs |
-| `ThemedPJ301MPort` | Theme-aware 3.5mm jack | Dark/light panel support |
-| `PJ3410Port` | PJ3410 style jack | Alternative jack style |
-| `ADATPort` | ADAT optical connector | Digital audio I/O |
-
-## Switches
-
-| Class Name | Style | Positions |
-|-----------|-------|-----------|
-| `CKSS` | Small toggle | 2 positions |
-| `CKSSThree` | Small toggle | 3 positions |
-| `CKSSThreeHorizontal` | Small toggle (horizontal) | 3 positions |
-| `CKD6` | Push-button with LED indicator | On/off |
-| `NKK` | Large toggle | 3 positions |
-| `BefacoSwitch` | Befaco toggle | 3 positions |
-
-## Buttons
-
-| Class Name | Style | Best For |
-|-----------|-------|----------|
-| `LEDButton` | Illuminated round button | Triggers, actions |
-| `TL1105` | Tactile push button | Momentary actions |
-| `PB61303` | E-Switch pushbutton | Momentary/cycle |
-| `VCVButton` | VCV-branded button | Standard action |
-| `BefacoPush` | Befaco momentary | Befaco-style triggers |
+A knob snaps to integers when its widget sets `snap = true` (as `RoundBlackSnapKnob` does) or its `ParamQuantity` has
+`snapEnabled` (set by `configSwitch`, or `getParamQuantity(id)->snapEnabled = true`).
 
 ## Sliders
 
-| Class Name | Style | Best For |
-|-----------|-------|----------|
-| `BefacoSlidePot` | Befaco fader | Mixers, crossfaders |
-| `VCVSlider` | VCV fader | Standard sliders |
+`VCVSlider`; with a light, `VCVLightSlider<TLight>` (for example `VCVLightSlider<YellowLight>`, placed with
+`createLightParam*`); `BefacoSlidePot`. `LEDSlider`, `LEDLightSlider` and `LEDSliderGreen` and its colour siblings
+are older names kept for compatibility.
 
-## Screws
+## Ports
 
-| Class Name | Style | Best For |
-|-----------|-------|----------|
-| `ScrewSilver` | Silver screw | Light panels |
-| `ScrewBlack` | Black screw | Dark panels |
-| `ThemedScrew` | Theme-aware screw | Dark/light panel support |
+`PJ301MPort`, `DarkPJ301MPort`, `ThemedPJ301MPort` (follows the light/dark panel setting), `PJ3410Port`,
+`CL1362Port`.
+
+## Switches and buttons
+
+| Kind | Classes |
+|---|---|
+| Toggles | `CKSS` (2 positions), `CKSSThree`, `CKSSThreeHorizontal` (3), `NKK` (3), `BefacoSwitch` (3) |
+| Momentary | `VCVButton`, `TL1105`, `CKD6`, `PB61303`, `BefacoPush`, and `MomentarySwitch<TSwitch>` to make any switch momentary |
+| Latching | `VCVLatch`, `VCVBezelLatch` |
+| With a light | `VCVLightButton<TLight>`, `VCVLightLatch<TLight>`, `VCVLightBezel<TLight>`, `VCVLightBezelLatch<TLight>`, placed with `createLightParam*` |
+| Bezel | `VCVBezel` |
+
+`LEDButton`, `LEDBezel`, `LEDLightButton` and `LEDLightBezel` are older aliases of the `VCV` names.
 
 ## Lights
 
-| Class Name | Size | Colors Available |
-|-----------|------|-----------------|
-| `SmallLight<ColorLight>` | Small | Red, Green, Blue, Yellow, White |
-| `MediumLight<ColorLight>` | Medium | Red, Green, Blue, Yellow, White |
-| `LargeLight<ColorLight>` | Large | Red, Green, Blue, Yellow, White |
-| `TinyLight<ColorLight>` | Tiny | Red, Green, Blue, Yellow, White |
+A light is a size template around a colour: `TinyLight`, `SmallLight`, `MediumLight`, `LargeLight`, or the flat
+`TinySimpleLight` to `LargeSimpleLight`, around `WhiteLight`, `RedLight`, `GreenLight`, `BlueLight`,
+`YellowLight`, `GreenRedLight` or `RedGreenBlueLight`. Example: `MediumLight<GreenLight>`.
 
-Color variants: `RedLight`, `GreenLight`, `BlueLight`, `YellowLight`, `WhiteLight`
+A light with several colours uses one light ID per colour, consecutive from its first ID: `GreenRedLight` uses 2,
+`RedGreenBlueLight` 3. Leave room in the `LightId` enum (`ACTIVE_LIGHT, CLIP_LIGHT = ACTIVE_LIGHT + 2`).
+`RectangleLight<TBase>` makes any light rectangular.
 
-For bicolor/tricolor: `RedGreenLight` (2-color), `RedGreenBlueLight` (3-color)
+## Screws and misc
 
-## Connectors (decorative)
+`ScrewSilver`, `ScrewBlack`, `ThemedScrew`; `SegmentDisplay`. Panel connectors used by the audio and MIDI
+modules: `AudioButton_ADAT`, `AudioButton_USB_B`, `MidiButton_MIDI_DIN`.
 
-| Class Name | Style |
-|-----------|-------|
-| `MIDI_DIN` | MIDI DIN connector |
-| `USB_B` | USB Type-B connector |
+## Example
 
-## Usage in Widget Constructor
+This compiled against SDK 2.6.6:
 
 ```cpp
-// Knob
-addParam(createParamCentered<RoundBlackKnob>(Vec(x, y), module, MyModule::PARAM));
+struct PanelExample : Module {
+	enum ParamId { FREQ_PARAM, FINE_PARAM, MODE_PARAM, RANGE_PARAM, SYNC_PARAM, LEVEL_PARAM, PARAMS_LEN };
+	enum InputId { PITCH_INPUT, INPUTS_LEN };
+	enum OutputId { OUT_OUTPUT, OUTPUTS_LEN };
+	enum LightId { SYNC_LIGHT, LEVEL_LIGHT, ACTIVE_LIGHT, CLIP_LIGHT = ACTIVE_LIGHT + 2, LIGHTS_LEN };  // GreenRedLight uses 2 IDs
+	PanelExample() {
+		config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
+		configParam(FREQ_PARAM, -4.f, 4.f, 0.f, "Frequency", " oct");
+		configParam(FINE_PARAM, -1.f, 1.f, 0.f, "Fine");
+		configSwitch(MODE_PARAM, 0.f, 2.f, 0.f, "Mode", {"Sine", "Triangle", "Saw"});
+		configSwitch(RANGE_PARAM, 0.f, 1.f, 1.f, "Range", {"Low", "Audio"});
+		configButton(SYNC_PARAM, "Sync");
+		configParam(LEVEL_PARAM, 0.f, 1.f, 0.8f, "Level", "%", 0.f, 100.f);
+	}
+};
 
-// Port
-addInput(createInputCentered<PJ301MPort>(Vec(x, y), module, MyModule::INPUT));
-addOutput(createOutputCentered<PJ301MPort>(Vec(x, y), module, MyModule::OUTPUT));
-
-// Themed (dark/light support)
-addInput(createInputCentered<ThemedPJ301MPort>(Vec(x, y), module, MyModule::INPUT));
-
-// Switch
-addParam(createParamCentered<CKSS>(Vec(x, y), module, MyModule::SWITCH_PARAM));
-addParam(createParamCentered<CKSSThree>(Vec(x, y), module, MyModule::MODE_PARAM));
-
-// Snap knob (stepped selection)
-addParam(createParamCentered<RoundBlackSnapKnob>(Vec(x, y), module, MyModule::SELECT_PARAM));
-
-// Button with light
-addParam(createParamCentered<LEDButton>(Vec(x, y), module, MyModule::BUTTON_PARAM));
-addChild(createLightCentered<MediumLight<GreenLight>>(Vec(x, y), module, MyModule::BUTTON_LIGHT));
-
-// Screw
-addChild(createWidget<ScrewSilver>(Vec(0, 0)));
-// Or themed:
-addChild(createWidget<ThemedScrew>(Vec(0, 0)));
+struct PanelExampleWidget : ModuleWidget {
+	PanelExampleWidget(PanelExample* module) {
+		setModule(module);
+		addChild(createWidget<ThemedScrew>(Vec(RACK_GRID_WIDTH, 0)));
+		addChild(createWidget<ThemedScrew>(Vec(RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
+		addParam(createParamCentered<RoundLargeBlackKnob>(mm2px(Vec(15.24, 20.0)), module, PanelExample::FREQ_PARAM));
+		addParam(createParamCentered<Trimpot>(mm2px(Vec(7.62, 34.0)), module, PanelExample::FINE_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(mm2px(Vec(22.86, 34.0)), module, PanelExample::MODE_PARAM));
+		addParam(createParamCentered<CKSS>(mm2px(Vec(7.62, 48.0)), module, PanelExample::RANGE_PARAM));
+		// A button with a light inside: one param ID and one light ID.
+		addParam(createLightParamCentered<VCVLightBezel<WhiteLight>>(mm2px(Vec(22.86, 48.0)), module,
+			PanelExample::SYNC_PARAM, PanelExample::SYNC_LIGHT));
+		addParam(createLightParamCentered<VCVLightSlider<YellowLight>>(mm2px(Vec(15.24, 70.0)), module,
+			PanelExample::LEVEL_PARAM, PanelExample::LEVEL_LIGHT));
+		addChild(createLightCentered<SmallLight<GreenRedLight>>(mm2px(Vec(25.0, 90.0)), module, PanelExample::ACTIVE_LIGHT));
+		addChild(createLightCentered<MediumLight<RedLight>>(mm2px(Vec(5.5, 90.0)), module, PanelExample::CLIP_LIGHT));
+		addInput(createInputCentered<ThemedPJ301MPort>(mm2px(Vec(7.62, 108.0)), module, PanelExample::PITCH_INPUT));
+		addOutput(createOutputCentered<ThemedPJ301MPort>(mm2px(Vec(22.86, 108.0)), module, PanelExample::OUT_OUTPUT));
+	}
+};
 ```
+
+Positions are in millimetres from the panel's top-left corner, converted by `mm2px()`
+([panel-design.md](panel-design.md#placing-components-with-mm2px)). To make a component of your own, subclass
+`app::SvgKnob`, `app::SvgSlider`, `app::SvgSwitch` or `app::SvgPort` and load frames with
+`Svg::load(asset::plugin(pluginInstance, "res/....svg"))`, following the classes in the header.

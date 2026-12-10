@@ -1,237 +1,129 @@
-# Rack SDK API Quick Reference
+# Rack SDK API reference
 
-Accessed via `#include <rack.hpp>`, namespace `rack::`.
+Names below were checked against the Rack SDK 2.6.6 headers (`$RACK_DIR/include`). For anything not listed, read
+the header rather than guessing: `engine/Module.hpp`, `engine/Port.hpp`, `dsp/*.hpp`, `simd/*.hpp`, `math.hpp`,
+`string.hpp`, `helpers.hpp`, `componentlibrary.hpp`. Plugin code includes `<rack.hpp>` (usually through its own
+`plugin.hpp`) and uses `using namespace rack;`.
 
-## engine::Module (your module's base class)
+## Module
+
+| Member | Use |
+|---|---|
+| `params[id]`, `inputs[id]`, `outputs[id]`, `lights[id]` | Arrays sized by `config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN)` |
+| `void process(const ProcessArgs& args) override` | Once per sample. `args.sampleRate`, `args.sampleTime` (1 / rate), `args.frame` (sample counter) |
+| `configParam`, `configSwitch`, `configButton`, `configInput`, `configOutput`, `configLight`, `configBypass` | Declare controls, in the constructor ([module-template.md](module-template.md#configparam-and-friends)) |
+| `getParamQuantity(id)`, `getInputInfo(id)`, `getOutputInfo(id)` | Adjust display, snapping, randomization, descriptions |
+| `json_t* dataToJson()`, `void dataFromJson(json_t*)` | Custom state, with Jansson; validate on read |
+| `leftExpander`, `rightExpander` | `module`, `moduleId`, `producerMessage`, `consumerMessage`, `requestMessageFlip()` ([realtime-patterns.md](realtime-patterns.md#expander-messages)) |
+| `model`, `id` | The module's `Model*` (compare with `modelX` to identify a neighbour) and its patch ID |
+| `createPatchStorageDirectory()`, `getPatchStorageDirectory()` | Per-patch files. Throws before the module is added: use in `onAdd()` and `onSave()`, not the constructor |
+
+## Events
 
 ```cpp
-struct MyModule : Module {
-    // Constructor: declare all params, inputs, outputs, lights
-    MyModule() {
-        config(numParams, numInputs, numOutputs, numLights);
-        configParam(id, minValue, maxValue, defaultValue, "label", unit, displayBase, displayMultiplier);
-        configSwitch(id, minValue, maxValue, defaultValue, "label", {"option1", "option2"});
-        configButton(id, "label");
-        configInput(id, "label");
-        configOutput(id, "label");
-        configBypass(inputId, outputId);  // auto-bypass for effects
-    }
+struct EventsExample : Module {
+	float sampleRate = 48000.f;
 
-    // Core DSP — called every sample
-    void process(const ProcessArgs& args) override;
-
-    // Accessors
-    params[id].getValue()                    // read parameter
-    inputs[id].getVoltage()                  // read mono input
-    inputs[id].getVoltage(channel)           // read poly channel
-    inputs[id].getPolyVoltage(channel)       // auto-mono-to-poly
-    inputs[id].getChannels()                 // polyphony count (0 = unpatched)
-    inputs[id].isConnected()                 // check if cable attached
-    inputs[id].getVoltageSum()               // sum all channels
-    outputs[id].setVoltage(voltage)          // write mono output
-    outputs[id].setVoltage(voltage, channel) // write poly channel
-    outputs[id].setChannels(n)               // set output polyphony
-    lights[id].setBrightness(0..1)           // set light
-
-    // Optional overrides
-    void onReset() override;                          // module reset
-    void onRandomize() override;                      // randomize values
-    void onSampleRateChange() override;               // sample rate changed
-    void onAdd() override;                            // module added to rack
-    void onRemove() override;                         // module removed
-    void onBypass(bool bypassed) override;            // bypass toggled
-    void onExpanderChange(const ExpanderChangeEvent& e) override;  // expander changed
-    json_t* dataToJson() override;                    // serialize custom state
-    void dataFromJson(json_t* root) override;         // deserialize custom state
-    void processBypass(const ProcessArgs& args) override;  // custom bypass behavior
+	void onReset(const ResetEvent& e) override {
+		Module::onReset(e);  // resets params to their defaults; then reset custom state
+	}
+	void onRandomize(const RandomizeEvent& e) override {
+		Module::onRandomize(e);  // randomizes params whose randomizeEnabled is true
+	}
+	void onSampleRateChange(const SampleRateChangeEvent& e) override {
+		sampleRate = e.sampleRate;  // also called once when the module is added to the engine
+	}
+	void onAdd(const AddEvent& e) override {}            // after the module joins the engine (and after dataFromJson)
+	void onRemove(const RemoveEvent& e) override {}      // before it leaves the engine
+	void onBypass(const BypassEvent& e) override {}
+	void onUnBypass(const UnBypassEvent& e) override {}
+	void onExpanderChange(const ExpanderChangeEvent& e) override {
+		// e.side: 0 = left, 1 = right
+	}
+	void onPortChange(const PortChangeEvent& e) override {
+		// e.connecting, e.type (Port::INPUT or Port::OUTPUT), e.portId
+	}
+	void onSave(const SaveEvent& e) override {}          // before the patch is saved: flush patch-storage files here
 };
 ```
 
-## ProcessArgs
+The no-argument forms (`onReset()`, `onSampleRateChange()`, `onAdd()`, `onRemove()`, `onRandomize()`) are
+deprecated, and `onBypass()` takes a `BypassEvent`, not a `bool`.
+
+## Port, Param, Light
+
+| Call | Behaviour |
+|---|---|
+| `getVoltage(c = 0)`, `setVoltage(v, c = 0)` | One channel |
+| `getPolyVoltage(c)` | Channel 0 if the cable is mono (broadcast), else channel `c` |
+| `getNormalVoltage(normal, c = 0)`, `getNormalPolyVoltage(normal, c)` | `normal` when unpatched |
+| `getVoltageSum()` | Sum of all channels: mix polyphonic audio into a mono input |
+| `getChannels()`, `isConnected()`, `isMonophonic()`, `isPolyphonic()` | Unpatched ports have 0 channels |
+| `setChannels(n)` | Outputs: sets the count (0 becomes 1) and zeroes channels above it; does nothing if unpatched |
+| `getVoltageSimd<float_4>(c)`, `getPolyVoltageSimd<float_4>(c)`, `setVoltageSimd(v, c)` | Four channels from `c` |
+| `getVoltages(float*)`, `clearVoltages()` | Bulk access |
+| `params[id].getValue()`, `setValue(v)` | Raw param value (not the display value) |
+| `lights[id].setBrightness(b)`, `setBrightnessSmooth(b, deltaTime)`, `getBrightness()` | 0 to 1 |
+
+Each sample the engine copies a cable's channels from the output to the input, replacing NaN and infinity with 0
+and zeroing the input's channels above the cable's count. Several cables into one input are summed (a mono cable
+is added to every channel).
+
+## Widgets and menus
+
+| Helper | Use |
+|---|---|
+| `createPanel(lightSvg)`, `createPanel(lightSvg, darkSvg)` | Panel from `asset::plugin(pluginInstance, "res/X.svg")` |
+| `createParam<T>`, `createParamCentered<T>`, `createInput*`, `createOutput*`, `createLight*`, `createLightParam*`, `createWidget*` | Place components; positions in pixels, usually `mm2px(Vec(x, y))` |
+| `appendContextMenu(Menu* menu)` | Override in the `ModuleWidget`; `getModule<T>()` gives the module or null |
+| `createMenuLabel`, `createMenuItem`, `createCheckMenuItem`, `createBoolPtrMenuItem`, `createIndexPtrSubmenuItem`, `createSubmenuItem` | Menu items |
+
+Constants: `RACK_GRID_WIDTH` = 15 px (1 HP = 5.08 mm), `RACK_GRID_HEIGHT` = 380 px (128.5 mm),
+`PORT_MAX_CHANNELS` = 16. `mm2px()` uses 75 px per inch. Components: [component-library.md](component-library.md);
+panels and drawing: [panel-design.md](panel-design.md).
+
+## dsp, simd, math, string, asset
+
+- `dsp`: filters, triggers, MinBLEP, resampling, FFT, ring buffers; see the verified list in
+  [dsp-patterns.md](dsp-patterns.md). Signatures that trip people up: `BiquadFilter::setParameters(type, f, Q, V)`
+  with `f` normalized to the sample rate; `RCFilter::setCutoffFreq(f)` (normalized) and `process(x)` returning
+  `void`; `SlewLimiter::setRiseFall(rise, fall)` in units per second with `process(deltaTime, in)`;
+  `ExponentialFilter::process(deltaTime, in)`; `SchmittTrigger::process(in, low, high)` returning true on a rising
+  edge; `PulseGenerator::trigger(duration)` and `process(deltaTime)`.
+- `simd`: `float_4`, `int32_4`; `pow`, `exp`, `log`, `sin`, `cos`, `tan`, `sqrt`, `floor`, `fmod`, `clamp`,
+  `ifelse`, `movemask`. No `simd::exp2`: use `dsp::exp2_taylor5` or `simd::pow(2.f, x)`.
+- `math`: `clamp`, `rescale` (not clamped), `crossfade`, `interpolateLinear`, `isNear`, `eucMod`, `Vec`, `Rect`.
+- `string`: `string::f` (printf-style), `lowercase`, `uppercase`, `trim`, `truncate`.
+- `asset`: `asset::plugin(pluginInstance, path)` for files shipped in the package; `asset::user(path)` for the
+  user folder; `asset::system(path)` for Rack's own files.
 
 ```cpp
-struct ProcessArgs {
-    float sampleTime;    // 1.0 / sampleRate (e.g., 1/44100 ≈ 0.0000227)
-    float sampleRate;    // Current sample rate (e.g., 44100.0)
-};
+void helpers(float x, float cv, float a, float b, float t) {
+	float unit = math::rescale(cv, -5.f, 5.f, 0.f, 1.f);       // bipolar CV to 0..1 (not clamped)
+	float bounded = math::clamp(x, -10.f, 10.f);
+	float mix = math::crossfade(a, b, t);                       // a + (b - a) * t
+	float fastHz = dsp::FREQ_C4 * dsp::exp2_taylor5(cv);       // fast 2^x approximation
+	float curve = dsp::quadraticBipolar(x);                     // sign(x) * x^2, for attenuverter feel
+	float safe = std::isfinite(x) ? x : 0.f;                    // never output NaN or infinity
+	std::string label = string::f("%.2f V", x);                 // printf-style formatting
+	(void) unit; (void) bounded; (void) mix; (void) fastHz; (void) curve; (void) safe; (void) label;
+}
 ```
 
-## dsp Namespace (built-in DSP utilities)
+## JSON (Jansson)
 
 ```cpp
-// Constants
-dsp::FREQ_C4      // 261.6256 Hz (middle C)
-dsp::FREQ_A4      // 440.0 Hz
-
-// Scaling functions
-dsp::quadraticBipolar(x)     // bipolar to unipolar mapping
-dsp::cubic(x)                // smooth interpolation
-dsp::exponentialBipolar(x)   // exponential mapping
-
-// Fast approximations (use instead of std:: versions in process())
-dsp::exp2_taylor5(x)         // fast 2^x approximation
-dsp::approxSin(x)            // fast sine
-dsp::approxCos(x)            // fast cosine
-
-// Digital utilities
-dsp::SchmittTrigger          // edge detection for triggers/gates
-  .process(voltage, lowThresh, highThresh) → bool
-dsp::PulseGenerator          // generate timed pulses
-  .trigger(duration)         // start pulse (seconds)
-  .process(sampleTime) → bool  // returns true while active
-dsp::Timer                   // timing utility
-  .process(sampleTime)       // advance timer
-  .getTime() → float        // elapsed time
-  .reset()                   // reset to 0
-
-// Filters
-dsp::RCFilter               // simple one-pole lowpass
-  .setCutoff(cutoffHz, sampleRate)
-  .process(input) → output
-dsp::ExponentialFilter      // exponential smoothing
-  .setLambda(lambda)         // smoothing factor
-  .process(sampleTime, target) → filtered
-dsp::SlewLimiter            // slew rate limiting
-  .setRiseFall(rise, fall)
-  .process(sampleTime, input) → output
-dsp::BiquadFilter           // biquad (LP/HP/BP/notch/peak/shelf)
-  .setParameters(type, freq, Q)
-  .process(input) → output
-  // Types: LOWPASS, HIPASS, BANDPASS, NOTCH, PEAK, LOWSHELF, HIGHSHELF
-dsp::IIRFilter<N>           // generic N-th order IIR
-dsp::PeakFilter             // peak detection
-
-// ODE Solvers (circuit modeling)
-dsp::eulerStep(f, t, x, dt)  // forward Euler
-dsp::rungeKutta4Step(f, t, x, dt)  // RK4
-
-// FFT
-dsp::fft(buffer, size)       // in-place FFT
-dsp::ifft(buffer, size)      // in-place IFFT
-
-// Ring buffer (lock-free)
-dsp::RingBuffer<T, SIZE>     // single-producer, single-consumer
-  .push(value)
-  .shift() → value
-  .size() → int
-  .full() / .empty()
+json_t* saveState(float gain, int mode, const std::string& path, bool enabled) {
+	json_t* rootJ = json_object();
+	json_object_set_new(rootJ, "gain", json_real(gain));
+	json_object_set_new(rootJ, "mode", json_integer(mode));
+	json_object_set_new(rootJ, "path", json_string(path.c_str()));
+	json_object_set_new(rootJ, "enabled", json_boolean(enabled));
+	return rootJ;
+}
 ```
 
-## app Namespace (UI components)
-
-```cpp
-// ModuleWidget (your widget's base class)
-struct MyWidget : ModuleWidget {
-    MyWidget(MyModule* module) {
-        setModule(module);
-        setPanel(createPanel(svgPath));           // or createPanel(light, dark)
-        addParam(createParamCentered<T>(pos, module, paramId));
-        addInput(createInputCentered<T>(pos, module, inputId));
-        addOutput(createOutputCentered<T>(pos, module, outputId));
-        addLight(createLightCentered<T>(pos, module, lightId));
-        addChild(createWidget<T>(pos));
-    }
-    void appendContextMenu(Menu* menu) override;
-};
-
-// Pre-built knob types
-RoundBlackKnob               // standard
-RoundLargeBlackKnob          // large
-RoundSmallBlackKnob          // small
-RoundBlackSnapKnob           // stepped/snapping
-Davies1900hLargeBlackKnob    // vintage style
-Davies1900hWhiteKnob         // vintage white
-Trimpot                      // tiny trim pot
-SnapKnob                     // generic snap knob
-
-// Port types
-PJ301MPort                   // standard jack
-ThemedPJ301MPort             // theme-aware jack
-
-// Switch types
-CKSS                         // 2-position toggle
-CKSSThree                    // 3-position toggle
-
-// Button types
-LEDButton                    // illuminated button
-
-// Screw types
-ScrewSilver                  // silver screw
-ScrewBlack                   // black screw
-ThemedScrew                  // theme-aware screw
-
-// Light types (used with createLightCentered)
-MediumLight<RedLight>
-MediumLight<GreenLight>
-MediumLight<BlueLight>
-MediumLight<YellowLight>
-MediumLight<WhiteLight>
-
-// Size constants
-RACK_GRID_WIDTH              // 1 HP in px
-RACK_HEIGHT                  // panel height in px (≈380 at default zoom)
-```
-
-## asset Namespace (file paths)
-
-```cpp
-asset::plugin(pluginInstance, "res/file.svg")  // plugin resource
-asset::system("res/fonts/..." )                // system resource
-asset::user("patches/...")                     // user data directory
-```
-
-## simd Namespace (4-wide SIMD)
-
-```cpp
-simd::float_4                // 4-wide float vector
-simd::int32_4                // 4-wide int vector
-simd::sin(x)                 // vector sine
-simd::cos(x)                 // vector cosine
-simd::pow(x, y)              // vector power
-simd::exp2(x)                // vector 2^x
-simd::sqrt(x)                // vector sqrt
-simd::clamp(x, min, max)     // vector clamp
-simd::ifelse(cond, a, b)     // vector conditional
-simd::movemask(x)            // extract sign bits
-```
-
-## widget::Widget (custom drawing)
-
-```cpp
-// For custom displays, subclass OpaqueWidget:
-struct MyWidget : OpaqueWidget {
-    void draw(const DrawArgs& args) override;
-    void drawLayer(const DrawArgs& args, int layer) override;  // layer 1 = illuminated
-    void onButton(const event::Button& e) override;
-    void onDragStart(const event::DragStart& e) override;
-    void onDragMove(const event::DragMove& e) override;
-    void onDragEnd(const event::DragEnd& e) override;
-    void onHover(const event::Hover& e) override;
-    void step() override;  // called every frame
-};
-```
-
-## JSON Serialization (Jansson)
-
-```cpp
-// Creating JSON
-json_t* root = json_object();
-json_object_set_new(root, "key", json_string("value"));
-json_object_set_new(root, "int", json_integer(42));
-json_object_set_new(root, "float", json_real(3.14));
-json_object_set_new(root, "bool", json_boolean(true));
-json_t* arr = json_array();
-json_array_append_new(arr, json_integer(0));
-json_object_set_new(root, "array", arr);
-// Don't forget to decref when done
-json_decref(root);
-
-// Reading JSON
-json_t* val = json_object_get(root, "key");
-const char* str = json_string_value(val);
-int i = json_integer_value(val);
-double d = json_real_value(val);
-bool b = json_boolean_value(val);
-size_t len = json_array_size(arr);
-json_t* item = json_array_get(arr, index);
-```
+Read with `json_object_get`, then check the type (`json_is_real`, `json_is_integer`, `json_is_number`,
+`json_is_string`, `json_is_boolean`) before `json_real_value`, `json_integer_value`, `json_number_value`,
+`json_string_value` or `json_is_true`. A validated example is `Sampler::dataFromJson` in
+[module-template.md](module-template.md).

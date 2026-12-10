@@ -1,152 +1,87 @@
-# plugin.json Manifest Reference
+# plugin.json reference
 
-## Top-Level Fields
+Summarized from the VCV manual's Manifest page; the build reads `slug` and `version` from this file with `jq`, and
+Rack loads it at startup. A plugin whose manifest fails to parse is not loaded; `log.txt` says
+`Could not load plugin` with the JSON error.
 
-### Required
-| Field | Type | Description |
-|-------|------|-------------|
-| `slug` | string | Unique identifier. Letters, numbers, `-`, `_`. Case-sensitive. **Must NEVER change after release.** |
-| `name` | string | Human-readable name. Can change freely. |
-| `version` | string | `MAJOR.MINOR.REVISION` (e.g., `"2.0.0"`). Major must match Rack major version. No "v" prefix. |
-| `license` | string | SPDX identifier (`"GPL-3.0-or-later"`, `"MIT"`, `"CC0-1.0"`), `"proprietary"` for freeware, or commercial license URL. |
-| `author` | string | Your name, company, or alias. |
+## Plugin fields
 
-### Optional
-| Field | Type | Description |
-|-------|------|-------------|
-| `brand` | string | Prefix for all module names in browser (e.g., "VCV" → "VCV VCO"). Defaults to plugin name. |
-| `description` | string | One-line plugin summary. |
-| `authorEmail` | string | Support email. |
-| `authorUrl` | string | Author homepage. |
-| `pluginUrl` | string | Plugin homepage. |
-| `manualUrl` | string | Manual URL (HTML, PDF, GitHub readme/wiki). |
-| `sourceUrl` | string | Source code homepage (main page, not .git URL). |
-| `donateUrl` | string | Donation link (PayPal, Cash App, Ko-fi, etc.). |
-| `changelogUrl` | string | Changelog URL. |
-| `minRackVersion` | string | Minimum Rack version for Library download (requires Rack 2.4.0+). |
+| Field | Required | Notes |
+|---|---|---|
+| `slug` | yes | Letters, digits, `-`, `_`. Never changes after release: patches refer to it. Prefixing a brand helps uniqueness (`MyBrand-Utilities`) |
+| `name` | yes | Display name; may change |
+| `version` | yes | `MAJOR.MINOR.REVISION`, no `v`. MAJOR matches Rack's major version (2) |
+| `license` | yes | An SPDX identifier (`GPL-3.0-or-later`, `MIT`, `BSD-3-Clause`, `CC0-1.0`), `proprietary` for freeware, or a licence URL |
+| `author` | yes | Person or company |
+| `brand` | no | Prefix shown before module names in the browser; defaults to `name` |
+| `description` | no | One line |
+| `authorEmail`, `authorUrl`, `pluginUrl`, `manualUrl`, `sourceUrl`, `donateUrl`, `changelogUrl` | no | `sourceUrl` is the project page, not the `.git` URL |
+| `minRackVersion` | no | Minimum Rack version for VCV Library downloads; honoured by Rack 2.4.0 and later |
+| `modules` | yes | Array of module entries, may be empty |
 
-## Module Entries (`modules[]` array)
+## Module fields
 
-### Required
-| Field | Type | Description |
-|-------|------|-------------|
-| `slug` | string | Unique module ID. Same naming rules as plugin slug. Must not change after release. |
-| `name` | string | Human-readable module name. |
+| Field | Required | Notes |
+|---|---|---|
+| `slug` | yes | Equals the string passed to `createModel<>()`; never changes after release |
+| `name` | yes | Display name; may change |
+| `description` | no | One line, shown in the browser |
+| `tags` | no | From the list below |
+| `keywords` | no | Search aliases; not displayed |
+| `manualUrl` | no | Overrides the plugin's |
+| `modularGridUrl` | no | For hardware clones |
+| `hidden` | no | Hides a retired module from the browser and Library while old patches still load it |
 
-### Optional
-| Field | Type | Description |
-|-------|------|-------------|
-| `description` | string | One-line summary. Shown in Module Browser tooltip. |
-| `tags` | string[] | Tags from approved list (case-insensitive). See below. |
-| `keywords` | string | Search aliases/abbreviations. Not displayed to user. |
-| `manualUrl` | string | Module-specific manual URL. Falls back to plugin manual. |
-| `modularGridUrl` | string | ModularGrid URL for Hardware clone modules. |
-| `hidden` | bool | Hide from browser/Library. Use for deprecated modules. |
+A module is registered in three places that must agree: this entry, the `Model*` created with the same slug, and
+`p->addModel()` in `init()` ([module-template.md](module-template.md)). A model added in `init()` without a
+manifest entry stops the whole plugin from loading (`Plugin defines module ... but it is not defined in manifest`).
 
-## Approved Module Tags
+## Tags
 
-Use these exact strings (case-insensitive):
+`Arpeggiator`, `Attenuator`, `Blank`, `Chorus`, `Clock generator`, `Clock modulator`, `Compressor`, `Controller`,
+`Delay`, `Digital`, `Distortion`, `Drum`, `Dual`, `Dynamics`, `Effect`, `Envelope follower`, `Envelope generator`,
+`Equalizer`, `Expander`, `External`, `Filter`, `Flanger`, `Function generator`, `Granular`, `Hardware clone`,
+`Limiter`, `Logic`, `Low-frequency oscillator`, `Low-pass gate`, `MIDI`, `Mixer`, `Multiple`, `Noise`,
+`Oscillator`, `Panning`, `Phaser`, `Physical modeling`, `Polyphonic`, `Quad`, `Quantizer`, `Random`, `Recording`,
+`Reverb`, `Ring modulator`, `Sample and hold`, `Sampler`, `Sequencer`, `Slew limiter`, `Speech`, `Switch`,
+`Synth voice`, `Tuner`, `Utility`, `Visual`, `Vocoder`, `Voltage-controlled amplifier`, `Waveshaper`.
 
-**Sound Sources:**
-- `Oscillator` (not "VCO")
-- `Low-frequency oscillator` (not "LFO")
-- `Noise`
-- `Drum`
-- `Sampler`
-- `Physical modeling`
-- `Speech`
-- `Synth voice`
-
-**Sound Processing:**
-- `Filter`
-- `Voltage-controlled amplifier` (not "VCA")
-- `Waveshaper`
-- `Distortion`
-- `Ring modulator`
-- `Delay`
-- `Reverb`
-- `Chorus`
-- `Flanger`
-- `Phaser`
-- `Compressor`
-- `Limiter`
-- `Dynamics`
-- `Equalizer`
-- `Panning`
-
-**Modulation:**
-- `Envelope generator`
-- `Function generator`
-- `Low-pass gate`
-- `Slew limiter`
-- `Sample and hold`
-- `Sequencer`
-- `Arpeggiator`
-- `Clock generator`
-- `Clock modulator`
-- `Random`
-- `Quantizer`
-- `Logic`
-
-**Utility:**
-- `Mixer`
-- `Multiple`
-- `Attenuator`
-- `Switch`
-- `Controller`
-- `Utility`
-- `Dual`
-- `Quad`
-- `Polyphonic`
-- `MIDI`
-- `Tuner`
-- `Recording`
-
-**Other:**
-- `Effect`
-- `Granular`
-- `Envelope follower`
-- `Vocoder`
-- `Expander`
-- `External`
-- `Hardware clone`
-- `Blank`
-- `Visual`
-- `Digital`
+Tags are case-insensitive, and Rack also accepts some aliases (`VCO`, `LFO`, `VCA`, `EQ`, `Poly`), but write the
+names above. This list is Rack 2.6.6's `src/tag.cpp`; check it there for later versions.
 
 ## Example
 
 ```json
 {
-  "slug": "swv-guitar-tools",
-  "name": "SWV Guitar Tools",
-  "version": "2.0.0",
+  "slug": "ExampleBrand-Voices",
+  "name": "Voices",
+  "version": "2.1.0",
   "license": "GPL-3.0-or-later",
-  "brand": "Shortwav Labs",
-  "author": "Shortwav Labs",
-  "authorEmail": "contact@shortwavlabs.com",
-  "donateUrl": "https://ko-fi.com/shortwavlabs",
-  "minRackVersion": "2.6.0",
+  "brand": "Example Brand",
+  "author": "Example Author",
+  "sourceUrl": "https://github.com/example/voices",
+  "minRackVersion": "2.4.0",
   "modules": [
     {
-      "slug": "NAM",
-      "name": "NAM Player",
-      "description": "Neural Amp Modeler player for guitar signals",
-      "tags": ["Distortion", "Effect", "Hardware clone"]
+      "slug": "Vco",
+      "name": "VCO",
+      "description": "Polyphonic oscillator with a band-limited saw",
+      "tags": ["Oscillator", "Polyphonic"]
     },
     {
-      "slug": "CabSim",
-      "name": "Cab Sim",
-      "description": "Cabinet simulator with impulse response loading",
-      "tags": ["Effect", "Filter"]
+      "slug": "Sampler",
+      "name": "Sampler",
+      "description": "One-shot and looping sample player",
+      "tags": ["Sampler"]
     }
   ]
 }
 ```
 
-## Version Numbering
+## Versions, tags and releases
 
-- Format: `MAJOR.MINOR.REVISION` (e.g., `2.3.1`)
-- Major version must match Rack major (currently `2`)
-- Git tag format: `v2.3.1` (with "v" prefix for tags only, not in plugin.json)
-- Tag must exactly match plugin.json version for automated releases
+- Bump `version` for every release; the package name is `<slug>-<version>-<os>-<cpu>.vcvplugin`.
+- The CI example in [ci-cd.md](ci-cd.md) releases on a git tag `v<version>` (here `v2.1.0`) and fails if the tag
+  and `plugin.json` disagree.
+- For the VCV Library, a maintainer publishes the commit you submit, and each update needs a higher `version`
+  ([ci-cd.md](ci-cd.md#vcv-library-submission-separate-from-ci)).

@@ -1,205 +1,126 @@
-# Panel Design Reference
+# Panel design
 
-## SVG Panel Specifications
+## SVG panels
 
-### Dimensions
-- **Units**: Millimeters (mm), NOT pixels
-- **Height**: 128.5 mm (standard Eurorack)
-- **Width**: Multiples of 5.08 mm (1 HP)
-- Common widths: 3HP (15.24mm), 6HP (30.48mm), 8HP (40.64mm), 10HP (50.8mm), 12HP (60.96mm)
+- Units are millimetres. Height is 128.5 mm; width is a multiple of 5.08 mm (1 HP): 4 HP = 20.32 mm,
+  6 HP = 30.48 mm, 8 HP = 40.64 mm, 10 HP = 50.8 mm, 12 HP = 60.96 mm.
+- Set the document size in mm (Inkscape: Document Properties) with a 5.08 mm grid for alignment.
+- Rack renders SVG with NanoSVG: convert text to paths (Path > Object to Path), use inline `fill`/`stroke`
+  attributes rather than CSS, and keep gradients to simple two-stop linear ones.
+- Fonts converted to paths still carry their licence: record the font with the other reused assets
+  ([examples.md](examples.md#recording-reuse)).
 
-### Inkscape Setup
-1. File > Document Properties > Custom Size
-2. Set width and height in mm
-3. View > Page Grid (for alignment)
-4. Set grid spacing to 5.08mm for HP alignment
+## Placing components with mm2px
 
-### SVG Rendering Constraints
-- **All text must be converted to paths**: Select all text, Path > Object to Path
-- **Only simple two-color linear gradients** work reliably
-- **CSS is mostly unsupported** — use inline `fill-*` and `stroke-*` style attributes
-- **No external fonts** — convert to paths to avoid font licensing issues
-
-## Component Placeholder System
-
-The `components` layer lets `$RACK_DIR/helper.py createmodule` auto-generate C++ from SVG positions.
-
-### Setup
-1. Create a layer named `components` in Inkscape (Layer > Add Layer)
-2. Place colored shapes as placeholders
-3. Name each shape via Object Properties (Shift+Ctrl+O) → "Label" field
-4. **Hide** the components layer before saving
-
-### Color Codes
-
-| Component | Color | Shape | Positioning |
-|-----------|-------|-------|-------------|
-| Param (knob/switch/button) | `#ff0000` (red) | Circle | Center point |
-| Input | `#00ff00` (green) | Circle | Center point |
-| Output | `#0000ff` (blue) | Circle | Center point |
-| Light | `#ff00ff` (magenta) | Circle | Center point |
-| Custom widget | `#ffff00` (yellow) | Rectangle | Top-left corner |
-
-- **Circle size doesn't matter** — only center position is used → generates `create*Centered<>()`
-- **Rectangle** generates `create*<>()` (used when component size matters, e.g., LED displays)
-
-### Label Naming Convention
-
-Name shapes in Object Properties "Label" field using these patterns:
-- `FREQ` → generates `FREQ_PARAM` in ParamId enum
-- `CV` → generates `CV_INPUT` in InputId enum
-- `OUT` → generates `OUT_OUTPUT` in OutputId enum
-- `ACTIVE` → generates `ACTIVE_LIGHT` in LightId enum
-
-## Auto-Generation
-
-After designing the panel:
-```bash
-$RACK_DIR/helper.py createmodule MyModule res/MyModule.svg src/MyModule.cpp
-```
-
-This creates:
-- Param/Input/Output/Light enums from the colored shapes
-- Widget constructor with `createParamCentered<>()` etc. calls
-- Registers the module in plugin.json
-
-## Dark Theme Panels (Rack 2.4+)
-
-### Dual SVG Approach
-Provide both light and dark panel SVGs:
-- `res/MyModule.svg` — light theme
-- `res/MyModule-dark.svg` — dark theme
-
-Load both:
-```cpp
-setPanel(createPanel(
-    asset::plugin(pluginInstance, "res/MyModule.svg"),
-    asset::plugin(pluginInstance, "res/MyModule-dark.svg")
-));
-```
-
-### Themed Components
-```cpp
-// Instead of ScrewSilver / PJ301MPort, use themed variants:
-addChild(createWidget<ThemedScrew>(Vec(0, 0)));
-addInput(createInputCentered<ThemedPJ301MPort>(Vec(cx, y), module, Id));
-addOutput(createOutputCentered<ThemedPJ301MPort>(Vec(cx, y), module, Id));
-```
-
-### Custom Themed Widgets
-```cpp
-// Check current theme
-bool dark = settings::preferDarkPanel;
-```
-
-## Custom Display Widgets
-
-For waveform displays, oscilloscopes, text readouts:
+Widget positions are in Rack pixels. Measure positions in millimetres from the panel's top-left corner, exactly
+as the SVG shows them, and convert with `mm2px()`:
 
 ```cpp
-struct MyDisplay : OpaqueWidget {
-    MyModule* module = nullptr;
+addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(10.16, 28.0)), module, Vco::PITCH_PARAM));
+addInput(createInputCentered<ThemedPJ301MPort>(mm2px(Vec(10.16, 64.0)), module, Vco::PITCH_INPUT));
+```
 
-    void draw(const DrawArgs& args) override {
-        // Background
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0, 0, box.size.x, box.size.y, 4);
-        nvgFillColor(args.vg, nvgRGB(0, 0, 0));
-        nvgFill(args.vg);
+`create*Centered` puts the component's centre at the point; `create*` puts its top-left corner there. Screws sit
+at `Vec(RACK_GRID_WIDTH, 0)` and `Vec(RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)` (pixels). The full
+widget is in [module-template.md](module-template.md#the-widget-srcsamplercpp).
 
-        if (!module) return;
+## Generating code from a components layer
 
-        // Draw waveform
-        nvgBeginPath(args.vg);
-        nvgStrokeColor(args.vg, nvgRGB(0, 255, 0));
-        nvgStrokeWidth(args.vg, 1.5f);
-        for (int i = 0; i < points; i++) {
-            float x = (float)i / points * box.size.x;
-            float y = box.size.y / 2.f - module->getDisplayValue(i) * box.size.y / 2.f;
-            if (i == 0) nvgMoveTo(args.vg, x, y);
-            else nvgLineTo(args.vg, x, y);
-        }
-        nvgStroke(args.vg);
-    }
+`$RACK_DIR/helper.py createmodule <module slug> [res/<Module>.svg] [src/<Module>.cpp]` reads a layer named
+`components` from the panel and generates the module source. It is interactive: it prompts for the module's name,
+description and tags, adds the module to `plugin.json` (rewriting the file with two-space indentation, so review
+the diff), asks before overwriting an existing source file, and prints the `extern Model*` and `addModel` lines
+for you to add to `src/plugin.hpp` and `src/plugin.cpp`. Check the project's layout first
+([SKILL.md](../SKILL.md#1-detect-the-layout-before-generating-or-registering-anything)).
+
+In the `components` layer, colour each placeholder by kind; the label (Object Properties) gives the enum name:
+
+| Kind | Fill colour | Generated |
+|---|---|---|
+| Param | `#ff0000` | `<LABEL>_PARAM`, default class `RoundBlackKnob` |
+| Input | `#00ff00` | `<LABEL>_INPUT`, `PJ301MPort` |
+| Output | `#0000ff` | `<LABEL>_OUTPUT`, `PJ301MPort` |
+| Light | `#ff00ff` | `<LABEL>_LIGHT`, `MediumLight<RedLight>` |
+| Custom widget | `#ffff00` | a `createWidget` call to fill in |
+
+- Circles and ellipses generate `create*Centered(mm2px(Vec(cx, cy)))`; rectangles generate `create*` at the
+  top-left corner (and record the size).
+- `LABEL#ClassName` chooses the class, for example `FREQ#RoundLargeBlackKnob`.
+- Components are numbered top to bottom, then left to right. Hide the layer before saving the panel.
+- The generated enums end in `PARAMS_LEN`, `INPUTS_LEN`, `OUTPUTS_LEN`, `LIGHTS_LEN`.
+
+## Light and dark panels
+
+```cpp
+struct ThemedExampleWidget : ModuleWidget {
+	ThemedExampleWidget(ConfigExample* module) {
+		setModule(module);
+		setPanel(createPanel(
+			asset::plugin(pluginInstance, "res/MyModule.svg"),
+			asset::plugin(pluginInstance, "res/MyModule-dark.svg")));
+		addChild(createWidget<ThemedScrew>(Vec(RACK_GRID_WIDTH, 0)));
+		addInput(createInputCentered<ThemedPJ301MPort>(mm2px(Vec(10.16, 64.0)), module, ConfigExample::AUDIO_INPUT));
+	}
 };
-
-// Add to widget:
-auto* display = new MyDisplay;
-display->box.pos = Vec(10, 100);
-display->box.size = Vec(box.size.x - 20, 80);
-display->module = module;
-addChild(display);
 ```
 
-### NanoVG Drawing Reference
+Custom drawing can follow the user's setting:
 
 ```cpp
-// Paths
-nvgBeginPath(vg);
-nvgMoveTo(vg, x, y);
-nvgLineTo(vg, x, y);
-nvgRoundedRect(vg, x, y, w, h, radius);
-nvgCircle(vg, cx, cy, radius);
-nvgArc(vg, cx, cy, radius, startAngle, endAngle, NVGwinding);
-
-// Fill
-nvgFillColor(vg, nvgRGB(r, g, b));
-nvgFill(vg);
-nvgFillColor(vg, nvgRGBA(r, g, b, a));
-
-// Stroke
-nvgStrokeColor(vg, nvgRGB(r, g, b));
-nvgStrokeWidth(vg, width);
-nvgStroke(vg);
-
-// Gradient
-NVGpaint grad = nvgLinearGradient(vg, x0, y0, x1, y1, col0, col1);
-nvgFillPaint(vg, grad);
-
-// Text
-std::shared_ptr<Font> font = APP->window->loadFont(asset::plugin(pluginInstance, "res/font.ttf"));
-if (font) {
-    nvgFontFaceId(vg, font->handle);
-    nvgFontSize(vg, 12);
-    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-    nvgFillColor(vg, nvgRGB(255, 255, 255));
-    nvgText(vg, x, y, "text", NULL);
+bool darkPanels() {
+	return settings::preferDarkPanels;  // the user's "Use dark panels if available" setting
 }
 ```
 
-### Self-Illuminating Widgets (lights that stay bright)
+## Custom displays
 
 ```cpp
-void drawLayer(const DrawArgs& args, int layer) override {
-    if (layer == 1) {
-        // Draw illuminated content here
-        nvgBeginPath(args.vg);
-        nvgFillColor(args.vg, nvgRGB(255, 0, 0));
-        nvgCircle(args.vg, cx, cy, radius);
-        nvgFill(args.vg);
-    }
-    OpaqueWidget::drawLayer(args, layer);
+// Draws the latest values the module published; the UI thread reads, the engine thread writes.
+struct ScopeDisplay : Widget {
+	Module* module = nullptr;
+	const float* values = nullptr;  // points into the module, e.g. a float[64] it fills every few hundred samples
+	int length = 0;
+
+	void drawLayer(const DrawArgs& args, int layer) override {
+		// Layer 1 is drawn on top of the room lighting, so it stays bright with the lights dimmed.
+		if (layer == 1 && module && values && length > 1) {
+			nvgBeginPath(args.vg);
+			for (int i = 0; i < length; i++) {
+				float x = box.size.x * i / (length - 1);
+				float y = box.size.y * (0.5f - 0.1f * math::clamp(values[i], -5.f, 5.f));
+				if (i == 0)
+					nvgMoveTo(args.vg, x, y);
+				else
+					nvgLineTo(args.vg, x, y);
+			}
+			nvgStrokeColor(args.vg, nvgRGB(0x29, 0xb2, 0xef));
+			nvgStrokeWidth(args.vg, 1.5f);
+			nvgStroke(args.vg);
+		}
+		Widget::drawLayer(args, layer);
+	}
+};
+
+// In the ModuleWidget constructor:
+void addScope(ModuleWidget* mw, Module* module, const float* values, int length) {
+	ScopeDisplay* scope = createWidget<ScopeDisplay>(mm2px(Vec(2.0, 14.0)));
+	scope->box.size = mm2px(Vec(16.32, 20.0));
+	scope->module = module;
+	scope->values = values;
+	scope->length = length;
+	mw->addChild(scope);
 }
 ```
 
-## Framebuffer Caching
+Rack draws layer 1 after dimming the rack for its room-brightness setting, so lights and displays drawn there stay
+bright. The engine writes the values while the UI reads them without a lock: publish plain floats, accept an
+occasionally torn frame for a scope, and use the handoff patterns in
+[realtime-patterns.md](realtime-patterns.md) for anything that must be consistent.
 
-For complex widgets that don't change every frame:
+NanoVG basics: `nvgBeginPath`, `nvgMoveTo`, `nvgLineTo`, `nvgRect`, `nvgRoundedRect`, `nvgCircle`,
+`nvgFillColor`/`nvgFill`, `nvgStrokeColor`/`nvgStrokeWidth`/`nvgStroke`, `nvgLinearGradient` with `nvgFillPaint`.
+For text, load fonts each frame with `APP->window->loadFont(asset::plugin(pluginInstance, "res/font.ttf"))` (Rack
+caches them) and check the result before use.
 
-```cpp
-struct CachedDisplay : FramebufferWidget {
-    MyModule* module = nullptr;
-
-    void draw(const DrawArgs& args) override {
-        // Expensive drawing here — cached until setDirty()
-    }
-
-    void step() override {
-        if (module && module->displayDirty) {
-            setDirty();
-            module->displayDirty = false;
-        }
-        FramebufferWidget::step();
-    }
-};
-```
+For expensive drawing that changes rarely, put it in a `FramebufferWidget` child and call its `setDirty()` when the
+content changes; Rack re-renders it only then.
