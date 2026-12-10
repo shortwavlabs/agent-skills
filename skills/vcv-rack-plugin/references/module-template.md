@@ -1,7 +1,8 @@
 # Module template
 
 A complete module as it compiled against Rack SDK 2.6.6 with the SDK's `plugin.mk`, and loaded in Rack 2.6.6
-(headless, disposable profile). It shows append-only IDs, `configParam` and friends, the event-bearing `onReset`,
+(headless, disposable profile); the `configParam` and event snippets at the end were only syntax-checked. It
+shows append-only IDs, `configParam` and friends, the event-bearing `onReset`,
 validated JSON state, background loading, an `mm2px` widget and registration.
 
 ## Layout

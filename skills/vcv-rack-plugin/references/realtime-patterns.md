@@ -15,9 +15,9 @@ or destroy a heavy object. Everything else in a module runs elsewhere:
 | `onExpanderChange()` | engine, at the start of a block | |
 | Widget `step()`, `draw()`, menus | UI thread | Reads engine state without locks: keep shared values to plain floats and ints, or publish them as below |
 
-The code in this file compiled against SDK 2.6.6 and ran in host-free tests: a stress test of 401 load requests
-(some failing, some superseded) ended with monotonic generations, the last request adopted, no object leaked and
-none destroyed on the simulated engine thread; the expander test reproduces the engine's buffer flip.
+The code in this file was built against SDK 2.6.6 and ran in tests linking `libRack`: a stress test of 401 load
+requests (some failing, some superseded) ended with monotonic generations, the last request adopted, no object
+leaked and none destroyed on the simulated engine thread; the expander test reproduces the engine's buffer flip.
 
 ## Loading files without blocking the engine
 
@@ -276,5 +276,5 @@ Rack carries up to 16 channels per cable (`PORT_MAX_CHANNELS`).
   cable reaching all voices, a two-channel FM cable leaving the other voices unmodulated, the output shrinking with
   the input, and returning voices starting from phase 0.
 
-Disconnected ports have 0 channels and `isConnected()` false. In host-free tests, simulate a cable by setting
-`port.channels` directly, as the engine does; see [testing.md](testing.md).
+Disconnected ports have 0 channels and `isConnected()` false. In tests without the engine, simulate a cable by
+setting `port.channels` directly, as the engine does; see [testing.md](testing.md).

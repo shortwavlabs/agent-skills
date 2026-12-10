@@ -9,9 +9,10 @@ A Rack plugin is a shared library (`plugin.dylib`, `plugin.so` or `plugin.dll`) 
 against the Rack SDK's `plugin.mk`. Each module pairs a `Module` (engine thread: state and `process()`, once per
 sample) with a `ModuleWidget` (UI thread: panel and controls), registered with `createModel<>()`.
 
-Everything here was checked against Rack SDK 2.6.6 (Rack `v2.6.6`, commit `061ccf63`): the C++ examples compile with
-the SDK's own `plugin.mk` flags (`-std=c++11`) and the timing, pitch, state and polyphony examples run in focused
-tests. Before relying on an API name for another SDK version, check `$RACK_DIR/include`.
+Everything here was checked against Rack SDK 2.6.6 (Rack `v2.6.6`, commit `061ccf63`): the example modules build
+with the SDK's own `plugin.mk` flags (`-std=c++11`) and their timing, pitch, state and polyphony behaviour runs in
+focused tests; the shorter snippets are syntax-checked against the headers. Before relying on an API name for
+another SDK version, check `$RACK_DIR/include`.
 
 ## Three entry points
 

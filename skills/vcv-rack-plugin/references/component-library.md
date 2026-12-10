@@ -57,7 +57,7 @@ modules: `AudioButton_ADAT`, `AudioButton_USB_B`, `MidiButton_MIDI_DIN`.
 
 ## Example
 
-This compiled against SDK 2.6.6:
+This compiles against SDK 2.6.6 (checked with `-fsyntax-only`; not run):
 
 ```cpp
 struct PanelExample : Module {

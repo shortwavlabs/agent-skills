@@ -1,8 +1,9 @@
 # DSP patterns
 
-Every code block here was compiled against Rack SDK 2.6.6 with the SDK's flags, and the behaviour stated in
-comments was checked by host-free tests (see [testing.md](testing.md)). Module code assumes the usual
-`#include "plugin.hpp"`, which includes `<rack.hpp>` and `using namespace rack;`.
+Every code block here compiles against Rack SDK 2.6.6. The oscillator, filter, block adapter and envelope were built
+with the SDK's `plugin.mk`, and the behaviour stated for them was checked by tests linking `libRack` (see
+[testing.md](testing.md)); the smoothing, helper and SIMD snippets were only syntax-checked. Module code assumes the
+usual `#include "plugin.hpp"`, which includes `<rack.hpp>` and `using namespace rack;`.
 
 ## Levels and clipping are separate decisions
 

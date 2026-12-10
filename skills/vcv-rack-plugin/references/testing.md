@@ -4,7 +4,7 @@ Four levels, cheapest first. Each catches different mistakes; none replaces the 
 
 | Level | Needs | Catches |
 |---|---|---|
-| Host-free DSP tests | a C++ compiler | wrong maths, instability, bad state handling |
+| Host-free DSP tests | a C++ compiler and the SDK headers | wrong maths, instability, bad state handling |
 | Module tests against `libRack` | the SDK | wrong use of ports, params, events, JSON and expanders |
 | Rack lifecycle tests | a test framework that builds a Rack context | widget and event behaviour through Rack's own code |
 | Smoke test in Rack | Rack installed | packaging, loading, construction in the real host ([build-and-install.md](build-and-install.md#smoke-test-in-a-disposable-profile)) |
@@ -43,8 +43,10 @@ exit $status
 ```
 
 Checked with fixtures: a test executable returning 7 makes the runner print `FAIL (exit 7)` and exit 1; with all
-tests passing it exits 0. Whatever runner a project uses, check this once with a deliberately failing test. The
-runner does not link `libRack`, so keep tests that do (next section) under another name or folder.
+tests passing it exits 0, and it ignored a libRack module test kept in `tests/module/`. Whatever runner a project
+uses, check this once with a deliberately failing test. It builds only `tests/test_*.cpp` and does not link
+`libRack`: keep module tests (next section) in `tests/module/`. The CI example runs it as
+`RACK_DIR=../Rack-SDK ./tests/run.sh` ([ci-cd.md](ci-cd.md)).
 
 What to test in DSP code: identity or known-answer cases; stability over long runs and at extreme parameters
 (output stays finite); behaviour at 44.1, 48 and 96 kHz and after a sample-rate change; reset returning to the
@@ -196,12 +198,13 @@ int main() {
 }
 ```
 
-Build against the plugin's object files (from `make`) and the SDK (macOS shown; on Linux use `LD_LIBRARY_PATH`):
+Keep these in `tests/module/` and build them against the plugin's object files (from `make`) and the SDK (macOS
+shown; on Linux use `LD_LIBRARY_PATH`):
 
 ```bash
 c++ -std=c++11 -stdlib=libc++ -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -I$RACK_DIR/include -I$RACK_DIR/dep/include \
-  -o build/test_examples tests/test_examples.cpp build/src/*.cpp.o -L$RACK_DIR -lRack
-DYLD_LIBRARY_PATH=$RACK_DIR ./build/test_examples
+  -o build/module_tests tests/module/module_tests.cpp build/src/*.cpp.o -L$RACK_DIR -lRack
+DYLD_LIBRARY_PATH=$RACK_DIR ./build/module_tests
 ```
 
 This is how the skill's own examples were checked: 74 checks over pitch, MinBLEP, biquad bounds, polyphony, JSON
@@ -266,5 +269,6 @@ classes outside Rack, Google Benchmark works well (see Bogaudio in [examples.md]
 
 ## In CI
 
-Run the host-free tests and the module tests in CI before building packages, and make sure the step fails when a
-test fails ([ci-cd.md](ci-cd.md)).
+The CI example in [ci-cd.md](ci-cd.md) runs `tests/run.sh` before building packages. If the project has module
+tests, add their build and run to that job (on Linux, after `make`, with `LD_LIBRARY_PATH=$RACK_DIR`), and check
+that the step fails when a test fails.

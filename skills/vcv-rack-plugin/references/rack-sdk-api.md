@@ -61,7 +61,8 @@ deprecated, and `onBypass()` takes a `BypassEvent`, not a `bool`.
 | `getChannels()`, `isConnected()`, `isMonophonic()`, `isPolyphonic()` | Unpatched ports have 0 channels |
 | `setChannels(n)` | Outputs: sets the count (0 becomes 1) and zeroes channels above it; does nothing if unpatched |
 | `getVoltageSimd<float_4>(c)`, `getPolyVoltageSimd<float_4>(c)`, `setVoltageSimd(v, c)` | Four channels from `c` |
-| `getVoltages(float*)`, `clearVoltages()` | Bulk access |
+| `getVoltages(firstChannel = 0)` | Pointer to the voltage array, from `firstChannel` |
+| `readVoltages(float* v)`, `writeVoltages(const float* v)`, `clearVoltages()` | Copy all channels out or in; zero them |
 | `params[id].getValue()`, `setValue(v)` | Raw param value (not the display value) |
 | `lights[id].setBrightness(b)`, `setBrightnessSmooth(b, deltaTime)`, `getBrightness()` | 0 to 1 |
 
