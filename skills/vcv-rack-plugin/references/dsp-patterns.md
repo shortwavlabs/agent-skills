@@ -1,8 +1,8 @@
 # DSP patterns
 
-Every code block here compiles against Rack SDK 2.6.6. The oscillator, filter, block adapter and envelope were built
-with the SDK's `plugin.mk`, and the behaviour stated for them was checked by tests linking `libRack` (see
-[testing.md](testing.md)); the smoothing, helper and SIMD snippets were only syntax-checked. Module code assumes the
+Every code block here compiles against Rack SDK 2.6.6. The oscillator, filter, block adapter, envelope and SIMD
+oscillator were built, and the behaviour stated for them was checked by tests linking `libRack` (see
+[testing.md](testing.md)); the smoothing and helper snippets were only compiled. Module code assumes the
 usual `#include "plugin.hpp"`, which includes `<rack.hpp>` and `using namespace rack;`.
 
 ## Levels and clipping are separate decisions
@@ -19,6 +19,7 @@ VCV's voltage standards: audio is about ±5 V (10 Vpp), CV is 0 to 10 V (unipola
 
 ## Pitch: 1 V/oct and semitone knobs
 
+<!-- harness: src/Vco.hpp#pitch -->
 ```cpp
 static float pitchToFreq(float semitones, float pitchCvVolts) {
 	float pitchOctaves = semitones / 12.f + pitchCvVolts;
@@ -33,6 +34,7 @@ positive. `dsp::exp2_taylor5(x)` is a faster approximation that also works on `s
 
 ## Oscillator with a MinBLEP saw, polyphonic
 
+<!-- harness: src/Vco.hpp -->
 ```cpp
 #pragma once
 #include "plugin.hpp"
@@ -124,6 +126,7 @@ Why the MinBLEP arguments are what they are:
 
 ## Biquad filter: normalized cutoff and bounds
 
+<!-- harness: src/Vcf.hpp -->
 ```cpp
 #pragma once
 #include "plugin.hpp"
@@ -212,6 +215,7 @@ instead of pushing the biquad lower. A default-constructed `BiquadFilter` has no
 FFT, convolution and neural models want blocks; Rack calls `process()` once per sample. Buffer, and report the
 latency, because Rack does not compensate it.
 
+<!-- harness: src/BlockAdapter.hpp -->
 ```cpp
 #pragma once
 
@@ -248,6 +252,7 @@ struct BlockAdapter {
 };
 ```
 
+<!-- harness: src/BlockFx.cpp#blockfx -->
 ```cpp
 static const int BLOCK = 64;
 BlockAdapter<BLOCK> block;
@@ -284,14 +289,17 @@ benchmark it that way ([testing.md](testing.md#benchmarks)). For variable-rate c
 
 ## Envelope, gate and trigger handling
 
+<!-- harness: src/Envelope.hpp#adsr -->
 ```cpp
 // Linear ADSR. Times are seconds for a full 0..1 ramp; sustain is 0..1.
 struct Adsr {
 	enum Stage { IDLE, ATTACK, DECAY, SUSTAIN, RELEASE };
 	Stage stage = IDLE;
 	float level = 0.f;
+	bool ended = false;  // true after the call in which a release reached zero
 
 	float process(bool gate, float dt, float attack, float decay, float sustain, float release) {
+		ended = false;
 		if (gate && (stage == IDLE || stage == RELEASE))
 			stage = ATTACK;  // retrigger rises from the current level: no click
 		if (!gate && stage != IDLE)
@@ -310,7 +318,7 @@ struct Adsr {
 				break;
 			case RELEASE:
 				level -= dt / release;  // rate independent of sustain, so sustain 0 still ends
-				if (level <= 0.f) { level = 0.f; stage = IDLE; }
+				if (level <= 0.f) { level = 0.f; stage = IDLE; ended = true; }
 				break;
 			case IDLE:
 				break;
@@ -320,15 +328,16 @@ struct Adsr {
 };
 ```
 
+<!-- harness: src/Envelope.hpp#envelope-process -->
 ```cpp
 void process(const ProcessArgs& args) override {
 	// Schmitt trigger: low 0.1 V, high 2 V; isHigh() is the debounced gate.
 	gateTrigger.process(inputs[GATE_INPUT].getVoltage(), 0.1f, 2.f);
-	Adsr::Stage before = adsr.stage;
 	float env = adsr.process(gateTrigger.isHigh(), args.sampleTime,
 		params[ATTACK_PARAM].getValue(), params[DECAY_PARAM].getValue(),
 		params[SUSTAIN_PARAM].getValue(), params[RELEASE_PARAM].getValue());
-	if (before == Adsr::RELEASE && adsr.stage == Adsr::IDLE)
+	// From the release itself: a gate shorter than the release can enter and finish it in one call.
+	if (adsr.ended)
 		endPulse.trigger(1e-3f);  // 10 V for 1 ms
 	outputs[ENV_OUTPUT].setVoltage(10.f * env);
 	// Unpatched level input reads as 10 V, so the VCA is fully open by default.
@@ -338,11 +347,17 @@ void process(const ProcessArgs& args) override {
 }
 ```
 
+The end-of-release trigger comes from the release transition itself (`ended`), not from comparing stages before and
+after the call: a gate shorter than the release can switch the stage from attack to release and finish the
+release in the same call, so the stage is never seen as `RELEASE`.
+
 Checked: with sustain 0 the release still ends; a retrigger during release rises from the current level; the
-end-of-release trigger is high for exactly 48 samples at 48 kHz; an unpatched level input reads as 10 V.
+end-of-release trigger is high for exactly 48 samples at 48 kHz, also after a single high gate sample with a
+10 ms attack and a 1 ms release (which the stage comparison missed); an unpatched level input reads as 10 V.
 
 ## Smoothing, slew and low-rate work
 
+<!-- harness: tests/snippets.cpp#filters -->
 ```cpp
 struct SmoothingExample {
 	dsp::ExponentialFilter smoother;  // one-pole lag: process(deltaTime, target)
@@ -378,6 +393,7 @@ for that). Other helpers in `dsp`: `SchmittTrigger`, `BooleanTrigger`, `PulseGen
 
 ## Small helpers
 
+<!-- harness: tests/snippets.cpp#helpers -->
 ```cpp
 void helpers(float x, float cv, float a, float b, float t) {
 	float unit = math::rescale(cv, -5.f, 5.f, 0.f, 1.f);       // bipolar CV to 0..1 (not clamped)
@@ -393,28 +409,49 @@ void helpers(float x, float cv, float a, float b, float t) {
 
 ## Polyphony with SIMD
 
+<!-- harness: src/SimdOsc.hpp#simd -->
 ```cpp
 struct SimdOsc : Module {
 	enum InputId { PITCH_INPUT, INPUTS_LEN };
 	enum OutputId { SINE_OUTPUT, OUTPUTS_LEN };
-	float_4 phase[4] = {};  // 16 voices in four groups of four
+	simd::float_4 phase[4] = {};  // 16 voices in four groups of four lanes
+	int activeChannels = 0;
 
-	SimdOsc() { config(0, INPUTS_LEN, OUTPUTS_LEN, 0); }
+	SimdOsc() {
+		config(0, INPUTS_LEN, OUTPUTS_LEN, 0);
+	}
 
 	void process(const ProcessArgs& args) override {
 		int channels = std::max(1, inputs[PITCH_INPUT].getChannels());
+		// Voices that become active start from phase 0. A lane past `channels` in the last group keeps running
+		// while inactive, and a voice that stopped holds its old phase: neither may carry over.
+		for (int c = activeChannels; c < channels; c++)
+			phase[c / 4].s[c % 4] = 0.f;
+		activeChannels = channels;
+
 		for (int c = 0; c < channels; c += 4) {
-			// Lanes past `channels` in the last group read 0 V and are computed but never output.
-			float_4 pitch = inputs[PITCH_INPUT].getPolyVoltageSimd<float_4>(c);
-			float_4 freq = dsp::FREQ_C4 * dsp::exp2_taylor5(pitch);  // simd has no exp2(); this works on float_4
+			// A mono cable gives all four lanes channel 0's voltage; a poly cable gives lanes past its count 0 V.
+			simd::float_4 pitch = inputs[PITCH_INPUT].getPolyVoltageSimd<simd::float_4>(c);
+			simd::float_4 freq = dsp::FREQ_C4 * dsp::exp2_taylor5(pitch);  // simd has no exp2(); this takes float_4
 			phase[c / 4] += freq * args.sampleTime;
 			phase[c / 4] -= simd::floor(phase[c / 4]);
+			// Writes all four lanes; those past `channels` are outside the output's channel count.
 			outputs[SINE_OUTPUT].setVoltageSimd(5.f * simd::sin(2.f * float(M_PI) * phase[c / 4]), c);
 		}
 		outputs[SINE_OUTPUT].setChannels(channels);
 	}
 };
 ```
+
+`getPolyVoltageSimd<float_4>(c)` broadcasts channel 0 to all four lanes when the cable is mono, and otherwise
+reads channels `c` to `c + 3`, where channels past the cable's count read 0 V. Lanes past `channels` in the last
+group are computed and written but lie outside the output's channel count; such a lane keeps running while
+inactive, so `activeChannels` resets each voice's lane when it becomes active, as the polyphony rules require.
+
+Checked: a mono cable gives all four lanes the same phase and the output one channel; five voices (a partial
+second group) each follow their own pitch; after shrinking from six voices to three and growing back, voices 3
+to 5 restart from phase 0 (without the reset, lane 3 had kept running and lanes 4 and 5 had kept old phases) while
+voices 0 to 2 continue.
 
 `simd` provides `float_4` arithmetic plus `pow`, `exp`, `log`, `sin`, `cos`, `tan`, `sqrt`, `floor`, `fmod`,
 `clamp`, `ifelse`, `movemask` and comparisons; there is no `simd::exp2`. Voice-count rules are in

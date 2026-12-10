@@ -10,9 +10,10 @@ against the Rack SDK's `plugin.mk`. Each module pairs a `Module` (engine thread:
 sample) with a `ModuleWidget` (UI thread: panel and controls), registered with `createModel<>()`.
 
 Everything here was checked against Rack SDK 2.6.6 (Rack `v2.6.6`, commit `061ccf63`): the example modules build
-with the SDK's own `plugin.mk` flags (`-std=c++11`) and their timing, pitch, state and polyphony behaviour runs in
-focused tests; the shorter snippets are syntax-checked against the headers. Before relying on an API name for
-another SDK version, check `$RACK_DIR/include`.
+with the SDK's own `plugin.mk` flags (`-std=c++11`) and their timing, pitch, state, threading and polyphony
+behaviour runs in focused tests; the shorter snippets are compiled against the headers. The code lives in
+[`harness/`](harness/README.md), where one command rebuilds and retests it and checks that the references still
+match it. Before relying on an API name for another SDK version, check `$RACK_DIR/include`.
 
 ## Three entry points
 
@@ -44,9 +45,14 @@ slug, and never reorder or remove released param, input, output or light IDs: pa
 
 ```bash
 export RACK_DIR=/path/to/Rack-SDK               # e.g. Rack-SDK-2.6.6-mac-arm64, unzipped
+make dep                                        # only if the Makefile lists DEPS (libraries built from source)
 make -j4                                        # plugin.dylib / .so / .dll
 make dist                                       # dist/<slug>-<version>-<os>-<cpu>.vcvplugin
 ```
+
+`make dep` (from the SDK's `dep.mk`) builds the targets the project's Makefile lists in `DEPS`, such as a
+bundled library compiled into `dep/`; `make` and `make dist` do not run it, and the toolchain and the VCV Library
+build run it before `dist`. With no `DEPS` it does nothing.
 
 Projects that vendor the SDK pass `RACK_DIR=dep/Rack-SDK`. Treat new compiler warnings as failures. On macOS the
 SDK's `-mmacosx-version-min=10.9` makes current Xcode print "The selected platform is no longer supported by
@@ -66,7 +72,9 @@ RACK_USER_DIR="$PROFILE" make install           # copies the package to $PROFILE
 "/Applications/VCV Rack 2 Pro.app/Contents/MacOS/Rack" -u "$PROFILE"   # or ...Free.app; -h for headless
 ```
 
-`make install` copies the package into the user folder; it does not clean or rebuild. Never install into the
+`make install` runs `dist`, which runs `all`: it compiles what changed, deletes `dist/` and packages again, then
+copies the package into the user folder. It never runs `clean`, and it does not run `dep`. On macOS, `dist` signs
+the packaged library ad hoc (`codesign -f -s -`) unless `CODESIGN` is set otherwise. Never install into the
 user's real Rack folder without asking. Rack extracts the package at startup and deletes the `.vcvplugin`. For an
 unattended check, run headless with a patch that places the modules: `sleep 3 | Rack -u "$PROFILE" -h patch.vcv`
 exits when stdin closes (details in [build-and-install.md](references/build-and-install.md)).
@@ -107,10 +115,11 @@ disposable profile with a clean `log.txt`. Release packages for other platforms 
 | [vcp.md](references/vcp.md) | What the optional `vcp` CLI runs, and the SDK command for each step |
 | [module-template.md](references/module-template.md) | A complete module: IDs, `configParam`, events, validated JSON, `mm2px` widget, registration |
 | [dsp-patterns.md](references/dsp-patterns.md) | Oscillator and MinBLEP, biquad bounds, block processing and latency, envelopes, triggers, levels |
-| [realtime-patterns.md](references/realtime-patterns.md) | Background loading ownership, expander messages, polyphony rules |
+| [realtime-patterns.md](references/realtime-patterns.md) | Thread rules and data races, background loading, UI snapshots, expander messages, polyphony |
 | [rack-sdk-api.md](references/rack-sdk-api.md) | Verified `Module`, `Port`, `dsp`, `simd`, `math` and event API |
 | [component-library.md](references/component-library.md) | Knobs, ports, switches, buttons, lights that exist in the SDK |
 | [panel-design.md](references/panel-design.md) | SVG panels, the `createmodule` components layer, `mm2px`, themes, custom drawing |
 | [manifest-reference.md](references/manifest-reference.md) | `plugin.json` fields and tags |
 | [testing.md](references/testing.md) | Host-free DSP tests, module tests against `libRack`, golden vectors, benchmarks |
 | [examples.md](references/examples.md) | Pinned open-source plugins by engineering problem, and how to record reuse |
+| [harness/README.md](harness/README.md) | The buildable code behind the references, its tests, and how to rerun them |

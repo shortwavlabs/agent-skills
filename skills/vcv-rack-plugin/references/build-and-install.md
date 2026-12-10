@@ -35,7 +35,11 @@ make install    # make dist, then copy the package into $(RACK_USER_DIR)/plugins
 make clean      # remove build/, the library and dist/
 ```
 
-`install` depends on `dist`, not on `clean`. The SDK compiles with `-O3 -funsafe-math-optimizations` and
+`install` depends on `dist`, which depends on `all`, and none of them on `clean` or `dep`: run `make dep` first
+when the Makefile lists `DEPS`. On macOS `dist` signs the packaged library ad hoc by default (`CODESIGN ?=
+codesign -f -s -` in `plugin.mk`); set `CODESIGN` to sign with another identity. Ad-hoc signing is not
+notarization. Checked with the sampler example: `make dep` with no `DEPS` does nothing; `make install` after
+touching a source compiled it, deleted `dist/`, signed ad hoc and copied the package. The SDK compiles with `-O3 -funsafe-math-optimizations` and
 `-std=c++11`; a project that needs a newer standard appends `CXXFLAGS += -std=c++17` after the
 `include $(RACK_DIR)/plugin.mk` line (the last `-std` wins). `DISTRIBUTABLES += res` (plus presets, licences and so
 on) lists what `dist` copies besides the library. On macOS `dist` rewrites the packaged library's `libRack.dylib`

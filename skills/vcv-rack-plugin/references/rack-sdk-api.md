@@ -20,6 +20,7 @@ the header rather than guessing: `engine/Module.hpp`, `engine/Port.hpp`, `dsp/*.
 
 ## Events
 
+<!-- harness: tests/snippets.cpp#events -->
 ```cpp
 struct EventsExample : Module {
 	float sampleRate = 48000.f;
@@ -38,7 +39,8 @@ struct EventsExample : Module {
 	void onBypass(const BypassEvent& e) override {}
 	void onUnBypass(const UnBypassEvent& e) override {}
 	void onExpanderChange(const ExpanderChangeEvent& e) override {
-		// e.side: 0 = left, 1 = right
+		// e.side: 0 = left, 1 = right. Engine thread at the start of a block, or UI thread with the engine
+		// locked when a neighbour is removed; never during process().
 	}
 	void onPortChange(const PortChangeEvent& e) override {
 		// e.connecting, e.type (Port::INPUT or Port::OUTPUT), e.portId
@@ -77,7 +79,9 @@ is added to every channel).
 | `createPanel(lightSvg)`, `createPanel(lightSvg, darkSvg)` | Panel from `asset::plugin(pluginInstance, "res/X.svg")` |
 | `createParam<T>`, `createParamCentered<T>`, `createInput*`, `createOutput*`, `createLight*`, `createLightParam*`, `createWidget*` | Place components; positions in pixels, usually `mm2px(Vec(x, y))` |
 | `appendContextMenu(Menu* menu)` | Override in the `ModuleWidget`; `getModule<T>()` gives the module or null |
-| `createMenuLabel`, `createMenuItem`, `createCheckMenuItem`, `createBoolPtrMenuItem`, `createIndexPtrSubmenuItem`, `createSubmenuItem` | Menu items |
+| `createMenuLabel`, `createMenuItem`, `createCheckMenuItem`, `createSubmenuItem` | Menu items |
+| `createBoolMenuItem`, `createIndexSubmenuItem` | Menu items for module state, through getter and setter callbacks: use them with `std::atomic` fields that `process()` reads ([realtime-patterns.md](realtime-patterns.md#values-for-the-ui)) |
+| `createBoolPtrMenuItem`, `createIndexPtrSubmenuItem` | The same through a raw pointer, read and written plainly: only for state `process()` never touches |
 
 Constants: `RACK_GRID_WIDTH` = 15 px (1 HP = 5.08 mm), `RACK_GRID_HEIGHT` = 380 px (128.5 mm),
 `PORT_MAX_CHANNELS` = 16. `mm2px()` uses 75 px per inch. Components: [component-library.md](component-library.md);
@@ -98,6 +102,7 @@ panels and drawing: [panel-design.md](panel-design.md).
 - `asset`: `asset::plugin(pluginInstance, path)` for files shipped in the package; `asset::user(path)` for the
   user folder; `asset::system(path)` for Rack's own files.
 
+<!-- harness: tests/snippets.cpp#helpers -->
 ```cpp
 void helpers(float x, float cv, float a, float b, float t) {
 	float unit = math::rescale(cv, -5.f, 5.f, 0.f, 1.f);       // bipolar CV to 0..1 (not clamped)
@@ -113,6 +118,7 @@ void helpers(float x, float cv, float a, float b, float t) {
 
 ## JSON (Jansson)
 
+<!-- harness: tests/snippets.cpp#json -->
 ```cpp
 json_t* saveState(float gain, int mode, const std::string& path, bool enabled) {
 	json_t* rootJ = json_object();

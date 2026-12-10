@@ -21,9 +21,19 @@ and this skill's build, test and install steps never depend on it. Use it only i
 ## Using it safely
 
 - Pass one action flag per invocation. Several flags in one call are not run as a sequence you can rely on.
-- Check every result yourself instead of trusting the command's output or exit status: after `--build`, that
-  `dist/*.vcvplugin` exists; after `--add-module`, that `grep -n "model<Name>" src/plugin.hpp src/plugin.cpp` shows
-  both lines and that `plugin.json` lists the module; after `--tag`, `jq -r .version plugin.json`.
+- Check every result yourself instead of trusting the command's output or exit status. After `--build`, check
+  that this build wrote the package `plugin.json` names: `make dist` deletes `dist/` only once compilation has
+  succeeded, so after a failed build the previous package is still there and `dist/*.vcvplugin` proves nothing.
+
+  ```bash
+  marker=$(mktemp)
+  vcp --build
+  find dist -name "$(jq -r .slug plugin.json)-$(jq -r .version plugin.json)-*.vcvplugin" -newer "$marker"
+  ```
+
+  It must print exactly one package. After `--add-module`, check that
+  `grep -n "model<Name>" src/plugin.hpp src/plugin.cpp` shows both lines and that `plugin.json` lists the module;
+  after `--tag`, `jq -r .version plugin.json`.
 - `--install` installs into the user's real Rack folder by default. For a smoke test set `RACK_USER_DIR` to a
   disposable folder and confirm the package landed in `$RACK_USER_DIR/plugins-<os>-<cpu>/`, or skip `vcp` and use
   `make install` as in [build-and-install.md](build-and-install.md).

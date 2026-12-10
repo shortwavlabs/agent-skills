@@ -1,0 +1,54 @@
+{
+  "slug": "SkillCheck",
+  "name": "Skill Check",
+  "version": "2.0.0",
+  "license": "CC0-1.0",
+  "brand": "SkillCheck",
+  "author": "Skill Check",
+  "modules": [
+    {
+      "slug": "Vco",
+      "name": "VCO",
+      "tags": [
+        "Oscillator",
+        "Polyphonic"
+      ]
+    },
+    {
+      "slug": "Vcf",
+      "name": "VCF",
+      "tags": [
+        "Filter"
+      ]
+    },
+    {
+      "slug": "BlockFx",
+      "name": "Block FX",
+      "tags": [
+        "Effect"
+      ]
+    },
+    {
+      "slug": "Host",
+      "name": "Host",
+      "tags": [
+        "Utility"
+      ]
+    },
+    {
+      "slug": "HostExpander",
+      "name": "Host Expander",
+      "tags": [
+        "Expander"
+      ]
+    },
+    {
+      "slug": "Envelope",
+      "name": "Envelope",
+      "tags": [
+        "Envelope generator",
+        "Voltage-controlled amplifier"
+      ]
+    }
+  ]
+}

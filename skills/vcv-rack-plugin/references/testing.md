@@ -17,6 +17,7 @@ formula. Defining `RACK_HPP_INCLUDED` does not keep `rack.hpp` out: it uses `#pr
 
 A runner that builds and runs each `tests/test_*.cpp` and fails if any test does:
 
+<!-- harness: tests/run.sh -->
 ```bash
 #!/bin/bash
 # Build and run each tests/test_*.cpp as its own executable. Exits nonzero if any test fails to build or run.
@@ -64,8 +65,11 @@ with a stated tolerance. Robot Boy keeps `tests/shapes/reference.hpp` with the `
 A `Module` can be constructed and driven without a window or engine by linking the SDK's `libRack`. Simulate a
 cable by setting `port.channels`, as the engine does; call `process()` with hand-made `ProcessArgs`; simulate an
 expander flip the way the engine does after each frame. `ParamQuantity::getValue()`/`setValue()` and anything
-using `APP` need a running Rack: test `params[id]` directly instead.
+using `APP` need a running Rack: test `params[id]` directly instead. That includes `Module::onReset()`, which
+resets params through `APP->engine`: keep the module's own reset in a method the test can call (the sampler's
+`resetState()`).
 
+<!-- harness: tests/test_examples.cpp#harness -->
 ```cpp
 static int passed = 0, failed = 0;
 #define CHECK(cond) do { if (cond) passed++; else { failed++; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -86,6 +90,7 @@ static void connect(Port& p, int channels) {
 }
 ```
 
+<!-- harness: tests/test_examples.cpp#test-pitch -->
 ```cpp
 static void testPitch() {
 	CHECK_NEAR(Vco::pitchToFreq(0.f, 0.f), dsp::FREQ_C4, 1e-3);
@@ -104,17 +109,37 @@ static void testPitch() {
 }
 ```
 
+<!-- harness: tests/test_examples.cpp#test-state -->
 ```cpp
+static void writeRaw(const std::string& path, float value, int frames) {
+	std::vector<float> data(frames, value);
+	FILE* f = std::fopen(path.c_str(), "wb");
+	std::fwrite(data.data(), sizeof(float), data.size(), f);
+	std::fclose(f);
+}
+
+// Acts as the engine thread until the sample asked for last is loaded or has failed.
+static bool settle(Sampler& s) {
+	for (int i = 0; i < 400; i++) {
+		const SampleData* d = s.loader.adopt();
+		if ((d && d->generation == s.loader.wantedGeneration()) || s.loader.failed())
+			return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return false;
+}
+
 static void testState() {
+	writeRaw("build/loop.raw", 0.5f, 100);
 	Sampler s;
-	s.mode = Sampler::MODE_LOOP;
-	s.setSample("loop.wav");
+	s.mode.store(Sampler::MODE_LOOP);
+	s.setSample("build/loop.raw");
 	json_t* saved = s.dataToJson();
 
 	Sampler restored;
 	restored.dataFromJson(saved);
-	CHECK(restored.mode == Sampler::MODE_LOOP);
-	CHECK(restored.samplePath == "loop.wav");
+	CHECK(restored.mode.load() == Sampler::MODE_LOOP);
+	CHECK(restored.samplePath == "build/loop.raw");
 	json_decref(saved);
 
 	// Missing, mistyped and out-of-range fields keep the defaults; nothing crashes.
@@ -124,38 +149,51 @@ static void testState() {
 		json_t* j = json_loads(text, 0, &err);
 		Sampler fresh;
 		fresh.dataFromJson(j);
-		CHECK(fresh.mode == Sampler::MODE_ONE_SHOT);
+		CHECK(fresh.mode.load() == Sampler::MODE_ONE_SHOT);
 		CHECK(fresh.samplePath.empty());
 		json_decref(j);
 	}
 
 	// The requested sample reaches the engine side through the loader.
-	const SampleData* data = nullptr;
-	for (int i = 0; i < 200 && !(data && !data->frames.empty()); i++) {
-		data = restored.loader.adopt();
-		std::this_thread::sleep_for(std::chrono::milliseconds(5));
-	}
-	CHECK(data && data->frames.size() == 4800);
+	CHECK(settle(restored));
+	const SampleData* data = restored.loader.adopt();
+	CHECK(data && data->frames.size() == 100 && data->frames[0] == 0.5f);
 
+	// Reset restores the defaults and clears the sample. Module::onReset() itself needs a running engine
+	// (ParamQuantity::reset() goes through APP->engine), so the test calls the custom part directly.
 	restored.resetState();
-	CHECK(restored.mode == Sampler::MODE_ONE_SHOT && restored.samplePath.empty());
+	CHECK(restored.mode.load() == Sampler::MODE_ONE_SHOT && restored.samplePath.empty());
 }
 ```
 
+<!-- harness: tests/test_examples.cpp#test-expander -->
 ```cpp
 static void testExpander() {
 	Host host;
-	HostExpander exp;
+	HostExpander a, b;
 	host.model = modelHost;
-	exp.model = modelHostExpander;
-	host.rightExpander.module = &exp;
-	exp.leftExpander.module = &host;
-
-	// One engine frame as Engine::stepBlock does it: every module, then cables, then the flips.
-	auto frame = [&](int64_t f) {
-		exp.process(argsAt(48000.f, f));
+	a.model = b.model = modelHostExpander;
+	host.id = 1;
+	a.id = 2;
+	b.id = 3;  // Rack gives every module in a patch its own id
+	// What Engine_updateExpander_NoLock (block start) and removeModule (UI thread) set, minus the event.
+	auto link = [&](HostExpander* right) {
+		if (host.rightExpander.module)
+			host.rightExpander.module->leftExpander.module = nullptr;
+		host.rightExpander.module = right;
+		if (right)
+			right->leftExpander.module = &host;
+	};
+	// One engine frame as Engine_stepFrame does it at Rack 061ccf63: every module's process() (a bypassed module
+	// runs processBypass() instead, which here does nothing), then the requested flips, then the frame advances.
+	int64_t f = 0;
+	HostExpander* bypassed = nullptr;
+	auto frame = [&]() {
+		for (HostExpander* e : {&a, &b})
+			if (e != bypassed)
+				e->process(argsAt(48000.f, f));
 		host.process(argsAt(48000.f, f));
-		for (Module* m : {(Module*) &host, (Module*) &exp}) {
+		for (Module* m : {(Module*) &host, (Module*) &a, (Module*) &b}) {
 			for (Module::Expander* x : {&m->leftExpander, &m->rightExpander}) {
 				if (x->messageFlipRequested) {
 					std::swap(x->producerMessage, x->consumerMessage);
@@ -163,25 +201,50 @@ static void testExpander() {
 				}
 			}
 		}
+		f++;
+		return host.lastLevel;
 	};
 
-	exp.params[HostExpander::LEVEL_PARAM].setValue(0.25f);
-	frame(0);
-	CHECK(host.lastLevel == 1.f);  // frame 0 reads the initial consumer buffer
-	exp.params[HostExpander::LEVEL_PARAM].setValue(0.5f);
-	frame(1);
-	CHECK(host.lastLevel == 0.25f);  // frame 0's value, one sample late
-	CHECK(static_cast<HostMessage*>(host.rightExpander.consumerMessage)->frame == 1);  // flipped after frame 1
-	frame(2);
-	CHECK(host.lastLevel == 0.5f);
+	// Delivery is one frame late: frame 0 has no message yet, frame 1 reads what was written in frame 0.
+	link(&a);
+	a.params[HostExpander::LEVEL_PARAM].setValue(0.25f);
+	CHECK(frame() == 1.f);
+	a.params[HostExpander::LEVEL_PARAM].setValue(0.5f);
+	CHECK(frame() == 0.25f);
+	CHECK(frame() == 0.5f);
+
+	// Same-model replacement: b takes a's place between blocks. a's last message is still in the buffer, with the
+	// right frame number, but b did not write it.
+	b.params[HostExpander::LEVEL_PARAM].setValue(0.75f);
+	link(&b);
+	CHECK(frame() == 1.f);
+	CHECK(frame() == 0.75f);
+
+	// Disconnect and reconnect: the buffer holds b's message from before; b's new level arrives one frame later.
+	link(nullptr);
+	CHECK(frame() == 1.f);
+	CHECK(frame() == 1.f);
+	b.params[HostExpander::LEVEL_PARAM].setValue(0.4f);
+	link(&b);
+	CHECK(frame() == 1.f);
+	CHECK(frame() == 0.4f);
+
+	// Sender bypass: the message written in the frame before still arrives, then the level returns to neutral.
+	bypassed = &b;
+	CHECK(frame() == 0.4f);
+	CHECK(frame() == 1.f);
+	CHECK(frame() == 1.f);
+	bypassed = nullptr;
+	CHECK(frame() == 1.f);
+	CHECK(frame() == 0.4f);
 
 	// A neighbour of another model is ignored, whatever its buffer holds.
 	host.rightExpander.module = &host;
-	frame(3);
-	CHECK(host.lastLevel == 1.f);
+	CHECK(frame() == 1.f);
 }
 ```
 
+<!-- harness: tests/test_examples.cpp#main -->
 ```cpp
 int main() {
 	testPitch();
@@ -189,10 +252,12 @@ int main() {
 	testBiquad();
 	testPolyphony();
 	testState();
+	testSamplerPlayback();
 	testBlockLatency();
 	testExpander();
 	testLoaderOwnership();
 	testEnvelope();
+	testSimdPolyphony();
 	std::printf("%d passed, %d failed\n", passed, failed);
 	return failed ? 1 : 0;
 }
@@ -207,8 +272,10 @@ c++ -std=c++11 -stdlib=libc++ -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -I$R
 DYLD_LIBRARY_PATH=$RACK_DIR ./build/module_tests
 ```
 
-This is how the skill's own examples were checked: 74 checks over pitch, MinBLEP, biquad bounds, polyphony, JSON
-state, block latency, expander timing, loader ownership and the envelope.
+This is how the skill's own examples are checked, by `check.sh` in [the harness](../harness/README.md): 138 checks
+over pitch, MinBLEP, biquad bounds, scalar and SIMD polyphony, JSON state, sampler playback, block latency,
+expander timing and freshness, loader ownership and the envelope. The thread handoffs, which need no Rack, also
+run under ThreadSanitizer (`tests/test_threads.cpp`).
 
 ## Rack lifecycle tests
 
@@ -219,6 +286,7 @@ binaries with a `TestContext` and `createModule`/`createWidget` helpers. Adopt t
 
 ## Benchmarks
 
+<!-- harness: tests/bench_process.cpp#bench -->
 ```cpp
 // Times Module::process() call by call. Every call must finish in time, so look past the mean: a block effect
 // does a whole block's work in one call out of N, which shows up in the high percentiles. The maximum also

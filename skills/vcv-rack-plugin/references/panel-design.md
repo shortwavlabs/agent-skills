@@ -15,6 +15,7 @@
 Widget positions are in Rack pixels. Measure positions in millimetres from the panel's top-left corner, exactly
 as the SVG shows them, and convert with `mm2px()`:
 
+<!-- harness: src/Vco.cpp#mm2px -->
 ```cpp
 addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(10.16, 28.0)), module, Vco::PITCH_PARAM));
 addInput(createInputCentered<ThemedPJ301MPort>(mm2px(Vec(10.16, 64.0)), module, Vco::PITCH_INPUT));
@@ -51,6 +52,7 @@ In the `components` layer, colour each placeholder by kind; the label (Object Pr
 
 ## Light and dark panels
 
+<!-- harness: tests/snippets.cpp#themed-widget -->
 ```cpp
 struct ThemedExampleWidget : ModuleWidget {
 	ThemedExampleWidget(ConfigExample* module) {
@@ -66,6 +68,7 @@ struct ThemedExampleWidget : ModuleWidget {
 
 Custom drawing can follow the user's setting:
 
+<!-- harness: tests/snippets.cpp#theme -->
 ```cpp
 bool darkPanels() {
 	return settings::preferDarkPanels;  // the user's "Use dark panels if available" setting
@@ -74,19 +77,42 @@ bool darkPanels() {
 
 ## Custom displays
 
+<!-- harness: tests/snippets.cpp#display -->
 ```cpp
-// Draws the latest values the module published; the UI thread reads, the engine thread writes.
+// The module captures 64 samples, one every 8 frames, and publishes them as one frame.
+struct ScopeModule : Module {
+	enum InputId { SIGNAL_INPUT, INPUTS_LEN };
+	SnapshotBuffer<64> scope;
+	int index = 0;
+	dsp::ClockDivider divider;
+
+	ScopeModule() {
+		config(0, INPUTS_LEN, 0, 0);
+		divider.setDivision(8);
+	}
+
+	void process(const ProcessArgs& args) override {
+		if (!divider.process())
+			return;
+		scope.writeBuffer()[index++] = inputs[SIGNAL_INPUT].getVoltage();
+		if (index == 64) {
+			index = 0;
+			scope.publish();
+		}
+	}
+};
+
+// Draws the newest complete frame; only this UI-thread widget calls latest().
 struct ScopeDisplay : Widget {
-	Module* module = nullptr;
-	const float* values = nullptr;  // points into the module, e.g. a float[64] it fills every few hundred samples
-	int length = 0;
+	ScopeModule* module = nullptr;
 
 	void drawLayer(const DrawArgs& args, int layer) override {
 		// Layer 1 is drawn on top of the room lighting, so it stays bright with the lights dimmed.
-		if (layer == 1 && module && values && length > 1) {
+		if (layer == 1 && module) {
+			const float* values = module->scope.latest();
 			nvgBeginPath(args.vg);
-			for (int i = 0; i < length; i++) {
-				float x = box.size.x * i / (length - 1);
+			for (int i = 0; i < 64; i++) {
+				float x = box.size.x * i / 63;
 				float y = box.size.y * (0.5f - 0.1f * math::clamp(values[i], -5.f, 5.f));
 				if (i == 0)
 					nvgMoveTo(args.vg, x, y);
@@ -101,21 +127,20 @@ struct ScopeDisplay : Widget {
 	}
 };
 
-// In the ModuleWidget constructor:
-void addScope(ModuleWidget* mw, Module* module, const float* values, int length) {
+// In the ModuleWidget constructor (module is null in the module browser):
+void addScope(ModuleWidget* mw, ScopeModule* module) {
 	ScopeDisplay* scope = createWidget<ScopeDisplay>(mm2px(Vec(2.0, 14.0)));
 	scope->box.size = mm2px(Vec(16.32, 20.0));
 	scope->module = module;
-	scope->values = values;
-	scope->length = length;
 	mw->addChild(scope);
 }
 ```
 
 Rack draws layer 1 after dimming the rack for its room-brightness setting, so lights and displays drawn there stay
-bright. The engine writes the values while the UI reads them without a lock: publish plain floats, accept an
-occasionally torn frame for a scope, and use the handoff patterns in
-[realtime-patterns.md](realtime-patterns.md) for anything that must be consistent.
+bright. The trace crosses threads through `SnapshotBuffer` ([realtime-patterns.md](realtime-patterns.md#values-for-the-ui)):
+the engine publishes whole frames and the widget draws the newest one, so it never reads a buffer being written
+and never draws a trace mixing two frames. Reading a float array that `process()` writes, without that handoff,
+is a data race.
 
 NanoVG basics: `nvgBeginPath`, `nvgMoveTo`, `nvgLineTo`, `nvgRect`, `nvgRoundedRect`, `nvgCircle`,
 `nvgFillColor`/`nvgFill`, `nvgStrokeColor`/`nvgStrokeWidth`/`nvgStroke`, `nvgLinearGradient` with `nvgFillPaint`.

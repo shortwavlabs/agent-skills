@@ -59,6 +59,7 @@ modules: `AudioButton_ADAT`, `AudioButton_USB_B`, `MidiButton_MIDI_DIN`.
 
 This compiles against SDK 2.6.6 (checked with `-fsyntax-only`; not run):
 
+<!-- harness: tests/snippets.cpp#components -->
 ```cpp
 struct PanelExample : Module {
 	enum ParamId { FREQ_PARAM, FINE_PARAM, MODE_PARAM, RANGE_PARAM, SYNC_PARAM, LEVEL_PARAM, PARAMS_LEN };

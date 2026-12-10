@@ -12,7 +12,14 @@ archives for all four platforms. Runner images and action majors change: re-chec
 ## Workflow
 
 Save as `.github/workflows/build.yml`. Replace the test step's command with the project's own test entry point;
-it must exit nonzero when a test fails.
+it must exit nonzero when a test fails. The build runs `make dep` before `make dist`, as the toolchain and the VCV
+Library build do; it does nothing unless the Makefile lists `DEPS`. If the tests link those dependencies, run
+`make dep` in the test job too.
+
+Each build job uploads one file: the package named, as `plugin.mk` names it, from `plugin.json`'s slug and version
+and the matrix platform. A stale or misnamed file in `dist/` is never uploaded, and a missing one fails the job.
+The publish job keeps each platform's artifact in its own folder and releases exactly the four expected files, or
+nothing.
 
 ```yaml
 name: Build
@@ -96,12 +103,16 @@ jobs:
       - name: Build package
         run: |
           set -eo pipefail
+          make dep RACK_DIR=../Rack-SDK
           make -j4 dist RACK_DIR=../Rack-SDK
-          ls dist/*-${{ matrix.platform }}.vcvplugin
+          # The name plugin.mk gives the package, from the same jq calls; copy exactly that file, alone.
+          package="$(jq -r .slug plugin.json)-$(jq -r .version plugin.json)-${{ matrix.platform }}.vcvplugin"
+          rm -rf upload && mkdir upload
+          cp "dist/$package" upload/
       - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.platform }}
-          path: dist/*.vcvplugin
+          path: upload/
           if-no-files-found: error
 
   publish:
@@ -111,27 +122,35 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Without merge-multiple, each artifact gets its own folder: packages/package-<platform>/.
       - uses: actions/download-artifact@v8
         with:
           pattern: package-*
           path: packages
-          merge-multiple: true
-      - name: Check all four packages exist
-        shell: bash
-        run: |
-          set -eo pipefail
-          missing=0
-          for platform in lin-x64 win-x64 mac-x64 mac-arm64; do
-            n=$(ls packages/*-"$platform".vcvplugin 2>/dev/null | wc -l)
-            if [ "$n" -ne 1 ]; then echo "Expected one $platform package, found $n" >&2; missing=1; fi
-          done
-          exit $missing
-      - name: Create release
+      - name: Check and publish exactly the four packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" packages/*.vcvplugin \
+          set -eo pipefail
+          slug=$(jq -r .slug plugin.json)
+          version=$(jq -r .version plugin.json)
+          expected=()
+          for platform in lin-x64 win-x64 mac-x64 mac-arm64; do
+            expected+=("packages/package-$platform/$slug-$version-$platform.vcvplugin")
+          done
+          found=$(find packages -type f | sort)
+          if [ "$found" != "$(printf '%s\n' "${expected[@]}" | sort)" ]; then
+            echo "Expected exactly these packages:" >&2
+            printf '  %s\n' "${expected[@]}" >&2
+            echo "Found:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${expected[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag --generate-notes
 ```
 
@@ -148,12 +167,22 @@ jobs:
 The workflow token is read-only everywhere except `publish`. A pull request from a fork never reaches `publish`
 because it is not a tag push. `--verify-tag` makes `gh release create` refuse to create the tag itself.
 
+`harness/ci_check.py` in this skill checks the workflow above without GitHub: its structure, the `if:` conditions
+for each event, and the `run:` scripts under bash with `make` and `gh` stubbed. In its fixtures, a build whose
+`dist/` also holds an older package and a stray file uploads only the named package, and a build producing
+`WrongSlug-9.0.0-lin-x64.vcvplugin` fails. The publish step releases exactly the four packages when they are
+present, and publishes nothing for four `WrongSlug-9.0.0` packages plus an extra, the wrong version, an extra
+package, a duplicate in another platform's artifact, a missing platform, or a package outside the artifact
+folders. It does not run the Windows or macOS legs, the actions themselves or GitHub's expression engine.
+
 ## Caveats
 
 - The Linux package is built on Ubuntu 24.04 and links against its glibc, so it may not load on older
   distributions. For the widest compatibility, build `lin-x64` with the toolchain, whose Linux compiler targets an
   Ubuntu 16.04 sysroot ([toolchain.md](toolchain.md)).
-- macOS packages are signed only if the project sets `CODESIGN` (see `plugin.mk`); nothing here notarizes them.
+- On the macOS runners `make dist` signs the library ad hoc (`codesign -f -s -`, the default `CODESIGN` in
+  `plugin.mk`); the toolchain's macOS cross builds sign it ad hoc with `rcodesign sign`. Nothing here signs with
+  a Developer ID or notarizes.
 - Releases are for users installing packages by hand. They are not how the VCV Library distributes plugins.
 
 ## VCV Library submission (separate from CI)

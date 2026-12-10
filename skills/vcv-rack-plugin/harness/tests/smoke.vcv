@@ -1,0 +1,16 @@
+{
+  "version": "2.6.6",
+  "modules": [
+    {"id": 1, "plugin": "SkillCheck", "model": "Vco", "version": "2.0.0", "params": [], "pos": [0, 0]},
+    {"id": 2, "plugin": "SkillCheck", "model": "Vcf", "version": "2.0.0", "params": [], "pos": [4, 0]},
+    {"id": 3, "plugin": "SkillCheck", "model": "BlockFx", "version": "2.0.0", "params": [], "pos": [8, 0]},
+    {"id": 4, "plugin": "SamplerExample", "model": "Sampler", "version": "2.0.0", "params": [], "pos": [12, 0], "data": {"mode": 7, "samplePath": 5}},
+    {"id": 5, "plugin": "SamplerExample", "model": "Sampler", "version": "2.0.0", "params": [], "pos": [16, 0], "data": {"mode": 1, "samplePath": "no-such-sample.raw"}},
+    {"id": 6, "plugin": "SkillCheck", "model": "Host", "version": "2.0.0", "params": [], "pos": [20, 0]},
+    {"id": 7, "plugin": "SkillCheck", "model": "HostExpander", "version": "2.0.0", "params": [], "pos": [24, 0]},
+    {"id": 8, "plugin": "SkillCheck", "model": "Envelope", "version": "2.0.0", "params": [], "pos": [28, 0]}
+  ],
+  "cables": [
+    {"id": 10, "outputModuleId": 1, "outputId": 0, "inputModuleId": 2, "inputId": 1}
+  ]
+}
