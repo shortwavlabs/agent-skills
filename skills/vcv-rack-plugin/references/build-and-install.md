@@ -82,14 +82,17 @@ few seconds. Pass a patch that places your modules; a plain JSON file loads as a
 ```
 
 ```bash
-sleep 3 | "$RACK" -u "$PROFILE" -h smoke.vcv; echo "Rack exited $?"
+sleep 3 | "$RACK" -u "$PROFILE" -h smoke.vcv
 ```
 
-A pass is Rack exiting 0, `Loaded plugin <slug> <version>`, one `Creating module` and one `Creating module widget` per
-module, and no error lines: a crash can come after a clean log. The skill's `harness/smoke.sh` checks all of these.
-Adding saved `"data"` with wrong types to a module's entry checks that `dataFromJson` survives bad input in the real
-host. This proves the package loads and constructs on this OS and CPU only; it does not exercise
-other platforms or audio quality.
+Rack is the last command of the pipeline, so its exit status is the pipeline's, and a script that ends with this line
+exits with it. Anything added after it must check `$?` first. A crash can come after a clean log, so the exit status
+counts as much as the log. The skill's `harness/smoke.sh` passes only when Rack exits 0, `log.txt` has
+`Loaded plugin <slug> <version>` for both of its plugins and one `Creating module` line per module in the patch, and
+no line in the log is a warning or an error. It does not check the `Creating module widget` lines: read those
+separately when the widgets matter. Adding saved `"data"` with wrong types to a module's entry checks that
+`dataFromJson` survives bad input in the real host. This proves the package loads and constructs on this OS and CPU
+only; it does not exercise other platforms or audio quality.
 
 Other Rack options: `-d` development mode (user folder = system folder, plugins loaded from `plugins/`), `-a` safe
 mode (loads nothing from the plugin folder), `-s DIR` system folder, `-t ZOOM` screenshot every module, `-v` version. Rack also
