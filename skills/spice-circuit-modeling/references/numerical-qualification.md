@@ -89,7 +89,7 @@ Resolve by refinement, alternative initial states, alternative solver and altern
 
 Matrix ordering, pivoting and initial guesses depend on the order of statements. EDA exports reorder statements after unrelated edits. A robust oracle gives the same result for every order; a fragile one fails some fraction of orders, and a fragile model will eventually fail in someone else's hands.
 
-Procedure (implemented by `scripts/spice_order_stress.py`):
+Procedure (implemented by `scripts/spice_order_stress.py`; the engine commands are yours, given with `--engine`, and the deck's file name never becomes an argument. The engine executes the deck: an ngspice `.control` block can run `shell` commands, write files and `source` other files, so read an imported deck's `.control` blocks, and the files it includes, before you stress or run it):
 
 1. Reorder only top-level element statements; keep continuation lines with their statement; keep the title, directives, `.subckt` and `.control` blocks in place.
 2. Prove every variant is the same circuit before running: fixed statements unchanged in place, and the same multiset of whole logical element statements (continuation lines attached to their parent), not the original order. Comparing sorted physical lines is not enough: it cannot see a continuation moved under the wrong element.

@@ -12,7 +12,9 @@ shared generator with the same seed for every run silently produces the same ord
 cannot. One order file is run in every engine, so engines are compared order for order.
 
   spice_order_stress.py DECK --count N --out DIR [--seed S] [--stream NAME]
-        [--engine NAME=COMMAND ...]   COMMAND contains {deck}, e.g. "ngspice47=ngspice -b {deck}"
+        [--engine NAME=COMMAND ...]   COMMAND contains {deck}, e.g. "ngspice47=ngspice -b {deck}"; it is split
+                                      into arguments first, then {deck} is replaced inside them, so the deck's
+                                      file name never adds, removes or changes an argument
         [--fail-regex RE ...]         output patterns that mean the run failed (errors, aborted steps)
         [--expect-regex RE]           pattern that must appear (e.g. a printed operating-state flag)
   spice_order_stress.py --self-test
@@ -21,6 +23,10 @@ Each run is classified pass / failed (non-zero exit, timeout or a --fail-regex h
 (completed but --expect-regex absent). Failures and wrong states are counted separately: a deck that
 converges into the wrong operating point is not a convergence failure, and not a pass either.
 Without --engine the reordered decks are only written and verified. Exit 1 if any run is not a pass.
+
+Trust: the engines are the commands YOU give; nothing in the deck chooses or changes one. The engine does run the
+deck, though, and a deck is executable content for it (an ngspice .control block can run `shell` commands, write
+files and `source` others), so read an imported deck's .control blocks before stressing it.
 """
 
 from __future__ import annotations
@@ -133,6 +139,11 @@ def classify(run: subprocess.CompletedProcess | None, fail_res: list[re.Pattern]
     return "pass"
 
 
+def engine_argv(command: str, deck: Path) -> list[str]:
+    """The user's command, split as the shell would, with {deck} replaced inside each argument afterwards."""
+    return [arg.replace("{deck}", str(deck)) for arg in shlex.split(command)]
+
+
 def stress(deck: Path, count: int, out: Path, seed: int | str, stream: str, engines: dict[str, str],
            fail_regex: list[str], expect_regex: str | None, timeout: float, log=print) -> list[dict]:
     lines = deck.read_text(errors="replace").replace("\r", "").split("\n")
@@ -151,8 +162,7 @@ def stress(deck: Path, count: int, out: Path, seed: int | str, stream: str, engi
         path.write_text("\n".join(variant))
         for name, cmd in engines.items():
             try:
-                run = subprocess.run(shlex.split(cmd.format(deck=str(path))), capture_output=True, text=True,
-                                     timeout=timeout)
+                run = subprocess.run(engine_argv(cmd, path), capture_output=True, text=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 run = None
             rows.append(dict(order_id=pid, engine=name, status=classify(run, fail_res, expect_re), deck=str(path)))
@@ -248,6 +258,18 @@ def self_test() -> int:
         got = Counter(r["status"] for r in rows)
         if got != expected or not got["failed"] or not got["wrong-state"]:
             problems.append(f"classification mismatch: got {dict(got)}, expected {dict(expected)}")
+        # The deck's file name is data: spaces, quotes or option-like text in it never become arguments.
+        named = d / "deck 'x' --flag; touch pwned.cir"
+        named.write_text(deck_text)
+        argv_engine = d / "argv_engine.py"
+        argv_engine.write_text("import pathlib, sys\nok = len(sys.argv) == 2 and pathlib.Path(sys.argv[1]).is_file()\n"
+                               "print('STATE=OK' if ok else 'STATE=WRONG')\n")
+        rows = stress(named, 3, d / "named", 7, "primary", {"argv": f"{sys.executable} {argv_engine} {{deck}}"}, [],
+                      r"STATE=OK", 30, log=lambda *_: None)
+        if {r["status"] for r in rows} != {"pass"} or (d / "pwned").exists():
+            problems.append(f"a deck's file name changed the engine's arguments: {[r['status'] for r in rows]}")
+        if engine_argv("ng --in={deck} -b", Path("a b.cir")) != ["ng", "--in=a b.cir", "-b"]:
+            problems.append("{deck} inside an argument was not replaced in place")
         # Conditional blocks: elements must never move across (or out of) .if/.else branches.
         cond = ["title", "R0 x 0 1", ".if (A == 1)", "R1 a b 1k", ".if (B == 1)", "R3 a b 3k", ".endif",
                 ".else", "R2 a b 2k", ".endif", "C0 x 0 1n", "V0 x 0 1", ".end"]

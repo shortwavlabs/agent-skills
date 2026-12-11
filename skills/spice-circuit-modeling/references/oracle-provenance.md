@@ -7,6 +7,7 @@
 - Device-model labels
 - Oracle freeze rules
 - Hash manifest
+  - Passive check and simulator probe
 - Licensing and external model collections
 - Reproducibility gates: design, tooling, clean machine
 - Checklist
@@ -71,7 +72,7 @@ Never call a substitute or a project model a "manufacturer model". Never call a 
 
 ## Hash Manifest
 
-A manifest makes the oracle reproducible and makes drift loud. Check it **before** any simulation batch and refuse to simulate on mismatch.
+A manifest makes the oracle reproducible and makes drift loud. Check it **before** any simulation batch and refuse to simulate on mismatch. A manifest is data: checking one never runs a command it names (see [passive check and simulator probe](#passive-check-and-simulator-probe)).
 
 Record:
 
@@ -81,7 +82,7 @@ Record:
 | SHA-256 and size of every external model file | Detect replaced or corrupted collections |
 | SHA-256 of the **used card text** (`.model` + continuations, or `.subckt` ... `.ends`) | Names the card that changed, and is the hard identity under the `used_cards` policy |
 | Per-file hash policy | Decides whether the whole file or only the used cards must match (below) |
-| Simulator identity string and version | Device equations and defaults change between versions |
+| Expected simulator identity string and version (a description, never the command) | Device equations and defaults change between versions |
 | Required build features (for example a direct sparse solver such as KLU) | Some decks only converge with a particular solver |
 | Required text in the deck (for example `.options klu`) | A dropped option silently changes numerics |
 | The exact card-hash rule | So another implementation can reproduce the hashes |
@@ -95,9 +96,24 @@ Record:
 
 Choose `used_cards` deliberately and per file; never for the netlist or project libraries. Under `used_cards` a change to a card the deck uses but the manifest does not list goes undetected, so list every used card from that file.
 
-On mismatch, print kind, name, path, expected and actual values for **every** mismatch (not just the first), and exit non-zero before simulating. Prove the failure path with deliberate corruptions (wrong card hash, renamed or missing card, wrong file hash, wrong project hash, wrong simulator version, missing feature, missing required text, missing file), under both policies, and make sure the fixture generator also refuses to write anything when the check fails.
+On mismatch, print kind, name, path, expected and actual values for **every** mismatch (not just the first), and exit non-zero before simulating. Prove the failure path with deliberate corruptions (wrong card hash, renamed or missing card, wrong file hash, wrong project hash, missing required text, missing file, and under the probe a wrong simulator version and a missing feature), under both policies, and make sure the fixture generator also refuses to write anything when the check fails.
 
-`scripts/spice_manifest.py` implements this: `make` records files (`--file`), used cards (`--card PATH=NAME`), the per-file policy (`--used-cards PATH`), the simulator command with its detected or given version, required features, required deck text (`--require-text PATH=REGEX`) and the external root; `check` first rejects any manifest whose `manifest_version` or `card_hash_rule` it does not support, then verifies all of it; `--self-test` exercises both policies. Its card rule reproduces the common "`.model` line plus `+` continuations, each stripped, joined with `\n`" convention.
+`scripts/spice_manifest.py` implements this: `make` records files (`--file`), used cards (`--card PATH=NAME`), the per-file policy (`--used-cards PATH`), the expected simulator version (given with `--simulator-version`, or detected by running the `--simulator-command` you give once, which is not recorded), required features, required deck text (`--require-text PATH=REGEX`) and the external root; `check` first rejects any manifest whose `manifest_version` or `card_hash_rule` it does not support, then verifies the rest passively; `check --probe` verifies the simulator; `--self-test` exercises both policies, and proves that the passive check starts no process. Its card rule reproduces the common "`.model` line plus `+` continuations, each stripped, joined with `\n`" convention.
+
+### Passive check and simulator probe
+
+Who controls a command matters more than how it is started: a manifest supplied for verification, like an imported deck, must not choose a command that runs on your machine.
+
+| Step | What it establishes | What it runs |
+| --- | --- | --- |
+| `check M.json` | Schema, file hashes and sizes, used cards, required deck text: **provenance**. A simulator pin is reported as `RECORDED, NOT VERIFIED` | Nothing. It reads files only |
+| `check M.json --probe --simulator EXE [--simulator-arg A] [--version-arg A] [--version-regex RE] [--probe-timeout S]` | The above, then that **this command** reports the pinned version and every required feature: `SIMULATOR VERIFIED` | Only the command given on the command line (or by your own local configuration that builds it), with a timeout (default 30 s), and only after the passive check has passed. A hash mismatch reports `SIMULATOR PROBE NOT RUN` |
+
+The manifest describes the expected version (`expected`), how to find it in the output (`version_regex`) and the required features (`require`); it supplies and overrides no part of the command. A probe that cannot start, times out, exits non-zero, or reports another version or lacks a feature fails the check with what it saw. A passing probe qualifies that command at that time: run the simulation with the same command, and report a passive pass as provenance only, never as runtime qualification.
+
+Put the trusted command in the project's own runner (a `Makefile` target, a script, an environment variable read by your runner), for example `check oracle.json --probe --simulator "$NGSPICE"`, so it is chosen by the project and its owner, not by a manifest that arrives with a deck.
+
+**Migration from version 2 manifests.** Earlier revisions wrote `manifest_version` 2 with `simulator.command`, `version_args` and `timeout`, and `check` ran that command. A version 2 manifest still passes or fails the passive check exactly as before on its files, cards and text; its recorded command is never run, and the check names it so you can see what used to be launched. To keep verifying the simulator, move the command into your runner and add `--probe --simulator EXE` where the old `check` ran. Copy the old `command` and `version_args` into `--simulator`, `--simulator-arg` and `--version-arg` only from a manifest your project wrote itself and has reviewed; for a manifest you received with a deck, give your own simulator's path and arguments, never the recorded ones. `make` now writes version 3, which never records a command and is refused if one is added; regenerate the manifest when convenient, since its hashes are unchanged.
 
 Keep external model roots configurable (a manifest root plus an environment-variable or CLI override) so another machine can point at its own copy of the same collection without editing the deck.
 
@@ -131,5 +147,6 @@ Do not claim clean-machine reproducibility until a clean machine has done it. By
 - [ ] Substitutes and project models are never described as manufacturer models.
 - [ ] Manifest covers netlist, project libraries, external files, used cards, simulator version, required solver features and options.
 - [ ] The checker fails before simulation and its failure path is tested.
+- [ ] The simulator was verified by a probe of the command that runs the simulations, chosen locally, not taken from a manifest; a passive pass is reported as provenance only.
 - [ ] External libraries are not vendored without a redistribution right.
 - [ ] Design, configured-machine tooling and clean-machine reproducibility are reported separately.

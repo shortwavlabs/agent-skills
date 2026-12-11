@@ -26,6 +26,9 @@ error (exit 2, "NOT QUALIFIED"), never a silent pass.
     meas/measure setplot display quit exit) is accepted and ignored; every other command, including
     alter, altermod, alterparam, option, reset, source, shell and set, is rejected. Any other directive
     is rejected.
+Values: a number, or a brace expression of numbers (SPICE suffixes included) with + - * / ** and parentheses, is
+compared by value; it is evaluated by a bounded walk of its syntax tree, never eval (at most 2000 characters and
+400 nodes; overflow and division by zero count as symbolic). Anything else is compared as normalised text.
 Limits: behavioural expressions are compared as normalised text after remapping v(net)/v(a,b) through the
 net map and i(name) through the element pairing; controlled-source poly controls given as bare node lists
 are not remapped (they are reported as differences when names differ). Adapters are flattened ONE level;
@@ -40,8 +43,11 @@ Exit status: 0 equivalent, 1 differences found, 2 unsupported syntax or usage er
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 import json
+import math
+import operator
 import re
 import subprocess
 import sys
@@ -160,23 +166,55 @@ def canonical_numbers(text: str) -> str:
     return NUM_IN_EXPR.sub(lambda m: repr(float(m.group(1)) * SUFFIX.get((m.group(2) or "").lower(), 1.0)), text)
 
 
+MAX_EXPRESSION = 2000             # characters of arithmetic the comparator evaluates; longer is left symbolic
+MAX_NODES = 400                   # syntax-tree nodes, which bounds the work and the recursion depth
+ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+              ast.Pow: operator.pow, ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+
+def arithmetic(text: str) -> float | None:
+    """The value of numbers combined with + - * / ** (binary and unary) and parentheses, by an explicit walk of the
+    syntax tree: never eval. Python's precedence applies, as it did when this used eval. Any other syntax (a name, a
+    call, an attribute, another operator), more than MAX_EXPRESSION characters or MAX_NODES nodes, an overflow,
+    a division by zero, or a result that is not a finite real number gives None: the caller then compares text."""
+    if len(text) > MAX_EXPRESSION or not re.fullmatch(r"[0-9.e+\-*/() ]+", text):
+        return None
+    try:
+        tree = ast.parse(text.strip(), mode="eval")      # eval ignored leading spaces; the parser does not
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    if sum(1 for _ in ast.walk(tree)) > MAX_NODES:
+        return None
+
+    def value(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in ARITHMETIC:
+            return ARITHMETIC[type(node.op)](value(node.left), value(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in ARITHMETIC:
+            return ARITHMETIC[type(node.op)](value(node.operand))
+        raise ValueError("unsupported syntax")
+    try:
+        result = value(tree.body)
+    except (ValueError, ZeroDivisionError, OverflowError, TypeError, RecursionError):
+        return None
+    return result if isinstance(result, float) and math.isfinite(result) else None
+
+
 def evaluate(expr: str | None) -> float | None:
-    """Numeric value of a number or of a brace expression using only numbers and + - * / ( )."""
+    """Numeric value of a number or of a brace expression using only numbers and + - * / ** ( ); None when it is
+    symbolic or outside that grammar (see arithmetic)."""
     if expr is None:
         return None
     s = expr.strip().lower()
+    if len(s) > MAX_EXPRESSION + 2:                     # before any regex: the number pattern is quadratic on long runs
+        return None
     if s.startswith("{") and s.endswith("}"):
         s = s[1:-1]
     direct = spice_number(s)
     if direct is not None:
         return direct
-    py = canonical_numbers(s)
-    if not re.fullmatch(r"[0-9.e+\-*/() ]+", py):
-        return None
-    try:
-        return float(eval(py, {"__builtins__": {}}, {}))   # arithmetic only, checked by the regex above
-    except (SyntaxError, ZeroDivisionError, TypeError, ValueError):
-        return None
+    return arithmetic(canonical_numbers(s))
 
 
 def source_spec(spec: str) -> tuple:
@@ -878,6 +916,18 @@ def self_test() -> int:
         problems.append("reversed symmetric resistor reported as a difference")
     missed = mutation_check(ref, parse(SELF_DER), adapters, SELF_ALIAS, set(), False)
     problems += [f"generic mutation not detected: {m}" for m in missed]
+    # Expressions: the forms the comparator supports keep their values; everything else stays symbolic (None).
+    for expr, want in (("{2k*3}", 6000.0), ("{1+2*3}", 7.0), ("{(1+2)*3}", 9.0), ("{-(1k+1k)/2}", -1000.0),
+                       ("{--1}", 1.0), ("{+4.7u}", 4.7e-6), ("{10meg/2}", 5e6), ("{1e3-1e2}", 900.0), ("{2**3}", 8.0),
+                       ("{-2**2}", -4.0), ("{2**-1}", 0.5), ("{1mil*1000}", 25.4e-3), ("20k", 20000.0),
+                       (" { 1 / 4 } ", 0.25), ("{1/0}", None), ("{9**9**9}", None), ("{10**400}", None),
+                       ("{(-8)**(1/3)}", None), ("{r1*2}", None), ("{1e999*1}", None), ("{2^3}", None), ("{1//2}", None),
+                       ("{1%2}", None), ("{1<2}", None), ("{__import__('os')}", None), ("{(1).real}", None),
+                       ("{()}", None), ("{1,2}", None), ("{" + "1+" * 1500 + "1}", None), ("{" + "(" * 300 + "1" + ")" * 300 + "}", None),
+                       ("{" + "-" * 500 + "1}", None), ("{" + "+-" * 50 + "1}", 1.0), ("{" + "+-" * 150 + "1}", None), ("1" * 20000 + "!", None)):
+        got = evaluate(expr)
+        if got != want and not (got is not None and want is not None and math.isclose(got, want, rel_tol=1e-12)):
+            problems.append(f"evaluate({expr[:40]!r}): expected {want}, got {got}")
     for p in problems:
         print("SELF-TEST FAILURE:", p)
     print(f"self-test: {len(SELF_FAULTS)} planted faults, {len(SELF_REJECT) + len(scoped)} rejected constructs, "

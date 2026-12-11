@@ -31,7 +31,7 @@ Not this skill: tuning DSP to match a reference (use `circuit-to-dsp`'s circuit-
 
 1. **Declare the direction of truth.** Name the oracle. Derived views (schematics, exports, fixtures) are fixed to match it, never the reverse.
 2. **Label every model honestly**: exact manufacturer, exact device wrong grade, similar substitute, datasheet-calibrated project model, generic fallback or diagnostic control. Never promote a label silently.
-3. **Hash before you simulate.** Netlist, project libraries, external files (whole file by default, or used cards only when chosen per file), the used card text, simulator version and required options. Refuse to run on a mismatch.
+3. **Hash before you simulate.** Netlist, project libraries, external files (whole file by default, or used cards only when chosen per file), the used card text, simulator version and required options. Refuse to run on a mismatch. A passing hash check is provenance, not the simulator's identity: verify the simulator with a probe of the command you will run.
 4. **Converged is not accurate.** Qualify timestep and tolerances per metric, against a criterion well below the gate the data will support.
 5. **Assert the operating state.** An AC result is meaningless if its operating point landed in the wrong state; `.ic`, `.nodeset` and raised iteration limits are scaffolding, not physics.
 6. **Physics does not depend on statement order.** Stress with unique keyed permutations; count failures and wrong states separately.
@@ -47,7 +47,7 @@ Not this skill: tuning DSP to match a reference (use `circuit-to-dsp`'s circuit-
 3. Select and qualify device models: isolated bench, in-circuit start-up, pre-AC operating point, order stress ([device-model-qualification.md](references/device-model-qualification.md)).
 4. Qualify numerics: timestep/tolerance convergence per metric, operating-state assertions, engines and versions ([numerical-qualification.md](references/numerical-qualification.md)).
 5. If an EDA view is needed, build the mapping, adapters and validators, and prove structural and numerical parity ([kicad-spice-parity.md](references/kicad-spice-parity.md)).
-6. Freeze: write the hash manifest, test its failure path, record the reproducibility status (design / configured-machine tooling / clean machine).
+6. Freeze: write the hash manifest, test its failure path, probe the simulator you will run, record the reproducibility status (design / configured-machine tooling / clean machine).
 7. Generate independent golden fixtures with complete gate populations ([golden-fixtures.md](references/golden-fixtures.md)), then hand over to `circuit-to-dsp`.
 
 ## Reference Map
@@ -68,9 +68,9 @@ Standard-library Python; each has `--self-test`.
 
 | Script | Use for |
 | --- | --- |
-| `python3 scripts/spice_manifest.py make --out M.json --file DECK --card LIB=NAME [--used-cards LIB] [--simulator-command EXE] [--require-feature F] [--require-text PATH=RE]`, then `check M.json` | Hash-pin netlists, libraries and used `.model`/`.subckt` cards (per-file `strict_file` or `used_cards` policy), simulator version, required solver features and deck text; exit non-zero before simulating on any mismatch |
+| `python3 scripts/spice_manifest.py make --out M.json --file DECK --card LIB=NAME [--used-cards LIB] [--simulator-command EXE \| --simulator-version V] [--require-feature F] [--require-text PATH=RE]`, then `check M.json`, and before a qualifying run `check M.json --probe --simulator EXE` | Hash-pin netlists, libraries and used `.model`/`.subckt` cards (per-file `strict_file` or `used_cards` policy), the expected simulator version and solver features, and deck text; exit non-zero before simulating on any mismatch. `check` is passive: it starts no process and reports the simulator pin as recorded, not verified. `--probe` runs the command you give, never one from the manifest, only after the passive check passes ([passive check and probe](references/oracle-provenance.md#passive-check-and-simulator-probe)) |
 | `python3 scripts/netlist_compare.py REF.cir DERIVED.cir [--adapters LIB] [--alias MAP.json] [--mutation-check]` | Structural equivalence of a derived netlist (for example a KiCad export) with the oracle: one consistent net map, values, inline model and subcircuit bodies, directives; planted-fault self-check. Fails closed: unsupported element types (including XSPICE `A`), directives, `.lib` sections, nested inline subcircuits and non-allowlisted `.control` commands exit "NOT QUALIFIED" rather than claiming equivalence; include files are reported, not followed |
-| `python3 scripts/spice_order_stress.py DECK --count N --out DIR [--engine NAME=CMD] [--fail-regex RE] [--expect-regex RE]` | Unique keyed statement-order permutations, circuit-identity proof over whole logical statements (continuations attached, fixed statements in place), failures and wrong states counted separately per engine |
+| `python3 scripts/spice_order_stress.py DECK --count N --out DIR [--engine NAME=CMD] [--fail-regex RE] [--expect-regex RE]` | Unique keyed statement-order permutations, circuit-identity proof over whole logical statements (continuations attached, fixed statements in place), failures and wrong states counted separately per engine. The engines are your commands; the deck's file name never adds an argument. The engine runs the deck, so read an imported deck's `.control` blocks first ([order stress](references/numerical-qualification.md#statement-order-stress)) |
 
 Run `--help` for options. These scripts are generic; project-specific checks (switch logic, control mapping, behaviour windows) belong in the project's own validator.
 

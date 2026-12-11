@@ -18,7 +18,7 @@ Expected data must come from the **oracle running in the simulator**, never from
 
 ## Generator Pipeline
 
-1. **Check the manifest first** (see `oracle-provenance.md`). On any mismatch, write nothing and exit non-zero. Test that failure path.
+1. **Check the manifest first, then probe the simulator** (see [passive check and simulator probe](oracle-provenance.md#passive-check-and-simulator-probe)): `check M.json --probe --simulator EXE`, with the same command, chosen by the project, that step 3 runs. A plain `check` verifies files only and passes whatever simulator is installed. On any mismatch or failed probe, write nothing and exit non-zero. Test that failure path.
 2. **Build decks from the canonical netlist.** For whole-circuit fixtures, apply parameter overrides to a copy of the canonical deck and strip its interactive control block. For stage-isolation fixtures, assemble the testbench from **verbatim canonical element lines** (by designator) plus explicit sources and loads; never retype component values.
 3. **Run the simulator** (parallel runs are fine; one deck per case) with the qualified options and output settings.
 4. **Parse the raw output robustly.** Use binary rawfiles for size and precision; parse headers by field name, not by line position (a header line such as `No. Variables:` contains the word `Variables:` too). Reject non-finite values, missing vectors, truncated windows and runs whose log contains errors even when the exit code is zero.
@@ -78,7 +78,7 @@ A gate that is defined over a population (for example "worst error over all in-e
 
 ## Checklist
 
-- [ ] Manifest check gates the generator; its failure path writes nothing and is tested.
+- [ ] Manifest check and simulator probe (of the command the generator runs) gate the generator; their failure path writes nothing and is tested.
 - [ ] Decks built from verbatim canonical element lines; no retyped values.
 - [ ] Stage stimuli carry the oracle's amplitude and phase at the isolated node.
 - [ ] Raw parsing validates every vector, window and log.
