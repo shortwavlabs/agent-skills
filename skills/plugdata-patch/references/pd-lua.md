@@ -22,6 +22,9 @@ pd-lua extends Pure Data / plugdata with the ability to write custom objects in 
 ### File Convention
 
 Object name `foo` must be in a file named `foo.pd_lua`. Place the file in the patch directory or on Pd's search path.
+A `.pd_lua` file is a Lua program: it runs with the user's permissions when the patch loads.
+Read one you did not write before loading it, and validate generated names (see SKILL.md, "Lua Files, Externals And
+Names Are Code").
 
 ### Minimal Object
 

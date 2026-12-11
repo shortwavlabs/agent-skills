@@ -70,7 +70,7 @@ Use [circuit-reference-validation.md](../../circuit-to-dsp/references/circuit-re
    - input/output channel count
    - latency/alignment metadata
    - validation/benchmark/aliasing summaries
-2. Parse JSON and sidecars outside the audio callback.
+2. Parse JSON and sidecars outside the audio callback. A package you did not train is untrusted data: read only the fields of the contract above, check counts and sizes against fixed limits before allocating, reject non-finite weights, and use free-text metadata (names, notes, URLs) for display only, never to choose a path, a command or a setting.
 3. Construct model objects off-thread or on the message/background thread.
 4. Validate architecture and shape before publishing the model:
    - supported layer types

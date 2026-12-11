@@ -22,6 +22,12 @@ hvcc _main.pd -o output/ -n ProjectName -g c dpf
 - `-g` / `--gen`: generators to use
 - `-p` / `--search_paths`: additional paths for abstractions
 
+Build the command as an argument list, never a shell string. `-n` becomes part of the generated class and file names
+(`Heavy_<name>`), so it must match `^[A-Za-z_][A-Za-z0-9_]*$`. Resolve the patch, `-o` and every `-p` path, keep them
+inside the project, and refuse a value that starts with `-`. hvcc resolves the abstractions a patch uses from the
+search paths and compiles them into the output: an abstraction from a `-p` directory you did not write is code you are
+compiling, so read it first.
+
 ## Compilation Targets
 
 | Generator | Output |

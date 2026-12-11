@@ -25,7 +25,9 @@ if "--extract" in sys.argv:
     out = sys.argv[sys.argv.index("--extract") + 1]
     open(out, "w").write(wf_text)
     print(f"workflow written to {out}")
-wf = json.loads(subprocess.run(["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.load(STDIN.read))"],
+# safe_load: plain data only, on every Psych version (YAML.load builds arbitrary objects on Psych < 4, Ruby < 3.1)
+wf = json.loads(subprocess.run(["ruby", "-ryaml", "-rjson", "-e",
+                                "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true))"],
                                input=wf_text, capture_output=True, text=True, check=True).stdout)
 
 results = []
