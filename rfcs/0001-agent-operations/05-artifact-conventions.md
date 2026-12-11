@@ -314,6 +314,20 @@ cannot renew with it. When a safe transfer is impossible (the holder is gone and
 holder is on another host), the claim is released or expires and the successor acquires anew; the gap between the two
 is reported in the handoff.
 
+**Correction (claim credentials, proposed for review):** the session and transfer tokens above reached agent
+transcripts, tool logs, command lines and handoff Markdown, where file permissions and summary redaction could not
+protect them. The current format is `claim` version 2: the holder has no `session`; ownership is the verified holder
+identity, and a claim ID is public. Renew, release, offer and the activity check's own-claim test require the
+caller's identity to be the holder's; naming the ID lets a session of the checkout accept an open offer (offers are not
+bound to a named successor) or recover a claim whose holder provably died. A transfer's one-time secret is written by the tool to
+`.agent-state/credentials/<id>.transfer` (0600 in a 0700 directory) and only its SHA-256 to the claim; the successor
+runs `accept --id`, and the tool reads, verifies and consumes the secret, so it never passes through an agent. Recovery
+records the dead session's uncommitted work as earlier changes. Version 1 claims are read, honoured by identity and
+upgraded on write or by `migrate`; their tokens are never printed or accepted, and an offer made by the earlier
+revision is never accepted. Neither design protects against a hostile process of the same OS user. See
+`skills/development-coordination/references/protocol.md` (trust boundary, migration). The text above is kept as the
+approved revision recorded it.
+
 ### Procedure
 
 1. Ensure `.agent-state/` exists with its `.gitignore`.
@@ -367,6 +381,11 @@ Owner: `agent-handoff` (Phase 1c). Location: `.agent-state/handoffs/<percent-enc
 lines and headings; Phase 1c adds optional parts, still version 1: a `Transfer:` header (the one-time claim transfer
 token), `## Artifacts` (a JSON list of artifacts), a JSON list of jobs under `## Running processes and jobs`,
 `## Budget` and `## Lessons and proposals`. See `skills/agent-handoff/references/record.md`.
+
+**Correction (claim credentials, proposed for review):** `Transfer:` no longer holds a token. `handoff.py new --claim
+ID` writes `offered, lapses <time>` or `none`; the successor accepts by claim ID. `handoff.py check` reports a token
+left by the earlier revision without repeating it, and `handoff.py migrate` withdraws it, keeping the original record
+privately under `history/`. The handoff format stays version 1 (the header was already free text).
 
 ````markdown
 # Handoff: <one-line task title>

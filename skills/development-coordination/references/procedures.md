@@ -15,12 +15,12 @@
 
 1. **Start.** If the task will modify a shared working tree, run `check`, then `acquire --scope checkout`, before
    editing: the claim records the uncommitted paths already there, so they are never taken for yours. Keep the claim
-   ID and session token; write them into your handoff record.
+   ID; name it in your handoff record. It is public and only names the claim: this session's process is the holder.
 2. **Work.** Edit, build and test normally. No claim per edit, no check before every test run.
 3. **Renew** before the claim expires if the task continues (`--ttl` is in minutes, at most 1440). Never release and
    re-acquire mid-task: the new record would count your own edits as earlier work.
 4. **Release** when the task ends. If another session takes over, transfer the claim instead of releasing it (see
-   below); the session token itself is never handed over as a substitute.
+   below). There is no token to hand over, and none is needed.
 
 Read-only work (reviewing, running tests in your own build directory, reading logs) needs no claim.
 
@@ -28,31 +28,32 @@ Read-only work (reviewing, running tests in your own build directory, reading lo
 
 | Situation | What to do |
 |---|---|
-| You are handing over (compaction ahead, quota running out, switching agent or model) | `transfer --id I --session T --ttl 60`; put the claim ID and the printed transfer token in the handoff record. The successor runs `accept --id I --transfer-token X` and receives its own session token. The claim stays yours until then, and stays protected if your process ends first |
-| The successor finds an open offer | `accept` before it lapses. Your earlier token stops working: renew with the new one |
-| The previous session died without offering a transfer, and its token is in the handoff | `adopt --id I --session T` succeeds only once the holder is provably dead (process gone, PID reused or host rebooted). The claim's history records the recovery |
+| You are handing over (compaction ahead, quota running out, switching agent or model) | `transfer --id I --ttl 60`, then `handoff.py new --claim I`: the record says an offer is open, and its secret stays in the checkout's private state. The successor, given that handoff, runs `accept --id I` in this checkout. The claim stays yours until then, and stays protected if your process ends first |
+| The successor finds an open offer | `accept --id I` before it lapses, only if it is the handoff you were given. From then on your process is the holder: renew, check and release by the ID |
+| An offer made by an earlier revision (`accept` says it has no credential here) | Not accepted: its token was printed. The holder runs `transfer --id I` again; if the holder has died, the offer lapses and the claim is recovered as below. Never copy an old token into a command or record |
+| The previous session died without offering a transfer | `adopt --id I` succeeds only once the holder is provably dead (process gone, PID reused or host rebooted). What it left uncommitted is recorded as earlier changes; the claim's history records the recovery |
 | The holder is alive, unknown, or on another host | Nothing takes the claim over. Ask the holder to transfer or release it, or wait for expiry and the owner's decision |
 | No safe transfer is possible | Release it (or let it expire) and acquire anew; report the gap between the two claims in the handoff |
 
-A token pasted from one session into another does not make the second session the holder: `renew` refuses it and
-`check` reports the claim as someone else's.
+Naming another session's claim ID does not make this session the holder: `renew`, `release`, `transfer` and
+`check --claim` refuse it and report the claim as someone else's.
 
 ## Safe execution of disruptive operations
 
 1. **Authorization.** Establish what the risk model requires (the operational core): task scope for R1, a verified
    authorization or the owner's instruction for R2, owner reconfirmation for R3.
 2. **Claim.** Hold an exclusive claim covering the operation's scope.
-3. **Check.** `check --session <token> --disruptive` (or `--destructive` for deletions and discards): claims,
+3. **Check.** `check --claim <id> --disruptive` (or `--destructive` for deletions and discards): claims,
    processes, git state, uncommitted work. A commit is its own kind: stage exactly the paths this session changed,
-   then `check --session <token> --commit --own <each path>`. Idle terminals, open agent sessions and read-only work
+   then `check --claim <id> --commit --own <each path>`. Idle terminals, open agent sessions and read-only work
    block neither. A process writing in the scope blocks both. Work with no visible write blocks a branch switch,
    reset, rebase, merge or rebuild until it ends, declared paths or not. It does not block a commit of declared paths
    (see [what a matching process is](activity-check.md#what-a-matching-process-is)).
 4. **Preconditions.** Confirm what the operation assumes still holds (the branch exists, the tree is clean, the commits
    are pushed).
 5. **Execute** within the authorized scope, through `guard`, which runs the command only when its own check is idle:
-   `python3 $C guard --session <token> --disruptive -- git switch release/1.4`, or for a commit
-   `git add -- <paths> && python3 $C guard --session <token> --commit --own <paths> -- git commit -m "..."`.
+   `python3 $C guard --claim <id> --disruptive -- git switch release/1.4`, or for a commit
+   `git add -- <paths> && python3 $C guard --claim <id> --commit --own <paths> -- git commit -m "..."`.
    The verdict goes to standard error and the command keeps standard output, so piping the result cannot let the
    command run after a refusal. A hand-written `check ... && command` still works; `check ... | head && command`
    follows `head`, which always succeeds, and is how a busy verdict was once passed over.
@@ -133,8 +134,8 @@ immediately before pushing to a branch you did not create. These are signals, no
 
 - **`workspace-housekeeping`** owns worktree policy and removal, deletion manifests, backups and the authoritative
   in-use check. This skill's `scripts/path_in_use.py` is a generated, byte-checked copy of that check.
-- **`agent-handoff`** (Phase 1c) carries the claim ID and transfer token across sessions, and verifies authorization
-  references before a receiving agent acts.
+- **`agent-handoff`** (Phase 1c) carries the claim ID, and whether a transfer is offered, across sessions (never a
+  credential), and verifies authorization references before a receiving agent acts.
 - **`instruction-governance`** (Phase 1d) carries this skill's consultation triggers into each agent's instruction file, in
   canonical blocks that the owner places, and holds any owner-approved standing exception.
 

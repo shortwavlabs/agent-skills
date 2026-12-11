@@ -1,6 +1,6 @@
 # Activity check
 
-`python3 scripts/coordination.py check [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH...
+`python3 scripts/coordination.py check [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH...
 | --destructive] [--own-preexisting PATH]... [--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
 **idle**, **busy** or **unknown**, and says whether coordination is available, what visibility it had and what it
 found.
@@ -20,7 +20,7 @@ found.
 |---|---|---|
 | Coordination availability | `fcntl`, the filesystem type, the PID namespace, the registry's safety and git-ignore status | Unavailable: unknown, reported on its own line, never as idle |
 | Other agents' claims overlapping the scope | The registry, read without the lock (claims are published atomically) | Live, expired-held, dead-unexpired or transfer-pending: busy. Unknown holder: unknown. Uninspectable registry: unknown |
-| A claim carrying your session token but another process identity | The registry | Busy: it is not this session's claim (accept a transfer or recover it first) |
+| The claim named with `--claim`, if it is not active or another process identity holds it | The registry | Busy: it is not this session's claim (a claim ID is not ownership: accept a transfer or recover it first) |
 | Processes using the scope | `scripts/path_in_use.py`, a generated copy of `workspace-housekeeping`'s in-use check: every readable process's working directory **and** open files, including executables and mapped libraries, for every target of the scope. Then, for the processes it matched only, their access modes (a second, targeted `lsof`) and their process trees (two `ps` snapshots, one on each side of the scan) | Judged by what each does ([below](#what-a-matching-process-is)): writing conflicts, working delays a plain disruptive check, present blocks only a destructive one. Partial or failed visibility on any target: unknown |
 | Git operations in progress | `index.lock`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG`, `rebase-merge/`, `rebase-apply/` in the git directory | Busy |
 | Uncommitted and untracked work | `git status --porcelain`, and the record of the paths present when this session's claim was taken | Reported. Disruptive: busy, because the operation would put it at risk and its owner is unknown, unless every path lies within the paths this session declares as its own (`--own`) and none of those was recorded when the claim was taken. A commit also preserves recorded paths it leaves out. Destructive: busy |
@@ -46,7 +46,8 @@ over all targets.
 ## Disruptive and destructive checks
 
 - `--disruptive` (a branch switch, reset, rebase, commit in a shared tree, rebuild): requires this session's **live
-  exclusive** claim that **covers** the scope, passed with `--session`. Covering is stricter than overlapping: a
+  exclusive** claim that **covers** the scope, recognized by this session's process identity (and named with
+  `--claim` to insist on one). Covering is stricter than overlapping: a
   checkout claim covers everything, a paths claim only paths inside its own, a branch claim only that branch. A shared
   claim never authorizes it, and neither does a `paths=docs/**` claim for a checkout-wide `git switch`. Uncommitted
   work blocks, unless all of it lies within the paths given with `--own`. A working process blocks it, declared paths

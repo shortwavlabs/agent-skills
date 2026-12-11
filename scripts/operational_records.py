@@ -320,7 +320,7 @@ VALID = {
         {"id": "push-feature-branches", "level": "R2", "operations": "Push feature branches and open draft PRs",
          "granted_by": "github:example-owner", "approved_in": "https://github.com/example/repo/pull/1",
          "expires": "2027-06-30T00:00:00Z"}]},
-    "claim": {"kind": "claim", "version": 1, "id": "c1", "holder": {"agent": "a", "session": "s", "host": "h",
+    "claim": {"kind": "claim", "version": 2, "id": "c1", "holder": {"agent": "a", "host": "h",
               "pid": 42, "process_start": "2026-11-27T18:00:00Z"}, "scope": {"type": "paths", "value": ["src/**"]},
               "mode": "exclusive", "intent": "Edit the parser", "created": "2026-11-27T18:40:00Z",
               "expires": "2026-11-27T19:40:00Z"},
@@ -610,12 +610,13 @@ def self_test() -> list[str]:
     expect_bad("empty transfer header", Checker(formats).check_text(extended([], [], transfer=""), "h.md"),
                "header 'Transfer'")
     # Backward compatibility: records written before the optional parts existed stay valid at version 1.
-    legacy_claim = {k: v for k, v in VALID["claim"].items()}
+    legacy_claim = mutate(mutate(VALID["claim"], "version", 1), "holder.session", "s")   # phase 1a: a bearer token
     legacy_standing = {"kind": "authorizations", "version": 1, "authorizations": [
         {"id": "push-feature-branches", "level": "R2", "operations": "Push feature branches",
          "granted_by": "github:example-owner", "approved_in": "https://github.com/example/repo/pull/1",
          "expires": "2027-06-30T00:00:00Z"}]}
-    expect_ok("phase 1a claim (no transfer, history or boot)", problems_of(legacy_claim))
+    expect_ok("phase 1a claim (version 1, a session token; no transfer, history or boot)", problems_of(legacy_claim))
+    expect_bad("claim version 3", problems_of(mutate(VALID["claim"], "version", 3)), "incompatible claim version")
     expect_ok("standing entry without actions or scope", problems_of(legacy_standing))
     expect_ok("phase 1a handoff (no Transfer, Checkout, Artifacts or job JSON)",
               Checker(formats).check_text(handoff([STANDING]), "h.md"))

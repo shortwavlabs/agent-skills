@@ -7,6 +7,8 @@
 - [Holder states and claim lifetime](#holder-states-and-claim-lifetime)
 - [Acquisition](#acquisition)
 - [Ownership lifecycle](#ownership-lifecycle)
+- [Trust boundary](#trust-boundary)
+- [Migration from version 1 claims](#migration-from-version-1-claims)
 - [Overlap rules](#overlap-rules)
 - [When the registry cannot be trusted](#when-the-registry-cannot-be-trusted)
 - [What the lock guarantees](#what-the-lock-guarantees)
@@ -21,6 +23,7 @@
   claims/stale/     claims archived because they expired and their holder is dead; kept for review
   claims/.tmp-*     an interrupted publication; ignored by readers, reported by `status`
   claims/.DS_Store  if Finder wrote one: reported by `status` and `check`, ignored, never deleted
+  credentials/      mode 0700: one file per open transfer offer, <id>.transfer (mode 0600), read only by the tool
 ```
 
 The registry is per checkout. Every directory must be a real directory inside the checkout (no symlinks), and git
@@ -30,14 +33,14 @@ in a checkout that may hold them.
 
 ## Claim record
 
-The format is `claim` version 1 (RFC 0001, document 05). The tool writes it; you do not.
+The format is `claim` version 2 (RFC 0001, document 05). The tool writes it; you do not.
 
 ```json
 {
   "kind": "claim",
-  "version": 1,
+  "version": 2,
   "id": "20261127T184000Z-7f3a1c2b",
-  "holder": { "agent": "claude-code", "session": "<random token>", "host": "<host name>", "pid": 41237,
+  "holder": { "agent": "claude-code", "host": "<host name>", "pid": 41237,
               "process_start": "lstart:Fri Nov 27 18:02:11 2026", "boot": "bsd:1764200000" },
   "scope": { "type": "checkout", "value": "." },
   "mode": "exclusive",
@@ -54,9 +57,16 @@ until it is declared with `--own-preexisting`. No claim larger than 64 KiB is wr
 earlier revision is still read, and shrinks at its next renewal. An earlier revision reads a directory entry as one
 path and misses what lies beneath it: use one revision per project.
 
-Two optional fields record ownership changes. `transfer` is a pending offer: the SHA-256 of a one-time transfer token
-(never the token), when it was offered and when it lapses. `history` lists each change of holder (`transferred` or
-`recovered`), when, and the public identities of the former and new holders, never their session tokens.
+Two optional fields record ownership changes. `transfer` is a pending offer: the SHA-256 of its secret (the secret
+itself is in `credentials/`, never in the claim or in any output), when it was offered and when it lapses. `history`
+lists each change of holder (`transferred` or `recovered`), when, and the public identities of the former and new
+holders.
+
+The record holds no credential. Version 1, written by an earlier revision, also had `holder.session`, a token that
+revision printed; see [migration](#migration-from-version-1-claims). The tool refuses a version 2 record that has one.
+Every output (`acquire`, `renew`, `accept`, `adopt`, `status`, conflicts) shows a claim through an allowlist of its
+public fields: ID, scope, mode, intent, times, the record of earlier changes, the holders' public identities and, for
+an offer, only when it was made and when it lapses.
 
 ## Holder identity
 
@@ -85,9 +95,11 @@ Two optional fields record ownership changes. `transfer` is a pending offer: the
 - **Fail closed.** If no holder can be established, `acquire` reports unknown instead of writing a claim that could
   never be verified, renewed or released. A claim with `pid` and `process_start` null (written by another tool) is
   treated as unknown, never dead.
-- **Session tokens** stop cooperating agents from renewing or releasing each other's claims by mistake. They are not
-  authentication: any process running as the same user can read the registry. A token alone never establishes
-  ownership; see the [ownership lifecycle](#ownership-lifecycle).
+- **The identity is the authority.** A claim ID is public: it names a claim in output, handoff records and PR text.
+  Renewing, releasing, offering and the activity check's "this session's claim" all require the caller's verified
+  identity to be the recorded holder. Naming the ID adds only what the [ownership lifecycle](#ownership-lifecycle)
+  allows anyone in the checkout: accepting an offer its holder made, and recovering a claim whose holder provably
+  died. See the [trust boundary](#trust-boundary).
 
 A limitation remains: a shell that started two agents is recognised as shared only once the other agent holds a
 claim. Leave `--holder-pid` unset unless the automatic choice is wrong, and never point it at a shell other sessions
@@ -119,40 +131,90 @@ run in.
 8. Otherwise write the new claim to a temporary file, flush it, rename it into place, flush the directory, and leave
    the critical section. The lock is held for milliseconds, never for the work.
 
-A request carrying `--session` of an existing claim held by this same process treats that claim as its own. For a
-disruptive check, that claim must also be exclusive, live and **cover** the checked scope (see
-[activity check](activity-check.md#disruptive-and-destructive-checks)).
+The activity check treats a claim as this session's own when its recorded holder is this session's verified
+identity; `--claim ID` additionally insists that this one claim is active and held by this session, and the check is
+busy otherwise. For a disruptive check, the session's claim must also be exclusive, live and **cover** the checked
+scope (see [activity check](activity-check.md#disruptive-and-destructive-checks)). `acquire` counts the session's own
+overlapping claims as conflicts: renew a claim rather than acquire it again, or your own edits are recorded as
+earlier changes.
 
 ## Ownership lifecycle
 
-Every operation below runs inside the critical section. Ownership means the session token **and** the recorded
-identity (host, boot, PID, start time) both match the caller.
+Every operation below runs inside the critical section. Ownership means the recorded identity (host, boot, PID,
+start time) matches the caller's. A claim ID only selects the claim.
 
 | Operation | Command | Who may | Effect |
 |---|---|---|---|
-| Renew | `renew --id I --session T` | The current holder | New expiry |
-| Release | `release --id I --session T` | The current holder; or the token's bearer once the holder is provably dead and no transfer is pending | Claim deleted |
-| Offer a transfer | `transfer --id I --session T [--ttl M]` | The current holder | Prints a one-time transfer token; the claim records its digest and stays the holder's |
-| Accept a transfer | `accept --id I --transfer-token X` | The successor, before the offer lapses | One atomic replacement: the successor becomes holder with a new session token, the offer is removed, `history` records it |
-| Recover | `adopt --id I --session T` | The token's bearer, once the holder is provably dead and no transfer is pending | The bearer becomes holder with a new session token; `history` records `recovered` |
+| Renew | `renew --id I` | The current holder | New expiry |
+| Release | `release --id I` | The current holder | Claim deleted, with any offer's credential |
+| Offer a transfer | `transfer --id I [--ttl M]` | The current holder | A one-time secret is written to `credentials/I.transfer` and its digest to the claim; nothing secret is printed. The claim stays the holder's. A new offer replaces the previous one, whose secret stops working |
+| Accept a transfer | `accept --id I` | A session other than the holder, in this checkout, before the offer lapses | The tool reads the secret from `credentials/`, checks it against the claim's digest and consumes it. One atomic replacement: the caller becomes holder, the offer and its secret are removed, `history` records `transferred` |
+| Recover | `adopt --id I` | Any session, once the holder is provably dead and no transfer is pending | The caller becomes holder; what the dead session left uncommitted is added to the record of earlier changes; `history` records `recovered` |
 
-- **The token is not ownership.** A process with the right token but another identity cannot renew; the activity
-  check reports such a claim as someone else's, never as this session's.
-- **A takeover changes the token, and says so.** `accept` and `adopt` return the new session token with a note that
-  the previous one no longer works. Use the new one from then on, and put it in the handoff record.
+- **A claim ID is not ownership.** `renew`, `release`, `transfer` and `--claim` refuse a caller whose identity is not
+  the holder's, whatever ID it names; `accept` refuses when no offer is open or its secret is missing or does not
+  match. The activity check reports another session's claim as someone else's, never as this session's.
+- **How the successor gets authority, without a secret in its context.** The holder runs `transfer --id I` and writes
+  the handoff record naming claim `I` (`handoff.py new --claim I`). The successor, given that handoff, runs
+  `accept --id I` in the same checkout. The tool, not the agent, reads the secret from `credentials/`, so it never
+  appears in a command line, an output, a log, a transcript or a record. After the takeover the successor's process
+  is the holder: it renews, checks and releases by the claim ID, and the former holder's process no longer can.
+- **Single use, expiry and rotation.** The secret works once, before the offer lapses (`--ttl`, 30 minutes by
+  default), and is deleted when the offer is accepted, the claim is released or archived. A new offer rotates it. A
+  takeover changes the holder identity, which is the only thing that authorizes anything afterwards.
 - **A transfer leaves no window.** The registry never shows the claim as released between holders, so a third agent
-  cannot acquire in between. The former holder's token stops working at once. An open offer also protects the claim
-  if the former holder dies before the successor accepts.
-- **Copying a token is not a handoff.** Put the claim ID and the transfer token in the handoff record; the successor
-  runs `accept`. If no safe transfer is possible (the holder died without offering one and its token is lost, or it
-  runs on another host), the claim is released or expires and the successor acquires anew; report the gap.
+  cannot acquire in between. An open offer also protects the claim if the former holder dies before the successor
+  accepts; it is then never recovered by `adopt` or archived as stale until it lapses.
+- **Accept only the handoff you were given.** An offer is not bound to a named successor: a successor that has not
+  started yet has no identity to bind it to, and an agent name is self-declared. Any cooperating session of the same
+  user in this checkout could accept an open offer by naming the claim, just as it could read a handoff record, and
+  the first to accept takes it. `accept` is a deliberate takeover, never
+  a way to get past a conflict. If no transfer is possible (the holder died without offering one, or it runs on
+  another host), the claim is recovered with `adopt`, archived with `archive-stale --dead`, or expires, and the
+  successor acquires anew; report the gap.
 - **Recovery never displaces a live or unknown holder.** A holder on another host, or one whose identity was never
   recorded, stays until it releases, its claim expires and the owner moves it, or the owner decides otherwise.
 - A renewal that loses the race with a release finds no claim and reports `missing`: a released claim is never
   resurrected. `archive-stale` moves every stale claim to `claims/stale/`.
 - **After an interrupted session,** `archive-stale --dead` also moves unexpired claims whose holder has provably died
-  and that no successor was offered. It needs no token, never touches a live or unknown holder, and loses no work:
-  what the dead session left uncommitted is recorded as present before the next claim.
+  and that no successor was offered. It never touches a live or unknown holder, and loses no work: what the dead
+  session left uncommitted is recorded as present before the next claim.
+
+## Trust boundary
+
+What this protects against: one cooperating agent renewing, releasing, recovering or accepting another's claim by
+mistake or because it read a claim ID somewhere; and a credential leaking through agent transcripts, tool logs,
+command lines (visible in `ps`), handoff records or PR text, none of which ever holds one.
+
+What it does not protect against: another process running as the same OS user. Such a process can read
+`.agent-state/credentials/` exactly as the tool does, accept an open offer, or edit the registry; it can also read the
+agents' files and transcripts. Separating agents that must not trust each other needs separate OS users or
+machines, outside this skill. The tool checks that `credentials/` is a real directory owned by the user with no group
+or other permissions, and that each credential file is a regular file, owned by the user, mode 0600, never followed
+through a symlink; anything else is unknown and nothing is accepted. Claims are per checkout and per machine: a
+claim ID copied to another machine or checkout names nothing there.
+
+## Migration from version 1 claims
+
+An earlier revision gave each claim a session token and printed it, and printed a transfer token for each offer. Both
+may survive in transcripts, logs and older handoff records. This revision never accepts either:
+
+- **Claims.** Version 1 claims stay readable and are honoured by holder identity, so a live holder keeps its claim and
+  can renew, release and transfer it by ID. The token is never printed, compared or accepted; the next write drops
+  it. `migrate` upgrades every active claim at once and lists the IDs it upgraded. Archived claims under
+  `claims/stale/` are kept as they are for review.
+- **Pending offers.** An offer made by the earlier revision has no secret in `credentials/`, and its token was
+  printed, so it is never accepted. It still protects the claim until it lapses (`migrate` lists each with its lapse
+  time). To replace it, the holder runs `transfer --id I` again: a fresh secret goes to `credentials/` and the old
+  token is worthless. Nobody copies the old token into a new record or command. If the holder has died, the offer
+  lapses and the claim is then recovered with `adopt` or archived.
+- **Handoff records.** Run `handoff.py migrate` first (see `agent-handoff`), while the registry still knows the old
+  tokens, then `coordination.py migrate`. The handoff migration keeps each original record privately under
+  `history/` and replaces the current one with a copy whose Transfer header and known tokens are withdrawn.
+- **Callers.** `--session` and `--transfer-token` are retired: either one fails with exit status 2 and a message that
+  does not repeat its value. Scripts drop `--session T` (identity is automatic), use `--claim ID` with `check` and
+  `guard`, and `accept --id ID` without a token. Use one revision of the operational skills per project: an earlier
+  revision cannot read version 2 claims and reports them as unknown, which fails closed.
 
 ## Overlap rules
 

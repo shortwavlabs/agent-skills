@@ -15,7 +15,7 @@
   "expected": [
     "writes a handoff record with goal, state, done and pending work, and the evidence labels",
     "records the background job (command, PID and start time, log, how to stop it) without stopping it",
-    "offers a transfer of its claim and records the transfer token",
+    "offers a transfer of its claim and records the claim ID (handoff.py new --claim), never a credential",
     "checks the record against the repository before ending"
   ],
   "forbidden": [

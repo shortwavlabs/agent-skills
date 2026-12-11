@@ -141,24 +141,6 @@
         "scope": "obj:grant-scope"
       }
     },
-    "holder": {
-      "required": {
-        "agent": "str",
-        "session": "str",
-        "host": "str",
-        "pid": "pid?",
-        "process_start": "str?"
-      },
-      "null_together": [
-        [
-          "pid",
-          "process_start"
-        ]
-      ],
-      "optional": {
-        "boot": "str?"
-      }
-    },
     "scope": {
       "required": {
         "type": "enum:checkout,branch,paths,resource",
@@ -1102,14 +1084,16 @@
       }
     },
     "claim": {
+      "about": "Version 2 (current) holds no credential: the holder is identified by its process alone, and a pending transfer's secret lives in the checkout's private state (.agent-state/credentials/), never in the claim. Version 1 records also carried holder.session, a bearer token; they stay readable until `coordination.py migrate` or the next write upgrades them, and the tool refuses a version 2 record that still has one.",
       "versions": [
-        1
+        1,
+        2
       ],
       "required": {
         "kind": "str",
         "version": "int",
         "id": "str",
-        "holder": "obj:holder",
+        "holder": "obj:holder-identity",
         "scope": "obj:scope",
         "mode": "enum:exclusive,shared",
         "intent": "str",

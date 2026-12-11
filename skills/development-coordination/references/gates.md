@@ -70,7 +70,7 @@ the command in it.
   through a rebase, the rebase stops there: `git rebase --abort` is refused too until the claim is settled, so
   resolve the claim first (wait, or transfer and accept).
 - Recovery commands do not go round a live claim: `archive-stale --dead` moves only claims whose holder provably
-  died, and `adopt`, `release` and `renew` need the claim's own session token.
+  died; `release` and `renew` need the holder's own process identity, and `adopt` a holder that provably died.
 - **A hook protects refs, not files.** git rewrites the working tree before it updates the ref, so a refused
   `reset --hard`, branch switch or stash has already changed files (a refused stash keeps the work in its entry:
   `git stash pop`). Only `guard` and the agent command gate stop such a command before it starts.

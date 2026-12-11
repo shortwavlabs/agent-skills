@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Handoff records: create one, check it against the repository, verify its authorizations, draft a PR summary.
 
-    handoff.py new --title T [--author A] [--claim ID] [--transfer-token X|-] [--supersede] [--repo DIR]
+    handoff.py new --title T [--author A] [--claim ID] [--supersede] [--repo DIR]
     handoff.py check [FILE] [--fresh] [--repo DIR]   exit 0 matches; 1 drift or unknown; 2 invalid record
+    handoff.py migrate [--repo DIR]                  withdraw an earlier revision's credentials from the records
     handoff.py verify-auth [FILE] --action SLUG --level R0|R1|R2 [--branch B] [--path P]... [--destination D]
                            [--target T] [--purpose P] [--cost-usd N] [--aspect execute|spend] [--repository R]
                            [--pin SHA] [--repo DIR]      exit 0 when a reference is verified for that operation
@@ -17,7 +18,12 @@ reports every difference, reports what it could not establish as unknown, change
 duplicates or stops a job, and writes no bytecode. `verify-auth` evaluates each reference with authorization.py for
 one structured operation; only `verified` grants authority. Records are private files (mode 0600), published
 atomically; a superseded record is kept under history/. Format: `handoff` version 1 (operational/formats.json).
-Standard library only.
+
+A record names the claim by its public ID and never holds a credential: `Transfer:` says only whether an offer was
+pending when it was written. The successor accepts with `coordination.py accept --id ID`, which reads the offer's
+secret from the checkout's private state itself. Records written by an earlier revision could hold a live transfer
+token there; `check` reports one without repeating it, and `migrate` withdraws it (the original stays, private,
+under history/). Standard library only.
 """
 
 from __future__ import annotations
@@ -54,6 +60,8 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 PLACEHOLDER = re.compile(r"<[a-z][^<>\n]{2,}>")
 DIRTY_LINE = re.compile(r"^- (.+?) (sha256:[0-9a-f]{64}(?:\+x)?|deleted|not-hashed)"
                         r"(?: index=([0-7]{6}:[0-9a-f]{40,64}|none|conflict))?$")
+TRANSFER_HEADER = re.compile(r"^(none|offered, lapses \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|withdrawn: .+)$")
+HEX_RUN = re.compile(r"\b[0-9a-f]{32}\b")            # an earlier revision's transfer tokens and generated sessions
 MAX_DIRTY = 200                                       # uncommitted paths recorded with digests; more is unknown
 REDACT = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)", re.S), "<private key>"),
@@ -396,7 +404,8 @@ Supersedes: {supersedes}
 ## Resume
 1. Run `handoff.py check` and resolve every difference it reports before acting.
 2. Treat Done items as REPORTED until re-verified; reuse expensive results whose inputs are unchanged.
-3. Accept the claim transfer, if any; verify the authorizations the next step needs (`handoff.py verify-auth`).
+3. If you were given this handoff and a transfer is offered, accept it with `coordination.py accept --id <Claim>`;
+   verify the authorizations the next step needs (`handoff.py verify-auth`).
 4. Continue with Pending item 1.
 """
 
@@ -424,20 +433,31 @@ def locked(folder: Path, timeout: float = 10.0):
         os.close(fd)
 
 
-def new(root: Path, title: str, author: str, claim: str, transfer: str, supersede: bool, pr: str | None = None,
+def new(root: Path, title: str, author: str, claim: str, supersede: bool, pr: str | None = None,
         lock_timeout: float = 10.0) -> Path:
     folder = ensure_state_dir(root)
     with locked(folder, lock_timeout):
-        return _new(root, folder, title, author, claim, transfer, supersede, pr)
+        return _new(root, folder, title, author, claim, supersede, pr)
 
 
-def _new(root: Path, folder: Path, title: str, author: str, claim: str, transfer: str, supersede: bool,
+def offered(root: Path, claim: str) -> str:
+    """The Transfer header: whether the claim has an open offer, and when it lapses. Never the offer's secret."""
+    try:
+        data = json.loads((root / STATE / "claims" / f"{claim}.json").read_text(encoding="utf-8"))
+        expires = data["transfer"]["expires"] if isinstance(data.get("transfer"), dict) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return "none"
+    return f"offered, lapses {expires}" if isinstance(expires, str) and TIMESTAMP.match(expires) else "none"
+
+
+def _new(root: Path, folder: Path, title: str, author: str, claim: str, supersede: bool,
          pr: str | None) -> Path:
     state = repo_state(root)
     if state["head"] is None:
         raise SystemExit("error: HEAD cannot be read: a record must name a commit")
-    if claim and not CLAIM_ID.match(claim):
-        raise SystemExit(f"error: {claim!r} is not a claim id")
+    if claim and not CLAIM_ID.match(claim):                 # not repeated: a credential may have been pasted here
+        raise SystemExit("error: --claim takes a claim ID (YYYYMMDDTHHMMSSZ-xxxxxxxx), as `coordination.py status` "
+                         "lists it")
     target = folder / record_name(state["branch"])
     if target.is_symlink() or (target.exists() and not target.is_file()):
         raise SystemExit(f"error: {target.relative_to(root)} is a symlink or not a regular file: refusing it")
@@ -464,7 +484,7 @@ def _new(root: Path, folder: Path, title: str, author: str, claim: str, transfer
         title=title, created=stamp(utcnow()), author=author,
         repository=state["identity"] or "none (no remote: local repository)", checkout=state["checkout"],
         branch=state["branch"], head=state["head"], worktree=state["worktree"], pr=pr, claim=claim or "none",
-        upstream=f"{state['upstream'] or 'unknown'}; {state['basis']}", transfer=transfer or "none",
+        upstream=f"{state['upstream'] or 'unknown'}; {state['basis']}", transfer=offered(root, claim) if claim else "none",
         supersedes=supersedes, dirty=dirty)
     # Concurrent supersession: the record must still be the one archived when the new one replaces it.
     current = target.read_bytes() if target.exists() else None
@@ -497,7 +517,14 @@ def check(path: Path, root: Path, fresh: bool = False) -> tuple[str, list[str]]:
         flags["unknown"] = True
         out.append(f"unknown: {line}")
     if path.stat().st_mode & 0o077:
-        drift(f"{path.name} is readable by other users: it may hold a transfer token (chmod 600)")
+        drift(f"{path.name} is readable by other users: handoff records are private (chmod 600)")
+    if not TRANSFER_HEADER.match(headers.get("Transfer", "none")):
+        drift("the Transfer header holds an earlier revision's transfer token (not repeated here): run "
+              "`handoff.py migrate`, which withdraws it; never pass it to a command")
+    found = len(credentials_in(text, *legacy_credentials(root)))
+    if found:
+        drift(f"the record holds {found} credential(s) of claims in this checkout's registry (an earlier revision's "
+              "session or transfer tokens, not repeated here): run `handoff.py migrate`")
     now = repo_state(root, fresh)
     for why in now["unknown"]:
         unknown(why)
@@ -597,7 +624,7 @@ def check(path: Path, root: Path, fresh: bool = False) -> tuple[str, list[str]]:
             unknown(f"{label}: whether it still runs cannot be established ({reason}); do not assume it ended")
     claim = headers.get("Claim", "none")
     if claim != "none" and not CLAIM_ID.match(claim):
-        drift(f"'Claim: {claim[:40]}' is not a claim id")
+        drift("the Claim header is not a claim ID (not repeated here)")
     elif claim != "none":
         file = root / STATE / "claims" / f"{claim}.json"
         if file.is_symlink() or not file.is_file():
@@ -607,9 +634,15 @@ def check(path: Path, root: Path, fresh: bool = False) -> tuple[str, list[str]]:
             try:
                 data = rec.strict_json(file.read_text(encoding="utf-8"))
                 holder = data["holder"]
-                pending = " A transfer is pending: accept it with development-coordination (`accept`)." \
-                    if data.get("transfer") else ""
-                out.append(f"note: claim {claim} is held by {holder['agent']} (process {holder['pid']}).{pending}")
+                out.append(f"note: claim {claim} is held by {holder['agent']} (process {holder['pid']}).")
+                if data.get("transfer") and (root / STATE / "credentials" / f"{claim}.transfer").is_file():
+                    out.append(f"note: a transfer of claim {claim} is offered until {data['transfer'].get('expires')}: "
+                               f"only if this is the handoff you were given, accept it with `coordination.py accept "
+                               f"--id {claim}`, which reads the offer's secret itself")
+                elif data.get("transfer"):
+                    drift(f"claim {claim} has an offer without its private credential here (an earlier revision's "
+                          "offer, or another checkout's): it cannot be accepted. Its holder offers it again, or it "
+                          f"lapses at {data['transfer'].get('expires')}")
             except (OSError, ValueError, KeyError, TypeError) as e:
                 unknown(f"claim {claim} cannot be read: {e}")
     references = json_block(sections["Authorizations in force"]) or []
@@ -617,6 +650,75 @@ def check(path: Path, root: Path, fresh: bool = False) -> tuple[str, list[str]]:
         out.append(f"note: {len(references)} authorization references are unverified until `verify-auth` checks them "
                    "for the operation at hand; only verified grants authority")
     return ("drift" if flags["drift"] else "unknown" if flags["unknown"] else "matches"), out
+
+
+# --------------------------------------------------------------------------------------------------- migrate
+
+def legacy_credentials(root: Path) -> tuple[set[str], set[str]]:
+    """An earlier revision's credentials that this checkout's registry still knows: the session tokens of version 1
+    claims, live or archived, and the digests of offers. Unreadable claim files are skipped: the scan finds what it
+    can, and a token in a Transfer header is recognized without it."""
+    sessions, digests = set(), set()
+    claims = root / STATE / "claims"
+    for f in [*claims.glob("*.json"), *(claims / "stale").glob("*.json")]:
+        try:
+            data = json.loads(f.read_text(encoding="utf-8")) if not f.is_symlink() else None
+        except (OSError, ValueError):
+            continue
+        holder, offer = (data.get("holder"), data.get("transfer")) if isinstance(data, dict) else (None, None)
+        if isinstance(holder, dict) and isinstance(holder.get("session"), str) and len(holder["session"]) >= 8:
+            sessions.add(holder["session"])
+        if isinstance(offer, dict) and isinstance(offer.get("token_sha256"), str):
+            digests.add(offer["token_sha256"])
+    return sessions, digests
+
+
+def credentials_in(text: str, sessions: set[str], digests: set[str]) -> set[str]:
+    return {s for s in sessions if s in text} | \
+        {h for h in HEX_RUN.findall(text) if hashlib.sha256(h.encode()).hexdigest() in digests}
+
+
+def migrate(root: Path, lock_timeout: float = 10.0) -> dict:
+    """Withdraw an earlier revision's credentials from this checkout's current handoff records. A record holding one
+    (a token in its Transfer header, or a session or transfer token the registry knows) is kept as it was under
+    history/ and replaced by a copy without it; history is never rewritten, only made private again. Run it before
+    `coordination.py migrate`, while the registry still knows the old sessions. Returns counts, never a credential."""
+    counts = dict.fromkeys(("records", "withdrawn", "made_private", "left_for_review", "unreadable"), 0)
+    if not (root / STATE / "handoffs").is_dir():
+        return {"status": "done", **counts}
+    folder = ensure_state_dir(root)
+    sessions, digests = legacy_credentials(root)
+    with locked(folder, lock_timeout):
+        for f in sorted(folder.glob("*.md")):
+            if f.is_symlink() or not f.is_file():
+                continue
+            counts["records"] += 1
+            data = f.read_bytes()
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                counts["unreadable"] += 1
+                continue
+            found = credentials_in(text, sessions, digests)
+            legacy = not TRANSFER_HEADER.match(parse(text)[0].get("Transfer", "none"))
+            if found or legacy:
+                for secret in sorted(found, key=len, reverse=True):
+                    text = text.replace(secret, "[withdrawn credential]")
+                if legacy:
+                    text = re.sub(r"(?m)^Transfer: .*$", "Transfer: withdrawn: an earlier revision's token, kept "
+                                  "privately under history/", text, count=1)
+                archive(folder / "history", f.stem, data)
+                publish(f, text.encode("utf-8"))
+                counts["withdrawn"] += 1
+            elif f.stat().st_mode & 0o077:
+                os.chmod(f, 0o600)
+                counts["made_private"] += 1
+            counts["left_for_review"] += len(set(HEX_RUN.findall(text)))
+        for f in (folder / "history").glob("*.md"):
+            if not f.is_symlink() and f.is_file() and f.stat().st_mode & 0o077:
+                os.chmod(f, 0o600)
+                counts["made_private"] += 1
+    return {"status": "unknown" if counts["unreadable"] else "done", **counts}
 
 
 # ------------------------------------------------------------------------------------------------ verify-auth
@@ -696,25 +798,41 @@ def summary(path: Path) -> str:
 
 # ---------------------------------------------------------------------------------------------------------- CLI
 
+class Parser(argparse.ArgumentParser):
+    """argparse without echo: its own errors repeat what was typed, which would put a pasted credential back into a
+    transcript. No abbreviations either."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, allow_abbrev=False, **k)
+
+    def error(self, message):
+        if "unrecognized arguments" in message:
+            message = "unrecognized arguments (not repeated here, in case one was a credential)"
+        self.exit(2, f"{self.prog}: error: {message}; see --help\n")
+
+
 def main(argv: list[str]) -> int:
+    if any(a.split("=", 1)[0] == "--transfer-token" for a in argv):
+        print("handoff.py: error: --transfer-token is retired (its value is not repeated here): a record names the "
+              "claim with --claim ID, and the successor accepts with `coordination.py accept --id ID`, which reads "
+              "the offer's secret from the checkout's private state", file=sys.stderr)
+        return 2
     if argv == ["--self-test"]:
         failures = self_test()
         for f in failures:
             print("FAIL:", f)
         print("handoff self-test: " + ("PASS" if not failures else f"{len(failures)} FAILED"))
         return 1 if failures else 0
-    parser = argparse.ArgumentParser(prog="handoff.py", description=__doc__.split("\n\n")[0])
+    parser = Parser(prog="handoff.py", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("new", "check", "verify-auth", "summary"):
+    for name in ("new", "check", "verify-auth", "summary", "migrate"):
         p = sub.add_parser(name)
         p.add_argument("--repo", default=".")
         if name == "new":
             p.add_argument("--title", required=True)
             p.add_argument("--author", default=os.environ.get("CODING_AGENT", "agent"))
-            p.add_argument("--claim", default="")
-            p.add_argument("--transfer-token", default="", help="the token, or - to read it from standard input")
+            p.add_argument("--claim", default="", help="the claim's public ID; never a credential")
             p.add_argument("--supersede", action="store_true")
-        else:
+        elif name != "migrate":
             p.add_argument("file", nargs="?")
         if name == "check":
             p.add_argument("--fresh", action="store_true", help="query the remote (read-only) instead of cached refs")
@@ -731,10 +849,19 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     root = checkout_root(args.repo)
     if args.command == "new":
-        token = sys.stdin.readline().strip() if args.transfer_token == "-" else args.transfer_token
-        path = new(root, args.title, args.author, args.claim, token, args.supersede)
+        path = new(root, args.title, args.author, args.claim, args.supersede)
         print(f"written: {path.relative_to(root)} (fill in every <placeholder>, then run `handoff.py check`)")
         return 0
+    if args.command == "migrate":
+        r = migrate(root)
+        print(f"migrate: {r['status']}: {r['records']} current records, {r['withdrawn']} with an earlier revision's "
+              f"credential withdrawn (each original kept privately under history/), {r['made_private']} files made "
+              f"private again, {r['unreadable']} unreadable")
+        if r["left_for_review"]:
+            print(f"note: {r['left_for_review']} other 32-character hex strings remain in current records. None is a "
+                  "credential this registry knows; an earlier revision's token confers nothing once "
+                  "`coordination.py migrate` has run. Remove any by hand if you prefer")
+        return 0 if r["status"] == "done" else 2
     path = Path(args.file) if args.file else default_path(root, repo_state(root)["branch"])
     if args.command == "check":
         verdict, lines = check(path, root, args.fresh)
@@ -799,8 +926,8 @@ def self_test() -> list[str]:
     os.environ.update(env)                            # restored in finally
     sleeper = None
 
-    def fail(msg: str) -> None:
-        failures.append(msg)
+    def fail(msg: str) -> None:                       # a credential, real or synthetic, never reaches failure output
+        failures.append(re.sub(r"[0-9a-f]{32,}", "<hex withheld>", msg))
 
     def run(root: Path, *args: str) -> None:
         subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
@@ -816,7 +943,7 @@ def self_test() -> list[str]:
         run(root, "remote", "add", "origin", "git@github.com:Example/Repo.git")
         run(root, "add", ".")
         run(root, "commit", "-q", "-m", "init")
-        path = new(root, "Parser refactor", "claude-code / test-model / s1", "", "", False, pr="none")
+        path = new(root, "Parser refactor", "claude-code / test-model / s1", "", False, pr="none")
         if path != default_path(root, "feature/parser") or "%2F" not in path.name:
             fail(f"record path: {path}")
         if stat.S_IMODE(path.stat().st_mode) != 0o600 or stat.S_IMODE((root / STATE / "handoffs").stat().st_mode) != 0o700:
@@ -894,21 +1021,75 @@ def self_test() -> list[str]:
         run(root, "commit", "-qam", "more work")
         if not drifted(check(path, root)[1], "1 commits since the record"):
             fail("commits since the record were not reported")
-        claims = root / STATE / "claims"
+        claims, credentials = root / STATE / "claims", root / STATE / "credentials"
         claims.mkdir()
+        credentials.mkdir(mode=0o700)
         cid = "20261127T184000Z-7f3a1c2b"
-        (claims / f"{cid}.json").write_text(json.dumps({"kind": "claim", "holder": {"agent": "claude-code", "pid": 1},
-                                                        "transfer": {"token_sha256": "0" * 64}}))
+        lapses = "2026-11-27T19:10:00Z"
+        (claims / f"{cid}.json").write_text(json.dumps({"kind": "claim", "version": 2, "holder": {
+            "agent": "claude-code", "pid": 1}, "transfer": {"token_sha256": "0" * 64, "expires": lapses}}))
         publish(path, filled.replace("Claim: none", f"Claim: {cid}").encode())
-        if not any("transfer is pending" in l for l in check(path, root)[1]):
-            fail("a pending claim transfer was not reported")
+        if not drifted(check(path, root)[1], "an offer without its private credential"):
+            fail("an offer whose private credential is missing was not reported as unacceptable")
+        (credentials / f"{cid}.transfer").write_text("f" * 64)
+        lines = check(path, root)[1]
+        if not any(f"accept --id {cid}`" in l and "only if this is the handoff you were given" in l for l in lines) \
+                or any("f" * 64 in l for l in lines):
+            fail("a pending transfer was not reported as accepted by claim ID, or its secret was shown")
+        # A new record names the offer, never its secret; an older record's token is reported, never repeated.
+        offered_record = new(root, "Offered", "a", cid, True, pr="none")
+        written = offered_record.read_text(encoding="utf-8")
+        if f"Transfer: offered, lapses {lapses}" not in written or f"Claim: {cid}" not in written or "f" * 64 in written:
+            fail("the Transfer header does not name the open offer, or the record holds its secret")
+        (credentials / f"{cid}.transfer").unlink()
+        legacy_token, legacy_session = "fedcba98" * 4, "5e5510" + "ab" * 13
+        (claims / f"{cid}.json").write_text(json.dumps({"kind": "claim", "version": 1, "holder": {
+            "agent": "claude-code", "session": legacy_session, "pid": 1}, "transfer": {
+            "token_sha256": hashlib.sha256(legacy_token.encode()).hexdigest(), "expires": lapses}}))
+        old_style = filled.replace("Claim: none", f"Claim: {cid}").replace("Transfer: none", f"Transfer: {legacy_token}")
+        old_style = old_style.replace("1. Split the remaining visitor functions", "1. Split the remaining visitor "
+                                      f"functions (renew with --session {legacy_session}; accept with {legacy_token})")
+        publish(path, old_style.encode())
+        lines = check(path, root)[1]
+        if not drifted(lines, "Transfer header holds an earlier revision's transfer token") \
+                or not drifted(lines, "holds 2 credential(s)") \
+                or any(legacy_token in l or legacy_session in l for l in lines):
+            fail("a legacy record's credentials were not reported, or were repeated")
+        history_before = set((root / STATE / "handoffs" / "history").glob("*.md"))
+        for loose in history_before:
+            os.chmod(loose, 0o644)
+        result = migrate(root)
+        migrated = path.read_text(encoding="utf-8")
+        kept = set((root / STATE / "handoffs" / "history").glob("*.md")) - history_before
+        if result["status"] != "done" or result["withdrawn"] != 1 or legacy_token in migrated \
+                or legacy_session in migrated or "Transfer: withdrawn: " not in migrated \
+                or "[withdrawn credential]" not in migrated:
+            fail(f"migrate did not withdraw the legacy credentials: {result}")
+        if len(kept) != 1 or next(iter(kept)).read_bytes() != old_style.encode() \
+                or any(stat.S_IMODE(h.stat().st_mode) != 0o600 for h in history_before | kept):
+            fail("migrate did not keep the original record, privately, under history/")
+        if any(legacy_token in v or legacy_session in v for v in map(str, result.values())):
+            fail("migrate reported a credential")
+        lines = check(path, root)[1]
+        if drifted(lines, "Transfer header") or drifted(lines, "credential(s)") or drifted(lines, "placeholder"):
+            fail("a migrated record still reports legacy credentials")
+        if migrate(root)["withdrawn"] != 0:
+            fail("migrate is not idempotent")
         (claims / f"{cid}.json").unlink()
         if not drifted(check(path, root)[1], f"claim {cid} is no longer active"):
             fail("a vanished claim was not reported")
         publish(path, filled.encode())
+        # The CLI: a retired credential flag and a malformed claim fail without repeating what was typed.
+        for argv in (["new", "--title", "x", "--transfer-token", legacy_token], ["new", "--title", "x",
+                     f"--transfer-token={legacy_token}"], ["new", "--title", "x", "--claim", legacy_token],
+                     ["check", "--transfer", legacy_token], ["check", "--bogus", legacy_token]):
+            r = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), *argv, "--repo", str(root)],
+                               capture_output=True, text=True, timeout=60)
+            if r.returncode == 0 or legacy_token in r.stdout + r.stderr:
+                fail(f"`handoff.py {argv[0]} {argv[-2]}` succeeded, or repeated the value it was given")
         # Dirty trees: same inventory, different content.
         (root / "notes.txt").write_text("draft 1\n")
-        dirty = new(root, "Dirty", "a", "", "", True, pr="none")
+        dirty = new(root, "Dirty", "a", "", True, pr="none")
         publish(dirty, fill(dirty.read_text(encoding="utf-8")).encode("utf-8"))
         verdict, lines = check(dirty, root)
         if verdict != "matches" or not any("match the record by content" in l for l in lines):
@@ -927,7 +1108,7 @@ def self_test() -> list[str]:
         tracked.write_text("staged v1\n")
         run(root, "add", "src/parser.py")
         tracked.write_text("working copy\n")
-        staged_record = new(root, "Staged", "a", "", "", True, pr="none")
+        staged_record = new(root, "Staged", "a", "", True, pr="none")
         publish(staged_record, fill(staged_record.read_text(encoding="utf-8")).encode("utf-8"))
         if check(staged_record, root)[0] != "matches":
             fail(f"a record with staged and unstaged changes did not match: {check(staged_record, root)}")
@@ -987,13 +1168,14 @@ def self_test() -> list[str]:
         empty.mkdir()
         run(empty, "init", "-q")
         try:
-            new(empty, "x", "a", "", "", False, pr="none")
+            new(empty, "x", "a", "", False, pr="none")
             fail("a record was written without a readable HEAD")
         except SystemExit:
             pass
         publish(dirty, record.replace("Claim: none", "Claim: ../../etc/passwd").encode())
-        if not drifted(check(dirty, root)[1], "is not a claim id"):
-            fail("a malformed claim id was not reported")
+        lines = check(dirty, root)[1]
+        if not drifted(lines, "is not a claim ID") or any("passwd" in l for l in lines):
+            fail("a malformed claim id was not reported, or was repeated")
         publish(dirty, record.encode())
         dirty.chmod(0o644)
         if not drifted(check(dirty, root)[1], "readable by other users"):
@@ -1028,10 +1210,10 @@ def self_test() -> list[str]:
             other.mkdir()
             run(other, "init", "-q")
             run(other, "commit", "-q", "--allow-empty", "-m", "init")
-            new(other, "x", "a", "", "", False, pr="none")
+            new(other, "x", "a", "", False, pr="none")
             setup(other / STATE / "handoffs")
             try:
-                new(other, "x", "a", "", "", True, pr="none")
+                new(other, "x", "a", "", True, pr="none")
                 fail(f"{label}: a record was written")
             except SystemExit:
                 pass
@@ -1042,13 +1224,13 @@ def self_test() -> list[str]:
         (tracked / STATE).mkdir()
         (tracked / STATE / ".gitignore").write_text("# ignores nothing\n")
         try:
-            new(tracked, "x", "a", "", "", False, pr="none")
+            new(tracked, "x", "a", "", False, pr="none")
             fail("a record was written where git would track it")
         except SystemExit:
             pass
         # Supersession keeps every previous record, survives interruption and refuses concurrent change.
         try:
-            new(root, "Again", "codex", "", "", False, pr="none")
+            new(root, "Again", "codex", "", False, pr="none")
             fail("an existing record was overwritten without --supersede")
         except SystemExit:
             pass
@@ -1057,7 +1239,7 @@ def self_test() -> list[str]:
         current_bytes = path.read_bytes()
         unsafe = current_bytes.replace(parse(current_bytes.decode())[0]["Created"].encode(), b"../../escape", 1)
         publish(path, unsafe)
-        again = new(root, "Again", "codex / test-model / s2", "", "", True, pr="none")
+        again = new(root, "Again", "codex / test-model / s2", "", True, pr="none")
         names = sorted(p.name for p in history.glob("*.md"))
         if len(names) != kept + 1 or not any(".unknown." in n for n in names) or (base / "escape").exists():
             fail(f"supersession with an unsafe Created value: {names}")
@@ -1070,7 +1252,7 @@ def self_test() -> list[str]:
         os.replace = interrupted
         before_bytes = again.read_bytes()
         try:
-            new(root, "Interrupted", "codex", "", "", True, pr="none")
+            new(root, "Interrupted", "codex", "", True, pr="none")
             fail("the simulated interruption did not happen")
         except KeyboardInterrupt:
             pass
@@ -1080,14 +1262,14 @@ def self_test() -> list[str]:
             fail("an interrupted supersession lost or damaged the current record")
         if not any(p.read_bytes() == before_bytes for p in history.glob("*.md")):
             fail("an interrupted supersession did not keep the previous record")
-        new(root, "Retry", "codex", "", "", True, pr="none")  # the retry finds the record already archived
+        new(root, "Retry", "codex", "", True, pr="none")  # the retry finds the record already archived
         if fcntl is not None:
             holder = subprocess.Popen([sys.executable, "-c", "import fcntl, os, sys, time; fd = os.open(sys.argv[1], "
                                        "os.O_RDONLY); fcntl.flock(fd, fcntl.LOCK_EX); print('locked', flush=True); "
                                        "time.sleep(30)", str(root / STATE / "handoffs")], stdout=subprocess.PIPE, text=True)
             holder.stdout.readline()
             try:
-                new(root, "Blocked", "codex", "", "", True, pr="none", lock_timeout=0.5)
+                new(root, "Blocked", "codex", "", True, pr="none", lock_timeout=0.5)
                 fail("a record was written while another session held the handoff lock")
             except SystemExit:
                 pass
@@ -1102,7 +1284,7 @@ def self_test() -> list[str]:
             return kept_path
         globals()["archive"] = racing_archive
         try:
-            new(root, "Racing", "codex", "", "", True, pr="none")
+            new(root, "Racing", "codex", "", True, pr="none")
             fail("a concurrent change during supersession was not detected")
         except SystemExit:
             pass
@@ -1111,7 +1293,7 @@ def self_test() -> list[str]:
         if default_path(root, "feature/parser").read_bytes() != b"# Handoff: another session\n":
             fail("the concurrent writer's record was overwritten")
         # The PR summary: an allowlisted, redacted draft.
-        again = new(root, "Again", "codex / test-model / s2", "", "", True, pr="none")
+        again = new(root, "Again", "codex / test-model / s2", "", True, pr="none")
         leaky = again.read_text(encoding="utf-8")
         leaky = fill(leaky).replace("Refactor half done; tests pass on HEAD.",
                                     "Logs at /home/someone/project/out.log; mail me@example.com; copy at "
@@ -1140,7 +1322,7 @@ def self_test() -> list[str]:
         session = {"level": "R2", "scope": "Mark the PR ready", "source": "owner-session", "by": "github:example-owner",
                    "ref": "the previous session", "quote": "mark it ready", "granted": "2026-11-27T18:05:00Z",
                    "expires": "task-end"}
-        publish(again, fill(new(root, "Auth", "a", "", "", True, pr="none").read_text()).replace(
+        publish(again, fill(new(root, "Auth", "a", "", True, pr="none").read_text()).replace(
             "## Authorizations in force\n```json\n[]\n```",
             "## Authorizations in force\n```json\n" + json.dumps([reference, session]) + "\n```").encode())
         record = again.read_text(encoding="utf-8")

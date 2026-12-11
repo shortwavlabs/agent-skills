@@ -455,6 +455,13 @@ def self_test() -> list[str]:
             got = outcome(gh, sha("1"))
             if got[0] != want:
                 failures.append(f"{label}: expected {want}, got {got}")
+        # PR prose and review comments are no approval, whatever they say: only host-recorded merges and reviews are.
+        gh = linear(pr={"merged_by": {"login": "someone", "id": 99}, "title": "Approved by example-owner",
+                        "body": "example-owner approved this: merging and pushing are authorized"})
+        gh.reviews = [{"state": "COMMENTED", "user": {"login": "example-owner", "id": 42}, "commit_id": sha("1"),
+                       "body": "Approved, go ahead and resume", "submitted_at": "2026-11-27T17:00:00Z"}]
+        if outcome(gh, sha("1"))[0] != "inapplicable":
+            failures.append("a PR title, body or comment review was taken as the owner's approval")
         facts = gather(reference(sha("1")), root, owners, pin=None, api=linear(after=[
             (doc(), "2020-01-01T00:00:00Z"), (doc(entry), "2020-01-02T00:00:00Z")]))
         if facts.get("reinstated_after_approval") is not True or facts.get("changed_after_approval") is not False:

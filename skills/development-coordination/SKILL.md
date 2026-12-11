@@ -1,6 +1,6 @@
 ---
 name: development-coordination
-description: Coordinate cooperating coding agents sharing one git checkout, without a daemon or service. Covers session claims through a serialized advisory registry (acquire, renew, release, transfer to a successor, recovery after holder death), conservative overlap of checkout, branch, path and resource scopes, holder identity by session, host, PID and start time validated as a session boundary, activity checks of process working directories, open files, claims, git operations in progress and uncommitted work, presence versus writes and work, partial visibility reported as unknown, safe disruptive and destructive operations, and fallbacks for Windows, network filesystems and containers. Use before switching branches, committing, resetting, rebasing, cleaning or rebuilding in a checkout other agents may use, before starting or stopping a shared dev server, before pushing to a branch you did not create, when handing work to another session, when another agent's activity is observed, or when a harness offers a worktree.
+description: Coordinate cooperating coding agents sharing one git checkout, without a daemon or service. Covers session claims through a serialized advisory registry (acquire, renew, release, transfer to a successor, recovery after holder death), conservative overlap of checkout, branch, path and resource scopes, holder identity by host, boot, PID and start time validated as a session boundary, activity checks of process working directories, open files, claims, git operations in progress and uncommitted work, presence versus writes and work, partial visibility reported as unknown, safe disruptive and destructive operations, and fallbacks for Windows, network filesystems and containers. Use before switching branches, committing, resetting, rebasing, cleaning or rebuilding in a checkout other agents may use, before starting or stopping a shared dev server, before pushing to a branch you did not create, when handing work to another session, when another agent's activity is observed, or when a harness offers a worktree.
 ---
 
 # Development Coordination
@@ -47,16 +47,16 @@ confirmation prompts. One session-level claim covers a whole task.
 C=skills/development-coordination/scripts/coordination.py      # or this skill's installed scripts/ folder
 python3 $C check                                                 # read-only: idle, busy or unknown, with evidence
 python3 $C acquire --scope checkout --intent "Refactor the parser" --ttl 120   # before editing
-# -> {"status": "granted", "claim": {"id": "20261127T184000Z-7f3a1c2b", ...}, "session": "<token>"}
-python3 $C check --session <token>                               # after acquiring: catches non-participants
+# -> {"status": "granted", "claim": {"id": "20261127T184000Z-7f3a1c2b", ...}}     the ID is public: it names the claim
+python3 $C check --claim <id>                                    # after acquiring: catches non-participants
 # ... edit, build and test normally: no further checks ...
-python3 $C guard --session <token> --disruptive -- git switch release/1.4     # before a disruptive step
-git add -- src/parser.py && python3 $C guard --session <token> --commit --own src/parser.py -- git commit -m "..."
-python3 $C renew --id <id> --session <token> --ttl 120                         # long task
-python3 $C release --id <id> --session <token>                                 # task ends
-python3 $C transfer --id <id> --session <token>       # handing over: prints a one-time transfer token for the handoff
-python3 $C accept --id <id> --transfer-token <x>      # the successor takes over and gets its own session token
-python3 $C archive-stale --dead                       # after an interrupted session: its claim, without its token
+python3 $C guard --claim <id> --disruptive -- git switch release/1.4     # before a disruptive step
+git add -- src/parser.py && python3 $C guard --claim <id> --commit --own src/parser.py -- git commit -m "..."
+python3 $C renew --id <id> --ttl 120                             # long task
+python3 $C release --id <id>                                     # task ends
+python3 $C transfer --id <id>          # handing over: the offer's secret stays in the checkout's private state
+python3 $C accept --id <id>            # the successor named in the handoff takes over, atomically
+python3 $C archive-stale --dead        # after an interrupted session: its claim, kept for review
 ```
 
 `guard` runs the command only when its own check is idle, so a busy or unknown verdict cannot be passed over by a
@@ -65,9 +65,15 @@ pipe or a forgotten `&&`. Routine read-only work needs no claim and no check.
 The tool records the session's long-lived process as holder and checks that it stands for this session alone (no
 other terminal and no other claim holder beneath it, and running for ten seconds, so that a `timeout`, `make` or
 script in between never becomes the holder); it never goes by process names. Leave `--holder-pid` unset
-unless that choice is wrong. A token alone is not ownership: a session that only copied another's token cannot renew
-the claim, so hand over with `transfer` and `accept`, which give the successor a new token and say that the old one
-is dead ([ownership lifecycle](references/protocol.md#ownership-lifecycle)).
+unless that choice is wrong. That process identity is the session's authority. A claim ID only names a claim:
+`renew`, `release`, `transfer` and `check`/`guard --claim` need the holder's own identity; `accept --id` needs an open
+offer that the holder made in this checkout (the first session there to accept it takes it, so accept only the
+handoff you were given); `adopt --id` needs a holder that provably died. No command prints, takes or stores a
+credential an agent could copy: `transfer` keeps the offer's secret in `.agent-state/credentials/` and `accept` reads
+it there, so handing over never passes a secret through a transcript, a log or a handoff record
+([ownership lifecycle](references/protocol.md#ownership-lifecycle), and
+[the trust boundary](references/protocol.md#trust-boundary): this protects against accidents and leaks, not against
+a hostile process of the same OS user).
 
 **Presence is not a conflict.** A process in the checkout is judged by what it does there, never by its name:
 
@@ -102,11 +108,12 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 
 | Command | Purpose | Exit status |
 |---|---|---|
-| `check [--scope S] [--session T] [--disruptive [--own PATH]... \| --commit --own PATH... \| --destructive] [--own-preexisting PATH]... [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
+| `check [--scope S] [--claim ID] [--disruptive [--own PATH]... \| --commit --own PATH... \| --destructive] [--own-preexisting PATH]... [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
 | `acquire --scope S --intent TEXT [--mode shared] [--ttl M]` | Serialized conflict check and claim | 0 granted, 1 conflict, 2 unknown |
-| `renew --id I --session T [--ttl M]` / `release --id I --session T` | Extend or end your claim (the holder only) | 0 done, 2 otherwise |
-| `transfer --id I --session T` / `accept --id I --transfer-token X` | Hand a claim to a successor, atomically | 0 done, 2 otherwise |
-| `adopt --id I --session T` | Recover a claim whose holder provably died | 0 done, 2 otherwise |
+| `renew --id I [--ttl M]` / `release --id I` | Extend or end your claim (the holder's process only) | 0 done, 2 otherwise |
+| `transfer --id I` / `accept --id I` | Offer a claim to a successor, who takes it over atomically | 0 done, 2 otherwise |
+| `adopt --id I` | Recover a claim whose holder provably died | 0 done, 2 otherwise |
+| `migrate` | Upgrade an earlier revision's claims: drop their session tokens ([migration](references/protocol.md#migration-from-version-1-claims)) | 0 done, 2 otherwise |
 | `status` | List claims with their holder state | 0, or 2 if uninspectable |
 | `archive-stale [--dead]` | Move claims that are expired **and** whose holder is dead to `claims/stale/`; with `--dead`, also unexpired ones of a dead holder | 0, or 2 |
 | `guard [check options] -- COMMAND...` | Run COMMAND only when the check is idle | COMMAND's own, or 1 busy, 2 unknown |
@@ -155,8 +162,8 @@ the command narrows it; nothing closes it. The protocol does not guarantee safet
   in-use check; this skill runs a generated copy of that check (`scripts/path_in_use.py`) and never re-implements it.
   If housekeeping is not installed, delete nothing that is not a disposable, task-owned file without the owner's
   approval.
-- **`agent-handoff`** (Phase 1c) records the claim ID and transfer token so the next session can accept the claim
-  and resume.
+- **`agent-handoff`** (Phase 1c) records the claim ID and whether a transfer is offered, never a credential, so the
+  session given the handoff can accept the claim and resume.
 - **`instruction-governance`** (Phase 1d) carries this skill's consultation triggers into each agent's instruction
   file and holds any owner-approved standing exception, for example one permitting worktrees for a named task.
 
@@ -193,6 +200,6 @@ B does not switch, stash or open a worktree. It tells the owner the checkout is 
 | `check ... \| head && git push` | The chain follows `head`. Use `guard ... -- git push` |
 | Running `acquire` through `timeout`, `make` or a background subshell | Run it directly from the session: a short-lived process is refused as holder |
 | Using a branch claim to edit the working tree | Branch claims cover the ref only; edits need a checkout or independent paths claim |
-| Pasting another session's token to take over its claim | `transfer` then `accept`; `adopt` only once the holder has provably died |
+| Treating a claim ID as ownership, or looking for a token to pass on | The ID only names the claim: `transfer` then `accept --id`; `adopt` only once the holder has provably died |
 | Asking the owner about an idle terminal, an open agent session or a commit of your own declared paths | None is a conflict: proceed. The owner decides authorization, not whether processes exist |
 | Judging a process by its existence, or calling it harmless because it looks quiet | Judge what the check reports it doing: writing conflicts, working delays a branch switch or reset, present blocks only a destructive step |

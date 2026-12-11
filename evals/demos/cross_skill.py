@@ -5,8 +5,10 @@
 
 Refusals have a twin. It shows composition, not what unit tests show; nothing real is read, and its "owner" is a fixture. Run by validate_skills.py.
 """
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,7 +23,7 @@ part = ""
 
 
 def step(what: str, ok, detail="") -> None:
-    done.append((bool(ok), f"{what}: {str(detail)[-300:]}", part))
+    done.append((bool(ok), f"{what}: {re.sub(r'[0-9a-f]{32,}', '<hex withheld>', str(detail))[-300:]}", part))   # no credential in output
 
 
 class Checkout:
@@ -179,6 +181,79 @@ def scenarios(tmp: Path) -> None:
     step("suspended: the owner does", c.call("budget", "project", "resume", *OWNER)[0] == 0 and c.run("again")[0] == 0)
 
 
+class Session:
+    """A long-lived agent session: the commands it runs are its children, so it is their holder (`--holder-pid`)."""
+    LOOP = ("import json, os, subprocess, sys\nfor line in sys.stdin:\n    a = [x.replace('{pid}', str(os.getpid())) for x in json.loads(line)]\n"
+            "    r = subprocess.run(a, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)\n    print(json.dumps([r.returncode, r.stdout + r.stderr]), flush=True)\n")
+
+    def __init__(self, cwd: Path, root: Path, seen: list):
+        self.p, self.root, self.seen = subprocess.Popen([*PY, "-c", self.LOOP], cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True), root, seen
+
+    def __call__(self, tool: str, *a) -> tuple[int, str]:
+        extra = ("--holder-pid", "{pid}") if tool == "coordination" and a[0] not in ("migrate", "status") else ()
+        self.p.stdin.write(json.dumps([*PY, str(TOOL[tool]), a[0], "--repo", str(self.root), *extra, *map(str, a[1:])]) + "\n")   # before any `--`
+        self.p.stdin.flush()
+        code, out = json.loads(self.p.stdout.readline())
+        self.seen.append(out)
+        return code, out
+
+
+def handover(tmp: Path) -> None:
+    """PR 1 of the skills.sh review: claim credentials stay inside the tools. Two sessions hand a claim over through both CLIs; a live legacy claim and record are migrated."""
+    c, seen, secrets = Checkout(tmp, "handover"), [], ["5e55" * 8, "0ffe" * 8]        # synthetic: an earlier revision's session and transfer tokens
+    a, b, x = Session(tmp, c.root, seen), Session(tmp, c.root, seen), Session(tmp, c.root, seen)
+    cred = lambda i: c.root / f".agent-state/credentials/{i}.transfer"
+    record = lambda: next(c.root.glob(".agent-state/handoffs/*.md"))
+    try:
+        r = a("coordination", "acquire", "--scope", "checkout", "--intent", "refactor", "--ttl", "30")
+        cid = json.loads(r[1][r[1].index("{"):r[1].rindex("}") + 1])["claim"]["id"] if r[0] == 0 else "none"
+        step("handover: acquire gives a public claim ID and nothing else", r[0] == 0 and '"session"' not in r[1], r)
+        marker = tmp / "ran"
+        r = a("coordination", "check", "--claim", cid), a("coordination", "guard", "--claim", cid, "--disruptive", "--", sys.executable, "-c", "pass")
+        step("handover: the holder's check and guard pass by identity", [x[0] for x in r] == [0, 0], r)
+        step("handover: the claim ID alone is no authority for another session", [b("coordination", *x)[0] for x in (("check", "--claim", cid), ("renew", "--id", cid), ("release", "--id", cid), ("transfer", "--id", cid), ("accept", "--id", cid), ("adopt", "--id", cid))] == [1, 2, 2, 2, 2, 2])
+        r = b("coordination", "guard", "--claim", cid, "--", sys.executable, "-c", f"open({str(marker)!r}, 'w')")
+        step("handover: nor for guard, which never starts the command", r[0] == 1 and not marker.exists(), r)
+        step("handover: the holder renews and offers; the secret stays private", a("coordination", "renew", "--id", cid, "--ttl", "60")[0] == 0 and a("coordination", "transfer", "--id", cid)[0] == 0 and cred(cid).stat().st_mode & 0o777 == 0o600)
+        secrets.append(cred(cid).read_text().strip())
+        r = a("handoff", "new", "--title", "Refactor", "--claim", cid)
+        text = record().read_text()
+        step("handover: the record names the claim and the offer, never a credential", r[0] == 0 and f"Claim: {cid}" in text and "Transfer: offered, lapses " in text and secrets[-1] not in text)
+        r = b("handoff", "check")
+        step("handover: the successor's check tells it to accept by ID", f"accept --id {cid}`" in r[1], r)
+        step("handover: the summary has neither the claim nor a transfer", (lambda s: s[0] == 0 and cid not in s[1] and "Transfer" not in s[1])(b("handoff", "summary")))
+        step("handover: the successor accepts; the secret is consumed", b("coordination", "accept", "--id", cid)[0] == 0 and not cred(cid).exists() and b("coordination", "accept", "--id", cid)[0] == 2)
+        step("handover: the former holder no longer can, the new one can", a("coordination", "renew", "--id", cid)[0] == 2 and b("coordination", "renew", "--id", cid)[0] == 0 and b("coordination", "release", "--id", cid)[0] == 0)
+        step("handover: retired credential flags fail without repeating the value", [x(*y)[0] for x, y in ((a, ("coordination", "renew", "--id", cid, "--session", secrets[0])), (b, ("coordination", "accept", "--id", cid, f"--transfer-token={secrets[1]}")), (b, ("handoff", "new", "--title", "x", "--transfer-token", secrets[1])))] == [2, 2, 2])
+
+        r = a("coordination", "acquire", "--scope", "checkout", "--intent", "legacy", "--ttl", "30")   # a live claim and a record as the earlier revision wrote them
+        cid = json.loads(r[1][r[1].index("{"):r[1].rindex("}") + 1])["claim"]["id"] if r[0] == 0 else "none"
+        f = c.root / f".agent-state/claims/{cid}.json"
+        old = json.loads(f.read_text())
+        old["version"], old["holder"]["session"] = 1, secrets[0]
+        old["transfer"] = {"token_sha256": hashlib.sha256(secrets[1].encode()).hexdigest(), "offered": old["created"], "expires": old["expires"]}
+        f.write_text(json.dumps(old))
+        a("handoff", "new", "--title", "Legacy", "--claim", cid, "--supersede")
+        record().write_text("\n".join(f"Transfer: {secrets[1]}" if x.startswith("Transfer:") else x for x in record().read_text().splitlines()) + f"\nRenew with --session {secrets[0]}.\n")
+        r = b("handoff", "check")
+        step("legacy: the record's credentials are reported, not repeated", r[0] == 1 and "earlier revision's transfer token" in r[1] and "credential(s)" in r[1], r)
+        step("legacy: an offer made by the earlier revision is never accepted", b("coordination", "accept", "--id", cid)[0] == 2)
+        step("legacy: handoff migrate withdraws them, keeping the original privately", a("handoff", "migrate")[0] == 0 and not any(s in record().read_text() for s in secrets[:2]) and all(h.stat().st_mode & 0o777 == 0o600 for h in c.root.glob(".agent-state/handoffs/history/*.md")))
+        r = a("coordination", "migrate")
+        step("legacy: coordination migrate upgrades the live claim and names the offer it cannot honour", r[0] == 0 and cid in r[1] and "offers_not_acceptable" in r[1] and '"session"' not in f.read_text() and json.loads(f.read_text())["version"] == 2, r)
+        step("legacy: the holder keeps its claim by identity, and offers it again", a("coordination", "renew", "--id", cid)[0] == 0 and a("coordination", "transfer", "--id", cid)[0] == 0)
+        secrets.append(cred(cid).read_text().strip())
+        step("trust boundary: an offer is not bound to a successor; the first session of the checkout to accept takes it", x("coordination", "accept", "--id", cid)[0] == 0 and b("coordination", "accept", "--id", cid)[0] == 2 and x("coordination", "release", "--id", cid)[0] == 0)
+        step("handover: no output carried a credential or a session field", not any(s in o for o in seen for s in secrets) and not any('"session"' in o for o in seen), len(seen))
+        state = [p for p in (c.root / ".agent-state").rglob("*") if p.is_file() and "credentials" not in p.parts]
+        kept = [p for p in state if "history" not in p.parts]        # history keeps the earlier revision's record as it was, privately
+        step("handover: no file holds an offer's secret; outside history/, none holds an earlier token", not any(s in p.read_text(errors="replace") for p in state for s in secrets[2:]) and not any(s in p.read_text(errors="replace") for p in kept for s in secrets[:2]), len(state))
+    finally:
+        for s in (a, b, x):
+            s.p.kill()
+            s.p.wait()
+
+
 def platforms(tmp: Path) -> None:
     """Document 08, section 10 A: only the platform's name and the file lock are replaced: this shows the notice, and nothing about another platform."""
     code = "import sys, runpy, argparse, ctypes, shutil, socket, subprocess, tempfile, urllib.request, uuid\nif sys.platform != sys.argv[1]: sys.modules['fcntl'] = None\nsys.platform = sys.argv[1]\nsys.argv = sys.argv[2:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
@@ -189,11 +264,11 @@ def platforms(tmp: Path) -> None:
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="cross-skill-") as t:
-        for fn, part in ((scenarios, "integration"), (platforms, "platform notices")):
+        for fn, part in ((scenarios, "integration"), (handover, "claim handover"), (platforms, "platform notices")):
             try:
                 fn(Path(os.path.realpath(t)))
             except (Exception, SystemExit) as e:  # noqa: BLE001
                 step(f"EXCEPTION in {fn.__name__}", False, repr(e))
     bad = [text for ok, text, _ in done if not ok]
-    print("\n".join(["FAIL: " + x for x in bad] + [f"cross-skill ({sys.platform}): {sum(ok for ok, _, p in done if p == x)} of {sum(p == x for _, _, p in done)} {x}" for x in ("integration", "platform notices")]))
+    print("\n".join(["FAIL: " + x for x in bad] + [f"cross-skill ({sys.platform}): {sum(ok for ok, _, p in done if p == x)} of {sum(p == x for _, _, p in done)} {x}" for x in ("integration", "claim handover", "platform notices")]))
     sys.exit(1 if bad else 0)
