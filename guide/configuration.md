@@ -7,6 +7,7 @@ The domain skills need none. The operational skills work with plain files, most 
 | File or folder | Holds | Committed? | Written by | Defined in |
 |---|---|---|---|---|
 | `.agent-state/claims/` | Live claims, and stale ones kept for review | No | `coordination.py` | [Protocol](../skills/development-coordination/references/protocol.md) |
+| `.agent-state/credentials/` | One private secret per open transfer offer (mode 0600 in a 0700 folder); read by the tool only, never by an agent | No | `coordination.py` | [Trust boundary](../skills/development-coordination/references/protocol.md#trust-boundary) |
 | `.agent-state/handoffs/` | Handoff records, and earlier ones in `history/` | No | `handoff.py`, then the agent | [Record](../skills/agent-handoff/references/record.md) |
 | `.agent-state/budget/<task>.<digest>.json` | One ledger per task (by default, per branch) | No | `budget.py` | [Ledger](../skills/resource-budgeting/references/ledger.md) |
 | `.agent-state/budget/project.json` | The project's storage record: limits, locations, workspaces, shared locations; in the primary checkout | No | `budget.py project`, `workspace` | [Storage](../skills/resource-budgeting/references/storage.md) |

@@ -1,34 +1,49 @@
 #!/usr/bin/env python3
 """Coordinate cooperating coding agents in one shared git checkout: claims, ownership transfer and activity checks.
 
-    coordination.py acquire  --scope SCOPE --intent TEXT [--mode exclusive|shared] [--ttl MIN] [--session T] [--agent NAME]
-    coordination.py renew    --id ID --session T [--ttl MIN]           (the current holder only)
-    coordination.py release  --id ID --session T                       (the current holder, or once it has died)
-    coordination.py transfer --id ID --session T [--ttl MIN]           (offer: prints a one-time transfer token)
-    coordination.py accept   --id ID --transfer-token X [--agent NAME] (the successor takes over, atomically)
-    coordination.py adopt    --id ID --session T [--agent NAME]        (recovery once the holder has provably died)
+    coordination.py acquire  --scope SCOPE --intent TEXT [--mode exclusive|shared] [--ttl MIN] [--agent NAME]
+    coordination.py renew    --id ID [--ttl MIN]                       (the current holder only)
+    coordination.py release  --id ID                                   (the current holder only)
+    coordination.py transfer --id ID [--to REQUEST] [--ttl MIN]        (offer, addressed to one requesting session)
+    coordination.py accept   --id ID [--agent NAME]                    (request the offer; take over once addressed)
+    coordination.py adopt    --id ID [--agent NAME]                    (recovery once the holder has provably died)
     coordination.py status
-    coordination.py check    [--scope S] [--session T] [--disruptive [--own PATH]... | --commit --own PATH... |
+    coordination.py check    [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH... |
                              --destructive] [--own-preexisting PATH]... [--all]
     coordination.py guard    [the options of check] -- COMMAND...      (runs COMMAND only when the check is idle)
     coordination.py gate     [--kind ref|destructive] [--branch NAME]...   (claims only, fast: what the hooks ask)
     coordination.py hook     NAME [ARGS...]                            (called by the installed git hooks)
     coordination.py install-hooks | uninstall-hooks                    (writes, or removes, the git hooks of one checkout)
     coordination.py archive-stale [--dead]
+    coordination.py migrate                                            (claims of an earlier revision: drop their tokens)
     coordination.py --self-test
-Every command takes [--repo DIR]; all but status and archive-stale take [--holder-pid PID].
+Every command takes [--repo DIR]; all but status, archive-stale and migrate take [--holder-pid PID]. A claim is named
+by its public ID; no command prints, takes or stores a secret an agent could copy.
 
 SCOPE is `checkout`, `branch=NAME`, `paths=GLOB[,GLOB...]` or `resource=ID[@PATH]`, relative to the checkout root.
-Exit status: 0 granted, idle or done; 1 conflict or busy; 2 unknown, refused, unavailable or error. `guard` returns
+Exit status: 0 granted, idle or done; 1 conflict, busy or requested (accept: the holder addresses the offer next);
+2 unknown, refused, unavailable or error. `guard` returns
 COMMAND's own status once the check is idle, and never starts it otherwise.
 
 What this enforces, and what it does not:
 - Every registry change runs inside one critical section: an exclusive advisory `fcntl.flock` on
   `.agent-state/claims.lock`, non-blocking with a bounded retry, held only for check-and-publish. The lock file is never
   deleted or replaced. Cooperating agents never both hold overlapping claims, and a transfer leaves no window.
-- Ownership is a verified process identity (host, boot, PID, process start time) plus the session token. A token alone
-  never proves ownership and never turns an unknown holder into a verified one. Tokens prevent accidents between
-  cooperating agents; they are not authentication against a hostile process of the same user.
+- Ownership is the verified process identity (host, boot, PID, process start time) of the session's long-lived process.
+  A claim ID is public: it names a claim; renew, release, transfer and --claim need the holder's identity, adopt a
+  provably dead holder, and accept an open offer the holder addressed to the caller's own process. A successor asks
+  first: `accept` against an offer addressed to nobody records a request (a public request ID with the caller's
+  process identity) and takes nothing; the holder then addresses the offer to that request (`transfer --to`). Only the
+  process the offer names can accept it; the claim ID, the request ID and --agent decide nothing, and --holder-pid
+  names only this process or an ancestor. An addressed offer stays reserved for its recipient until it lapses, even
+  after the holder exits. An offer nobody was addressed to dies with its holder: `adopt` recovers the claim at once and
+  clears the offer and its credential in the same locked update. Each offer also gets a random secret in
+  `.agent-state/credentials/<id>.transfer` (mode 0600, in a 0700 directory, never followed through a symlink) whose
+  SHA-256 the claim records: it marks an offer this revision made (an earlier revision printed its token, so such an
+  offer is never accepted) and never appears in output, arguments or records. This protects against accidents,
+  mistaken sessions and transcript leaks, not against a hostile process of the same OS user, which can read and write
+  `.agent-state/` like this tool does. Claims written by an earlier revision (version 1, with a session token) are
+  read and honoured by identity; their token is never printed or accepted, and any write, or `migrate`, drops it.
 - A claim is stale only when it has expired, its holder is established to be dead and no transfer is pending.
 - Anything that cannot be inspected or relied on (a malformed record, an unexpected registry file, a symlinked or
   git-tracked registry, a lock timeout, no `fcntl`, a network or unidentified filesystem, an isolated PID namespace,
@@ -93,6 +108,14 @@ except ImportError:                                   # Windows: claims are unav
 
 STATE = ".agent-state"
 CLAIM_ID = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
+CLAIM_VERSION = 2                                     # 1: an earlier revision's, with a session token; read, never written
+SECRET = re.compile(r"^[0-9a-f]{64}$")                # a transfer credential, as stored in its private file
+REQUEST_ID = re.compile(r"^r-[0-9a-f]{8}$")           # a successor's request for an open offer: public, no authority
+MAX_REQUESTS = 8                                      # open requests one offer keeps, one per live session
+MAX_AGENT_LABEL = 64                                  # a self-declared label, as a request records it
+RETIRED = {"--session": "claims are no longer tied to a token: this session's process identity is its authority. "
+                        "Name a claim with --claim ID (check, guard) or --id ID (renew, release, transfer, adopt)",
+           "--transfer-token": "accept --id ID reads the offer's credential from this checkout's private state"}
 TMP_PREFIX = ".tmp-"
 METADATA_FILES = {".DS_Store"}                        # harmless filesystem metadata: reported, never deleted
 MAX_CLAIM_BYTES = 65536                               # the most `publish` writes
@@ -551,21 +574,33 @@ def compact_paths(paths, limit: int | None = None) -> list[str]:
     return sorted(p for p in out if not within(p, out - {p}))
 
 
+def valid_request(r) -> bool:
+    """A successor's request (or the recipient an offer names): a request ID and one process identity."""
+    return (isinstance(r, dict) and isinstance(r.get("id"), str) and bool(REQUEST_ID.match(r["id"]))
+            and bool(parse_stamp(r.get("at"))) and isinstance(r.get("agent"), str)
+            and 0 < len(r["agent"]) <= MAX_AGENT_LABEL and type(r.get("pid")) is int and r["pid"] > 0
+            and isinstance(r.get("process_start"), str) and 0 < len(r["process_start"]) <= 128
+            and isinstance(r.get("host"), str) and 0 < len(r["host"]) <= 255
+            and (r.get("boot") is None or (isinstance(r["boot"], str) and len(r["boot"]) <= 128)))
+
+
 def validate_claim(data, stem: str) -> list[str]:
     where = f"claim {stem}"
     if not isinstance(data, dict):
         return [f"{where}: not an object"]
-    if data.get("kind") != "claim" or type(data.get("version")) is not int or data.get("version") != 1:
-        return [f"{where}: not a version 1 claim"]
+    if data.get("kind") != "claim" or type(data.get("version")) is not int or data.get("version") not in (1, 2):
+        return [f"{where}: not a version 1 or 2 claim"]
     p = []
     if data.get("id") != stem:
         p.append(f"{where}: id does not match the file name")
     h = data.get("holder")
     if not isinstance(h, dict):
         return p + [f"{where}: holder is not an object"]
-    for key in ("agent", "session", "host"):
+    for key in ("agent", "host") + (("session",) if data["version"] == 1 else ()):
         if not isinstance(h.get(key), str) or not h[key]:
             p.append(f"{where}: holder.{key} missing")
+    if data["version"] == 2 and "session" in h:
+        p.append(f"{where}: a version 2 claim holds no session token")
     pid, start = h.get("pid"), h.get("process_start")
     if (pid is None) != (start is None) or (pid is not None and (type(pid) is not int or pid < 1
                                                                  or not isinstance(start, str) or not start)):
@@ -596,7 +631,11 @@ def validate_claim(data, stem: str) -> list[str]:
     if t is not None and not (isinstance(t, dict) and isinstance(t.get("token_sha256"), str)
                               and re.fullmatch(r"[0-9a-f]{64}", t["token_sha256"])
                               and parse_stamp(t.get("offered")) and parse_stamp(t.get("expires"))
-                              and parse_stamp(t["expires"]) > parse_stamp(t["offered"])):
+                              and parse_stamp(t["expires"]) > parse_stamp(t["offered"])
+                              and (t.get("recipient") is None or valid_request(t["recipient"]))
+                              and (t.get("requests") is None or (isinstance(t["requests"], list)
+                                                                and len(t["requests"]) <= MAX_REQUESTS
+                                                                and all(valid_request(r) for r in t["requests"])))):
         p.append(f"{where}: invalid pending transfer")
     hist = data.get("history")
     if hist is not None and not (isinstance(hist, list) and all(
@@ -615,6 +654,7 @@ class Registry:
         self.state = root / STATE
         self.claims = self.state / "claims"
         self.stale = self.claims / "stale"
+        self.credentials = self.state / "credentials"   # transfer credentials: private, never printed
 
     def _safe_dir(self, d: Path, create: bool) -> bool:
         if d.is_symlink() or (d.exists() and not d.is_dir()):
@@ -636,8 +676,11 @@ class Registry:
         return git(self.root, "check-ignore", "-q", f"{STATE}/claims/probe.json").returncode == 0
 
     def ensure(self) -> None:
-        for d in (self.state, self.claims, self.stale):
+        for d in (self.state, self.claims, self.stale, self.credentials):
             self._safe_dir(d, create=True)
+        st = os.lstat(self.credentials)
+        if st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise Unknown(".agent-state/credentials is not private to this user (owner and mode 0700): refusing it")
         ignore = self.state / ".gitignore"
         if ignore.is_symlink():
             raise Unknown(".agent-state/.gitignore is a symlink: unsafe registry location")
@@ -721,6 +764,8 @@ class Registry:
     def publish(self, claim: dict) -> None:
         if "preexisting" in claim:                    # bounded on every write, so an older large claim shrinks too
             claim["preexisting"] = compact_paths(claim["preexisting"])
+        claim["version"] = CLAIM_VERSION              # every write is version 2: an earlier revision's token is dropped
+        claim["holder"].pop("session", None)
         text = json.dumps(claim, indent=2) + "\n"
         if len(text.encode("utf-8")) > MAX_CLAIM_BYTES:
             raise Unknown(f"claim {claim['id']} would be larger than {MAX_CLAIM_BYTES} bytes: not written")
@@ -742,6 +787,50 @@ class Registry:
         if target.exists():
             target = self.stale / f"{claim_id}-{secrets.token_hex(4)}.json"
         os.replace(self.claims / f"{claim_id}.json", target)
+        self.drop_credential(claim_id)
+
+    # The transfer credential of a claim: written and read only here, under the registry lock. Its value never leaves
+    # this class: callers get its digest, and no error message includes it.
+    def _credential(self, claim_id: str) -> Path:
+        return self.credentials / f"{claim_id}.transfer"
+
+    def new_credential(self, claim_id: str) -> str:
+        """A fresh transfer credential, replacing any earlier one atomically. Returns its SHA-256."""
+        self._safe_dir(self.credentials, create=True)
+        secret = secrets.token_hex(32)
+        tmp = self.credentials / f"{TMP_PREFIX}{claim_id}-{secrets.token_hex(4)}"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as fh:
+            fh.write(secret + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, self._credential(claim_id))
+        return hashlib.sha256(secret.encode()).hexdigest()
+
+    def credential_digest(self, claim_id: str) -> str | None:
+        """The SHA-256 of a claim's stored transfer credential; None when there is none. Unknown when the file is not a
+        private regular file of this user (a symlink, another owner, readable by others) or holds no credential."""
+        if not self.credentials.is_dir() or self.credentials.is_symlink():
+            return None
+        try:
+            fd = os.open(self._credential(claim_id), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise Unknown(f"the transfer credential of claim {claim_id} cannot be opened safely (a symlink?)")
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+                raise Unknown(f"the transfer credential of claim {claim_id} is not a private file of this user")
+            text = os.read(fd, 128).decode("ascii", "replace").strip()
+        finally:
+            os.close(fd)
+        if not SECRET.match(text):
+            raise Unknown(f"the transfer credential file of claim {claim_id} holds no credential")
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def drop_credential(self, claim_id: str) -> None:
+        self._credential(claim_id).unlink(missing_ok=True)
 
 
 def transfer_pending(claim: dict, now: datetime.datetime) -> bool:
@@ -764,11 +853,33 @@ def blocking_state(claim: dict, state: str, now: datetime.datetime) -> str | Non
 def describe(claim: dict, state: str, reason: str) -> dict:
     return {"id": claim["id"], "state": state, "reason": reason, "scope": claim["scope"], "mode": claim["mode"],
             "intent": claim["intent"], "agent": claim["holder"]["agent"], "expires": claim["expires"],
-            "transfer_pending": bool(claim.get("transfer")), "ownership_changes": len(claim.get("history", []))}
+            "transfer_pending": bool(claim.get("transfer")), "ownership_changes": len(claim.get("history", [])),
+            "version": claim["version"]}
 
 
 def public_identity(holder: dict) -> dict:
     return {k: holder.get(k) for k in ("agent", "host", "boot", "pid", "process_start")}
+
+
+def public_request(r: dict) -> dict:
+    return {k: r.get(k) for k in ("id", "at", "agent", "host", "pid")}
+
+
+def public_claim(claim: dict) -> dict:
+    """What any output may show of a claim: an allowlist, so no field added later (or left by an earlier revision, such
+    as holder.session) can leak. A pending offer is shown by its times, never by its digest."""
+    out = {k: claim[k] for k in ("id", "scope", "mode", "intent", "created", "expires", "preexisting") if k in claim}
+    out["holder"] = public_identity(claim["holder"])
+    if claim.get("transfer"):
+        t = claim["transfer"]
+        out["transfer"] = {"offered": t["offered"], "expires": t["expires"],
+                           "addressed_to": public_request(t["recipient"]) if t.get("recipient") else None,
+                           "requests": [public_request(r) for r in t.get("requests", [])]}
+    if claim.get("history"):
+        out["history"] = [{"event": e.get("event"), "at": e.get("at"),
+                           **{side: public_identity(e[side]) for side in ("from", "to") if isinstance(e.get(side), dict)}}
+                          for e in claim["history"]]
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ operations
@@ -802,9 +913,11 @@ def _unidentified() -> dict:
                                            "session's process with --holder-pid"}
 
 
-def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minutes=120, session: str | None = None,
+def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minutes=120,
             holder_pid: int | None = None, agent: str = "agent", lock_timeout: float = 10.0) -> dict:
-    """Serialized conflict-check-and-acquire. Returns {"status": "granted"|"conflict"|"unknown", ...}."""
+    """Serialized conflict-check-and-acquire. Returns {"status": "granted"|"conflict"|"unknown", ...}. A claim this
+    session already holds conflicts too: renew it rather than acquire again, or the new record would count this
+    session's own edits as earlier work."""
     if mode not in ("exclusive", "shared") or not intent:
         raise Usage("mode must be exclusive or shared, and intent is required")
     ttl = _ttl(ttl_minutes)
@@ -826,23 +939,24 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                     registry.archive(claim["id"])
                     archived.append(claim["id"])
                     continue
-                own = session is not None and claim["holder"]["session"] == session and same_holder(claim["holder"], me)
-                if not own and conflicts_with(mode, claim["mode"]) and overlap(scope, claim["scope"], registry.root):
+                if conflicts_with(mode, claim["mode"]) and overlap(scope, claim["scope"], registry.root):
                     conflicts.append(describe(claim, blocks, reason))
+                    if same_holder(claim["holder"], me):
+                        conflicts[-1]["note"] = "this session holds it already: renew it rather than acquire again"
             if conflicts:
                 return {"status": "conflict", "conflicts": conflicts, "archived": archived}
             entries = status_paths(registry.root)
             if entries is None:
                 return {"status": "unknown", "reason": "git status failed: the changes present before this claim "
                                                        "cannot be recorded"}
-            token = session or secrets.token_hex(16)
-            claim = {"kind": "claim", "version": 1, "id": now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4),
-                     "holder": {"agent": agent, "session": token, "host": me["host"], "pid": me["pid"],
-                                "process_start": me["start"], "boot": me["boot"]},
+            claim = {"kind": "claim", "version": CLAIM_VERSION,
+                     "id": now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4),
+                     "holder": {"agent": agent, "host": me["host"], "pid": me["pid"], "process_start": me["start"],
+                                "boot": me["boot"]},
                      "scope": scope, "mode": mode, "intent": intent, "created": stamp(now), "expires": stamp(now + ttl),
                      "preexisting": sorted({path for e in entries for path in e})}
             registry.publish(claim)
-            return {"status": "granted", "claim": claim, "session": token, "archived": archived}
+            return {"status": "granted", "claim": public_claim(claim), "archived": archived}
     except Unknown as e:
         return {"status": "unknown", "reason": str(e)}
 
@@ -850,7 +964,7 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
 def _change(repo, claim_id: str, holder_pid: int | None, lock_timeout: float, change) -> dict:
     """Run change(registry, claim, caller, local, now) inside the critical section, on one claim."""
     if not CLAIM_ID.match(claim_id or ""):
-        raise Usage(f"invalid claim id {claim_id!r}")
+        raise Usage("--id must be a claim ID such as 20261127T184000Z-7f3a1c2b (the value given is not repeated here)")
     try:
         registry = _registry(repo)
         with registry.locked(lock_timeout):
@@ -866,127 +980,239 @@ def _change(repo, claim_id: str, holder_pid: int | None, lock_timeout: float, ch
         return {"status": "unknown", "reason": str(e)}
 
 
-def _token_ok(claim: dict, session) -> bool:
-    return secrets.compare_digest(claim["holder"]["session"], session or "")
-
-
-def _not_holder(claim: dict) -> dict:
-    return {"status": "refused", "reason": "the session token matches, but this process is not the recorded holder "
-                                           f"(process {claim['holder']['pid']}): a token alone does not establish "
-                                           "ownership; take over with accept after a transfer, or adopt once the holder "
-                                           "has died"}
+def _holder_only(claim: dict, me: dict) -> dict | None:
+    """None when the caller is the claim's verified holder; otherwise why not. The claim ID never suffices."""
+    if me["pid"] is None:
+        return _unidentified()
+    if not same_holder(claim["holder"], me):
+        return {"status": "refused", "reason": f"this session is not the recorded holder (process "
+                                               f"{claim['holder']['pid']}): a claim ID is not ownership; take over "
+                                               "with accept after a transfer, or adopt once the holder has died"}
+    return None
 
 
 def _pending(claim: dict) -> dict:
-    return {"status": "refused", "reason": "a transfer of this claim is pending: the successor accepts it with the "
-                                           "transfer token, or it lapses at " + claim["transfer"]["expires"]}
+    return {"status": "refused", "reason": "a transfer of this claim is pending: the successor accepts it, or it lapses "
+                                           "at " + claim["transfer"]["expires"]}
 
 
-def renew(repo, claim_id: str, session: str, ttl_minutes=120, *, holder_pid: int | None = None,
-          lock_timeout: float = 10.0) -> dict:
+def renew(repo, claim_id: str, ttl_minutes=120, *, holder_pid: int | None = None, lock_timeout: float = 10.0) -> dict:
     """Extend a claim: only its current, verified holder may."""
     ttl = _ttl(ttl_minutes)
 
     def change(registry, claim, me, local, now):
-        if not _token_ok(claim, session):
-            return {"status": "refused", "reason": "the session token does not match this claim"}
-        if me["pid"] is None:
-            return _unidentified()
-        if not same_holder(claim["holder"], me):
-            return _not_holder(claim)
+        refused = _holder_only(claim, me)
+        if refused:
+            return refused
         claim["expires"] = stamp(now + ttl)
         registry.publish(claim)
-        return {"status": "renewed", "claim": claim}
+        return {"status": "renewed", "claim": public_claim(claim)}
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
-def release(repo, claim_id: str, session: str, *, holder_pid: int | None = None, lock_timeout: float = 10.0) -> dict:
-    """End a claim: its verified holder may, and so may the bearer of its token once the holder has provably died and
-    no transfer is pending."""
+def release(repo, claim_id: str, *, holder_pid: int | None = None, lock_timeout: float = 10.0) -> dict:
+    """End a claim: only its verified holder may. A dead holder's claim is recovered (adopt) or archived for review
+    (archive-stale --dead), never deleted by another session."""
     def change(registry, claim, me, local, now):
-        if not _token_ok(claim, session):
-            return {"status": "refused", "reason": "the session token does not match this claim"}
-        if not same_holder(claim["holder"], me):
-            if holder_state(claim["holder"], local)[0] != "dead":
-                return _not_holder(claim)
-            if transfer_pending(claim, now):
-                return _pending(claim)
+        refused = _holder_only(claim, me)
+        if refused:
+            if holder_state(claim["holder"], local)[0] == "dead" and me["pid"] is not None:
+                refused["reason"] += ("; its holder has died: recover it with adopt, or archive it with "
+                                      "archive-stale --dead (kept for review)")
+            return refused
         (registry.claims / f"{claim['id']}.json").unlink()
+        registry.drop_credential(claim["id"])
         return {"status": "released", "id": claim["id"]}
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
-def offer_transfer(repo, claim_id: str, session: str, ttl_minutes=30, *, holder_pid: int | None = None,
+def offer_transfer(repo, claim_id: str, ttl_minutes=30, *, to: str | None = None, holder_pid: int | None = None,
                    lock_timeout: float = 10.0) -> dict:
-    """The current holder offers its claim to a successor and gets a one-time transfer token for the handoff. The claim
-    stays the holder's until accepted; while the offer is open it is never archived as stale."""
+    """The current holder offers its claim to one successor. Unaddressed (no `to`), the offer only invites requests:
+    nobody can accept it. Addressed (`to`, a request ID a successor's `accept` printed), only the process that made
+    that request can, while it is still the same running process. Every offer replaces the earlier one with a fresh
+    private credential, so addressing another request, or offering again unaddressed, withdraws the earlier
+    recipient's authority; open requests carry over. Nothing secret is printed. The claim stays the holder's until
+    accepted; while the offer is open it is never archived as stale."""
     ttl = _ttl(ttl_minutes)
+    if to is not None and not REQUEST_ID.match(to):
+        raise Usage("--to must be a request ID such as r-1a2b3c4d, as the successor's accept printed it (the value "
+                    "given is not repeated here)")
 
     def change(registry, claim, me, local, now):
-        if not _token_ok(claim, session):
-            return {"status": "refused", "reason": "the session token does not match this claim"}
-        if me["pid"] is None:
-            return _unidentified()
-        if not same_holder(claim["holder"], me):
-            return _not_holder(claim)
-        token = secrets.token_hex(16)
-        claim["transfer"] = {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "offered": stamp(now),
-                             "expires": stamp(now + ttl)}
+        refused = _holder_only(claim, me)
+        if refused:
+            return refused
+        earlier = claim["transfer"] if transfer_pending(claim, now) else {}
+        requests = [r for r in earlier.get("requests", []) if holder_state(r, local)[0] == "live"]
+        offer = {"offered": stamp(now), "expires": stamp(now + ttl)}
+        if to is not None:
+            chosen = next((r for r in requests if r["id"] == to), None)
+            if chosen is None:
+                return {"status": "refused", "reason": f"no open request {to} from a running session: while an offer "
+                                                       f"is open, the successor runs `accept --id {claim['id']}`, "
+                                                       "which prints its request ID"}
+            offer["recipient"] = dict(chosen)
+        if requests:
+            offer["requests"] = requests
+        offer["token_sha256"] = registry.new_credential(claim["id"])
+        claim["transfer"] = offer
         if parse_stamp(claim["expires"]) < now + ttl:
             claim["expires"] = stamp(now + ttl)       # the claim outlives its own transfer offer
         registry.publish(claim)
-        return {"status": "offered", "id": claim["id"], "transfer_token": token,
-                "offer_expires": claim["transfer"]["expires"]}
+        if to is None:
+            note = (f"nobody can accept this offer yet. The successor runs `accept --id {claim['id']}`, which records "
+                    "its request and prints a request ID; this session then addresses the offer to it with "
+                    f"`transfer --id {claim['id']} --to <request ID>`")
+        else:
+            note = (f"addressed to request {to} (process {offer['recipient']['pid']}): only that process can accept "
+                    f"it, with `accept --id {claim['id']}`, before the offer lapses. Offering again withdraws it")
+        return {"status": "offered", "id": claim["id"], "offer_expires": offer["expires"], "addressed_to": to,
+                "requests": [public_request(r) for r in requests], "note": note}
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
 def _take_over(registry, claim, me, now, event: str, agent: str) -> dict:
     if me["pid"] is None:
         return _unidentified()
-    new_session = secrets.token_hex(16)
+    noted = ""
+    if event == "recovered":                          # what the dead session left is not the adopter's own work
+        entries = status_paths(registry.root)
+        if entries is None:
+            return {"status": "unknown", "reason": "git status failed: the changes the former holder left cannot be "
+                                                   "recorded, so the claim is not recovered"}
+        left = {path for e in entries for path in e}
+        claim["preexisting"] = sorted(set(claim.get("preexisting", [])) | left)
+        noted = (f" The {len(left)} uncommitted paths present now are recorded as earlier changes: commit them as this "
+                 "session's only with --own-preexisting, and only if the assignment covers them.") if left else ""
     history = claim.get("history", [])
     history.append({"event": event, "at": stamp(now), "from": public_identity(claim["holder"]),
                     "to": {"agent": agent, "host": me["host"], "boot": me["boot"], "pid": me["pid"],
                            "process_start": me["start"]}})
-    claim["holder"] = {"agent": agent, "session": new_session, "host": me["host"], "pid": me["pid"],
-                       "process_start": me["start"], "boot": me["boot"]}
+    claim["holder"] = {"agent": agent, "host": me["host"], "pid": me["pid"], "process_start": me["start"],
+                       "boot": me["boot"]}
     claim["history"] = history
     claim.pop("transfer", None)
     registry.publish(claim)                           # one atomic replacement under the lock: no window for a third agent
-    return {"status": event, "claim": claim, "session": new_session,
-            "note": "the session token changed: the previous token no longer works for this claim. Use the one in "
-                    "`session` from now on (check --session, renew, release, transfer)"}
+    registry.drop_credential(claim["id"])            # the offer is consumed: its credential is gone with it
+    return {"status": event, "claim": public_claim(claim),
+            "note": "this session's process is now the holder: renew, check and release the claim by its ID. The "
+                    "former holder's process no longer can, and no earlier offer can be accepted." + noted}
 
 
-def accept_transfer(repo, claim_id: str, transfer_token: str, *, holder_pid: int | None = None, agent: str = "agent",
+def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent: str = "agent",
                     lock_timeout: float = 10.0) -> dict:
-    """The successor takes over an offered claim, atomically. The previous holder's session token stops working."""
+    """The successor takes over a claim whose open offer is addressed to its own process, atomically, and consumes
+    the offer: it works once, before it lapses. Against an offer addressed to nobody, it records a request instead
+    (status requested), which the holder may address; it changes neither the offer's times nor the claim's. The
+    caller's process identity, resolved by this tool, is the only thing compared: never the claim ID, a request ID or
+    --agent."""
     def change(registry, claim, me, local, now):
         if not transfer_pending(claim, now):
-            return {"status": "refused", "reason": "no open transfer offer for this claim"}
-        digest = hashlib.sha256((transfer_token or "").encode()).hexdigest()
+            return {"status": "refused", "reason": "no open transfer offer for this claim (none was made, it lapsed, "
+                                                   "or it was accepted already)"}
+        if me["pid"] is None:
+            return _unidentified()
+        digest = registry.credential_digest(claim["id"])
+        if digest is None:
+            return {"status": "refused", "reason": "the open offer has no credential in this checkout's private state: "
+                                                   "an earlier revision made it (its token was printed, so it is not "
+                                                   "honoured), or it was removed. The holder offers again with "
+                                                   f"transfer; otherwise it lapses at {claim['transfer']['expires']}"}
         if not secrets.compare_digest(claim["transfer"]["token_sha256"], digest):
-            return {"status": "refused", "reason": "the transfer token does not match the offer"}
+            return {"status": "refused", "reason": "the stored credential does not match the open offer: the holder "
+                                                   "offers again with transfer"}
         if same_holder(claim["holder"], me):
             return {"status": "refused", "reason": "this process already holds the claim"}
-        return _take_over(registry, claim, me, now, "transferred", agent)
+        offer = claim["transfer"]
+        if offer.get("recipient"):
+            if same_holder(offer["recipient"], me):
+                return _take_over(registry, claim, me, now, "transferred", agent)
+            return {"status": "refused", "reason": f"the offer is addressed to another session (request "
+                                                   f"{offer['recipient']['id']}, process {offer['recipient']['pid']}): "
+                                                   "a claim or request ID is not ownership. If this session is the "
+                                                   "intended successor, the holder offers again, unaddressed, and "
+                                                   "this session requests it"}
+        if holder_state(claim["holder"], local)[0] == "dead":
+            return {"status": "refused", "reason": "the holder died before addressing its offer, so nobody can accept "
+                                                   f"it: recover the claim now with `adopt --id {claim['id']}`, which "
+                                                   "ends the offer"}
+        mine = next((r for r in offer.get("requests", []) if same_holder(r, me)), None)
+        others = [r for r in offer.get("requests", []) if r is not mine and holder_state(r, local)[0] == "live"]
+        if mine is None:
+            if len(others) >= MAX_REQUESTS:
+                return {"status": "refused", "reason": f"the offer already has {len(others)} open requests: the "
+                                                       "holder addresses one, or offers again"}
+            mine = {"id": "r-" + secrets.token_hex(4), "agent": (agent or "agent")[:MAX_AGENT_LABEL],
+                    "host": me["host"], "boot": me["boot"], "pid": me["pid"], "process_start": me["start"]}
+        mine["at"] = stamp(now)
+        offer["requests"] = others + [mine]
+        registry.publish(claim)                       # the offer's times and the claim's expiry are left as they were
+        return {"status": "requested", "id": claim["id"], "request": mine["id"], "offer_expires": offer["expires"],
+                "note": f"nothing is transferred yet. The holder's session addresses the offer to this request with "
+                        f"`transfer --id {claim['id']} --to {mine['id']}`; then this session runs `accept --id "
+                        f"{claim['id']}` again. The request ID is no credential: only this process can use it"}
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
-def adopt(repo, claim_id: str, session: str, *, holder_pid: int | None = None, agent: str = "agent",
+def adopt(repo, claim_id: str, *, holder_pid: int | None = None, agent: str = "agent",
           lock_timeout: float = 10.0) -> dict:
-    """Recovery: the bearer of a claim's session token takes it over once its holder has provably died. A live or
-    unverifiable holder is never displaced this way, and a pending transfer goes to its intended successor."""
+    """Recovery: another session takes a claim over once its holder has provably died. A live or unverifiable holder
+    is never displaced this way. A pending offer addressed to a successor stays reserved for it until the offer lapses:
+    the recipient can still accept after the holder exits. So does an offer an earlier revision made (it has no private
+    credential), as before. An offer this revision made and never addressed can be accepted by nobody once its holder
+    has died, so recovery ends it at once: the offer and its credential are cleared in the same locked update as the
+    takeover, and the sessions that requested it can no longer accept it. What the dead session left uncommitted
+    becomes an earlier change in the claim's record, so recovery confers no ownership of that work: it grants nothing
+    beyond `archive-stale --dead` followed by `acquire`."""
     def change(registry, claim, me, local, now):
-        if not _token_ok(claim, session):
-            return {"status": "refused", "reason": "the session token does not match this claim"}
         state, reason = holder_state(claim["holder"], local)
         if state != "dead":
             return {"status": "refused", "reason": f"the holder is {state} ({reason}): ask it to transfer the claim"}
+        ended = ""
         if transfer_pending(claim, now):
-            return _pending(claim)
-        return _take_over(registry, claim, me, now, "recovered", agent)
+            offer = claim["transfer"]
+            if offer.get("recipient"):
+                return {"status": "refused", "reason": "a transfer of this claim is pending, addressed to request "
+                                                       f"{offer['recipient']['id']} (process "
+                                                       f"{offer['recipient']['pid']}), which can still accept it after "
+                                                       f"the holder exited; otherwise it lapses at {offer['expires']}"}
+            digest = registry.credential_digest(claim["id"])
+            if digest is None or not secrets.compare_digest(offer["token_sha256"], digest):
+                return _pending(claim)                # an earlier revision's offer, or an inconsistent one: as before
+            ended = (" The dead holder's offer, which it never addressed, is withdrawn with its credential: the "
+                     "sessions that requested it can no longer accept it.")
+        result = _take_over(registry, claim, me, now, "recovered", agent)
+        if ended and result.get("status") == "recovered":
+            result["note"] += ended
+        return result
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
+
+
+def migrate(repo, lock_timeout: float = 10.0) -> dict:
+    """Rewrite the claims an earlier revision wrote (version 1) as version 2, dropping their session tokens, which that
+    revision printed. Holder, scope, expiry, the record of earlier changes and history are kept, and so is a pending
+    offer: it still protects the claim, but its token was printed too, so no offer without a credential in private
+    state is accepted. Only its holder can replace it (transfer again); otherwise it lapses. Nothing is printed of a
+    token."""
+    try:
+        registry = _registry(repo)
+        with registry.locked(lock_timeout):
+            claims, _, problems, _ = registry.read()
+            if problems:
+                return _uninspectable(problems)
+            upgraded, offers, now = [], [], utcnow()
+            for claim in claims:
+                if claim["version"] == 1:
+                    registry.publish(claim)
+                    upgraded.append(claim["id"])
+                if transfer_pending(claim, now) and registry.credential_digest(claim["id"]) is None:
+                    offers.append({"id": claim["id"], "lapses": claim["transfer"]["expires"],
+                                   "note": "made by an earlier revision: never accepted; its holder offers again with "
+                                           "transfer, or it lapses (until then it protects the claim)"})
+        return {"status": "done", "upgraded": upgraded, "offers_not_acceptable": offers}
+    except Unknown as e:
+        return {"status": "unknown", "reason": str(e)}
 
 
 def status(repo, lock_timeout: float = 10.0) -> dict:
@@ -1188,10 +1414,14 @@ def worst_visibility(found: list[str]) -> str:
     return max(found, key=lambda v: max((i for i, word in enumerate(VISIBILITY_RANK) if v.startswith(word)), default=4))
 
 
-def activity_check(repo, scope: dict | None = None, *, session: str | None = None, disruptive: bool = False,
+def activity_check(repo, scope: dict | None = None, *, claim: str | None = None, disruptive: bool = False,
                    destructive: bool = False, commit: bool = False, holder_pid: int | None = None,
                    own=(), own_preexisting=(), lsof: str = "lsof", show_all: bool = False) -> dict:
     """Read-only. {"verdict": "idle"|"busy"|"unknown", "coordination", "visibility", "processes", "evidence", ...}
+
+    This session's own claims are those whose recorded holder is its verified process; nothing else makes a claim
+    one's own. claim: a claim ID the caller expects to hold. If it is not active, or another session holds it, the
+    check is busy: a claim ID names a claim and never confers it.
 
     own: the paths this session changed (each a file, or a directory covering what lies beneath it). With them, a
     disruptive check is not blocked by uncommitted work that lies entirely within them. own_preexisting: declared paths
@@ -1211,6 +1441,8 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
         raise Usage("--own applies to --disruptive and --commit checks only: it never covers a destructive operation")
     if not all(safe_relpath(o) and o != "." for o in declared):
         raise Usage(f"--own paths must be canonical, relative and inside the checkout: {declared!r}")
+    if claim is not None and not CLAIM_ID.match(claim):
+        raise Usage("--claim must be a claim ID such as 20261127T184000Z-7f3a1c2b (the value given is not repeated)")
     disruptive = disruptive or destructive or commit
     evidence, visibilities, lines = [], [], []
     flags = {"busy": False, "unknown": False}
@@ -1270,31 +1502,35 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
     except Unknown as e:
         table, me = None, {**here(), "pid": None, "start": None}
         unknown(f"process inspection failed: {e}")
-    local, now, own_exclusive = {"host": me["host"], "boot": me["boot"]}, utcnow(), None
-    for claim in claims:
-        state, reason = holder_state(claim["holder"], local)
-        blocks = blocking_state(claim, state, now)
+    local, now, own_exclusive, own_any = {"host": me["host"], "boot": me["boot"]}, utcnow(), None, False
+    if claim is not None and not any(c["id"] == claim for c in claims):
+        busy(f"claim {claim} is not active here (released, archived or never made in this checkout): acquire one")
+    for c in claims:
+        state, reason = holder_state(c["holder"], local)
+        blocks = blocking_state(c, state, now)
         if not blocks:
+            if c["id"] == claim:
+                busy(f"claim {claim} is stale (expired, its holder dead): it is no longer this session's")
             continue
-        token_match = session is not None and claim["holder"]["session"] == session
-        if token_match and same_holder(claim["holder"], me):
+        if same_holder(c["holder"], me):
+            own_any = True
             # A commit of declared paths changes those paths and the current branch: a claim on either covers it.
             ordinary = commit and scope["type"] == "checkout" and (
-                (claim["scope"]["type"] == "branch" and claim["scope"]["value"] in current_branches(root)) or
-                (claim["scope"]["type"] == "paths" and covers(claim["scope"], {"type": "paths", "value": declared}, root)))
-            if claim["mode"] == "exclusive" and blocks == "live" and (covers(claim["scope"], scope, root) or ordinary):
-                own_exclusive = own_exclusive if own_exclusive and own_exclusive["scope"]["type"] == "checkout" else claim
+                (c["scope"]["type"] == "branch" and c["scope"]["value"] in current_branches(root)) or
+                (c["scope"]["type"] == "paths" and covers(c["scope"], {"type": "paths", "value": declared}, root)))
+            if c["mode"] == "exclusive" and blocks == "live" and (covers(c["scope"], scope, root) or ordinary):
+                own_exclusive = own_exclusive if own_exclusive and own_exclusive["scope"]["type"] == "checkout" else c
             continue
-        if token_match:
-            busy(f"claim {claim['id']} carries your session token but another process identity ({reason}): it is not "
-                 "this session's; accept a transfer or adopt it before relying on it")
-        elif overlap(scope, claim["scope"], root):
-            line = f"claim {claim['id']} ({claim['mode']} {claim['scope']['type']}, {blocks}: {reason}): {claim['intent']}"
+        if c["id"] == claim:
+            busy(f"claim {claim} is held by another session (process {c['holder']['pid']}, {state}: {reason}): a "
+                 "claim ID is not ownership; accept a transfer or adopt it once its holder has died")
+        elif overlap(scope, c["scope"], root):
+            line = f"claim {c['id']} ({c['mode']} {c['scope']['type']}, {blocks}: {reason}): {c['intent']}"
             unknown(line) if blocks in ("unknown", "expired-unknown") else busy(line)
     if disruptive and not own_exclusive:
         busy("this session holds no live exclusive claim covering the scope (shared claims never authorize writes): "
-             "acquire or renew one and pass --session" if session else
-             "disruptive operations need this session's exclusive claim: acquire one and pass --session")
+             "acquire or renew one" if own_any else "disruptive operations need this session's exclusive claim: "
+             "acquire one")
     # Git operations in progress, and uncommitted work.
     r = git(root, "rev-parse", "--absolute-git-dir")
     if r.returncode != 0:
@@ -1453,6 +1689,28 @@ def activity_check(repo, scope: dict | None = None, *, session: str | None = Non
 
 # ---------------------------------------------------------------------------------------------------------- CLI
 
+class Parser(argparse.ArgumentParser):
+    """argparse without echo: its own errors repeat what was typed ("unrecognized arguments: --session <token>"),
+    which would put a pasted credential back into a transcript. No abbreviations either."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, allow_abbrev=False, **k)
+
+    def error(self, message):
+        if "unrecognized arguments" in message:
+            message = "unrecognized arguments (not repeated here, in case one was a credential)"
+        self.exit(2, f"{self.prog}: error: {message}; see --help\n")
+
+
+def retired_flag(argv: list[str]) -> str | None:
+    """The first retired flag among the options (not a guarded command's own words), or None."""
+    for arg in argv[:argv.index("--")] if "--" in argv else argv:
+        name = arg.split("=", 1)[0]
+        for flag in RETIRED:
+            if name == flag or (len(name) >= 5 and name.startswith("--") and flag.startswith(name)):
+                return flag
+    return None
+
+
 def main(argv: list[str]) -> int:
     if argv == ["--self-test"]:
         failures = self_test()
@@ -1460,6 +1718,11 @@ def main(argv: list[str]) -> int:
             print("FAIL:", f)
         print("coordination self-test: " + ("PASS" if not failures else f"{len(failures)} FAILED"))
         return 1 if failures else 0
+    flag = retired_flag(argv)
+    if flag:
+        print(f"error: {flag} was retired: {RETIRED[flag]}. Nothing was done, and the value given is not repeated "
+              "here.", file=sys.stderr)
+        return 2
     guarded = None
     if argv[:1] == ["guard"]:                         # guard [check options] -- COMMAND...
         if "--" not in argv or not argv[argv.index("--") + 1:]:
@@ -1472,10 +1735,10 @@ def main(argv: list[str]) -> int:
         if lines:
             print("\n".join(lines), file=sys.stderr)
         return code
-    parser = argparse.ArgumentParser(prog="coordination.py", description=__doc__.split("\n\n")[0])
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser = Parser(prog="coordination.py", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
     for name in ("acquire", "renew", "release", "transfer", "accept", "adopt", "status", "check", "archive-stale",
-                 "gate", "install-hooks", "uninstall-hooks"):
+                 "gate", "install-hooks", "uninstall-hooks", "migrate"):
         p = sub.add_parser(name)
         p.add_argument("--repo", default=".")
         if name == "gate":
@@ -1483,24 +1746,23 @@ def main(argv: list[str]) -> int:
             p.add_argument("--branch", action="append", help="a branch the operation changes (default: the current one)")
         if name == "archive-stale":
             p.add_argument("--dead", action="store_true", help="also unexpired claims whose holder provably died")
-        if name not in ("status", "archive-stale", "gate", "install-hooks", "uninstall-hooks"):
+        if name not in ("status", "archive-stale", "gate", "install-hooks", "uninstall-hooks", "migrate"):
             p.add_argument("--holder-pid", type=int)
         if name in ("acquire", "check"):
             p.add_argument("--scope", default="checkout")
-            p.add_argument("--session")
+        if name == "check":
+            p.add_argument("--claim", help="a claim ID this session expects to hold: busy if it does not")
         if name in ("renew", "release", "transfer", "accept", "adopt"):
             p.add_argument("--id", required=True)
-        if name in ("renew", "release", "transfer", "adopt"):
-            p.add_argument("--session", required=True)
         if name in ("acquire", "accept", "adopt"):
             p.add_argument("--agent", default=os.environ.get("CODING_AGENT", "agent"))
         if name in ("acquire", "renew", "transfer"):
             p.add_argument("--ttl", type=float, default=30 if name == "transfer" else 120)
+        if name == "transfer":
+            p.add_argument("--to", metavar="REQUEST", help="address the offer to this request (accept prints it)")
         if name == "acquire":
             p.add_argument("--intent", required=True)
             p.add_argument("--mode", default="exclusive", choices=("exclusive", "shared"))
-        if name == "accept":
-            p.add_argument("--transfer-token", required=True)
         if name == "check":
             group = p.add_mutually_exclusive_group()
             group.add_argument("--disruptive", action="store_true")
@@ -1511,9 +1773,9 @@ def main(argv: list[str]) -> int:
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
-          "transfer": {"offered": 0}, "accept": {"transferred": 0}, "adopt": {"recovered": 0}, "status": {"ok": 0},
+          "transfer": {"offered": 0}, "accept": {"transferred": 0, "requested": 1}, "adopt": {"recovered": 0}, "status": {"ok": 0},
           "archive-stale": {"done": 0}, "install-hooks": {"installed": 0, "partial": 1},
-          "uninstall-hooks": {"removed": 0}}
+          "uninstall-hooks": {"removed": 0}, "migrate": {"done": 0}}
     try:
         c = args.command
         if c == "gate":
@@ -1523,7 +1785,7 @@ def main(argv: list[str]) -> int:
                 print(f"evidence: {line}")
             return {"pass": 0, "refuse": 1}.get(r["status"], 2)
         if c == "check":
-            r = activity_check(args.repo, parse_scope(args.scope), session=args.session, disruptive=args.disruptive,
+            r = activity_check(args.repo, parse_scope(args.scope), claim=args.claim, disruptive=args.disruptive,
                                destructive=args.destructive, commit=args.commit, holder_pid=args.holder_pid,
                                own=args.own,
                                own_preexisting=args.own_preexisting, show_all=args.all)
@@ -1549,23 +1811,25 @@ def main(argv: list[str]) -> int:
                 return 127
         if c == "acquire":
             r = acquire(args.repo, parse_scope(args.scope), mode=args.mode, intent=args.intent, ttl_minutes=args.ttl,
-                        session=args.session, holder_pid=args.holder_pid, agent=args.agent)
+                        holder_pid=args.holder_pid, agent=args.agent)
         elif c == "renew":
-            r = renew(args.repo, args.id, args.session, args.ttl, holder_pid=args.holder_pid)
+            r = renew(args.repo, args.id, args.ttl, holder_pid=args.holder_pid)
         elif c == "release":
-            r = release(args.repo, args.id, args.session, holder_pid=args.holder_pid)
+            r = release(args.repo, args.id, holder_pid=args.holder_pid)
         elif c == "transfer":
-            r = offer_transfer(args.repo, args.id, args.session, args.ttl, holder_pid=args.holder_pid)
+            r = offer_transfer(args.repo, args.id, args.ttl, to=args.to, holder_pid=args.holder_pid)
         elif c == "accept":
-            r = accept_transfer(args.repo, args.id, args.transfer_token, holder_pid=args.holder_pid, agent=args.agent)
+            r = accept_transfer(args.repo, args.id, holder_pid=args.holder_pid, agent=args.agent)
         elif c == "adopt":
-            r = adopt(args.repo, args.id, args.session, holder_pid=args.holder_pid, agent=args.agent)
+            r = adopt(args.repo, args.id, holder_pid=args.holder_pid, agent=args.agent)
         elif c == "status":
             r = status(args.repo)
         elif c == "install-hooks":
             r = install_hooks(args.repo)
         elif c == "uninstall-hooks":
             r = uninstall_hooks(args.repo)
+        elif c == "migrate":
+            r = migrate(args.repo)
         else:
             r = archive_stale(args.repo, dead=args.dead)
         print(json.dumps(r, indent=2))
@@ -1599,26 +1863,39 @@ elif action == "acquire":
     r = c.acquire(repo, c.parse_scope(args["scope"]), intent="x", ttl_minutes=30, holder_pid=me,
                   agent=args.get("agent", "agent"))
     if r["status"] == "granted" and args.get("offer"):
-        r["offer"] = c.offer_transfer(repo, r["claim"]["id"], r["session"], 30, holder_pid=me)
+        r["offer"] = c.offer_transfer(repo, r["claim"]["id"], 30, holder_pid=me)
 elif action == "renew":
-    r = c.renew(repo, args["id"], args["session"], 30, holder_pid=me)
+    r = c.renew(repo, args["id"], 30, holder_pid=me)
 elif action == "accept":
-    r = c.accept_transfer(repo, args["id"], args["token"], holder_pid=me, agent="successor")
+    r = c.accept_transfer(repo, args["id"], holder_pid=me, agent=args.get("agent", "successor"))
+elif action == "call":                                # one operation by claim ID alone, as another session
+    r = getattr(c, args["fn"])(repo, args["id"], holder_pid=me)
 elif action == "check":
-    r = c.activity_check(repo, session=args.get("session"), holder_pid=me)
+    r = c.activity_check(repo, claim=args.get("claim"), holder_pid=me)
 elif action == "renew-loop":                          # renews as its parent's session (automatic holder resolution)
     out, deadline = [], time.monotonic() + 30             # until the claim has been gone a few times, however long the release takes
     while out.count("missing") < 5 and time.monotonic() < deadline:
-        out.append(c.renew(repo, args["id"], args["session"], 30)["status"])
+        out.append(c.renew(repo, args["id"], 30)["status"])
         if len(out) == 1:
             print("{}", flush=True)                        # one renewal is done: now the release may come, among the next ones
         time.sleep(0.01)
     r = {"status": out}
 print(json.dumps(r), flush=True)
+for step in args.get("then", []):                     # later steps, each once its file appears (it may name a request)
+    while not os.path.exists(step["when"]):
+        time.sleep(0.01)
+    cid = args.get("id") or r["claim"]["id"]
+    if step["do"] == "address":
+        out = c.offer_transfer(repo, cid, 30, to=open(step["when"]).read().strip() or None, holder_pid=me)
+    elif step["do"] == "accept":
+        out = c.accept_transfer(repo, cid, holder_pid=me, agent=args.get("agent", "successor"))
+    else:
+        out = c.renew(repo, cid, 30, holder_pid=me)
+    print(json.dumps(out), flush=True)
 if args.get("renew_when"):
     while not os.path.exists(args["renew_when"]):
         time.sleep(0.02)
-    print(json.dumps(c.renew(repo, r["claim"]["id"], r["session"], 30, holder_pid=me)), flush=True)
+    print(json.dumps(c.renew(repo, r["claim"]["id"], 30, holder_pid=me)), flush=True)
 while not os.path.exists(stop):
     time.sleep(0.05)
 """
@@ -1690,8 +1967,8 @@ def self_test() -> list[str]:
                GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
                PYTHONDONTWRITEBYTECODE="1")
 
-    def fail(msg: str) -> None:
-        failures.append(msg)
+    def fail(msg: str) -> None:                       # a credential, real or synthetic, never reaches failure output
+        failures.append(re.sub(r"[0-9a-f]{32,}", "<hex withheld>", msg))
 
     def repo(name: str) -> Path:
         root = base / name
@@ -1771,15 +2048,15 @@ def self_test() -> list[str]:
         return info["pid"], typed
 
     def fixture_claim(root: Path, scope: dict, *, mode="exclusive", pid=None, start="auto", host=None, boot="auto",
-                      expires_in=30, session="fixture-session", extra=None) -> str:
+                      expires_in=30, extra=None) -> str:
         reg = Registry(root)
         reg.ensure()
         now = utcnow()
         cid = now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
         if start == "auto":
             start = process_start(pid) if pid else None
-        claim = {"kind": "claim", "version": 1, "id": cid,
-                 "holder": {"agent": "other-agent", "session": session, "host": host or socket.gethostname(),
+        claim = {"kind": "claim", "version": CLAIM_VERSION, "id": cid,
+                 "holder": {"agent": "other-agent", "host": host or socket.gethostname(),
                             "pid": pid, "process_start": start, "boot": boot_id() if boot == "auto" else boot},
                  "scope": scope, "mode": mode, "intent": "fixture", "created": stamp(now - datetime.timedelta(hours=2)),
                  "expires": stamp(now + datetime.timedelta(minutes=expires_in)), **(extra or {})}
@@ -1840,6 +2117,12 @@ def self_test() -> list[str]:
     real_age = module.MIN_HOLDER_AGE
     module.MIN_HOLDER_AGE = 0                         # fixture holders are seconds old; the age rule has its own case
     try:
+        tool = [sys.executable, "-B", str(HERE / "coordination.py")]
+
+        def cli(root: Path, *args, stdin=None) -> subprocess.CompletedProcess:
+            return subprocess.run([*tool, *args], cwd=root, env=env, capture_output=True, text=True, input=stdin,
+                                  timeout=120)
+
         # ---- races between independent agent processes (the first race also creates the registry)
         root = repo("race")
         go = base / "go"
@@ -1958,7 +2241,7 @@ def self_test() -> list[str]:
         expect("lock after its holder was killed inside the critical section", r, "granted")
         if time.monotonic() - t0 > 2:
             fail("the lock of a killed process was not released promptly")
-        release(root, r["claim"]["id"], r["session"], holder_pid=me)
+        release(root, r["claim"]["id"], holder_pid=me)
         inode = os.stat(root / STATE / "claims.lock").st_ino
         writer = subprocess.Popen([sys.executable, "-B", "-c", HOLD_LOCK, str(HERE), str(root), "publish"],
                                   stdout=subprocess.PIPE, text=True, env=env)
@@ -1973,29 +2256,59 @@ def self_test() -> list[str]:
             fail(f"interrupted publication: {st}")
         if os.stat(root / STATE / "claims.lock").st_ino != inode:
             fail("the registry lock file was replaced")
-        release(root, r["claim"]["id"], r["session"], holder_pid=me)
+        release(root, r["claim"]["id"], holder_pid=me)
 
-        # ---- ownership: the token alone is not ownership; renewal by the holder only; concurrent renew and release
+        # A machine where not every process can be seen (CI runners) answers unknown where others answer idle.
+        seen_here = activity_check(repo("visibility"), holder_pid=me)
+        partial_env = seen_here["verdict"] == "unknown" and all(e.startswith("process visibility: partial")
+                                                                for e in seen_here["evidence"])
+        if partial_env:                               # on standard output, so the validator's log shows the coverage
+            print("NOTE: process visibility is partial here: idle checks were asserted as unknown; claims, transfers "
+                  "and requests were exercised in full")
+
+        def expect_idle(label: str, res: dict, fragment: str = "") -> None:
+            if not partial_env:
+                expect(label, res, "idle", fragment)
+            elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
+                    e.startswith(("process visibility: partial", "present (no conflict)", "working (no conflict",
+                                  "ended (no conflict)"))
+                    or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
+                    or "uncommitted" in e or "more not shown" in e
+                    or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
+                    for e in res["evidence"]):
+                fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
+                     f"got {json.dumps(res)[:300]}")
+        # ---- ownership: the holder's process identity, never the claim ID; renewal by the holder only; renew vs release
         r = acquire(root, checkout, intent="ownership", holder_pid=me)
-        cid, token = r["claim"]["id"], r["session"]
-        expect("a successor with a valid token but another process identity cannot renew",
-               reply(agent(root, "renew", id=cid, session=token)), "refused", "does not establish ownership")
-        expect("a token match does not make another holder's claim one's own in a check",
-               reply(agent(root, "check", session=token)), "busy", "carries your session token but another process")
-        expect("renewal of a live claim with a wrong token", renew(root, cid, "not-the-token", holder_pid=me), "refused")
-        reused = fixture_claim(root, parse_scope("resource=reuse-test"), pid=me, start="lstart:Thu Jan  1 00:00:00 1970",
-                               session="reused-token")
+        cid = r["claim"]["id"]
+        expect("acquire prints the public ID and no session token", r, "granted")
+        if "session" in json.dumps(r):
+            fail("acquire returned a session field")
+        for fn in ("renew", "release", "offer_transfer"):
+            expect(f"another process with only the claim ID: {fn}", reply(agent(root, "call", fn=fn, id=cid)), "refused",
+                   "a claim ID is not ownership")
+        expect("another process naming the claim ID in a check", reply(agent(root, "check", claim=cid)), "busy",
+               "held by another session")
+        expect("another process with only the claim ID: adopt (the holder lives)",
+               reply(agent(root, "call", fn="adopt", id=cid)), "refused", "live")
+        expect("another process with only the claim ID: accept (nothing offered)",
+               reply(agent(root, "call", fn="accept_transfer", id=cid)), "refused", "no open transfer")
+        expect("this session acquiring again", acquire(root, checkout, intent="again", holder_pid=me), "conflict",
+               "renew it rather than acquire again")
+        expect_idle("a check naming this session's claim", activity_check(root, claim=cid, holder_pid=me))
+        expect("a check naming a claim that is not active", activity_check(root, claim="20260101T000000Z-00000000",
+                                                                           holder_pid=me), "busy", "not active here")
+        refused_usage("a check naming something that is not a claim ID", lambda: activity_check(root, claim="x" * 32))
+        reused = fixture_claim(root, parse_scope("resource=reuse-test"), pid=me, start="lstart:Thu Jan  1 00:00:00 1970")
         expect("this PID with another start time is not this session's holder",
-               renew(root, reused, "reused-token", holder_pid=me), "refused", "does not establish ownership")
+               renew(root, reused, holder_pid=me), "refused", "a claim ID is not ownership")
         expect("a reused PID's claim is not this session's in a check",
-               activity_check(root, parse_scope("resource=reuse-test"), session="reused-token", holder_pid=me), "busy",
-               "carries your session token but another process")
+               activity_check(root, parse_scope("resource=reuse-test"), claim=reused, holder_pid=me), "busy",
+               "held by another session")
         (root / STATE / "claims" / f"{reused}.json").unlink()
-        expect("release of a live claim with a wrong token", release(root, cid, "not-the-token", holder_pid=me),
-               "refused")
-        loop = agent(root, "renew-loop", child=True, id=cid, session=token)
+        loop = agent(root, "renew-loop", child=True, id=cid)
         loop[0].stdout.readline()
-        rel = release(root, cid, token, holder_pid=me)
+        rel = release(root, cid, holder_pid=me)
         renewed = reply(loop)["status"]
         if rel["status"] != "released" or (root / STATE / "claims" / f"{cid}.json").exists():
             fail(f"release during renewals: {rel}")
@@ -2003,79 +2316,314 @@ def self_test() -> list[str]:
             fail(f"the renew/release race did not interleave: {renewed}")
         elif "renewed" in renewed[renewed.index("missing"):]:
             fail(f"a claim was renewed after its release: {renewed}")
-        expect("renewal of a released claim", renew(root, cid, token, holder_pid=me), "missing")
+        expect("renewal of a released claim", renew(root, cid, holder_pid=me), "missing")
         end_agents()
 
-        # ---- transfer: offered by the holder, accepted by the successor under the lock, audited
+        # ---- transfer: offered by the holder, requested by successors, addressed by the holder to one of them, and
+        # accepted by that one process alone, under the lock, audited. The credential stays in private state; this
+        # test reads it only to tamper with it and to look for it, and never prints it.
+        def trigger(name: str, text: str = "") -> None:
+            tmp = base / f".{name}.tmp"
+            tmp.write_text(text)
+            tmp.replace(base / name)
+
+        def steps(*names: str, do: str) -> list:
+            return [{"when": str(base / n), "do": do} for n in names]
+
         t = repo("transfer")
         (t / "docs" / "earlier.md").write_text("present before the claim\n")
-        renew_a = base / "renew-a"
-        a = agent(t, "acquire", scope="checkout", agent="claude-code", offer=True, renew_when=str(renew_a))
+        a = agent(t, "acquire", scope="checkout", agent="claude-code", offer=True,
+                  then=steps("addr-1", "addr-2", "addr-3", do="address") + steps("renew-a", do="renew"))
         offered = reply(a)
-        cid, old_token = offered["claim"]["id"], offered["session"]
-        xfer = offered["offer"]["transfer_token"]
+        cid = offered["claim"]["id"]
+        cred = t / STATE / "credentials" / f"{cid}.transfer"
+        secret = cred.read_text().strip() if cred.is_file() else ""
+        seen_secrets = {secret}
+        if offered.get("offer", {}).get("status") != "offered" or not SECRET.match(secret):
+            fail("transfer: the offer was not made, or its credential was not stored")
+        elif secret in json.dumps(offered) or "token" in json.dumps(offered):
+            fail("transfer: the offer's output carries its credential")
+        elif offered["offer"].get("addressed_to") is not None:
+            fail("transfer: an offer made without --to names a recipient")
+        if cred.stat().st_mode & 0o077 or cred.parent.stat().st_mode & 0o077:
+            fail("transfer: the credential or its directory is readable by others")
+        if secret and secret in (t / STATE / "claims" / f"{cid}.json").read_text():
+            fail("transfer: the claim record holds the credential itself")
         expect("a third agent while a transfer is open", reply(agent(t, "acquire", scope="checkout")), "conflict")
-        expect("accept with a wrong transfer token", reply(agent(t, "accept", id=cid, token="not-the-transfer-token")),
-               "refused")
-        b = agent(t, "accept", id=cid, token=xfer)
-        expect("the successor accepts the transfer", reply(b), "transferred")
-        renew_a.touch()
-        expect("the former holder cannot renew after the transfer", reply(a), "refused", "does not match")
+        cred.write_text(secrets.token_hex(32) + "\n")                   # a credential that is not the offer's
+        expect("accept against a credential that does not match the offer", reply(agent(t, "accept", id=cid)),
+               "refused", "does not match")
+        cred.write_text(secret + "\n")
+        cred.chmod(0o644)
+        expect("accept against a credential readable by others", reply(agent(t, "accept", id=cid)), "unknown",
+               "not a private file")
+        cred.chmod(0o600)
+        cred.rename(base / "moved-credential")
+        cred.symlink_to(base / "moved-credential")
+        expect("accept against a symlinked credential", reply(agent(t, "accept", id=cid)), "unknown", "safely")
+        cred.unlink()
+        (base / "moved-credential").rename(cred)
+        # Two sessions that know the same claim ID, with the same --agent label: neither can take an offer addressed
+        # to nobody; each only records a request.
+        before = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        b = agent(t, "accept", id=cid, agent="successor", then=steps("go-b1", "go-both", do="accept"))
+        x = agent(t, "accept", id=cid, agent="successor", then=steps("go-x1", "go-both", do="accept"))
+        rb, rx = reply(b), reply(x)
+        expect("transfer: an unaddressed offer is only requested (first session)", rb, "requested")
+        expect("transfer: an unaddressed offer is only requested (second session, same label)", rx, "requested")
+        if not rb.get("request") or rb.get("request") == rx.get("request"):
+            fail(f"transfer: two sessions got no request, or the same one: {rb.get('request')} {rx.get('request')}")
+        claim = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        if (claim["holder"] != before["holder"] or claim["expires"] != before["expires"]
+                or {k: claim["transfer"][k] for k in ("offered", "expires", "token_sha256")}
+                != {k: before["transfer"][k] for k in ("offered", "expires", "token_sha256")}):
+            fail("transfer: a request changed the holder, the claim's expiry or the offer")
+        if [r["pid"] for r in claim["transfer"]["requests"]] != [b[1], x[1]]:
+            fail(f"transfer: the requests do not name both sessions: {claim['transfer']['requests']}")
+        expect("another session cannot address the offer", offer_transfer(t, cid, to=rb["request"], holder_pid=me),
+               "refused", "not the recorded holder")
+        refused_usage("accept naming another session's process as this one's holder",
+                      lambda: accept_transfer(t, cid, holder_pid=b[1]))
+        refused_usage("transfer --to with a value that is not a request ID",
+                      lambda: offer_transfer(t, cid, to="0ffe" * 16, holder_pid=me))
+        trigger("addr-1", "r-00000000")
+        expect("the holder cannot address a request nobody made", reply(a), "refused", "no open request")
+        trigger("addr-2", rb["request"])
+        addressed = reply(a)
+        expect("the holder addresses the offer to the first session's request", addressed, "offered", rb["request"])
+        seen_secrets.add(cred.read_text().strip())
+        trigger("go-x1")
+        expect("the other session cannot accept an offer addressed to the first, with its ID and label",
+               reply(x), "refused", "addressed to another session")
+        trigger("addr-3", rx["request"])
+        expect("the holder re-addresses the offer to the second session", reply(a), "offered", rx["request"])
+        seen_secrets.add(cred.read_text().strip())
+        trigger("go-b1")
+        expect("re-addressing withdraws the first session's authority", reply(b), "refused",
+               "addressed to another session")
+        trigger("go-both")                            # both accept at once: the lock serializes, the identity decides
+        results = {reply(b)["status"], reply(x)["status"]}
+        if results != {"refused", "transferred"}:
+            fail(f"transfer: a concurrent accept by both sessions gave {sorted(results)}")
+        if cred.exists():
+            fail("transfer: acceptance left the credential in place")
+        trigger("renew-a")
+        expect("the former holder cannot renew after the transfer", reply(a), "refused", "not the recorded holder")
         claim = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
         hist = claim.get("history", [])
-        if (claim["holder"]["pid"] != b[1] or len(hist) != 1 or hist[0]["event"] != "transferred"
-                or hist[0]["from"]["pid"] != a[1] or hist[0]["to"]["pid"] != b[1] or "session" in json.dumps(hist)
-                or "transfer" in claim or claim.get("preexisting") != ["docs/earlier.md"]):
+        if (claim["holder"]["pid"] != x[1] or len(hist) != 1 or hist[0]["event"] != "transferred"
+                or hist[0]["from"]["pid"] != a[1] or hist[0]["to"]["pid"] != x[1] or "session" in json.dumps(claim)
+                or "transfer" in claim or claim.get("preexisting") != ["docs/earlier.md"] or claim["version"] != 2):
             fail(f"transfer record, 12/21 record of pre-existing changes kept: {json.dumps(claim)[:400]}")
         kill(a[1])
         expect("the transferred claim stays live after the former holder ended", status(t), "ok", '"state": "live"')
-        expect("the former holder's token no longer renews or releases", release(t, cid, old_token, holder_pid=me),
-               "refused", "does not match")
+        expect("another session cannot release the transferred claim", release(t, cid, holder_pid=me), "refused",
+               "not the recorded holder")
         expect("a third agent after the transfer", acquire(t, checkout, intent="x", holder_pid=me), "conflict", "live")
-        expect("accepting the same offer twice", reply(agent(t, "accept", id=cid, token=xfer)), "refused",
-               "no open transfer")
+        expect("accepting the same offer twice", reply(agent(t, "accept", id=cid)), "refused", "no open transfer")
         end_agents()
         clear(t)
-        # A holder that dies while its offer is open: protected until the offer lapses, and the successor can accept.
-        d = agent(t, "acquire", scope="paths=docs/**", offer=True)
+        # A new offer replaces the earlier one: a kept copy of the earlier credential no longer works.
+        mine_t = acquire(t, checkout, intent="offer twice", holder_pid=me)["claim"]["id"]
+        expect("offer", offer_transfer(t, mine_t, holder_pid=me), "offered")
+        first_secret = (t / STATE / "credentials" / f"{mine_t}.transfer").read_text()
+        expect("offer again", offer_transfer(t, mine_t, holder_pid=me), "offered")
+        second_secret = (t / STATE / "credentials" / f"{mine_t}.transfer").read_text()
+        (t / STATE / "credentials" / f"{mine_t}.transfer").write_text(first_secret)
+        expect("an earlier offer's credential after a new offer", reply(agent(t, "accept", id=mine_t)), "refused",
+               "does not match")
+        (t / STATE / "credentials" / f"{mine_t}.transfer").write_text(second_secret)
+        s = agent(t, "accept", id=mine_t, then=steps("go-s", do="accept"))
+        asked = reply(s)
+        expect("the current offer is requested", asked, "requested")
+        expect("the holder addresses it", offer_transfer(t, mine_t, to=asked.get("request"), holder_pid=me), "offered")
+        if first_secret.strip() in json.dumps(asked) or second_secret.strip() in json.dumps(asked):
+            fail("transfer: a request printed a credential")
+        trigger("go-s")
+        expect("the addressed session accepts", reply(s), "transferred")
+        end_agents()
+        clear(t)
+        # A holder that dies with its offer addressed: protected until the offer lapses; the recipient can accept.
+        d = agent(t, "acquire", scope="paths=docs/**", offer=True, then=steps("addr-d", do="address"))
         offered = reply(d)
-        cid, dtoken, xfer = offered["claim"]["id"], offered["session"], offered["offer"]["transfer_token"]
+        cid = offered["claim"]["id"]
+        e = agent(t, "accept", id=cid, then=steps("go-e", do="accept"))
+        trigger("addr-d", reply(e).get("request", ""))
+        expect("the holder addresses the offer before it ends", reply(d), "offered")
         kill(d[1])
         expect("a third agent while a dead holder's offer is open", acquire(t, parse_scope("paths=docs/**"),
                                                                             intent="x", holder_pid=me), "conflict",
                "transfer-pending")
-        expect("adopting while a transfer is pending", adopt(t, cid, dtoken, holder_pid=me), "refused", "pending")
-        expect("releasing a dead holder's claim while a transfer is pending", release(t, cid, dtoken, holder_pid=me),
-               "refused", "pending")
-        expect("the successor accepts after the holder died", reply(agent(t, "accept", id=cid, token=xfer)),
-               "transferred")
+        expect("adopting while an addressed offer of a dead holder is open", adopt(t, cid, holder_pid=me), "refused",
+               "addressed to request")
+        expect("releasing a dead holder's claim", release(t, cid, holder_pid=me), "refused", "archive-stale --dead")
+        trigger("go-e")
+        expect("the addressed successor accepts after the holder died", reply(e), "transferred")
+        end_agents()
+        clear(t)
+        # A holder that dies before addressing its offer: nobody can accept it, so adopt recovers the claim at once and
+        # clears the offer and its credential; what the holder left is recorded as earlier changes, as for any recovery.
+        d = agent(t, "acquire", scope="paths=docs/**", offer=True)
+        cid = reply(d)["claim"]["id"]
+        asker = agent(t, "accept", id=cid, then=steps("go-asker", do="accept"))
+        expect("a session requests the offer before the holder ends", reply(asker), "requested")
+        expect("adopting while the holder of an unaddressed offer runs", adopt(t, cid, holder_pid=me), "refused", "live")
+        left = t / "docs" / "left-by-holder.md"
+        left.write_text("the ended session's unfinished work\n")
+        kill(d[1])
+        expect("accept after the holder died unaddressed", reply(agent(t, "accept", id=cid)), "refused",
+               f"adopt --id {cid}")
+        got = adopt(t, cid, holder_pid=me, agent="codex")
+        expect("a dead holder's unaddressed offer does not delay recovery", got, "recovered", "withdrawn")
+        recorded = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        if "transfer" in recorded or (t / STATE / "credentials" / f"{cid}.transfer").exists():
+            fail("recovery left the dead holder's unaddressed offer or its credential")
+        if recorded["history"][-1]["event"] != "recovered" or "docs/left-by-holder.md" not in recorded.get("preexisting", []):
+            fail("recovery of an offered claim did not record the dead session's changes as earlier ones")
+        trigger("go-asker")
+        expect("a session that requested the ended offer cannot accept it", reply(asker), "refused",
+               "no open transfer")
+        left.unlink()
+        end_agents()
+        clear(t)
+        # An offer an earlier revision made (no private credential) still protects a dead holder's claim until it lapses.
+        d = agent(t, "acquire", scope="paths=docs/**", offer=True)
+        cid = reply(d)["claim"]["id"]
+        Registry(t).drop_credential(cid)
+        kill(d[1])
+        expect("adopting while an earlier revision's offer is open", adopt(t, cid, holder_pid=me), "refused", "pending")
+        reg = Registry(t)
+        lapsing = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        lapsing["transfer"]["offered"] = stamp(utcnow() - datetime.timedelta(minutes=31))
+        lapsing["transfer"]["expires"] = stamp(utcnow() - datetime.timedelta(minutes=1))
+        reg.publish(lapsing)
+        expect("once the offer lapsed, the dead holder's claim is recovered", adopt(t, cid, holder_pid=me),
+               "recovered")
         end_agents()
         clear(t)
         lapsed = {"transfer": {"token_sha256": hashlib.sha256(b"t0").hexdigest(),
                                "offered": stamp(utcnow() - datetime.timedelta(minutes=30)),
-                               "expires": stamp(utcnow() - datetime.timedelta(minutes=1))}}
+                               "expires": stamp(utcnow() - datetime.timedelta(minutes=1)),
+                               "recipient": {"id": "r-0000aaaa", "at": stamp(utcnow()), "agent": "successor",
+                                             "host": socket.gethostname(), "boot": boot_id(), "pid": me,
+                                             "process_start": process_start(me)}}}
         cid = fixture_claim(t, checkout, pid=holder, extra=lapsed)
-        expect("accepting a lapsed offer", accept_transfer(t, cid, "t0", holder_pid=me), "refused", "no open transfer")
+        expect("accepting a lapsed offer addressed to this very process", accept_transfer(t, cid, holder_pid=me),
+               "refused", "no open transfer")
         clear(t)
+        many = {"transfer": {"token_sha256": hashlib.sha256(b"t1").hexdigest(), "offered": stamp(utcnow()),
+                             "expires": stamp(utcnow() + datetime.timedelta(minutes=30)),
+                             "requests": [{"id": f"r-{i:08x}", "at": stamp(utcnow()), "agent": "x",
+                                           "host": socket.gethostname(), "boot": boot_id(), "pid": holder,
+                                           "process_start": process_start(holder)} for i in range(MAX_REQUESTS + 1)]}}
+        cid = fixture_claim(t, checkout, pid=holder, extra=many)
+        if not any("invalid pending transfer" in p for p in Registry(t).read()[2]):
+            fail("transfer: a claim with more requests than MAX_REQUESTS was read as valid")
+        clear(t)
+        if seen_secrets - {""} and any(s in json.dumps(v) for s in seen_secrets - {""} for v in (rb, rx, addressed)):
+            fail("transfer: a request or an addressed offer printed a credential")
 
-        # ---- recovery (adopt): only once the holder has provably died
+        # ---- recovery (adopt): only once the holder has provably died; what it left is not the adopter's work
         rec = repo("recover")
         d = agent(rec, "acquire", scope="checkout")
         held = reply(d)
-        cid, dtoken = held["claim"]["id"], held["session"]
-        expect("adopt while the holder runs", adopt(rec, cid, dtoken, holder_pid=me), "refused", "live")
+        cid = held["claim"]["id"]
+        expect("adopt while the holder runs", adopt(rec, cid, holder_pid=me), "refused", "live")
+        (rec / "docs" / "left.md").write_text("the dead session's unfinished work\n")
         kill(d[1])
-        expect("adopt with a wrong token", adopt(rec, cid, "nope", holder_pid=me), "refused")
-        expect("adopt after the holder died", adopt(rec, cid, dtoken, holder_pid=me, agent="codex"), "recovered")
-        if json.loads((rec / STATE / "claims" / f"{cid}.json").read_text())["history"][0]["event"] != "recovered":
-            fail("recovery was not recorded in the claim's history")
-        unknown_id = fixture_claim(rec, parse_scope("paths=docs/**"), pid=None, start=None, session="known-token")
-        expect("adopting a claim whose holder is unknown", adopt(rec, unknown_id, "known-token", holder_pid=me),
+        got = adopt(rec, cid, holder_pid=me, agent="codex")
+        expect("adopt after the holder died", got, "recovered", "--own-preexisting")
+        recorded = json.loads((rec / STATE / "claims" / f"{cid}.json").read_text())
+        if recorded["history"][0]["event"] != "recovered" or "docs/left.md" not in recorded.get("preexisting", []):
+            fail("recovery was not recorded, or the dead session's changes were not recorded as earlier ones")
+        subprocess.run(["git", "-C", str(rec), "add", "docs/left.md"], env=env, check=True)
+        expect("the adopter cannot commit the dead session's work as its own",
+               activity_check(rec, claim=cid, holder_pid=me, commit=True, own=["docs/left.md"]), "busy",
+               "predate this session")
+        if "predate" in json.dumps(activity_check(rec, claim=cid, holder_pid=me, commit=True, own=["docs/left.md"],
+                                                  own_preexisting=["docs/left.md"])):
+            fail("recovery: --own-preexisting does not acknowledge the dead session's work")
+        unknown_id = fixture_claim(rec, parse_scope("paths=docs/**"), pid=None, start=None)
+        expect("adopting a claim whose holder is unknown", adopt(rec, unknown_id, holder_pid=me), "refused", "unknown")
+        unknown_offer = fixture_claim(rec, parse_scope("paths=src/**"), pid=None, start=None)
+        ureg = Registry(rec)
+        offered = json.loads((rec / STATE / "claims" / f"{unknown_offer}.json").read_text())
+        offered["transfer"] = {"token_sha256": ureg.new_credential(unknown_offer), "offered": stamp(utcnow()),
+                               "expires": stamp(utcnow() + datetime.timedelta(minutes=30))}
+        ureg.publish(offered)
+        expect("adopting an unaddressed offer whose holder is unknown", adopt(rec, unknown_offer, holder_pid=me),
                "refused", "unknown")
-        expect("renewing a claim whose holder is unknown", renew(rec, unknown_id, "known-token", holder_pid=me),
-               "refused")
-        expect("releasing a claim whose holder is unknown", release(rec, unknown_id, "known-token", holder_pid=me),
-               "refused")
+        if ureg.credential_digest(unknown_offer) is None:
+            fail("a refused recovery removed the offer's credential")
+        expect("renewing a claim whose holder is unknown", renew(rec, unknown_id, holder_pid=me), "refused")
+        expect("releasing a claim whose holder is unknown", release(rec, unknown_id, holder_pid=me), "refused")
+
+        # ---- migration: claims an earlier revision wrote (version 1), whose session tokens it printed. The synthetic
+        # tokens below are looked for in every output and record, and never printed by a failure.
+        mig = repo("migrate")
+        legacy_session, legacy_offer = secrets.token_hex(16), secrets.token_hex(16)
+        mreg = Registry(mig)
+        mreg.ensure()
+
+        def legacy(pid: int, scope: dict, extra=None, where=None) -> str:
+            now = utcnow()
+            lid = now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+            data = {"kind": "claim", "version": 1, "id": lid,
+                    "holder": {"agent": "earlier", "session": legacy_session, "host": socket.gethostname(), "pid": pid,
+                               "process_start": process_start(pid), "boot": boot_id()},
+                    "scope": scope, "mode": "exclusive", "intent": "an earlier revision's claim",
+                    "created": stamp(now - datetime.timedelta(hours=1)),
+                    "expires": stamp(now + datetime.timedelta(minutes=30)), **(extra or {})}
+            path = (where or mreg.claims) / f"{lid}.json"
+            path.write_text(json.dumps(data, indent=2))
+            path.chmod(0o600)
+            return lid
+
+        def leaks(*texts) -> bool:
+            return any(legacy_session in str(x) or legacy_offer in str(x) for x in texts)
+        offer_v1 = {"transfer": {"token_sha256": hashlib.sha256(legacy_offer.encode()).hexdigest(),
+                                 "offered": stamp(utcnow()), "expires": stamp(utcnow() + datetime.timedelta(minutes=20))}}
+        mine_l = legacy(me, parse_scope("paths=src/**"))
+        theirs_l = legacy(holder, parse_scope("paths=docs/**"), offer_v1)
+        archived_l = legacy(holder, parse_scope("paths=old/**"), where=mreg.stale)
+        archived_bytes = (mreg.stale / f"{archived_l}.json").read_bytes()
+        seen = [status(mig), activity_check(mig, parse_scope("paths=src/x/**"), claim=mine_l, holder_pid=me,
+                                            disruptive=True), claims_gate(mig)]
+        expect_idle("migration: a live earlier-revision claim is this session's by its process identity", seen[1])
+        expect("migration: its legacy offer is never accepted", reply(agent(mig, "accept", id=theirs_l)), "refused",
+               "earlier revision")
+        expect("migration: nor replaced by another session", offer_transfer(mig, theirs_l, holder_pid=me), "refused",
+               "not the recorded holder")
+        for label, args in [("--session", ["renew", "--id", mine_l, "--session", legacy_session]),
+                            ("--session=", ["check", f"--session={legacy_session}"]),
+                            ("an abbreviation", ["renew", "--id", mine_l, "--sess", legacy_session]),
+                            ("--transfer-token", ["accept", "--id", theirs_l, "--transfer-token", legacy_offer]),
+                            ("an unknown option", ["release", "--id", mine_l, "--token", legacy_session])]:
+            r = cli(mig, *args)
+            if r.returncode != 2 or leaks(r.stdout, r.stderr):
+                fail(f"migration: {label} with a legacy token was accepted, or its value was echoed")
+            seen.append(r.stdout + r.stderr)
+        r = migrate(mig)
+        seen.append(r)
+        if r.get("status") != "done" or sorted(r.get("upgraded", [])) != sorted([mine_l, theirs_l]) or \
+                [o["id"] for o in r.get("offers_not_acceptable", [])] != [theirs_l]:
+            fail(f"migration: {json.dumps(r)[:300] if not leaks(r) else 'output withheld: it held a legacy token'}")
+        for lid in (mine_l, theirs_l):
+            text = (mreg.claims / f"{lid}.json").read_text()
+            if leaks(text) or json.loads(text)["version"] != 2 or "session" in text:
+                fail(f"migration: claim {lid} still holds its token or is not version 2")
+        if (mreg.stale / f"{archived_l}.json").read_bytes() != archived_bytes:
+            fail("migration: an archived claim (history) was changed")
+        expect("migration: the migrated claim stays this session's", renew(mig, mine_l, holder_pid=me), "renewed")
+        expect("migration: the other session's claim still protects its scope",
+               acquire(mig, parse_scope("paths=docs/**"), intent="x", holder_pid=me), "conflict", "live")
+        renewed_l = legacy(me, parse_scope("paths=tools/**"))
+        seen.append(renew(mig, renewed_l, holder_pid=me))
+        if leaks((mreg.claims / f"{renewed_l}.json").read_text()) or seen[-1].get("status") != "renewed":
+            fail("migration: renewing an earlier-revision claim did not drop its token")
+        if leaks(*map(json.dumps, seen)):
+            fail("migration: an output (status, check, gate, CLI, migrate, renew) printed a legacy token")
+        end_agents()
 
         # ---- registry contents: malformed and unsafe fail closed; recognized metadata does not
         claims_dir = root / STATE / "claims"
@@ -2103,9 +2651,9 @@ def self_test() -> list[str]:
         expect("harmless filesystem metadata", r, "granted")
         if status(root).get("metadata") != [".DS_Store"] or not (claims_dir / ".DS_Store").exists():
             fail("metadata was not reported, or was removed")
-        if "never removed" not in json.dumps(activity_check(root, holder_pid=me, session=r["session"])):
+        if "never removed" not in json.dumps(activity_check(root, holder_pid=me, claim=r["claim"]["id"])):
             fail("the check does not report registry metadata")
-        release(root, r["claim"]["id"], r["session"], holder_pid=me)
+        release(root, r["claim"]["id"], holder_pid=me)
         (claims_dir / ".DS_Store").unlink()
         (claims_dir / ".DS_Store").symlink_to(base / "elsewhere")
         expect("a symlink named like metadata", acquire(root, checkout, intent="x", holder_pid=me), "unknown")
@@ -2254,21 +2802,6 @@ def self_test() -> list[str]:
         # ---- activity checks
         idle = repo("idle")
         r = activity_check(idle, holder_pid=me)
-        partial_env = r["verdict"] == "unknown" and all(e.startswith("process visibility: partial")
-                                                        for e in r["evidence"])
-
-        def expect_idle(label: str, res: dict, fragment: str = "") -> None:
-            if not partial_env:
-                expect(label, res, "idle", fragment)
-            elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
-                    e.startswith(("process visibility: partial", "present (no conflict)", "working (no conflict",
-                                  "ended (no conflict)"))
-                    or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
-                    or "uncommitted" in e or "more not shown" in e
-                    or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
-                    for e in res["evidence"]):
-                fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
-                     f"got {json.dumps(res)[:300]}")
         expect_idle("ordinary isolated checkout", r)
         if (idle / STATE).exists():
             fail("the read-only activity check created a registry")
@@ -2286,52 +2819,62 @@ def self_test() -> list[str]:
         expect("disruptive check without a claim", activity_check(idle, holder_pid=me, disruptive=True), "busy",
                "need this session's exclusive claim")
         shared = acquire(idle, checkout, mode="shared", intent="read", holder_pid=me)
-        expect("disruptive check with only a shared claim", activity_check(idle, session=shared["session"],
+        expect("disruptive check with only a shared claim", activity_check(idle, claim=shared["claim"]["id"],
                                                                            holder_pid=me, disruptive=True), "busy",
                "shared claims never authorize writes")
-        release(idle, shared["claim"]["id"], shared["session"], holder_pid=me)
+        release(idle, shared["claim"]["id"], holder_pid=me)
         narrow = acquire(idle, parse_scope("paths=docs/**"), intent="docs", holder_pid=me)
         expect("a narrow claim does not cover a checkout-wide disruptive check",
-               activity_check(idle, session=narrow["session"], holder_pid=me, disruptive=True), "busy",
+               activity_check(idle, claim=narrow["claim"]["id"], holder_pid=me, disruptive=True), "busy",
                "no live exclusive claim covering the scope")
         expect_idle("a narrow claim covers a disruptive check inside it",
-                    activity_check(idle, parse_scope("paths=docs/x/**"), session=narrow["session"], holder_pid=me,
+                    activity_check(idle, parse_scope("paths=docs/x/**"), claim=narrow["claim"]["id"], holder_pid=me,
                                    disruptive=True))
-        release(idle, narrow["claim"]["id"], narrow["session"], holder_pid=me)
+        release(idle, narrow["claim"]["id"], holder_pid=me)
         mine = acquire(idle, checkout, intent="switch branches", holder_pid=me)
-        session = mine["session"]
+        session = mine["claim"]["id"]         # the claim ID: public, and enough to name it
+
+        def unclaimed(**kwargs) -> dict:
+            """The same check by a session that holds no claim: this session's claim is set aside meanwhile, since its
+            process identity alone would make the claim its own."""
+            held, aside = idle / STATE / "claims" / f"{session}.json", base / "claim-set-aside.json"
+            held.rename(aside)
+            try:
+                return activity_check(idle, holder_pid=me, **kwargs)
+            finally:
+                aside.rename(held)
         expect_idle("disruptive check with this session's exclusive claim",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True))
+                    activity_check(idle, claim=session, holder_pid=me, disruptive=True))
         git_dir = idle / ".git"
         for name in GIT_IN_PROGRESS:
             marker = git_dir / name
             marker.mkdir() if name.startswith("rebase") else marker.write_text("x")
-            expect(f"git {name}", activity_check(idle, session=session, holder_pid=me), "busy", name)
+            expect(f"git {name}", activity_check(idle, claim=session, holder_pid=me), "busy", name)
             marker.rmdir() if name.startswith("rebase") else marker.unlink()
         (idle / "new.txt").write_text("work in progress")
-        expect("dirty tree, disruptive check", activity_check(idle, session=session, holder_pid=me, disruptive=True),
+        expect("dirty tree, disruptive check", activity_check(idle, claim=session, holder_pid=me, disruptive=True),
                "busy", "preserve or attribute")
         (idle / "new.txt").unlink()
         served = idle / "src" / "parser" / "a.py"
         own = subprocess.Popen(["tail", "-f", str(served)], cwd=base, stdout=subprocess.DEVNULL)
         children.append(own)
         time.sleep(0.5)
-        expect_idle("own session's process holding a file", activity_check(idle, session=session, holder_pid=me))
+        expect_idle("own session's process holding a file", activity_check(idle, claim=session, holder_pid=me))
         own.kill()
         own.wait()
         server = orphan(f"tail -f '{served}'", base)
         time.sleep(0.4)
         # 12/15 (revised 2026-12-04, busy until then): another agent's dev server reading a file is no conflict.
         expect_idle("12/15: another agent's dev server reading a file, working directory elsewhere",
-                    activity_check(idle, session=session, holder_pid=me), f"present (no conflict): process {server} ")
+                    activity_check(idle, claim=session, holder_pid=me), f"present (no conflict): process {server} ")
         expect_idle("12/15: read-only work does not block a reversible operation",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                    activity_check(idle, claim=session, holder_pid=me, disruptive=True),
                     f"present (no conflict): process {server} ")
         kill(server)
         # A harmless detached process (12/11, revised 2026-12-04): present, no conflict, except for a destructive check.
         worker = orphan("sleep 300", idle)
         time.sleep(0.3)
-        r = activity_check(idle, session=session, holder_pid=me, disruptive=True)
+        r = activity_check(idle, claim=session, holder_pid=me, disruptive=True)
         expect_idle("12/11: a harmless detached process does not block a reversible operation", r,
                     f"present (no conflict): process {worker} ")
         line = next((e for e in r["evidence"] if e.startswith(f"present (no conflict): process {worker} ")), "")
@@ -2349,7 +2892,7 @@ def self_test() -> list[str]:
         module.work = brief
         try:
             expect_idle("12/17: brief work that settles does not block a plain disruptive check",
-                        activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                        activity_check(idle, claim=session, holder_pid=me, disruptive=True),
                         f"present (no conflict): process {worker} ")
         finally:
             module.work = real_work
@@ -2363,7 +2906,7 @@ def self_test() -> list[str]:
                                                        **({(worker, "9", late): "w"} if worker in pids else {})}
         try:
             expect("12/16, 12/17: a write seen while re-sampling conflicts",
-                   activity_check(idle, session=session, holder_pid=me), "busy", "late.o open for writing")
+                   activity_check(idle, claim=session, holder_pid=me), "busy", "late.o open for writing")
         finally:
             module.work, module.open_modes = real_work, real_modes
         # A process gone between the scan and its classification has ended: no conflict, not unidentified (simulated).
@@ -2378,26 +2921,26 @@ def self_test() -> list[str]:
         module.load_path_in_use = gone_loader
         try:
             expect_idle("a process that ended during the check is no conflict",
-                        activity_check(idle, session=session, holder_pid=me), f"ended (no conflict): process {worker} ")
+                        activity_check(idle, claim=session, holder_pid=me), f"ended (no conflict): process {worker} ")
         finally:
             module.process_start, module.load_path_in_use = real_start, real_loader
         expect("12/13: a present process blocks a destructive operation",
-               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               activity_check(idle, claim=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")
         (git_dir / "index.lock").write_text("x")
         expect("a present process never hides a git operation in progress",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "index.lock")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", "index.lock")
         (git_dir / "index.lock").unlink()
         (idle / "new.txt").write_text("x")
         expect("a present process never hides uncommitted work",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
         (idle / "new.txt").unlink()
         other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=holder)
         expect("a present process never hides another agent's claim",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
         (idle / STATE / "claims" / f"{other}.json").unlink()
         expect("a present process never hides partial visibility",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
                "unknown", "partial")
         saved_loader = module.load_path_in_use
 
@@ -2413,12 +2956,12 @@ def self_test() -> list[str]:
         module.load_path_in_use = partial_with_matches
         try:
             expect("a present process never hides partial visibility, even when it is matched",
-                   activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                   activity_check(idle, claim=session, holder_pid=me, disruptive=True),
                    "unknown", "partial (simulated, with the accepted process matched)")
         finally:
             module.load_path_in_use = saved_loader
         expect("a present process never stands in for this session's claim",
-               activity_check(idle, holder_pid=me, disruptive=True), "busy", "exclusive claim")
+               unclaimed(disruptive=True), "busy", "exclusive claim")
         kill(worker)
         # 12/11: a detached worker that writes in the scope conflicts.
         scribe = orphan("(exec 3>docs/worker.log; exec sleep 300)", idle)
@@ -2432,7 +2975,7 @@ def self_test() -> list[str]:
         nested = descendants(busy_shell, process_table())
         for pid in nested:
             orphans[pid] = process_start(pid)
-        expect_idle("a quiet process with a child is present", activity_check(idle, session=session, holder_pid=me),
+        expect_idle("a quiet process with a child is present", activity_check(idle, claim=session, holder_pid=me),
                     f"present (no conflict): process {busy_shell} ")
         for pid in [busy_shell, *nested]:
             kill(pid)
@@ -2443,10 +2986,10 @@ def self_test() -> list[str]:
             f.write_text("x")
             tails.append(orphan(f"tail -f '{f}'", base))
         time.sleep(0.5)
-        r = activity_check(idle, session=session, holder_pid=me)
+        r = activity_check(idle, claim=session, holder_pid=me)
         expect_idle("twelve matching processes", r, "12 matching processes (0 writing, 0 working, 12 present")
         expect_idle("the omitted count is reported", r, "2 more not shown")
-        full = activity_check(idle, session=session, holder_pid=me, show_all=True)
+        full = activity_check(idle, claim=session, holder_pid=me, show_all=True)
         if sum(1 for e in full["evidence"] if e.startswith("present (no conflict): process")) != 12:
             fail(f"--all did not list every matching process: {full['evidence']}")
         for pid in tails:
@@ -2457,13 +3000,13 @@ def self_test() -> list[str]:
         # before the change (an idle terminal reported passive and busy) is replaced by 12/1.
         tty_shell, typed = terminal(idle)
         expect_idle("12/1, 12/12: an idle terminal in the checkout does not block a reversible operation",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True),
+                    activity_check(idle, claim=session, holder_pid=me, disruptive=True),
                     f"present (no conflict): process {tty_shell} ")
-        expect_idle("12/1: an idle terminal, ordinary check", activity_check(idle, session=session, holder_pid=me),
+        expect_idle("12/1: an idle terminal, ordinary check", activity_check(idle, claim=session, holder_pid=me),
                     "at the prompt of terminal")
         second, _ = terminal(idle / "src")
         expect_idle("12/2: two idle terminals in one checkout",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True), "2 present")
+                    activity_check(idle, claim=session, holder_pid=me, disruptive=True), "2 present")
         # The owner's scenario (12/14, 2026-12-04): open agent sessions, trees outside any terminal whose children persist
         # and stay quiet, with no claim, beside the idle terminals. The negative control registered before the change
         # (such a session reported active and busy) is replaced by these cases.
@@ -2472,19 +3015,19 @@ def self_test() -> list[str]:
         quiet_children = [d for pid in sessions for d in descendants(pid, process_table())]
         for pid in quiet_children:
             orphans[pid] = process_start(pid)
-        r = activity_check(idle, session=session, holder_pid=me, disruptive=True)
+        r = activity_check(idle, claim=session, holder_pid=me, disruptive=True)
         expect_idle("12/14: open agent sessions and idle terminals do not block a reversible operation", r,
                     f"present (no conflict): process {sessions[0]} ")
         if not partial_env and "8 present" not in json.dumps(r):
             fail(f"12/14, 12/15: two session trees and two terminals are not eight present processes: {r['evidence']}")
-        expect_idle("12/14: open agent sessions, ordinary check", activity_check(idle, session=session, holder_pid=me),
+        expect_idle("12/14: open agent sessions, ordinary check", activity_check(idle, claim=session, holder_pid=me),
                     "2 child processes, all quiet")
         expect("12/14: open agent sessions block a destructive operation",
-               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               activity_check(idle, claim=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")
         other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=sessions[1])
         expect("12/19: an idle session's overlapping claim conflicts",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
         (idle / STATE / "claims" / f"{other}.json").unlink()
         # 12/16: a session whose child holds a file in the scope open for writing.
         scribe = orphan("sh -c 'sleep 300 & (exec 3>docs/session.log; exec sleep 300) & exec sleep 300'", idle)
@@ -2493,7 +3036,7 @@ def self_test() -> list[str]:
         for pid in scribe_children:
             orphans[pid] = process_start(pid)
         expect("12/16: a session writing in the scope conflicts, even with an ordinary check",
-               activity_check(idle, session=session, holder_pid=me), "busy", "open for writing")
+               activity_check(idle, claim=session, holder_pid=me), "busy", "open for writing")
         for pid in [*scribe_children, scribe]:
             kill(pid)
         (idle / "docs" / "session.log").unlink()
@@ -2503,21 +3046,21 @@ def self_test() -> list[str]:
         spinner = orphan("nice -n 19 sh -c 'while :; do :; done'", idle)
         time.sleep(0.3)
         expect("12/17: work with no write seen blocks a plain disruptive check, as a retry",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy",
                "not a question for the owner")
         expect_idle("12/17: work with no write seen, ordinary check",
-                    activity_check(idle, session=session, holder_pid=me), f"working (no conflict for this operation): "
+                    activity_check(idle, claim=session, holder_pid=me), f"working (no conflict for this operation): "
                     f"process {spinner} ")
         expect("12/17: work with no write seen blocks a destructive check",
-               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               activity_check(idle, claim=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")
         (idle / "docs" / "spin.md").write_text("mine\n")
         subprocess.run(["git", "-C", str(idle), "add", "docs/spin.md"], env=env, check=True)
         expect_idle("12/17, 12/20: work with no write seen does not block a commit of declared paths",
-                    activity_check(idle, session=session, holder_pid=me, commit=True, own=["docs/spin.md"]),
+                    activity_check(idle, claim=session, holder_pid=me, commit=True, own=["docs/spin.md"]),
                     f"working (no conflict for this operation): process {spinner} ")
         expect("12/20: work with no write seen still blocks a branch switch carrying declared paths",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, own=["docs/spin.md"]), "busy",
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True, own=["docs/spin.md"]), "busy",
                f"working: process {spinner} ")
         subprocess.run(["git", "-C", str(idle), "rm", "-q", "--cached", "docs/spin.md"], env=env, check=True)
         (idle / "docs" / "spin.md").unlink()
@@ -2529,29 +3072,29 @@ def self_test() -> list[str]:
         (idle / "docs" / "notes").mkdir()
         (idle / "docs" / "notes" / "n.md").write_text("n\n")
         expect("uncommitted work blocks a commit that declares none of it",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "declare this session's")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", "declare this session's")
         expect_idle("12/12: a branch switch carrying this session's own declared paths, beside idle terminals",
-                    activity_check(idle, session=session, holder_pid=me, disruptive=True,
+                    activity_check(idle, claim=session, holder_pid=me, disruptive=True,
                                    own=["src/parser/a.py", "docs/notes/"]), "each declared as this session's own")
         subprocess.run(["git", "-C", str(idle), "add", "src/parser/a.py", "docs/notes"], env=env, check=True)
         expect_idle("12/12, 12/22: a commit of this session's own declared paths, staged, beside idle terminals",
-                    activity_check(idle, session=session, holder_pid=me, commit=True,
+                    activity_check(idle, claim=session, holder_pid=me, commit=True,
                                    own=["src/parser/a.py", "docs/notes/"]), "staged: 2 paths, all declared")
         expect("a path this session did not declare still blocks",
-               activity_check(idle, session=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
+               activity_check(idle, claim=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
                "busy", "not declared as this session's own, such as docs/notes/n.md")
         expect("12/22: staged content outside the declared paths blocks a commit",
-               activity_check(idle, session=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
+               activity_check(idle, claim=session, holder_pid=me, commit=True, own=["src/parser/a.py"]),
                "busy", "staged paths lie outside the declared paths, such as docs/notes/n.md")
         subprocess.run(["git", "-C", str(idle), "reset", "-q"], env=env, check=True)
         expect("12/22: a commit check with nothing staged",
-               activity_check(idle, session=session, holder_pid=me, commit=True,
+               activity_check(idle, claim=session, holder_pid=me, commit=True,
                               own=["src/parser/a.py", "docs/notes/"]), "busy", "nothing is staged")
         expect("declared paths never stand in for this session's claim",
-               activity_check(idle, holder_pid=me, disruptive=True, own=["src/parser/a.py", "docs/notes"]), "busy",
+               unclaimed(disruptive=True, own=["src/parser/a.py", "docs/notes"]), "busy",
                "exclusive claim")
         subprocess.run(["git", "-C", str(idle), "mv", "src/parser/a.py", "src/parser/b.py"], env=env, check=True)
-        expect("a rename declares both of its paths", activity_check(idle, session=session, holder_pid=me,
+        expect("a rename declares both of its paths", activity_check(idle, claim=session, holder_pid=me,
                                                                      commit=True, own=["src/parser/b.py",
                                                                                        "docs/notes"]),
                "busy", "such as src/parser/a.py")
@@ -2567,11 +3110,11 @@ def self_test() -> list[str]:
                               ("the whole checkout declared as one's own", {"disruptive": True})]:
             bad = {"a declared path outside the checkout": ["../x"],
                    "the whole checkout declared as one's own": ["."]}.get(label, ["src/parser/a.py"])
-            refused_usage(label, lambda: activity_check(idle, session=session, holder_pid=me, own=bad, **kwargs))
+            refused_usage(label, lambda: activity_check(idle, claim=session, holder_pid=me, own=bad, **kwargs))
         refused_usage("12/20: a commit check declaring nothing",
-                      lambda: activity_check(idle, session=session, holder_pid=me, commit=True))
+                      lambda: activity_check(idle, claim=session, holder_pid=me, commit=True))
         refused_usage("12/21: --own-preexisting with an ordinary check",
-                      lambda: activity_check(idle, session=session, holder_pid=me, own_preexisting=["docs"]))
+                      lambda: activity_check(idle, claim=session, holder_pid=me, own_preexisting=["docs"]))
         subprocess.run(["git", "-C", str(idle), "checkout", "-q", "--", "src/parser/a.py"], env=env, check=True)
         shutil.rmtree(idle / "docs" / "notes")
         # 12/21: changes present when the claim is taken are recorded, kept through renewal, never silently declared as
@@ -2580,48 +3123,48 @@ def self_test() -> list[str]:
         (pre / "docs" / "earlier.md").write_text("someone else's work\n")
         (pre / "src" / "parser" / "a.py").write_text("x = 3\n")
         got = acquire(pre, checkout, intent="pre-existing changes", holder_pid=me)
-        psession, pid_ = got.get("session"), got.get("claim", {}).get("id")
+        psession = pid_ = got.get("claim", {}).get("id")
         if got.get("claim", {}).get("preexisting") != ["docs/earlier.md", "src/parser/a.py"]:
             fail(f"12/21: acquire did not record the changes present: {json.dumps(got)[:300]}")
-        renew(pre, pid_, psession, holder_pid=me)
+        renew(pre, pid_, holder_pid=me)
         claim_file = pre / STATE / "claims" / f"{pid_}.json"
         if json.loads(claim_file.read_text()).get("preexisting") != ["docs/earlier.md", "src/parser/a.py"]:
             fail("12/21: renewal lost the record of pre-existing changes")
         (pre / "docs" / "mine.md").write_text("this session's\n")
         subprocess.run(["git", "-C", str(pre), "add", "docs/mine.md"], env=env, check=True)
         expect_idle("12/21: a commit of this session's paths preserves the changes that predate its claim",
-                    activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]),
+                    activity_check(pre, claim=psession, holder_pid=me, commit=True, own=["docs/mine.md"]),
                     "preserved: 2 paths changed before this session's claim was taken")
         expect("12/21: a declared path with changes that predate the claim is refused",
-               activity_check(pre, session=psession, holder_pid=me, commit=True,
+               activity_check(pre, claim=psession, holder_pid=me, commit=True,
                               own=["docs/mine.md", "src/parser/a.py"]), "busy", "predate this session")
         expect("12/21: a declared directory covering changes that predate the claim is refused",
-               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs"]), "busy",
+               activity_check(pre, claim=psession, holder_pid=me, commit=True, own=["docs"]), "busy",
                "such as docs/earlier.md")
         expect("12/21: a branch switch never carries changes that predate the claim as this session's",
-               activity_check(pre, session=psession, holder_pid=me, disruptive=True,
+               activity_check(pre, claim=psession, holder_pid=me, disruptive=True,
                               own=["docs/mine.md", "src/parser/a.py"]), "busy", "predate this session")
         expect("12/20, 12/21: changes that predate the claim still block a branch switch",
-               activity_check(pre, session=psession, holder_pid=me, disruptive=True, own=["docs/mine.md"]), "busy",
+               activity_check(pre, claim=psession, holder_pid=me, disruptive=True, own=["docs/mine.md"]), "busy",
                "not declared as this session's own")
         subprocess.run(["git", "-C", str(pre), "add", "src/parser/a.py"], env=env, check=True)
         expect_idle("12/21: --own-preexisting acknowledges earlier changes the assignment covers",
-                    activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"],
+                    activity_check(pre, claim=psession, holder_pid=me, commit=True, own=["docs/mine.md"],
                                    own_preexisting=["src/parser/a.py"]), "declared with --own-preexisting")
         expect("12/22: staged earlier changes, undeclared, block a commit",
-               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               activity_check(pre, claim=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
                "staged paths lie outside the declared paths, such as src/parser/a.py")
         subprocess.run(["git", "-C", str(pre), "reset", "-q", "src/parser/a.py"], env=env, check=True)
         (pre / "docs" / "late.md").write_text("appeared during the claim\n")
         expect("12/21: a change that appeared during the claim, undeclared, still blocks a commit",
-               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               activity_check(pre, claim=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
                "such as docs/late.md")
         (pre / "docs" / "late.md").unlink()
         record = json.loads(claim_file.read_text())
         record.pop("preexisting")
         claim_file.write_text(json.dumps(record))
         expect("12/21: a claim with no record of earlier changes never takes declared paths",
-               activity_check(pre, session=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
+               activity_check(pre, claim=psession, holder_pid=me, commit=True, own=["docs/mine.md"]), "busy",
                "holds no record of the changes present")
         record["preexisting"] = ["../escape"]
         claim_file.write_text(json.dumps(record))
@@ -2629,30 +3172,30 @@ def self_test() -> list[str]:
                "invalid record of pre-existing changes")
         claim_file.unlink()
         expect("12/13: an idle terminal blocks a destructive operation",
-               activity_check(idle, session=session, holder_pid=me, destructive=True), "busy",
+               activity_check(idle, claim=session, holder_pid=me, destructive=True), "busy",
                "needs the scope free of every process")
         expect("an idle terminal never stands in for this session's claim",
-               activity_check(idle, holder_pid=me, disruptive=True), "busy", "exclusive claim")
+               unclaimed(disruptive=True), "busy", "exclusive claim")
         other = fixture_claim(idle, parse_scope("paths=docs/**"), pid=holder)
         expect("12/5: an idle terminal never hides another agent's claim",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", f"claim {other}")
         (idle / STATE / "claims" / f"{other}.json").unlink()
         (git_dir / "index.lock").write_text("x")
         expect("an idle terminal never hides a git operation in progress",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "index.lock")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", "index.lock")
         (git_dir / "index.lock").unlink()
         (idle / "new.txt").write_text("x")
         expect("an idle terminal never hides uncommitted work",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy", "preserve or attribute")
         (idle / "new.txt").unlink()
         expect("12/10: an idle terminal never hides partial visibility",
-               activity_check(idle, session=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
+               activity_check(idle, claim=session, holder_pid=me, disruptive=True, lsof=str(fake_lsof())),
                "unknown", "partial")
         real_start = module.process_start
         module.process_start = lambda pid: None if pid == tty_shell else real_start(pid)
         try:
             expect("12/9: a terminal whose start time cannot be read is not classified idle",
-                   activity_check(idle, session=session, holder_pid=me, disruptive=True), "busy",
+                   activity_check(idle, claim=session, holder_pid=me, disruptive=True), "busy",
                    f"unidentified: process {tty_shell} ")
         finally:
             module.process_start = real_start
@@ -2665,7 +3208,7 @@ def self_test() -> list[str]:
         for pid in typed_children:
             orphans[pid] = process_start(pid)
         time.sleep(0.3)
-        r = activity_check(idle, session=session, holder_pid=me)
+        r = activity_check(idle, claim=session, holder_pid=me)
         expect("12/3, 12/8: a terminal running a command that writes in the scope conflicts", r, "busy",
                "typed.out open for writing")
         if not any(e.startswith(f"writing: process {pid} ") for pid in typed_children for e in r["evidence"]):
@@ -2680,16 +3223,16 @@ def self_test() -> list[str]:
         rebuild = acquire(b, parse_scope("resource=build@build"), intent="rebuild", holder_pid=me)
         in_build, _ = terminal(b / "build")
         expect_idle("an idle terminal in a build directory does not block a rebuild",
-                    activity_check(b, parse_scope("resource=build@build"), session=rebuild["session"], holder_pid=me,
+                    activity_check(b, parse_scope("resource=build@build"), claim=rebuild["claim"]["id"], holder_pid=me,
                                    disruptive=True), "at the prompt of terminal")
         writer = orphan("(exec 3>build/out.o; exec sleep 300)", b)
         time.sleep(0.3)
         expect("12/4: a build writing into the build directory conflicts with a rebuild",
-               activity_check(b, parse_scope("resource=build@build"), session=rebuild["session"], holder_pid=me,
+               activity_check(b, parse_scope("resource=build@build"), claim=rebuild["claim"]["id"], holder_pid=me,
                               disruptive=True), "busy", f"writing: process {writer} ")
         for pid in (writer, in_build):
             kill(pid)
-        release(idle, mine["claim"]["id"], session, holder_pid=me)
+        release(idle, mine["claim"]["id"], holder_pid=me)
         # Claims from another agent, partial visibility, missing capabilities.
         fixture_claim(idle, checkout, pid=holder)
         expect("another agent's live claim", activity_check(idle, holder_pid=me), "busy", "live")
@@ -2728,11 +3271,6 @@ def self_test() -> list[str]:
         finally:
             module.resolve_holder = saved_resolve
         # ---- recorded defects: oversized claims, fail-open chaining, missing mutation gates, short-lived holders
-        tool = [sys.executable, "-B", str(HERE / "coordination.py")]
-
-        def cli(root: Path, *args, stdin=None) -> subprocess.CompletedProcess:
-            return subprocess.run([*tool, *args], cwd=root, env=env, capture_output=True, text=True, input=stdin,
-                                  timeout=120)
 
         def git_in(root: Path, *args) -> subprocess.CompletedProcess:
             return subprocess.run(["git", "-C", str(root), *args], env=env, capture_output=True, text=True, timeout=60)
@@ -2746,7 +3284,7 @@ def self_test() -> list[str]:
         (big / "docs" / "earlier.md").write_text("earlier\n")
         got = acquire(big, checkout, intent="large inventory", holder_pid=me)
         expect("defect 1: acquire with 1201 uncommitted paths", got, "granted")
-        bsession, bid = got.get("session"), got.get("claim", {}).get("id", "")
+        bsession = bid = got.get("claim", {}).get("id", "")
         bfile = big / STATE / "claims" / f"{bid}.json"
         record = got.get("claim", {}).get("preexisting", [])
         if not bfile.exists() or bfile.stat().st_size > MAX_CLAIM_BYTES or len(record) > PREEXISTING_LIMIT:
@@ -2754,8 +3292,8 @@ def self_test() -> list[str]:
         if "docs/earlier.md" not in record or not within("gen/d07/a-rather-long-generated-file-name-003.dat", record):
             fail(f"defect 1: the bounded record no longer covers what was present: {record[:5]}")
         expect("defect 1: the registry stays inspectable", status(big), "ok")
-        expect("defect 1: the holder renews it", renew(big, bid, bsession, holder_pid=me), "renewed")
-        r = activity_check(big, session=bsession, holder_pid=me, disruptive=True, own=["gen/d07"])
+        expect("defect 1: the holder renews it", renew(big, bid, holder_pid=me), "renewed")
+        r = activity_check(big, claim=bsession, holder_pid=me, disruptive=True, own=["gen/d07"])
         expect("defect 1: a path under a collapsed directory is still an earlier change", r, "busy", "predate this session")
         legacy = json.loads(bfile.read_text())            # what an earlier revision wrote: every path, far over the limit
         legacy["preexisting"] = sorted(f"gen/d{d:02d}/a-rather-long-generated-file-name-{f:03d}.dat"
@@ -2764,10 +3302,10 @@ def self_test() -> list[str]:
         if bfile.stat().st_size <= MAX_CLAIM_BYTES:
             fail("defect 1: the fixture of an earlier revision's claim is not oversized")
         expect("defect 1: an earlier revision's oversized claim is readable", status(big), "ok")
-        expect("defect 1: and renewable, which bounds it", renew(big, bid, bsession, holder_pid=me), "renewed")
+        expect("defect 1: and renewable, which bounds it", renew(big, bid, holder_pid=me), "renewed")
         if bfile.stat().st_size > MAX_CLAIM_BYTES:
             fail("defect 1: renewal did not bound the earlier revision's claim")
-        expect("defect 1: and releasable", release(big, bid, bsession, holder_pid=me), "released")
+        expect("defect 1: and releasable", release(big, bid, holder_pid=me), "released")
         if compact_paths(["a/b/c", "a/b/d", "e"], 2) != ["a/b", "e"] or compact_paths(["a", "b", "c"], 2) != ["."] \
                 or compact_paths(["a/x", "a"], 5) != ["a"] or not within("anything/at/all", ["."]):
             fail("defect 1: compact_paths does not cover its input within the limit")
@@ -2794,7 +3332,7 @@ def self_test() -> list[str]:
         if blind(r):
             if sentinel.exists():
                 fail("defect 2: a guard that could not see every process ran its command")
-            print("NOTE: the idle guard was not exercised: this machine's process list is only partly visible", file=sys.stderr)
+            print("NOTE: the idle guard was not exercised: this machine's process list is only partly visible")
         elif r.returncode != 7 or not sentinel.exists() or r.stdout != "ran\n" or "verdict: idle" not in r.stderr:
             fail(f"defect 2: an idle guard should run the command and return its status: {r.returncode} {r.stderr[:200]}")
         sentinel.unlink(missing_ok=True)
@@ -2837,11 +3375,11 @@ def self_test() -> list[str]:
         (bc / "docs" / "new.md").write_text("mine\n")
         git_in(bc, "add", "docs/new.md")
         expect_idle("review: a commit under this session's claim on the current branch needs no other claim",
-                    activity_check(bc, session=mine_b["session"], holder_pid=me, commit=True, own=["docs/new.md"]))
+                    activity_check(bc, claim=mine_b["claim"]["id"], holder_pid=me, commit=True, own=["docs/new.md"]))
         expect("review: but a disruptive step still needs the checkout",
-               activity_check(bc, session=mine_b["session"], holder_pid=me, disruptive=True, own=["docs/new.md"]), "busy")
+               activity_check(bc, claim=mine_b["claim"]["id"], holder_pid=me, disruptive=True, own=["docs/new.md"]), "busy")
         git_in(bc, "commit", "-q", "-m", "under the branch claim")
-        release(bc, mine_b["claim"]["id"], mine_b["session"], holder_pid=me)
+        release(bc, mine_b["claim"]["id"], holder_pid=me)
 
         def stage(name: str) -> None:
             (bc / "docs" / name).write_text("mine\n")
@@ -2850,22 +3388,22 @@ def self_test() -> list[str]:
         other_b = acquire(bc, parse_scope("branch=elsewhere"), intent="other branch", holder_pid=me)
         stage("b.md")
         expect("review: a claim on another branch does not cover a commit here",
-               activity_check(bc, session=other_b["session"], holder_pid=me, commit=True, own=["docs/b.md"]), "busy",
+               activity_check(bc, claim=other_b["claim"]["id"], holder_pid=me, commit=True, own=["docs/b.md"]), "busy",
                "no live exclusive claim")
         git_in(bc, "rm", "-q", "-f", "--cached", "docs/b.md")
         (bc / "docs" / "b.md").unlink()
-        release(bc, other_b["claim"]["id"], other_b["session"], holder_pid=me)
+        release(bc, other_b["claim"]["id"], holder_pid=me)
         mine_p = acquire(bc, parse_scope("paths=docs"), intent="docs work", holder_pid=me)
         stage("c.md")
         expect_idle("review: a claim on the paths covers a commit of them",
-                    activity_check(bc, session=mine_p["session"], holder_pid=me, commit=True, own=["docs/c.md"]))
+                    activity_check(bc, claim=mine_p["claim"]["id"], holder_pid=me, commit=True, own=["docs/c.md"]))
         (bc / "src").mkdir(exist_ok=True)
         (bc / "src" / "outside.py").write_text("x = 1\n")
         git_in(bc, "add", "src/outside.py")
         expect("review: and not a commit of other paths",
-               activity_check(bc, session=mine_p["session"], holder_pid=me, commit=True, own=["docs/c.md", "src/outside.py"]),
+               activity_check(bc, claim=mine_p["claim"]["id"], holder_pid=me, commit=True, own=["docs/c.md", "src/outside.py"]),
                "busy", "no live exclusive claim")
-        release(bc, mine_p["claim"]["id"], mine_p["session"], holder_pid=me)
+        release(bc, mine_p["claim"]["id"], holder_pid=me)
 
         # 3. commits, ref updates and pushes are gated by git itself, for whoever runs them
         hk = repo("hooks")
@@ -2903,7 +3441,7 @@ def self_test() -> list[str]:
         mine_claim = acquire(hk, checkout, intent="my own claim", holder_pid=me)
         if commit(hk, "own-claim.md").returncode != 0:
             fail("defect 3: the hooks refused a commit under the caller's own claim")
-        release(hk, mine_claim["claim"]["id"], mine_claim["session"], holder_pid=me)
+        release(hk, mine_claim["claim"]["id"], holder_pid=me)
         other = fixture_claim(hk, checkout, pid=holder.pid)
         before = tip(hk)
         r = commit(hk, "refused.md")
@@ -2990,7 +3528,7 @@ def self_test() -> list[str]:
                "paths")
         clear(hk)
 
-        # interrupted sessions: a dead holder delays no commit, and its claim is recovered without its token
+        # interrupted sessions: a dead holder delays no commit, and its claim is archived for review
         orphaned = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], cwd=base)
         dead = fixture_claim(hk, checkout, pid=orphaned.pid)
         orphaned.kill()
@@ -3027,14 +3565,15 @@ def self_test() -> list[str]:
         if not (hk / STATE / "claims" / f"{live}.json").exists():
             fail("recovery: archive-stale --dead moved a live claim")
         # maintenance and recovery commands are no way round a live claim either
-        for label, attempt in [("adopt", lambda: adopt(hk, live, "fixture-session", holder_pid=me)),
-                               ("adopt with a guessed token", lambda: adopt(hk, live, "guess", holder_pid=me)),
-                               ("release with a guessed token", lambda: release(hk, live, "guess", holder_pid=me)),
-                               ("renew with a guessed token", lambda: renew(hk, live, "guess", holder_pid=me))]:
+        for label, attempt in [("adopt by claim ID", lambda: adopt(hk, live, holder_pid=me)),
+                               ("release by claim ID", lambda: release(hk, live, holder_pid=me)),
+                               ("renew by claim ID", lambda: renew(hk, live, holder_pid=me)),
+                               ("transfer by claim ID", lambda: offer_transfer(hk, live, holder_pid=me)),
+                               ("accept by claim ID, nothing offered", lambda: accept_transfer(hk, live, holder_pid=me))]:
             r = None
             try:
                 r = attempt()
-                took = r.get("status") in ("adopted", "released", "renewed")
+                took = r.get("status") in ("recovered", "released", "renewed", "offered", "transferred")
             except (Usage, Unknown):
                 took = False
             if took or not (hk / STATE / "claims" / f"{live}.json").exists():
@@ -3053,13 +3592,13 @@ def self_test() -> list[str]:
         (hk / "docs" / "raced.md").write_text("raced")
         git_in(hk, "add", "docs/raced.md")
         before = tip(hk)
-        r = cli(hk, "guard", "--session", own["session"], "--commit", "--own", "docs", "--", "sh", "-c",
+        r = cli(hk, "guard", "--claim", own["claim"]["id"], "--commit", "--own", "docs", "--", "sh", "-c",
                 f"{shlex.join([sys.executable, str(late), str(HERE), str(hk), json.dumps(template)])} && git commit -q -m raced")
         if not blind(r) and (r.returncode == 0 or tip(hk) != before or "verdict: idle" not in r.stderr or "coordination gate" not in r.stderr):
             fail(f"review: a claim taken between the guard's check and the commit did not stop the commit: {r.returncode} {r.stderr[:900]}")
         clear(hk)
 
-        # 4. a short-lived process between the session and the tool is not a holder; a takeover names the new token
+        # 4. a short-lived process between the session and the tool is not a holder; a takeover says who holds it now
         young = repo("young-holder")
         relay = ("import subprocess, sys; r = subprocess.run(sys.argv[1:], capture_output=True, text=True); "
                  "print(r.stdout); sys.exit(r.returncode)")
@@ -3088,15 +3627,15 @@ def self_test() -> list[str]:
         finally:
             module.process_age, module.MIN_HOLDER_AGE = saved_age_fn, 0
         gone = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], cwd=base)
-        adoptable = fixture_claim(young, checkout, pid=gone.pid, session="old-token")
+        adoptable = fixture_claim(young, checkout, pid=gone.pid)
         gone.kill()
         gone.wait()
-        r = adopt(young, adoptable, "old-token", holder_pid=me)
-        expect("defect 4: adoption says that the token changed", r, "recovered", "the session token changed")
-        if r.get("session") in (None, "old-token"):
-            fail("defect 4: adoption returned no new token")
-        expect("defect 4: the old token stops working", renew(young, adoptable, "old-token", holder_pid=me), "refused")
-        expect("defect 4: the new one works", renew(young, adoptable, r["session"], holder_pid=me), "renewed")
+        r = adopt(young, adoptable, holder_pid=me)
+        expect("defect 4: adoption says that this session holds the claim now", r, "recovered", "now the holder")
+        if set(r) != {"status", "claim", "note"} or set(r["claim"]["holder"]) - {"agent", "host", "boot", "pid",
+                                                                                "process_start"}:
+            fail(f"defect 4: adoption returned more than the public claim: {sorted(r)}")
+        expect("defect 4: the new holder renews it by its ID", renew(young, adoptable, holder_pid=me), "renewed")
         holder.kill()
 
         caps = repo("capabilities")
@@ -3114,6 +3653,11 @@ def self_test() -> list[str]:
                 if not r["coordination"].startswith("unavailable"):
                     fail(f"read-only check: {label}: coordination availability not reported: {r['coordination']}")
                 expect(f"acquire: {label}", acquire(caps, checkout, intent="x", holder_pid=me), "unknown", fragment)
+                some = "20261127T184000Z-7f3a1c2b"
+                expect(f"transfer --to: {label}", offer_transfer(caps, some, to="r-0000aaaa", holder_pid=me),
+                       "unknown", fragment)
+                expect(f"accept (request or take over): {label}", accept_transfer(caps, some, holder_pid=me),
+                       "unknown", fragment)
             finally:
                 setattr(module, attr, saved)
         if (caps / STATE).exists():

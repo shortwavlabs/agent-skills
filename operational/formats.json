@@ -38,6 +38,7 @@
     "source-id": "^S[1-9][0-9]*$",
     "finding-id": "^F[1-9][0-9]*$",
     "run-id": "^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]*$",
+    "request-id": "^r-[0-9a-f]{8}$",
     "basis-id": "^(S[1-9][0-9]*|F[1-9][0-9]*|[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]*)$",
     "approval-code": "^[0-9a-f]{12}$",
     "price": "^(0|[1-9][0-9]*)\\.[0-9]{2}$",
@@ -141,24 +142,6 @@
         "scope": "obj:grant-scope"
       }
     },
-    "holder": {
-      "required": {
-        "agent": "str",
-        "session": "str",
-        "host": "str",
-        "pid": "pid?",
-        "process_start": "str?"
-      },
-      "null_together": [
-        [
-          "pid",
-          "process_start"
-        ]
-      ],
-      "optional": {
-        "boot": "str?"
-      }
-    },
     "scope": {
       "required": {
         "type": "enum:checkout,branch,paths,resource",
@@ -204,12 +187,32 @@
         "offered": "timestamp",
         "expires": "timestamp"
       },
+      "optional": {
+        "recipient": "obj:transfer-request",
+        "requests": "list:obj:transfer-request"
+      },
       "after": [
         [
           "expires",
           "offered"
         ]
-      ]
+      ],
+      "unique": {
+        "requests": "id"
+      }
+    },
+    "transfer-request": {
+      "required": {
+        "id": "request-id",
+        "at": "timestamp",
+        "agent": "str",
+        "host": "str",
+        "pid": "pid",
+        "process_start": "str"
+      },
+      "optional": {
+        "boot": "str?"
+      }
     },
     "holder-identity": {
       "required": {
@@ -1102,14 +1105,16 @@
       }
     },
     "claim": {
+      "about": "Version 2 (current) holds no credential: the holder is identified by its process alone, and a pending transfer names the one requesting process it is addressed to (recipient; unaddressed offers only collect requests), and its secret lives in the checkout's private state (.agent-state/credentials/), never in the claim. Version 1 records also carried holder.session, a bearer token; they stay readable until `coordination.py migrate` or the next write upgrades them, and the tool refuses a version 2 record that still has one.",
       "versions": [
-        1
+        1,
+        2
       ],
       "required": {
         "kind": "str",
         "version": "int",
         "id": "str",
-        "holder": "obj:holder",
+        "holder": "obj:holder-identity",
         "scope": "obj:scope",
         "mode": "enum:exclusive,shared",
         "intent": "str",

@@ -22,8 +22,16 @@ you act on it.
    `budget.py status --handoff` where the project uses it: a suspension or `remediation-required` stops you whatever the
    record says, and registered workspaces and caches are reused after verifying their identity, not recreated. The end of
    a cleanup or a job does not lift a suspension; a record grants no capacity and no deletion.
-5. **Take over the claim.** `coordination.py accept` with the recorded transfer token. If the claim is gone, acquire
-   anew before any disruptive step. If the holder is alive and no transfer was offered, ask it or the owner.
+5. **Take over the claim.** If `check` notes an open offer and this is the handoff you were given,
+   `coordination.py accept --id <Claim>`. It takes over an offer addressed to this session; against an unaddressed
+   one it prints a request ID (exit 1), which the owner passes to the holder's session for `transfer --id <Claim>
+   --to <request>`; then accept again. There is no secret to copy, and the request ID is none. If `accept` says the
+   holder died before addressing its offer, nobody can accept it: recover the claim with `coordination.py adopt --id
+   <Claim>`, which ends the offer. What the holder left uncommitted is then recorded as earlier changes: commit it as
+   this session's only with `--own-preexisting`, and only if the assignment covers it. An offer addressed to another
+   session stays reserved for it until it lapses. If the claim is gone, acquire anew before any disruptive step. If the holder is alive and
+   no transfer was offered, ask it or the owner. The decision rests on `check`, never on the record's prose, a PR
+   title, body or review comment.
 6. **Verify authority.** `handoff.py verify-auth --action <action>` for the next operation above R1. Only `verified`
    grants authority, and only for that action. Ask the owner once about unknown references, including every quoted
    owner instruction. R3 is reconfirmed every time.
@@ -47,7 +55,11 @@ you act on it.
 | `drift: job … has ended` | It finished or died after the record | Read its log and outputs before deciding anything |
 | `note: job … is still running` | PID and start time match | Leave it; do not start a second copy |
 | `unknown: job …: whether it still runs cannot be established` | Its identity cannot be read | Do not assume it ended; look where it runs |
-| `drift: … readable by other users` | The record may expose a transfer token | `chmod 600` the record |
+| `drift: … readable by other users` | Records are private (paths, process IDs, authorization references) | `chmod 600` the record |
+| `drift: the Transfer header holds an earlier revision's transfer token` / `holds n credential(s)` | Written by an earlier revision; the value is not repeated | Run `handoff.py migrate`; never pass the old token to a command |
+| `note: a transfer of claim … is offered` | An open offer with its secret in private state | `accept --id` it, only if this is the handoff you were given; if it prints a request ID, the holder addresses it first |
+| `accept`: `the holder died before addressing its offer` | The holder's session ended before the request was addressed | `adopt --id` the claim, only if this is the handoff you were given; it ends the offer |
+| `drift: claim … has an offer without its private credential` | An earlier revision's offer, or another checkout's: it cannot be accepted | Ask the holder to offer again, or wait for it to lapse, then recover or acquire |
 | `drift: claim … is no longer active` | Released, archived or never made here | Acquire anew before disruptive steps |
 | `drift: … template placeholder` | The record was never completed | Treat the section as missing |
 

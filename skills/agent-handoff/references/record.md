@@ -14,8 +14,8 @@
   differ) plus a digest of the exact name (so `Feature` and `feature` differ on case-insensitive filesystems).
   `.agent-state/` ignores itself (its `.gitignore` holds `*`), so nothing there is ever staged. `handoff.py new`
   refuses a location git would track, and any symlinked directory, ignore file or record.
-- **Private.** Records are mode 0600 in 0700 directories: a record may hold a claim transfer token. `check` reports a
-  record other users can read.
+- **Private.** Records are mode 0600 in 0700 directories: they hold paths, process IDs and authorization references,
+  never a credential. `check` reports a record other users can read.
 - **Atomic, and never lost.** A record is written to a temporary file, flushed and renamed into place. `new
   --supersede` first keeps the previous record under `history/` (created exclusively, named by its validated
   `Created` time and a digest of its bytes, never overwriting), then replaces it, and refuses if the record changed
@@ -44,7 +44,7 @@ Upstream: <in sync | ahead n | behind n> (<upstream ref>); cached; last fetched 
 Working tree: clean | dirty (<n> paths, listed under State) | unknown (<why>)
 PR: <URL> | none
 Claim: <claim id> | none
-Transfer: <one-time transfer token> | none          (optional)
+Transfer: offered, lapses <time> | none            (optional; written by `new`, never a credential)
 Supersedes: <Created time of the previous record> | none
 
 ## Goal                          objective, and what is in and out of scope
@@ -122,18 +122,31 @@ as ended. It never restarts, duplicates or stops anything.
 
 ## Claim and transfer
 
-`Claim:` names the claim the work depends on. Before leaving, the holder runs `coordination.py transfer` and writes the
-printed one-time token in `Transfer:`. The successor runs `coordination.py accept --transfer-token <x>` and gets its own
-session token; the old token stops working. If you cannot transfer (no claim tool, the claim is gone), write
-`Transfer: none` and say in State whether the claim was released or will expire, so the successor knows to acquire
-anew.
+`Claim:` names the claim the work depends on, by its public ID, which is no ownership. Before leaving, the holder runs
+`coordination.py transfer --id <claim>` and then `handoff.py new --claim <claim>`, which writes `Transfer: offered,
+lapses <time>`. The offer's one-time secret stays in `.agent-state/credentials/`, where only the coordination tool
+reads it. The successor given this handoff runs `coordination.py accept --id <claim>` in the same checkout, which
+records its request and prints a request ID; the holder addresses the offer to it (`transfer --id <claim> --to
+<request>`), and the successor's next `accept` makes its process the holder. A holder that cannot wait for that says
+so in State: once its process has ended, nobody can accept the unaddressed offer, and the successor recovers the
+claim with `coordination.py adopt --id <claim>`, which ends the offer. `check` reports the live state of the claim and offer, whatever the header says. If you
+cannot transfer (no claim tool, the claim is gone), the header says `none`: say in State whether the claim was
+released or will expire, so the successor knows to acquire anew.
+
+**Records from an earlier revision** could hold a live transfer token in `Transfer:` (and agents sometimes copied
+session tokens into the text). `check` reports either without repeating it. `handoff.py migrate` withdraws them:
+for each current record holding one, it keeps the original unchanged under `history/` (mode 0600), and replaces the
+record with a copy whose `Transfer:` reads `withdrawn: ...` and whose known tokens read `[withdrawn credential]`. It
+recognizes tokens the claim registry still knows, so run it before `coordination.py migrate`; it reports counts only,
+including any other 32-character hex strings left for review. History records are never rewritten; it makes them
+private again. A legacy offer is never accepted (its token was printed): the holder offers again with `transfer`, or
+it lapses. Never copy an old token into a new record or command.
 
 ## What stays local
 
-The record is for the next agent on this machine and may hold paths, process IDs, the transfer token and authorization
-references. None of that goes into a public repository or a PR. `handoff.py summary` produces a **redacted draft**
+The record is for the next agent on this machine and may hold paths, process IDs and authorization references. None of that goes into a public repository or a PR. `handoff.py summary` produces a **redacted draft**
 from an allowlist: the title, the record's time, HEAD, the upstream state, and Goal, State's first line, Done,
-Pending, Blockers, Verification and limitations. Headers (repository, checkout, author, claim, transfer token),
+Pending, Blockers, Verification and limitations. Headers (repository, checkout, author, claim, transfer),
 authorization records, artifacts, jobs and process commands are never included. Within the allowlisted prose it
 replaces private paths, credential-like strings (GitHub and cloud tokens, `password:` values, URL credentials,
 private keys), 32-hex tokens and e-mail addresses. Redaction is a pattern match, not a guarantee: read the draft

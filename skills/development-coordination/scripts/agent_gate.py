@@ -414,8 +414,8 @@ def self_test() -> list[str]:
         registry.ensure()
         now = coordination.utcnow()
         cid = now.strftime("%Y%m%dT%H%M%SZ") + "-0123abcd"
-        registry.publish({"kind": "claim", "version": 1, "id": cid, "scope": {"type": "checkout", "value": "."},
-                          "holder": {"agent": "other-agent", "session": "s", "host": coordination.here()["host"],
+        registry.publish({"kind": "claim", "version": 2, "id": cid, "scope": {"type": "checkout", "value": "."},
+                          "holder": {"agent": "other-agent", "host": coordination.here()["host"],
                                      "pid": holder.pid, "process_start": coordination.process_start(holder.pid),
                                      "boot": coordination.boot_id()},
                           "mode": "exclusive", "intent": "a refactor in progress", "created": coordination.stamp(now),
@@ -432,8 +432,8 @@ def self_test() -> list[str]:
         (claimed / ".agent-state" / "claims" / f"{cid}.json").write_text("{not json")
         both("a failed coordination check blocks the mutation", "git commit -m x", claimed, True, "cannot be established")
         (claimed / ".agent-state" / "claims" / f"{cid}.json").unlink()
-        branch = {"kind": "claim", "version": 1, "id": cid, "scope": {"type": "branch", "value": "topic"},
-                  "holder": {"agent": "other-agent", "session": "s", "host": coordination.here()["host"], "pid": holder.pid,
+        branch = {"kind": "claim", "version": 2, "id": cid, "scope": {"type": "branch", "value": "topic"},
+                  "holder": {"agent": "other-agent", "host": coordination.here()["host"], "pid": holder.pid,
                              "process_start": coordination.process_start(holder.pid), "boot": coordination.boot_id()},
                   "mode": "exclusive", "intent": "topic work", "created": coordination.stamp(now),
                   "expires": coordination.stamp(now + coordination.datetime.timedelta(minutes=30))}

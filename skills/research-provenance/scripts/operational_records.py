@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Generated from scripts/operational_records.py (sha256 1539fdcf836c94bc2b57c5c07d7932f8597c181160618fc73161c422f2ef8b64). Do not edit this copy: change the source and regenerate.
+# Generated from scripts/operational_records.py (sha256 c5e43e13919a79f833bb2b7b580985fa6d7f4113f91bd088f4d952272a5bd0ee). Do not edit this copy: change the source and regenerate.
 """Check operational records against operational/formats.json (RFC 0001, document 05).
 
     python3 scripts/operational_records.py FILE...    exit 0 when every file is valid
@@ -321,7 +321,7 @@ VALID = {
         {"id": "push-feature-branches", "level": "R2", "operations": "Push feature branches and open draft PRs",
          "granted_by": "github:example-owner", "approved_in": "https://github.com/example/repo/pull/1",
          "expires": "2027-06-30T00:00:00Z"}]},
-    "claim": {"kind": "claim", "version": 1, "id": "c1", "holder": {"agent": "a", "session": "s", "host": "h",
+    "claim": {"kind": "claim", "version": 2, "id": "c1", "holder": {"agent": "a", "host": "h",
               "pid": 42, "process_start": "2026-11-27T18:00:00Z"}, "scope": {"type": "paths", "value": ["src/**"]},
               "mode": "exclusive", "intent": "Edit the parser", "created": "2026-11-27T18:40:00Z",
               "expires": "2026-11-27T19:40:00Z"},
@@ -611,12 +611,22 @@ def self_test() -> list[str]:
     expect_bad("empty transfer header", Checker(formats).check_text(extended([], [], transfer=""), "h.md"),
                "header 'Transfer'")
     # Backward compatibility: records written before the optional parts existed stay valid at version 1.
-    legacy_claim = {k: v for k, v in VALID["claim"].items()}
+    legacy_claim = mutate(mutate(VALID["claim"], "version", 1), "holder.session", "s")   # phase 1a: a bearer token
     legacy_standing = {"kind": "authorizations", "version": 1, "authorizations": [
         {"id": "push-feature-branches", "level": "R2", "operations": "Push feature branches",
          "granted_by": "github:example-owner", "approved_in": "https://github.com/example/repo/pull/1",
          "expires": "2027-06-30T00:00:00Z"}]}
-    expect_ok("phase 1a claim (no transfer, history or boot)", problems_of(legacy_claim))
+    expect_ok("phase 1a claim (version 1, a session token; no transfer, history or boot)", problems_of(legacy_claim))
+    expect_bad("claim version 3", problems_of(mutate(VALID["claim"], "version", 3)), "incompatible claim version")
+    request = {"id": "r-0a1b2c3d", "at": "2026-12-10T09:00:00Z", "agent": "codex", "host": "workstation",
+               "pid": 4242, "process_start": "Thu Dec 10 08:59:00 2026", "boot": None}
+    offer = {"token_sha256": "0" * 64, "offered": "2026-12-10T09:00:00Z", "expires": "2026-12-10T09:30:00Z",
+             "recipient": request, "requests": [request]}
+    expect_ok("claim with an offer addressed to one request", problems_of(mutate(VALID["claim"], "transfer", offer)))
+    expect_bad("transfer request with a malformed ID", problems_of(mutate(mutate(VALID["claim"], "transfer", offer),
+               "transfer.recipient.id", "0ffe" * 16)), "not a valid request-id")
+    expect_bad("transfer request without a process", problems_of(mutate(mutate(VALID["claim"], "transfer", offer),
+               "transfer.requests.0.pid", None)), "requests[0].pid")
     expect_ok("standing entry without actions or scope", problems_of(legacy_standing))
     expect_ok("phase 1a handoff (no Transfer, Checkout, Artifacts or job JSON)",
               Checker(formats).check_text(handoff([STANDING]), "h.md"))

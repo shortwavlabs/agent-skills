@@ -15,7 +15,7 @@
 | Provider outage, crash, network loss | None | The last milestone | `check`; jobs may still be running |
 | Quota or budget exhaustion | Rarely | Spend so far under Budget | Do not resume paid work until the owner confirms the budget |
 | Model switch (same harness) | Yes | As for a new agent: the record, not memory, carries the state | Full resumption; verification does not transfer between models either |
-| Agent switch (Claude Code, Codex, OpenCode) | Yes | Transfer token for the claim; commands spelled out | Full resumption |
+| Agent switch (Claude Code, Codex, OpenCode) | Yes | The claim ID with an open transfer offer; commands spelled out | Full resumption |
 | Machine restart | Sometimes | Jobs with host, PID and start time | Recorded local jobs show as ended; check their outputs |
 
 Because the worst events give no warning, refresh the record at milestones: after a commit, a result, a decision or
