@@ -157,13 +157,20 @@ def is_number(tok: str) -> bool:
 
 
 def spice_number(tok: str) -> float | None:
+    """The value of one SPICE number, or None. A literal that overflows (1e999, 1e308meg) is no usable number: as
+    infinity it would compare equal to any finite value within a relative tolerance."""
     m = NUMBER.match(tok.strip().lower())
-    return float(m.group(1)) * SUFFIX.get(m.group(2) or "", 1.0) if m else None
+    value = float(m.group(1)) * SUFFIX.get(m.group(2) or "", 1.0) if m else None
+    return value if value is not None and math.isfinite(value) else None
 
 
 def canonical_numbers(text: str) -> str:
-    """Rewrite every SPICE number in `text` as a canonical float (20e3, 20k and 20000 compare equal)."""
-    return NUM_IN_EXPR.sub(lambda m: repr(float(m.group(1)) * SUFFIX.get((m.group(2) or "").lower(), 1.0)), text)
+    """Rewrite every SPICE number in `text` as a canonical float (20e3, 20k and 20000 compare equal). A number that
+    overflows is kept as written, never as 'inf', so two different overflowing literals do not compare equal."""
+    def canonical(m: re.Match) -> str:
+        value = float(m.group(1)) * SUFFIX.get((m.group(2) or "").lower(), 1.0)
+        return repr(value) if math.isfinite(value) else m.group(0).lower()
+    return NUM_IN_EXPR.sub(canonical, text)
 
 
 MAX_EXPRESSION = 2000             # characters of arithmetic the comparator evaluates; longer is left symbolic
@@ -188,6 +195,8 @@ def arithmetic(text: str) -> float | None:
 
     def value(node):
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            if not math.isfinite(node.value):            # an overflowing literal: 1/1e999 must not become 0
+                raise ValueError("a literal that is not finite")
             return float(node.value)
         if isinstance(node, ast.BinOp) and type(node.op) in ARITHMETIC:
             return ARITHMETIC[type(node.op)](value(node.left), value(node.right))
@@ -921,13 +930,24 @@ def self_test() -> int:
                        ("{--1}", 1.0), ("{+4.7u}", 4.7e-6), ("{10meg/2}", 5e6), ("{1e3-1e2}", 900.0), ("{2**3}", 8.0),
                        ("{-2**2}", -4.0), ("{2**-1}", 0.5), ("{1mil*1000}", 25.4e-3), ("20k", 20000.0),
                        (" { 1 / 4 } ", 0.25), ("{1/0}", None), ("{9**9**9}", None), ("{10**400}", None),
-                       ("{(-8)**(1/3)}", None), ("{r1*2}", None), ("{1e999*1}", None), ("{2^3}", None), ("{1//2}", None),
+                       ("{(-8)**(1/3)}", None), ("{r1*2}", None), ("{1e999*1}", None), ("{1e999}", None), ("1e999", None), ("1e308meg", None),
+                       ("{1/1e999}", None), ("{1e999-1e999}", None), ("{2^3}", None), ("{1//2}", None),
                        ("{1%2}", None), ("{1<2}", None), ("{__import__('os')}", None), ("{(1).real}", None),
                        ("{()}", None), ("{1,2}", None), ("{" + "1+" * 1500 + "1}", None), ("{" + "(" * 300 + "1" + ")" * 300 + "}", None),
                        ("{" + "-" * 500 + "1}", None), ("{" + "+-" * 50 + "1}", 1.0), ("{" + "+-" * 150 + "1}", None), ("1" * 20000 + "!", None)):
         got = evaluate(expr)
         if got != want and not (got is not None and want is not None and math.isclose(got, want, rel_tol=1e-12)):
             problems.append(f"evaluate({expr[:40]!r}): expected {want}, got {got}")
+    # An overflowing literal is no number: it never equals a finite component value, or another overflow.
+    for a, b in (("1e999", "10k"), ("{1e999}", "1k"), ("1e308meg", "1"), ("-1e999", "-10k"), ("{1/1e999}", "0"),
+                 ("1e999", "2e999")):
+        if same_value(a, b, 1e-6) or same_value(b, a, 1e-6):
+            problems.append(f"same_value({a!r}, {b!r}): an overflowing literal compared equal")
+    if not same_value("1e999", "1E999", 1e-6):
+        problems.append("the same overflowing literal, written alike, did not compare equal as text")
+    big = SELF_DER.replace("R1 /IN /N1 10k", "R1 /IN /N1 1e999")
+    if big == SELF_DER or not any("r1" in e.lower() for e in compare(ref, parse(big), adapters, SELF_ALIAS, set())[0]):
+        problems.append("a component value of 1e999 was not reported against the reference's 10k")
     for p in problems:
         print("SELF-TEST FAILURE:", p)
     print(f"self-test: {len(SELF_FAULTS)} planted faults, {len(SELF_REJECT) + len(scoped)} rejected constructs, "

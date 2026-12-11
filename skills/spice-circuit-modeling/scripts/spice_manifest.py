@@ -58,6 +58,7 @@ import tempfile
 from pathlib import Path
 
 POLICIES = ("strict_file", "used_cards")
+SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 DEFAULT_VERSION_REGEX = r"ngspice-\d+(?:\.\d+)?"
 CARD_RULE = (
     ".model: the .model line plus '+' continuation lines; .subckt: .subckt through matching .ends; "
@@ -255,6 +256,28 @@ def pin_note(manifest: dict) -> str | None:
     return note
 
 
+def entry_problems(entry) -> list[tuple[str, str, object]]:
+    """(field, expected, actual) for each malformed part of one files[] entry, found before any file is read. A
+    strict_file entry needs its whole-file SHA-256 and size; a used_cards entry needs its cards, and its whole-file
+    SHA-256 and size, advisory there, only have to be well-formed when present."""
+    if not isinstance(entry, dict):
+        return [("entry", "an object", entry)]
+    out = []
+    if not isinstance(entry.get("path"), str) or not entry["path"]:
+        out.append(("path", "a file path", entry.get("path", "absent")))
+    strict = entry.get("hash_policy", "strict_file") == "strict_file"
+    if (strict or "sha256" in entry) and not (isinstance(entry.get("sha256"), str)
+                                              and SHA256_HEX.fullmatch(entry["sha256"])):
+        out.append(("sha256", "the whole-file SHA-256: 64 hexadecimal digits", entry.get("sha256", "absent")))
+    if (strict or "size" in entry) and not (type(entry.get("size")) is int and entry["size"] >= 0):
+        out.append(("size", "the file size in bytes: a whole number, 0 or more", entry.get("size", "absent")))
+    cards = entry.get("cards", [])
+    if not isinstance(cards, list) or not all(isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"]
+                                              and isinstance(c.get("sha256"), str) for c in cards):
+        out.append(("cards", "a list of cards, each with a name and a sha256", cards))
+    return out
+
+
 def check(manifest: dict, manifest_dir: Path, root_override: str | None = None) -> tuple[list[dict], list[str]]:
     """Return (mismatches, advisories): the passive check. It reads files and starts no process; a simulator pin
     is checked for shape only (see probe). Mismatches block simulation; advisories are reported only."""
@@ -275,7 +298,17 @@ def check(manifest: dict, manifest_dir: Path, root_override: str | None = None) 
 
     fails += pin_problems(manifest)
     root = external_root(manifest, root_override)
-    for entry in manifest.get("files", []):
+    files = manifest.get("files", [])
+    if not isinstance(files, list):
+        fail("configuration", "files", "manifest", "a list of file entries", shown(files, 200))
+        files = []
+    for i, entry in enumerate(files):
+        malformed = entry_problems(entry)
+        if malformed:                                 # before reading the file: a pass needs every pin well-formed
+            where = entry.get("path") if isinstance(entry, dict) else "manifest"
+            for field, expected, actual in malformed:
+                fail("configuration", f"files[{i}].{field}", shown(where, 300), expected, shown(actual, 200))
+            continue
         name = entry.get("name", entry["path"])
         policy = entry.get("hash_policy", "strict_file")
         if policy not in POLICIES:
@@ -295,7 +328,7 @@ def check(manifest: dict, manifest_dir: Path, root_override: str | None = None) 
         digest, size = sha256_file(path), path.stat().st_size
         whole_file_changes = [(kind, entry[key], actual)
                               for key, actual, kind in (("sha256", digest, "file"), ("size", size, "file size"))
-                              if key in entry and actual != entry[key]]
+                              if key in entry and actual != (entry[key].lower() if key == "sha256" else entry[key])]
         if policy == "strict_file":
             for kind, expected, actual in whole_file_changes:
                 fail(kind, name, str(path), str(expected), str(actual))
@@ -679,6 +712,47 @@ def probe_tests(d: Path, fake: Path) -> list[str]:
             code, out = cli("check", str(d / "variant.json"), *args)
             if code != 1 or want not in out or "SIMULATOR PROBE FAILED" not in out:
                 problems.append(f"probe, {label}: expected a reported failure ({want}), got {code}: {out[-300:]}")
+        for label, edit in (("a strict file without its size", lambda e: e.pop("size")),
+                            ("a strict file without its SHA-256", lambda e: e.pop("sha256")),
+                            ("a strict file with a 12-digit SHA-256 prefix", lambda e: e.update(sha256=e["sha256"][:12])),
+                            ("a strict file with a SHA-256 that is not hexadecimal", lambda e: e.update(sha256="z" * 64)),
+                            ("a strict file with a SHA-256 that is not text", lambda e: e.update(sha256=None)),
+                            ("a strict file with a size that is a boolean", lambda e: e.update(size=True)),
+                            ("a strict file with a negative size", lambda e: e.update(size=-1)),
+                            ("a strict file with a fractional size", lambda e: e.update(size=float(e["size"]))),
+                            ("a strict file with a size that is text", lambda e: e.update(size=str(e["size"]))),
+                            ("a file entry without a path", lambda e: e.pop("path")),
+                            ("a file entry that is not an object", None)):
+            m = json.loads(json.dumps(strict))
+            if edit:
+                edit(m["files"][0])
+            else:
+                m["files"][0] = "oracle.cir"
+            (d / "variant.json").write_text(json.dumps(m))
+            for args in ((), probe_args):
+                calls.clear()
+                code, out = cli("check", str(d / "variant.json"), *args)
+                if code != 1 or calls or "Traceback" in out or "MISMATCH [configuration] files[0]" not in out \
+                        or "MANIFEST OK" in out or (args and "SIMULATOR PROBE NOT RUN" not in out):
+                    problems.append(f"{label}{' (probe)' if args else ''}: expected a configuration mismatch and no "
+                                    f"process, got {code}, ran {calls}: {out[-200:]}")
+        used = json.loads((d / "used.json").read_text())
+        lenient = [e for e in used["files"] if e.get("hash_policy") == "used_cards"]
+        for e in lenient:
+            e.pop("sha256", None)
+            e.pop("size", None)
+        (d / "variant.json").write_text(json.dumps(used))
+        if not lenient or cli("check", str(d / "variant.json"))[0] != 0:
+            problems.append("a used_cards entry without whole-file values (advisory there) did not pass")
+        lenient[0]["size"] = "big"
+        (d / "variant.json").write_text(json.dumps(used))
+        if "MISMATCH [configuration] files[" not in cli("check", str(d / "variant.json"))[1]:
+            problems.append("a used_cards entry with a malformed whole-file size was not reported")
+        upper = json.loads(json.dumps(strict))
+        upper["files"][0]["sha256"] = upper["files"][0]["sha256"].upper()
+        (d / "variant.json").write_text(json.dumps(upper))
+        if cli("check", str(d / "variant.json"))[0] != 0:
+            problems.append("a whole-file SHA-256 in upper case did not match")
         calls.clear()
         (d / "oracle.cir").write_text(DECK.replace("1k", "2k"))
         code, out = cli("check", str(d / "strict.json"), *probe_args)
