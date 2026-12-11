@@ -151,7 +151,9 @@ the command narrows it; nothing closes it. The protocol does not guarantee safet
 
 ## Platforms
 
-- **Tested:** macOS (locally) and Linux (CI), with `fcntl.flock`, `ps` and `lsof`.
+- **Tested:** macOS (locally), with `fcntl.flock`, `ps` and `lsof`: every path, including the full idle check and
+  `guard`. Linux (CI): claims, transfer binding and the path where process visibility is partial, which answers
+  unknown. The hosted runner sees only part of its process list, so its idle verdicts are not exercised there.
 - **Documented fallback, not tested:** on Windows, on network or unidentified filesystems, in containers with their
   own PID namespace and
   wherever locking or process inspection cannot be established, the tool reports coordination as unavailable and the

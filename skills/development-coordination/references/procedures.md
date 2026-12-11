@@ -28,10 +28,11 @@ Read-only work (reviewing, running tests in your own build directory, reading lo
 
 | Situation | What to do |
 |---|---|
-| You are handing over (compaction ahead, quota running out, switching agent or model) | `transfer --id I --ttl 60`, then `handoff.py new --claim I`: the record says an offer is open. Nobody can take it yet. When the successor's `accept` has printed its request ID (the owner passes it on, or the successor's session reports it), address the offer with `transfer --id I --to R`. The claim stays yours until then, and stays protected if your process ends first |
+| You are handing over (compaction ahead, quota running out, switching agent or model) | `transfer --id I --ttl 60`, then `handoff.py new --claim I`: the record says an offer is open. Nobody can take it yet. When the successor's `accept` has printed its request ID (the owner passes it on, or the successor's session reports it), address the offer with `transfer --id I --to R`. The claim stays yours until then. If your process ends before you address the offer, nobody can accept it and another session may recover the claim at once with `adopt`; an offer you addressed stays reserved for its recipient until it lapses |
 | The successor finds an open offer | `accept --id I` before it lapses, only if it is the handoff you were given. Exit 1 (`requested`) prints a request ID: give it to the holder's session (through the owner), which runs `transfer --id I --to R`; then `accept --id I` again. From then on your process is the holder: renew, check and release by the ID |
 | `accept` says the offer is addressed to another session | It was meant for another successor, or the holder chose another request. Do not retry: ask the owner which session should take over |
-| The holder ended before addressing its offer | Nobody can accept it. Once it lapses, recover the claim with `adopt --id I` (below), or acquire anew if it was released |
+| The holder ended before addressing its offer | Nobody can accept it, and `accept` says so. If this is the handoff you were given, recover the claim now with `adopt --id I`: it ends the offer and its credential in the same locked update, and what the holder left uncommitted is recorded as earlier changes (below). If the claim was released, acquire anew |
+| The holder ended after addressing its offer | The offer stays reserved for its recipient until it lapses: the recipient still accepts with `accept --id I`, and `adopt` is refused until then |
 | An offer made by an earlier revision (`accept` says it has no credential here) | Not accepted: its token was printed. The holder runs `transfer --id I` again; if the holder has died, the offer lapses and the claim is recovered as below. Never copy an old token into a command or record |
 | The previous session died without offering a transfer | `adopt --id I` succeeds only once the holder is provably dead (process gone, PID reused or host rebooted). What it left uncommitted is recorded as earlier changes; the claim's history records the recovery |
 | The holder is alive, unknown, or on another host | Nothing takes the claim over. Ask the holder to transfer or release it, or wait for expiry and the owner's decision |
@@ -148,7 +149,9 @@ immediately before pushing to a branch you did not create. These are signals, no
 - A race window remains between any check and the operation for processes that do not participate.
 - Cross-machine coordination and network filesystems are out of scope for the lock.
 - Process visibility is limited to what `lsof` can read; other users' processes need root.
-- Tested on macOS and Linux only; the Windows behaviour is a documented fallback (unknown), not a tested feature.
+- Tested on macOS and Linux only; the Windows behaviour is a documented fallback (unknown), not a tested feature. On
+  Linux, CI exercises claims, transfer binding and the path where process visibility is partial (unknown); the full
+  idle-check and guard path is verified on macOS.
 - Agents in containers sharing the checkout see different PID namespaces: in an isolated PID namespace claims are
   unavailable and the check reports unknown (best-effort detection). Coordinate such setups manually.
 - A shell that started two agents is recognised as shared only once one of them holds a claim; until then an explicit

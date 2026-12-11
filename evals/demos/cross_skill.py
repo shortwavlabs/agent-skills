@@ -201,7 +201,7 @@ class Session:
 def handover(tmp: Path) -> None:
     """PR 1 of the skills.sh review: claim credentials stay inside the tools. Two sessions hand a claim over through both CLIs; a live legacy claim and record are migrated."""
     c, seen, secrets = Checkout(tmp, "handover"), [], ["5e55" * 8, "0ffe" * 8]        # synthetic: an earlier revision's session and transfer tokens
-    a, b, x = Session(tmp, c.root, seen), Session(tmp, c.root, seen), Session(tmp, c.root, seen)
+    a, b, x, d = Session(tmp, c.root, seen), Session(tmp, c.root, seen), Session(tmp, c.root, seen), Session(tmp, c.root, seen)
     cred = lambda i: c.root / f".agent-state/credentials/{i}.transfer"
     record = lambda: next(c.root.glob(".agent-state/handoffs/*.md"))
     try:
@@ -255,12 +255,34 @@ def handover(tmp: Path) -> None:
         step("handover: re-addressing moves the offer; the earlier recipient loses it", a("coordination", "transfer", "--id", cid, "--to", rb)[0] == 0 and a("coordination", "transfer", "--id", cid, "--to", rx)[0] == 0 and b("coordination", "accept", "--id", cid)[0] == 2, (rb, rx))
         secrets.append(cred(cid).read_text().strip())
         step("trust boundary: the offer binds to one successor's process; the claim ID and the request ID are no authority", x("coordination", "accept", "--id", cid)[0] == 0 and b("coordination", "accept", "--id", cid)[0] == 2 and x("coordination", "release", "--id", cid)[0] == 0)
+        r = d("coordination", "acquire", "--scope", "checkout", "--intent", "cold resume", "--ttl", "30")   # cold resume: the holder ends
+        cid = json.loads(r[1][r[1].index("{"):r[1].rindex("}") + 1])["claim"]["id"] if r[0] == 0 else "none"
+        step("cold resume: a holder offers and is asked, then ends without addressing", d("coordination", "transfer", "--id", cid)[0] == 0 and req(x("coordination", "accept", "--id", cid)) != "none")
+        secrets.append(cred(cid).read_text().strip())
+        (c.root / "left.txt").write_text("unfinished\n")
+        d.p.kill()
+        d.p.wait()
+        r = b("coordination", "accept", "--id", cid)
+        step("cold resume: accept says that nobody can, and to adopt", r[0] == 2 and f"adopt --id {cid}" in r[1], r)
+        r, kept_claim = b("coordination", "adopt", "--id", cid), lambda: json.loads((c.root / f".agent-state/claims/{cid}.json").read_text())
+        step("cold resume: adopt recovers it at once, ends the offer and its credential, and records what was left", r[0] == 0 and not cred(cid).exists() and "transfer" not in kept_claim() and "left.txt" in kept_claim().get("preexisting", []), r)
+        step("cold resume: the session that requested the ended offer cannot accept it", x("coordination", "accept", "--id", cid)[0] == 2 and b("coordination", "release", "--id", cid)[0] == 0)
+        (c.root / "left.txt").unlink()
+        d = Session(tmp, c.root, seen)
+        r = d("coordination", "acquire", "--scope", "checkout", "--intent", "cold resume, addressed", "--ttl", "30")
+        cid = json.loads(r[1][r[1].index("{"):r[1].rindex("}") + 1])["claim"]["id"] if r[0] == 0 else "none"
+        rb = req(b("coordination", "accept", "--id", cid)) if d("coordination", "transfer", "--id", cid)[0] == 0 else "none"
+        step("cold resume: a holder addresses its offer, then ends", d("coordination", "transfer", "--id", cid, "--to", rb)[0] == 0, rb)
+        secrets.append(cred(cid).read_text().strip())
+        d.p.kill()
+        d.p.wait()
+        step("cold resume: the addressed offer stays reserved: no adopt, and only the recipient accepts", x("coordination", "adopt", "--id", cid)[0] == 2 and x("coordination", "accept", "--id", cid)[0] == 2 and b("coordination", "accept", "--id", cid)[0] == 0 and b("coordination", "release", "--id", cid)[0] == 0)
         step("handover: no output carried a credential or a session field", not any(s in o for o in seen for s in secrets) and not any('"session"' in o for o in seen), len(seen))
         state = [p for p in (c.root / ".agent-state").rglob("*") if p.is_file() and "credentials" not in p.parts]
         kept = [p for p in state if "history" not in p.parts]        # history keeps the earlier revision's record as it was, privately
         step("handover: no file holds an offer's secret; outside history/, none holds an earlier token", not any(s in p.read_text(errors="replace") for p in state for s in secrets[2:]) and not any(s in p.read_text(errors="replace") for p in kept for s in secrets[:2]), len(state))
     finally:
-        for s in (a, b, x):
+        for s in (a, b, x, d):
             s.p.kill()
             s.p.wait()
 

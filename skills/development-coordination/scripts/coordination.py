@@ -35,7 +35,9 @@ What this enforces, and what it does not:
   first: `accept` against an offer addressed to nobody records a request (a public request ID with the caller's
   process identity) and takes nothing; the holder then addresses the offer to that request (`transfer --to`). Only the
   process the offer names can accept it; the claim ID, the request ID and --agent decide nothing, and --holder-pid
-  names only this process or an ancestor. Each offer also gets a random secret in
+  names only this process or an ancestor. An addressed offer stays reserved for its recipient until it lapses, even
+  after the holder exits. An offer nobody was addressed to dies with its holder: `adopt` recovers the claim at once and
+  clears the offer and its credential in the same locked update. Each offer also gets a random secret in
   `.agent-state/credentials/<id>.transfer` (mode 0600, in a 0700 directory, never followed through a symlink) whose
   SHA-256 the claim records: it marks an offer this revision made (an earlier revision printed its token, so such an
   offer is never accepted) and never appears in output, arguments or records. This protects against accidents,
@@ -1133,8 +1135,8 @@ def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent
                                                    "this session requests it"}
         if holder_state(claim["holder"], local)[0] == "dead":
             return {"status": "refused", "reason": "the holder died before addressing its offer, so nobody can accept "
-                                                   f"it; once it lapses at {offer['expires']}, recover the claim with "
-                                                   "adopt"}
+                                                   f"it: recover the claim now with `adopt --id {claim['id']}`, which "
+                                                   "ends the offer"}
         mine = next((r for r in offer.get("requests", []) if same_holder(r, me)), None)
         others = [r for r in offer.get("requests", []) if r is not mine and holder_state(r, local)[0] == "live"]
         if mine is None:
@@ -1155,17 +1157,35 @@ def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent
 
 def adopt(repo, claim_id: str, *, holder_pid: int | None = None, agent: str = "agent",
           lock_timeout: float = 10.0) -> dict:
-    """Recovery: another session takes a claim over once its holder has provably died and no transfer is pending. A
-    live or unverifiable holder is never displaced this way, and a pending transfer goes to its intended successor.
-    What the dead session left uncommitted becomes an earlier change in the claim's record, so recovery confers no
-    ownership of that work: it grants nothing beyond `archive-stale --dead` followed by `acquire`."""
+    """Recovery: another session takes a claim over once its holder has provably died. A live or unverifiable holder
+    is never displaced this way. A pending offer addressed to a successor stays reserved for it until the offer lapses:
+    the recipient can still accept after the holder exits. So does an offer an earlier revision made (it has no private
+    credential), as before. An offer this revision made and never addressed can be accepted by nobody once its holder
+    has died, so recovery ends it at once: the offer and its credential are cleared in the same locked update as the
+    takeover, and the sessions that requested it can no longer accept it. What the dead session left uncommitted
+    becomes an earlier change in the claim's record, so recovery confers no ownership of that work: it grants nothing
+    beyond `archive-stale --dead` followed by `acquire`."""
     def change(registry, claim, me, local, now):
         state, reason = holder_state(claim["holder"], local)
         if state != "dead":
             return {"status": "refused", "reason": f"the holder is {state} ({reason}): ask it to transfer the claim"}
+        ended = ""
         if transfer_pending(claim, now):
-            return _pending(claim)
-        return _take_over(registry, claim, me, now, "recovered", agent)
+            offer = claim["transfer"]
+            if offer.get("recipient"):
+                return {"status": "refused", "reason": "a transfer of this claim is pending, addressed to request "
+                                                       f"{offer['recipient']['id']} (process "
+                                                       f"{offer['recipient']['pid']}), which can still accept it after "
+                                                       f"the holder exited; otherwise it lapses at {offer['expires']}"}
+            digest = registry.credential_digest(claim["id"])
+            if digest is None or not secrets.compare_digest(offer["token_sha256"], digest):
+                return _pending(claim)                # an earlier revision's offer, or an inconsistent one: as before
+            ended = (" The dead holder's offer, which it never addressed, is withdrawn with its credential: the "
+                     "sessions that requested it can no longer accept it.")
+        result = _take_over(registry, claim, me, now, "recovered", agent)
+        if ended and result.get("status") == "recovered":
+            result["note"] += ended
+        return result
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
@@ -2434,19 +2454,44 @@ def self_test() -> list[str]:
         expect("a third agent while a dead holder's offer is open", acquire(t, parse_scope("paths=docs/**"),
                                                                             intent="x", holder_pid=me), "conflict",
                "transfer-pending")
-        expect("adopting while a transfer is pending", adopt(t, cid, holder_pid=me), "refused", "pending")
+        expect("adopting while an addressed offer of a dead holder is open", adopt(t, cid, holder_pid=me), "refused",
+               "addressed to request")
         expect("releasing a dead holder's claim", release(t, cid, holder_pid=me), "refused", "archive-stale --dead")
         trigger("go-e")
         expect("the addressed successor accepts after the holder died", reply(e), "transferred")
         end_agents()
         clear(t)
-        # A holder that dies before addressing its offer: nobody can accept it; once it lapses, recovery applies.
+        # A holder that dies before addressing its offer: nobody can accept it, so adopt recovers the claim at once and
+        # clears the offer and its credential; what the holder left is recorded as earlier changes, as for any recovery.
         d = agent(t, "acquire", scope="paths=docs/**", offer=True)
         cid = reply(d)["claim"]["id"]
+        asker = agent(t, "accept", id=cid, then=steps("go-asker", do="accept"))
+        expect("a session requests the offer before the holder ends", reply(asker), "requested")
+        expect("adopting while the holder of an unaddressed offer runs", adopt(t, cid, holder_pid=me), "refused", "live")
+        left = t / "docs" / "left-by-holder.md"
+        left.write_text("the ended session's unfinished work\n")
         kill(d[1])
         expect("accept after the holder died unaddressed", reply(agent(t, "accept", id=cid)), "refused",
-               "died before addressing")
-        expect("adopting while the unaddressed offer is open", adopt(t, cid, holder_pid=me), "refused", "pending")
+               f"adopt --id {cid}")
+        got = adopt(t, cid, holder_pid=me, agent="codex")
+        expect("a dead holder's unaddressed offer does not delay recovery", got, "recovered", "withdrawn")
+        recorded = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        if "transfer" in recorded or (t / STATE / "credentials" / f"{cid}.transfer").exists():
+            fail("recovery left the dead holder's unaddressed offer or its credential")
+        if recorded["history"][-1]["event"] != "recovered" or "docs/left-by-holder.md" not in recorded.get("preexisting", []):
+            fail("recovery of an offered claim did not record the dead session's changes as earlier ones")
+        trigger("go-asker")
+        expect("a session that requested the ended offer cannot accept it", reply(asker), "refused",
+               "no open transfer")
+        left.unlink()
+        end_agents()
+        clear(t)
+        # An offer an earlier revision made (no private credential) still protects a dead holder's claim until it lapses.
+        d = agent(t, "acquire", scope="paths=docs/**", offer=True)
+        cid = reply(d)["claim"]["id"]
+        Registry(t).drop_credential(cid)
+        kill(d[1])
+        expect("adopting while an earlier revision's offer is open", adopt(t, cid, holder_pid=me), "refused", "pending")
         reg = Registry(t)
         lapsing = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
         lapsing["transfer"]["offered"] = stamp(utcnow() - datetime.timedelta(minutes=31))
@@ -2500,6 +2545,16 @@ def self_test() -> list[str]:
             fail("recovery: --own-preexisting does not acknowledge the dead session's work")
         unknown_id = fixture_claim(rec, parse_scope("paths=docs/**"), pid=None, start=None)
         expect("adopting a claim whose holder is unknown", adopt(rec, unknown_id, holder_pid=me), "refused", "unknown")
+        unknown_offer = fixture_claim(rec, parse_scope("paths=src/**"), pid=None, start=None)
+        ureg = Registry(rec)
+        offered = json.loads((rec / STATE / "claims" / f"{unknown_offer}.json").read_text())
+        offered["transfer"] = {"token_sha256": ureg.new_credential(unknown_offer), "offered": stamp(utcnow()),
+                               "expires": stamp(utcnow() + datetime.timedelta(minutes=30))}
+        ureg.publish(offered)
+        expect("adopting an unaddressed offer whose holder is unknown", adopt(rec, unknown_offer, holder_pid=me),
+               "refused", "unknown")
+        if ureg.credential_digest(unknown_offer) is None:
+            fail("a refused recovery removed the offer's credential")
         expect("renewing a claim whose holder is unknown", renew(rec, unknown_id, holder_pid=me), "refused")
         expect("releasing a claim whose holder is unknown", release(rec, unknown_id, holder_pid=me), "refused")
 

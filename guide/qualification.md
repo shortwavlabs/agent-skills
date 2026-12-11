@@ -21,7 +21,7 @@ A test that passes shows that the tool does what the test asks. It does not show
 | | State | Limits |
 |---|---|---|
 | macOS | Qualified locally: every self-test and cross-skill scenario | Cooperative; external volumes were simulated; a size is an upper bound on what deleting would recover |
-| Linux | Self-tests qualified on a hosted runner | **Scratch removal is not qualified**: it is refused where not every process can be seen, and has not been tested on a suitable machine |
+| Linux | Self-tests qualified on a hosted runner | **Scratch removal is not qualified**: it is refused where not every process can be seen, and has not been tested on a suitable machine. For the same reason, coordination's idle check and `guard` are exercised there only on their unknown path; claims and transfer binding run in full |
 | Windows | **Unsupported, untested** | Only the notice that says so is tested, by replacing the platform's name |
 
 ## Acceptance

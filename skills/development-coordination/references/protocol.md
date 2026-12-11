@@ -156,7 +156,7 @@ start time) matches the caller's. A claim ID only selects the claim.
 | Request a transfer | `accept --id I` against an unaddressed offer | A session other than the holder, while the offer is open and its holder lives | Records the caller's request: a public request ID and its verified process identity (exit 1, `requested`). Changes neither the offer's times nor the claim's, and takes nothing |
 | Address the offer | `transfer --id I --to R [--ttl M]` | The current holder | A fresh offer, addressed to the process that made request R while it still runs. Any offer replaces the previous one and rotates its secret, so re-addressing, or offering again unaddressed, withdraws the earlier recipient's authority. Open requests carry over |
 | Accept a transfer | `accept --id I` against an offer addressed to the caller | Only the addressed process, before the offer lapses | The tool checks the caller's identity against the recipient and the private secret against the claim's digest, then consumes the offer. One atomic replacement: the caller becomes holder, the offer, its requests and its secret are removed, `history` records `transferred` |
-| Recover | `adopt --id I` | Any session, once the holder is provably dead and no transfer is pending | The caller becomes holder; what the dead session left uncommitted is added to the record of earlier changes; `history` records `recovered` |
+| Recover | `adopt --id I` | Any session, once the holder is provably dead, unless an offer addressed to a successor, or an earlier revision's offer, is still open | The caller becomes holder; an open offer the dead holder never addressed is removed with its requests and secret in the same locked update; what the dead session left uncommitted is added to the record of earlier changes; `history` records `recovered` |
 
 - **A claim ID is not ownership.** `renew`, `release`, `transfer` and `--claim` refuse a caller whose identity is not
   the holder's, whatever ID it names; `accept` takes over nothing unless the open offer is addressed to the caller's
@@ -179,14 +179,16 @@ start time) matches the caller's. A claim ID only selects the claim.
   anything afterwards. Requests are bounded: one per running session, at most 8, and a request from a process that
   has ended is dropped.
 - **A transfer leaves no window.** The registry never shows the claim as released between holders, so a third agent
-  cannot acquire in between. An open offer also protects the claim if the former holder dies before the successor
-  accepts; it is then never recovered by `adopt` or archived as stale until it lapses.
+  cannot acquire in between. An addressed offer also protects the claim if the former holder dies before the
+  recipient accepts: the recipient can still accept, and the claim is neither recovered by `adopt` nor archived as
+  stale until the offer lapses.
 - **The holder must address the offer.** A successor that has not started yet has no identity to bind an offer to,
   and an agent name is self-declared, so the binding waits for the successor's request, and only the holder makes it.
-  If the holder ends before addressing its offer, nobody can accept it: the offer still protects the claim until it
-  lapses, and then the claim is recovered with `adopt` (any session, first come, recording what the dead session left
-  as earlier changes), archived with `archive-stale --dead`, or expires, and the successor acquires anew; report the
-  gap. A holder that hands over at a context limit should therefore stay until it has addressed the request, or say
+  If the holder ends before addressing its offer, nobody can accept it, so the offer no longer holds off recovery:
+  `adopt` (any session, first come) takes the claim over at once, removing the offer, its requests and its secret in
+  the same locked update and recording what the dead session left as earlier changes. Sessions that requested the
+  offer can no longer accept it. `archive-stale --dead` still waits for the offer to lapse. Report the gap.
+  A holder that hands over at a context limit should therefore stay until it has addressed the request, or say
   in the handoff record that recovery will be needed. `accept` is a deliberate takeover, never a way to get past a
   conflict: request only the handoff you were given.
 - **Recovery never displaces a live or unknown holder.** A holder on another host, or one whose identity was never

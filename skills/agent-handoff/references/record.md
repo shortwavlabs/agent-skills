@@ -128,7 +128,8 @@ lapses <time>`. The offer's one-time secret stays in `.agent-state/credentials/`
 reads it. The successor given this handoff runs `coordination.py accept --id <claim>` in the same checkout, which
 records its request and prints a request ID; the holder addresses the offer to it (`transfer --id <claim> --to
 <request>`), and the successor's next `accept` makes its process the holder. A holder that cannot wait for that says
-so in State: its offer will lapse and the claim be recovered. `check` reports the live state of the claim and offer, whatever the header says. If you
+so in State: once its process has ended, nobody can accept the unaddressed offer, and the successor recovers the
+claim with `coordination.py adopt --id <claim>`, which ends the offer. `check` reports the live state of the claim and offer, whatever the header says. If you
 cannot transfer (no claim tool, the claim is gone), the header says `none`: say in State whether the claim was
 released or will expire, so the successor knows to acquire anew.
 
