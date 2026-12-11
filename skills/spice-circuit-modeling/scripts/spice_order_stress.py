@@ -12,7 +12,11 @@ shared generator with the same seed for every run silently produces the same ord
 cannot. One order file is run in every engine, so engines are compared order for order.
 
   spice_order_stress.py DECK --count N --out DIR [--seed S] [--stream NAME]
-        [--engine NAME=COMMAND ...]   COMMAND contains {deck}, e.g. "ngspice47=ngspice -b {deck}"
+        [--engine NAME=COMMAND ...]   COMMAND contains {deck}, e.g. "ngspice47=ngspice -b {deck}"; it is split
+                                      into arguments first, then {deck} is replaced inside them by the deck's
+                                      absolute path, so its file name never adds, removes or changes an argument
+                                      and never reads as an option. The first word is the program, fixed by you:
+                                      it cannot be empty or contain {deck}
         [--fail-regex RE ...]         output patterns that mean the run failed (errors, aborted steps)
         [--expect-regex RE]           pattern that must appear (e.g. a printed operating-state flag)
   spice_order_stress.py --self-test
@@ -21,6 +25,10 @@ Each run is classified pass / failed (non-zero exit, timeout or a --fail-regex h
 (completed but --expect-regex absent). Failures and wrong states are counted separately: a deck that
 converges into the wrong operating point is not a convergence failure, and not a pass either.
 Without --engine the reordered decks are only written and verified. Exit 1 if any run is not a pass.
+
+Trust: the engines are the commands YOU give; nothing in the deck chooses or changes one. The engine does run the
+deck, though, and a deck is executable content for it (an ngspice .control block can run `shell` commands, write
+files and `source` others), so read an imported deck's .control blocks before stressing it.
 """
 
 from __future__ import annotations
@@ -28,6 +36,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import os
 import random
 import re
 import shlex
@@ -133,8 +142,26 @@ def classify(run: subprocess.CompletedProcess | None, fail_res: list[re.Pattern]
     return "pass"
 
 
+def engine_argv(command: str, deck: Path) -> list[str]:
+    """The user's command, split as the shell would, with {deck} replaced inside each argument afterwards by the
+    deck's absolute path: a generated file named like an option (-b.cir) stays a file argument. The program is the
+    command's first word, chosen by the caller: never empty, never the deck."""
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        raise StressError(f"an engine command cannot be split into arguments: {exc}")
+    if not argv or not argv[0]:
+        raise StressError("an engine command is empty: give the program, then its arguments with {deck}")
+    if "{deck}" in argv[0]:
+        raise StressError("{deck} cannot be the engine's program: the program is fixed by you, the deck is its argument")
+    path = os.path.abspath(deck)
+    return [argv[0], *(arg.replace("{deck}", path) for arg in argv[1:])]
+
+
 def stress(deck: Path, count: int, out: Path, seed: int | str, stream: str, engines: dict[str, str],
            fail_regex: list[str], expect_regex: str | None, timeout: float, log=print) -> list[dict]:
+    for cmd in engines.values():                      # every engine command is checked before any deck is written
+        engine_argv(cmd, out / "deck.cir")
     lines = deck.read_text(errors="replace").replace("\r", "").split("\n")
     _, slots = statements(lines)
     if len(slots) < 2:
@@ -151,8 +178,7 @@ def stress(deck: Path, count: int, out: Path, seed: int | str, stream: str, engi
         path.write_text("\n".join(variant))
         for name, cmd in engines.items():
             try:
-                run = subprocess.run(shlex.split(cmd.format(deck=str(path))), capture_output=True, text=True,
-                                     timeout=timeout)
+                run = subprocess.run(engine_argv(cmd, path), capture_output=True, text=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 run = None
             rows.append(dict(order_id=pid, engine=name, status=classify(run, fail_res, expect_re), deck=str(path)))
@@ -248,6 +274,51 @@ def self_test() -> int:
         got = Counter(r["status"] for r in rows)
         if got != expected or not got["failed"] or not got["wrong-state"]:
             problems.append(f"classification mismatch: got {dict(got)}, expected {dict(expected)}")
+        # The deck's file name is data: spaces, quotes or option-like text in it never become arguments.
+        named = d / "deck 'x' --flag; touch pwned.cir"
+        named.write_text(deck_text)
+        argv_engine = d / "argv_engine.py"
+        argv_engine.write_text("import pathlib, sys\nok = len(sys.argv) == 2 and pathlib.Path(sys.argv[1]).is_file()\n"
+                               "print('STATE=OK' if ok else 'STATE=WRONG')\n")
+        rows = stress(named, 3, d / "named", 7, "primary", {"argv": f"{sys.executable} {argv_engine} {{deck}}"}, [],
+                      r"STATE=OK", 30, log=lambda *_: None)
+        if {r["status"] for r in rows} != {"pass"} or (d / "pwned").exists():
+            problems.append(f"a deck's file name changed the engine's arguments: {[r['status'] for r in rows]}")
+        if engine_argv("ng --in={deck} -b", Path("a b.cir")) != ["ng", "--in=" + os.path.abspath("a b.cir"), "-b"]:
+            problems.append("{deck} inside an argument was not replaced in place by the absolute path")
+        for bad in ("{deck} -b", "x{deck}y -b", "'' {deck}", "", "   ", "ng 'unterminated {deck}"):
+            try:
+                engine_argv(bad, Path("deck.cir"))
+                problems.append(f"engine command {bad!r} was accepted")
+            except StressError:
+                pass
+        # The exact argument vector handed to the runner, with a deck named like an option, written to a relative
+        # folder: the program is the caller's, and the deck is one absolute file argument.
+        from unittest import mock
+        seen: list[list[str]] = []
+        fake_run = lambda argv, **kw: seen.append(list(argv)) or subprocess.CompletedProcess(argv, 0, "STATE=OK", "")
+        here = os.getcwd()
+        try:
+            os.chdir(d)
+            Path("-b.cir").write_text(deck_text)
+            with mock.patch.object(subprocess, "run", fake_run):
+                rows = stress(Path("-b.cir"), 2, Path("."), 7, "primary", {"ng": "ngspice -b {deck}"}, [], r"STATE=OK",
+                              30, log=lambda *_: None)
+            want = [["ngspice", "-b", str(Path.cwd() / f"-b_primary_{r['order_id']:05d}.cir")] for r in rows]
+            if seen != want or not all(Path(a[-1]).is_absolute() and Path(a[-1]).is_file() for a in seen):
+                problems.append(f"order-stress argv: expected {want}, got {seen}")
+            seen.clear()
+            for bad in ({"ng": "{deck} -b"}, {"ng": ""}):
+                try:
+                    with mock.patch.object(subprocess, "run", fake_run):
+                        stress(Path("-b.cir"), 2, Path("refused"), 7, "primary", bad, [], None, 30, log=lambda *_: None)
+                    problems.append(f"engine {bad} was run")
+                except StressError:
+                    pass
+            if seen or Path("refused").exists():
+                problems.append(f"a refused engine command started a process or wrote decks: {seen}")
+        finally:
+            os.chdir(here)
         # Conditional blocks: elements must never move across (or out of) .if/.else branches.
         cond = ["title", "R0 x 0 1", ".if (A == 1)", "R1 a b 1k", ".if (B == 1)", "R3 a b 3k", ".endif",
                 ".else", "R2 a b 2k", ".endif", "C0 x 0 1n", "V0 x 0 1", ".end"]
@@ -292,8 +363,10 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=120)
     ap.add_argument("--csv", type=Path, help="write per-run results")
     a = ap.parse_args()
-    engines = dict(e.split("=", 1) for e in a.engine)
     try:
+        if any("=" not in e or not e.split("=", 1)[0] for e in a.engine):
+            raise StressError("--engine takes NAME=COMMAND")
+        engines = dict(e.split("=", 1) for e in a.engine)
         rows = stress(a.deck, a.count, a.out, a.seed, a.stream, engines, a.fail_regex, a.expect_regex, a.timeout)
     except (StressError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
