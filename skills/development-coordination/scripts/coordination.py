@@ -2142,6 +2142,23 @@ def self_test() -> list[str]:
             fail("the registry lock file was replaced")
         release(root, r["claim"]["id"], holder_pid=me)
 
+        # A machine where not every process can be seen (CI runners) answers unknown where others answer idle.
+        seen_here = activity_check(repo("visibility"), holder_pid=me)
+        partial_env = seen_here["verdict"] == "unknown" and all(e.startswith("process visibility: partial")
+                                                                for e in seen_here["evidence"])
+
+        def expect_idle(label: str, res: dict, fragment: str = "") -> None:
+            if not partial_env:
+                expect(label, res, "idle", fragment)
+            elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
+                    e.startswith(("process visibility: partial", "present (no conflict)", "working (no conflict",
+                                  "ended (no conflict)"))
+                    or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
+                    or "uncommitted" in e or "more not shown" in e
+                    or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
+                    for e in res["evidence"]):
+                fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
+                     f"got {json.dumps(res)[:300]}")
         # ---- ownership: the holder's process identity, never the claim ID; renewal by the holder only; renew vs release
         r = acquire(root, checkout, intent="ownership", holder_pid=me)
         cid = r["claim"]["id"]
@@ -2159,7 +2176,7 @@ def self_test() -> list[str]:
                reply(agent(root, "call", fn="accept_transfer", id=cid)), "refused", "no open transfer")
         expect("this session acquiring again", acquire(root, checkout, intent="again", holder_pid=me), "conflict",
                "renew it rather than acquire again")
-        expect("a check naming this session's claim", activity_check(root, claim=cid, holder_pid=me), "idle")
+        expect_idle("a check naming this session's claim", activity_check(root, claim=cid, holder_pid=me))
         expect("a check naming a claim that is not active", activity_check(root, claim="20260101T000000Z-00000000",
                                                                            holder_pid=me), "busy", "not active here")
         refused_usage("a check naming something that is not a claim ID", lambda: activity_check(root, claim="x" * 32))
@@ -2325,7 +2342,7 @@ def self_test() -> list[str]:
         archived_bytes = (mreg.stale / f"{archived_l}.json").read_bytes()
         seen = [status(mig), activity_check(mig, parse_scope("paths=src/x/**"), claim=mine_l, holder_pid=me,
                                             disruptive=True), claims_gate(mig)]
-        expect("migration: a live earlier-revision claim is this session's by its process identity", seen[1], "idle")
+        expect_idle("migration: a live earlier-revision claim is this session's by its process identity", seen[1])
         expect("migration: its legacy offer is never accepted", reply(agent(mig, "accept", id=theirs_l)), "refused",
                "earlier revision")
         expect("migration: nor replaced by another session", offer_transfer(mig, theirs_l, holder_pid=me), "refused",
@@ -2538,21 +2555,6 @@ def self_test() -> list[str]:
         # ---- activity checks
         idle = repo("idle")
         r = activity_check(idle, holder_pid=me)
-        partial_env = r["verdict"] == "unknown" and all(e.startswith("process visibility: partial")
-                                                        for e in r["evidence"])
-
-        def expect_idle(label: str, res: dict, fragment: str = "") -> None:
-            if not partial_env:
-                expect(label, res, "idle", fragment)
-            elif res["verdict"] != "unknown" or fragment not in json.dumps(res) or not all(
-                    e.startswith(("process visibility: partial", "present (no conflict)", "working (no conflict",
-                                  "ended (no conflict)"))
-                    or re.match(r"\d+ matching processes \(0 writing, \d+ working, \d+ present, 0 unidentified\)", e)
-                    or "uncommitted" in e or "more not shown" in e
-                    or e.startswith(("staged: ", "preserved: ", "declared with --own-preexisting"))
-                    for e in res["evidence"]):
-                fail(f"{label} (partial-visibility machine): expected unknown with only partial-visibility evidence, "
-                     f"got {json.dumps(res)[:300]}")
         expect_idle("ordinary isolated checkout", r)
         if (idle / STATE).exists():
             fail("the read-only activity check created a registry")

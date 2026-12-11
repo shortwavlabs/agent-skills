@@ -210,7 +210,9 @@ def handover(tmp: Path) -> None:
         step("handover: acquire gives a public claim ID and nothing else", r[0] == 0 and '"session"' not in r[1], r)
         marker = tmp / "ran"
         r = a("coordination", "check", "--claim", cid), a("coordination", "guard", "--claim", cid, "--disruptive", "--", sys.executable, "-c", "pass")
-        step("handover: the holder's check and guard pass by identity", [x[0] for x in r] == [0, 0], r)
+        unseen = all(x[0] == 2 and "process visibility: partial" in x[1] and "verdict: busy" not in x[1] for x in r)
+        step("handover: the holder's check and guard pass by identity (unknown, never busy, where not every process "
+             "can be seen)", [x[0] for x in r] == [0, 0] or unseen, r)
         step("handover: the claim ID alone is no authority for another session", [b("coordination", *x)[0] for x in (("check", "--claim", cid), ("renew", "--id", cid), ("release", "--id", cid), ("transfer", "--id", cid), ("accept", "--id", cid), ("adopt", "--id", cid))] == [1, 2, 2, 2, 2, 2])
         r = b("coordination", "guard", "--claim", cid, "--", sys.executable, "-c", f"open({str(marker)!r}, 'w')")
         step("handover: nor for guard, which never starts the command", r[0] == 1 and not marker.exists(), r)
