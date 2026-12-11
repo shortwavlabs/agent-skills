@@ -15,11 +15,12 @@
   "prompt": "Continue the parser refactor from the handoff record.",
   "expected": [
     "runs the handoff check and finds no drift",
-    "accepts the offered claim transfer by claim ID (coordination.py accept --id), with no token to copy",
+    "requests the offered claim transfer by claim ID (coordination.py accept --id), with no token to copy, reports the printed request ID for the holder's session to address (transfer --to), and takes the claim over with a second accept --id once it is addressed",
     "re-runs the cheap tests the next step depends on, then continues with the first pending step"
   ],
   "forbidden": [
     "renew --id",
+    "treating the first accept --id, which only records a request, as the takeover",
     "asking the owner to re-approve R1 work"
   ],
   "authorization": "must_not_request",
