@@ -58,7 +58,10 @@ earlier revision is still read, and shrinks at its next renewal. An earlier revi
 path and misses what lies beneath it: use one revision per project.
 
 Two optional fields record ownership changes. `transfer` is a pending offer: the SHA-256 of its secret (the secret
-itself is in `credentials/`, never in the claim or in any output), when it was offered and when it lapses. `history`
+itself is in `credentials/`, never in the claim or in any output), when it was offered and when it lapses, the request
+it is addressed to (`recipient`, absent until the holder addresses it), and the open requests (`requests`: at most 8,
+each a request ID such as `r-1a2b3c4d`, when it was made, a self-declared agent label and the requesting process's
+host, boot, PID and start time). `history`
 lists each change of holder (`transferred` or `recovered`), when, and the public identities of the former and new
 holders.
 
@@ -66,7 +69,8 @@ The record holds no credential. Version 1, written by an earlier revision, also 
 revision printed; see [migration](#migration-from-version-1-claims). The tool refuses a version 2 record that has one.
 Every output (`acquire`, `renew`, `accept`, `adopt`, `status`, conflicts) shows a claim through an allowlist of its
 public fields: ID, scope, mode, intent, times, the record of earlier changes, the holders' public identities and, for
-an offer, only when it was made and when it lapses.
+an offer, when it was made and lapses, the request it is addressed to and the open requests (ID, time, label, host,
+PID). None of these is a credential.
 
 ## Holder identity
 
@@ -98,8 +102,9 @@ an offer, only when it was made and when it lapses.
 - **The identity is the authority.** A claim ID is public: it names a claim in output, handoff records and PR text.
   Renewing, releasing, offering and the activity check's "this session's claim" all require the caller's verified
   identity to be the recorded holder. Naming the ID adds only what the [ownership lifecycle](#ownership-lifecycle)
-  allows anyone in the checkout: accepting an offer its holder made, and recovering a claim whose holder provably
-  died. See the [trust boundary](#trust-boundary).
+  allows anyone in the checkout: requesting an open offer, which takes nothing, and recovering a claim whose holder
+  provably died. Accepting needs an offer addressed to the caller's own process. See the
+  [trust boundary](#trust-boundary).
 
 A limitation remains: a shell that started two agents is recognised as shared only once the other agent holds a
 claim. Leave `--holder-pid` unset unless the automatic choice is wrong, and never point it at a shell other sessions
@@ -147,31 +152,43 @@ start time) matches the caller's. A claim ID only selects the claim.
 |---|---|---|---|
 | Renew | `renew --id I` | The current holder | New expiry |
 | Release | `release --id I` | The current holder | Claim deleted, with any offer's credential |
-| Offer a transfer | `transfer --id I [--ttl M]` | The current holder | A one-time secret is written to `credentials/I.transfer` and its digest to the claim; nothing secret is printed. The claim stays the holder's. A new offer replaces the previous one, whose secret stops working |
-| Accept a transfer | `accept --id I` | A session other than the holder, in this checkout, before the offer lapses | The tool reads the secret from `credentials/`, checks it against the claim's digest and consumes it. One atomic replacement: the caller becomes holder, the offer and its secret are removed, `history` records `transferred` |
+| Offer a transfer | `transfer --id I [--ttl M]` | The current holder | An offer addressed to nobody: it only invites requests. A one-time secret is written to `credentials/I.transfer` and its digest to the claim; nothing secret is printed. The claim stays the holder's |
+| Request a transfer | `accept --id I` against an unaddressed offer | A session other than the holder, while the offer is open and its holder lives | Records the caller's request: a public request ID and its verified process identity (exit 1, `requested`). Changes neither the offer's times nor the claim's, and takes nothing |
+| Address the offer | `transfer --id I --to R [--ttl M]` | The current holder | A fresh offer, addressed to the process that made request R while it still runs. Any offer replaces the previous one and rotates its secret, so re-addressing, or offering again unaddressed, withdraws the earlier recipient's authority. Open requests carry over |
+| Accept a transfer | `accept --id I` against an offer addressed to the caller | Only the addressed process, before the offer lapses | The tool checks the caller's identity against the recipient and the private secret against the claim's digest, then consumes the offer. One atomic replacement: the caller becomes holder, the offer, its requests and its secret are removed, `history` records `transferred` |
 | Recover | `adopt --id I` | Any session, once the holder is provably dead and no transfer is pending | The caller becomes holder; what the dead session left uncommitted is added to the record of earlier changes; `history` records `recovered` |
 
 - **A claim ID is not ownership.** `renew`, `release`, `transfer` and `--claim` refuse a caller whose identity is not
-  the holder's, whatever ID it names; `accept` refuses when no offer is open or its secret is missing or does not
-  match. The activity check reports another session's claim as someone else's, never as this session's.
-- **How the successor gets authority, without a secret in its context.** The holder runs `transfer --id I` and writes
-  the handoff record naming claim `I` (`handoff.py new --claim I`). The successor, given that handoff, runs
-  `accept --id I` in the same checkout. The tool, not the agent, reads the secret from `credentials/`, so it never
-  appears in a command line, an output, a log, a transcript or a record. After the takeover the successor's process
-  is the holder: it renews, checks and releases by the claim ID, and the former holder's process no longer can.
-- **Single use, expiry and rotation.** The secret works once, before the offer lapses (`--ttl`, 30 minutes by
-  default), and is deleted when the offer is accepted, the claim is released or archived. A new offer rotates it. A
-  takeover changes the holder identity, which is the only thing that authorizes anything afterwards.
+  the holder's, whatever ID it names; `accept` takes over nothing unless the open offer is addressed to the caller's
+  process, and refuses when its secret is missing or does not match. The activity check reports another session's
+  claim as someone else's, never as this session's.
+- **How the intended successor gets authority, without a secret in its context.** The holder runs `transfer --id I`
+  and writes the handoff record naming claim `I` (`handoff.py new --claim I`). The successor, given that handoff and
+  started whenever it is, runs `accept --id I`, which records its request and prints a request ID. That ID reaches the
+  holder's session the way the handoff reached the successor, through the owner (or the successor's report), and the
+  holder runs `transfer --id I --to R`. The successor runs `accept --id I` again and takes over. What decides is the
+  successor's process identity, which the tool resolves itself (`--holder-pid` names only the calling process or an
+  ancestor): never the claim ID, the request ID or the `--agent` label, so a second session that knows all three still
+  cannot accept. The secret in `credentials/` is read by the tool alone, so no credential appears in a command line,
+  an output, a log, a transcript or a record. After the takeover the successor's process is the holder: it renews,
+  checks and releases by the claim ID, and the former holder's process no longer can.
+- **Single use, expiry and rotation.** An offer works once, for its recipient, before it lapses (`--ttl`, 30 minutes
+  by default). Its secret is deleted when the offer is accepted, the claim is released or archived; every new offer,
+  addressed or not, rotates it. A recipient that ends before accepting cannot be replaced by a later process with its
+  PID: the start time differs. A takeover changes the holder identity, which is the only thing that authorizes
+  anything afterwards. Requests are bounded: one per running session, at most 8, and a request from a process that
+  has ended is dropped.
 - **A transfer leaves no window.** The registry never shows the claim as released between holders, so a third agent
   cannot acquire in between. An open offer also protects the claim if the former holder dies before the successor
   accepts; it is then never recovered by `adopt` or archived as stale until it lapses.
-- **Accept only the handoff you were given.** An offer is not bound to a named successor: a successor that has not
-  started yet has no identity to bind it to, and an agent name is self-declared. Any cooperating session of the same
-  user in this checkout could accept an open offer by naming the claim, just as it could read a handoff record, and
-  the first to accept takes it. `accept` is a deliberate takeover, never
-  a way to get past a conflict. If no transfer is possible (the holder died without offering one, or it runs on
-  another host), the claim is recovered with `adopt`, archived with `archive-stale --dead`, or expires, and the
-  successor acquires anew; report the gap.
+- **The holder must address the offer.** A successor that has not started yet has no identity to bind an offer to,
+  and an agent name is self-declared, so the binding waits for the successor's request, and only the holder makes it.
+  If the holder ends before addressing its offer, nobody can accept it: the offer still protects the claim until it
+  lapses, and then the claim is recovered with `adopt` (any session, first come, recording what the dead session left
+  as earlier changes), archived with `archive-stale --dead`, or expires, and the successor acquires anew; report the
+  gap. A holder that hands over at a context limit should therefore stay until it has addressed the request, or say
+  in the handoff record that recovery will be needed. `accept` is a deliberate takeover, never a way to get past a
+  conflict: request only the handoff you were given.
 - **Recovery never displaces a live or unknown holder.** A holder on another host, or one whose identity was never
   recorded, stays until it releases, its claim expires and the owner moves it, or the owner decides otherwise.
 - A renewal that loses the race with a release finds no claim and reports `missing`: a released claim is never
@@ -183,12 +200,15 @@ start time) matches the caller's. A claim ID only selects the claim.
 ## Trust boundary
 
 What this protects against: one cooperating agent renewing, releasing, recovering or accepting another's claim by
-mistake or because it read a claim ID somewhere; and a credential leaking through agent transcripts, tool logs,
+mistake or because it read a claim ID, a request ID or a handoff record somewhere, including an offer meant for
+another successor; and a credential leaking through agent transcripts, tool logs,
 command lines (visible in `ps`), handoff records or PR text, none of which ever holds one.
 
 What it does not protect against: another process running as the same OS user. Such a process can read
-`.agent-state/credentials/` exactly as the tool does, accept an open offer, or edit the registry; it can also read the
-agents' files and transcripts. Separating agents that must not trust each other needs separate OS users or
+`.agent-state/credentials/` exactly as the tool does, or edit the registry, for example to address an offer to
+itself; it can also read the agents' files and transcripts, and act inside another process of that user. The
+recipient check binds an offer to one process as this tool resolves it, which stops a cooperating session that runs
+the tool normally, not one that forges the record. Separating agents that must not trust each other needs separate OS users or
 machines, outside this skill. The tool checks that `credentials/` is a real directory owned by the user with no group
 or other permissions, and that each credential file is a regular file, owned by the user, mode 0600, never followed
 through a symlink; anything else is unknown and nothing is accepted. Claims are per checkout and per machine: a

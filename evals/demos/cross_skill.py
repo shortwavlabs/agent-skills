@@ -224,7 +224,13 @@ def handover(tmp: Path) -> None:
         r = b("handoff", "check")
         step("handover: the successor's check tells it to accept by ID", f"accept --id {cid}`" in r[1], r)
         step("handover: the summary has neither the claim nor a transfer", (lambda s: s[0] == 0 and cid not in s[1] and "Transfer" not in s[1])(b("handoff", "summary")))
-        step("handover: the successor accepts; the secret is consumed", b("coordination", "accept", "--id", cid)[0] == 0 and not cred(cid).exists() and b("coordination", "accept", "--id", cid)[0] == 2)
+        req = lambda r: json.loads(r[1][r[1].index("{"):r[1].rindex("}") + 1]).get("request", "none") if r[0] == 1 else "none"
+        rb, rx = req(b("coordination", "accept", "--id", cid, "--agent", "successor")), req(x("coordination", "accept", "--id", cid, "--agent", "successor"))
+        step("handover: two sessions that know the ID, with one label, only request an unaddressed offer", rb != "none" and rx != "none" and rb != rx and cred(cid).exists(), (rb, rx))
+        step("handover: only the holder addresses the offer", x("coordination", "transfer", "--id", cid, "--to", rb)[0] == 2 and a("coordination", "transfer", "--id", cid, "--to", rb)[0] == 0)
+        secrets.append(cred(cid).read_text().strip())
+        step("handover: the other session cannot take an offer addressed to the successor", x("coordination", "accept", "--id", cid, "--agent", "successor")[0] == 2)
+        step("handover: the addressed successor accepts; the secret is consumed", b("coordination", "accept", "--id", cid, "--agent", "successor")[0] == 0 and not cred(cid).exists() and b("coordination", "accept", "--id", cid)[0] == 2)
         step("handover: the former holder no longer can, the new one can", a("coordination", "renew", "--id", cid)[0] == 2 and b("coordination", "renew", "--id", cid)[0] == 0 and b("coordination", "release", "--id", cid)[0] == 0)
         step("handover: retired credential flags fail without repeating the value", [x(*y)[0] for x, y in ((a, ("coordination", "renew", "--id", cid, "--session", secrets[0])), (b, ("coordination", "accept", "--id", cid, f"--transfer-token={secrets[1]}")), (b, ("handoff", "new", "--title", "x", "--transfer-token", secrets[1])))] == [2, 2, 2])
 
@@ -245,7 +251,10 @@ def handover(tmp: Path) -> None:
         step("legacy: coordination migrate upgrades the live claim and names the offer it cannot honour", r[0] == 0 and cid in r[1] and "offers_not_acceptable" in r[1] and '"session"' not in f.read_text() and json.loads(f.read_text())["version"] == 2, r)
         step("legacy: the holder keeps its claim by identity, and offers it again", a("coordination", "renew", "--id", cid)[0] == 0 and a("coordination", "transfer", "--id", cid)[0] == 0)
         secrets.append(cred(cid).read_text().strip())
-        step("trust boundary: an offer is not bound to a successor; the first session of the checkout to accept takes it", x("coordination", "accept", "--id", cid)[0] == 0 and b("coordination", "accept", "--id", cid)[0] == 2 and x("coordination", "release", "--id", cid)[0] == 0)
+        rx, rb = req(x("coordination", "accept", "--id", cid)), req(b("coordination", "accept", "--id", cid))
+        step("handover: re-addressing moves the offer; the earlier recipient loses it", a("coordination", "transfer", "--id", cid, "--to", rb)[0] == 0 and a("coordination", "transfer", "--id", cid, "--to", rx)[0] == 0 and b("coordination", "accept", "--id", cid)[0] == 2, (rb, rx))
+        secrets.append(cred(cid).read_text().strip())
+        step("trust boundary: the offer binds to one successor's process; the claim ID and the request ID are no authority", x("coordination", "accept", "--id", cid)[0] == 0 and b("coordination", "accept", "--id", cid)[0] == 2 and x("coordination", "release", "--id", cid)[0] == 0)
         step("handover: no output carried a credential or a session field", not any(s in o for o in seen for s in secrets) and not any('"session"' in o for o in seen), len(seen))
         state = [p for p in (c.root / ".agent-state").rglob("*") if p.is_file() and "credentials" not in p.parts]
         kept = [p for p in state if "history" not in p.parts]        # history keeps the earlier revision's record as it was, privately

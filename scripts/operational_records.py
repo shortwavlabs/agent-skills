@@ -617,6 +617,15 @@ def self_test() -> list[str]:
          "expires": "2027-06-30T00:00:00Z"}]}
     expect_ok("phase 1a claim (version 1, a session token; no transfer, history or boot)", problems_of(legacy_claim))
     expect_bad("claim version 3", problems_of(mutate(VALID["claim"], "version", 3)), "incompatible claim version")
+    request = {"id": "r-0a1b2c3d", "at": "2026-12-10T09:00:00Z", "agent": "codex", "host": "workstation",
+               "pid": 4242, "process_start": "Thu Dec 10 08:59:00 2026", "boot": None}
+    offer = {"token_sha256": "0" * 64, "offered": "2026-12-10T09:00:00Z", "expires": "2026-12-10T09:30:00Z",
+             "recipient": request, "requests": [request]}
+    expect_ok("claim with an offer addressed to one request", problems_of(mutate(VALID["claim"], "transfer", offer)))
+    expect_bad("transfer request with a malformed ID", problems_of(mutate(mutate(VALID["claim"], "transfer", offer),
+               "transfer.recipient.id", "0ffe" * 16)), "not a valid request-id")
+    expect_bad("transfer request without a process", problems_of(mutate(mutate(VALID["claim"], "transfer", offer),
+               "transfer.requests.0.pid", None)), "requests[0].pid")
     expect_ok("standing entry without actions or scope", problems_of(legacy_standing))
     expect_ok("phase 1a handoff (no Transfer, Checkout, Artifacts or job JSON)",
               Checker(formats).check_text(handoff([STANDING]), "h.md"))

@@ -54,8 +54,10 @@ python3 $C guard --claim <id> --disruptive -- git switch release/1.4     # befor
 git add -- src/parser.py && python3 $C guard --claim <id> --commit --own src/parser.py -- git commit -m "..."
 python3 $C renew --id <id> --ttl 120                             # long task
 python3 $C release --id <id>                                     # task ends
-python3 $C transfer --id <id>          # handing over: the offer's secret stays in the checkout's private state
-python3 $C accept --id <id>            # the successor named in the handoff takes over, atomically
+python3 $C transfer --id <id>          # handing over: an offer nobody can take until it is addressed
+python3 $C accept --id <id>            # the successor: records its request, prints a request ID (exit 1)
+python3 $C transfer --id <id> --to <request ID>    # the holder addresses the offer to that one session
+python3 $C accept --id <id>            # the successor again: takes over, atomically
 python3 $C archive-stale --dead        # after an interrupted session: its claim, kept for review
 ```
 
@@ -66,11 +68,12 @@ The tool records the session's long-lived process as holder and checks that it s
 other terminal and no other claim holder beneath it, and running for ten seconds, so that a `timeout`, `make` or
 script in between never becomes the holder); it never goes by process names. Leave `--holder-pid` unset
 unless that choice is wrong. That process identity is the session's authority. A claim ID only names a claim:
-`renew`, `release`, `transfer` and `check`/`guard --claim` need the holder's own identity; `accept --id` needs an open
-offer that the holder made in this checkout (the first session there to accept it takes it, so accept only the
-handoff you were given); `adopt --id` needs a holder that provably died. No command prints, takes or stores a
-credential an agent could copy: `transfer` keeps the offer's secret in `.agent-state/credentials/` and `accept` reads
-it there, so handing over never passes a secret through a transcript, a log or a handoff record
+`renew`, `release`, `transfer` and `check`/`guard --claim` need the holder's own identity; `accept --id` takes over
+only an open offer the holder addressed to the caller's own process, and otherwise records a request the holder may
+address; `adopt --id` needs a holder that provably died. A session that knows the claim ID, or another session's
+request ID, or uses the same `--agent` label, gains nothing. No command prints, takes or stores a credential an agent
+could copy: the offer's secret stays in `.agent-state/credentials/`, read by the tool alone, so handing over never
+passes a secret through a transcript, a log or a handoff record
 ([ownership lifecycle](references/protocol.md#ownership-lifecycle), and
 [the trust boundary](references/protocol.md#trust-boundary): this protects against accidents and leaks, not against
 a hostile process of the same OS user).
@@ -111,7 +114,7 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 | `check [--scope S] [--claim ID] [--disruptive [--own PATH]... \| --commit --own PATH... \| --destructive] [--own-preexisting PATH]... [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
 | `acquire --scope S --intent TEXT [--mode shared] [--ttl M]` | Serialized conflict check and claim | 0 granted, 1 conflict, 2 unknown |
 | `renew --id I [--ttl M]` / `release --id I` | Extend or end your claim (the holder's process only) | 0 done, 2 otherwise |
-| `transfer --id I` / `accept --id I` | Offer a claim to a successor, who takes it over atomically | 0 done, 2 otherwise |
+| `transfer --id I [--to R]` / `accept --id I` | Offer a claim, addressed to the requesting successor R; the successor requests, then takes it over atomically | 0 done, 1 requested (accept), 2 otherwise |
 | `adopt --id I` | Recover a claim whose holder provably died | 0 done, 2 otherwise |
 | `migrate` | Upgrade an earlier revision's claims: drop their session tokens ([migration](references/protocol.md#migration-from-version-1-claims)) | 0 done, 2 otherwise |
 | `status` | List claims with their holder state | 0, or 2 if uninspectable |
@@ -200,6 +203,6 @@ B does not switch, stash or open a worktree. It tells the owner the checkout is 
 | `check ... \| head && git push` | The chain follows `head`. Use `guard ... -- git push` |
 | Running `acquire` through `timeout`, `make` or a background subshell | Run it directly from the session: a short-lived process is refused as holder |
 | Using a branch claim to edit the working tree | Branch claims cover the ref only; edits need a checkout or independent paths claim |
-| Treating a claim ID as ownership, or looking for a token to pass on | The ID only names the claim: `transfer` then `accept --id`; `adopt` only once the holder has provably died |
+| Treating a claim ID as ownership, or looking for a token to pass on | The ID only names the claim: the successor requests with `accept --id`, the holder addresses that request with `transfer --to`, the successor accepts; `adopt` only once the holder has provably died |
 | Asking the owner about an idle terminal, an open agent session or a commit of your own declared paths | None is a conflict: proceed. The owner decides authorization, not whether processes exist |
 | Judging a process by its existence, or calling it harmless because it looks quiet | Judge what the check reports it doing: writing conflicts, working delays a branch switch or reset, present blocks only a destructive step |

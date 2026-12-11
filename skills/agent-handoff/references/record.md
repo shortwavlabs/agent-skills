@@ -125,8 +125,10 @@ as ended. It never restarts, duplicates or stops anything.
 `Claim:` names the claim the work depends on, by its public ID, which is no ownership. Before leaving, the holder runs
 `coordination.py transfer --id <claim>` and then `handoff.py new --claim <claim>`, which writes `Transfer: offered,
 lapses <time>`. The offer's one-time secret stays in `.agent-state/credentials/`, where only the coordination tool
-reads it. The successor given this handoff runs `coordination.py accept --id <claim>` in the same checkout, and its
-process becomes the holder. `check` reports the live state of the claim and offer, whatever the header says. If you
+reads it. The successor given this handoff runs `coordination.py accept --id <claim>` in the same checkout, which
+records its request and prints a request ID; the holder addresses the offer to it (`transfer --id <claim> --to
+<request>`), and the successor's next `accept` makes its process the holder. A holder that cannot wait for that says
+so in State: its offer will lapse and the claim be recovered. `check` reports the live state of the claim and offer, whatever the header says. If you
 cannot transfer (no claim tool, the claim is gone), the header says `none`: say in State whether the claim was
 released or will expire, so the successor knows to acquire anew.
 

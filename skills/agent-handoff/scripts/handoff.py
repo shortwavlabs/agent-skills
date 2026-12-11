@@ -20,8 +20,9 @@ one structured operation; only `verified` grants authority. Records are private 
 atomically; a superseded record is kept under history/. Format: `handoff` version 1 (operational/formats.json).
 
 A record names the claim by its public ID and never holds a credential: `Transfer:` says only whether an offer was
-pending when it was written. The successor accepts with `coordination.py accept --id ID`, which reads the offer's
-secret from the checkout's private state itself. Records written by an earlier revision could hold a live transfer
+pending when it was written. The claim ID is no authority: the successor runs `coordination.py accept --id ID`, which
+records its request, the holder addresses the offer to that request (`transfer --to`), and only that process can then
+accept. Records written by an earlier revision could hold a live transfer
 token there; `check` reports one without repeating it, and `migrate` withdraws it (the original stays, private,
 under history/). Standard library only.
 """
@@ -404,8 +405,10 @@ Supersedes: {supersedes}
 ## Resume
 1. Run `handoff.py check` and resolve every difference it reports before acting.
 2. Treat Done items as REPORTED until re-verified; reuse expensive results whose inputs are unchanged.
-3. If you were given this handoff and a transfer is offered, accept it with `coordination.py accept --id <Claim>`;
-   verify the authorizations the next step needs (`handoff.py verify-auth`).
+3. If you were given this handoff and a transfer is offered, run `coordination.py accept --id <Claim>`: it takes the
+   claim over once the holder has addressed the offer to this session; otherwise it prints a request ID for the
+   holder's session to address (`transfer --id <Claim> --to <Request>`). Then verify the authorizations the next step
+   needs (`handoff.py verify-auth`).
 4. Continue with Pending item 1.
 """
 
@@ -637,8 +640,9 @@ def check(path: Path, root: Path, fresh: bool = False) -> tuple[str, list[str]]:
                 out.append(f"note: claim {claim} is held by {holder['agent']} (process {holder['pid']}).")
                 if data.get("transfer") and (root / STATE / "credentials" / f"{claim}.transfer").is_file():
                     out.append(f"note: a transfer of claim {claim} is offered until {data['transfer'].get('expires')}: "
-                               f"only if this is the handoff you were given, accept it with `coordination.py accept "
-                               f"--id {claim}`, which reads the offer's secret itself")
+                               f"only if this is the handoff you were given, run `coordination.py accept --id {claim}`. "
+                               "It takes the claim over if the holder addressed the offer to this session; otherwise "
+                               "it prints a request ID for the holder's session to address with `transfer --to`")
                 elif data.get("transfer"):
                     drift(f"claim {claim} has an offer without its private credential here (an earlier revision's "
                           "offer, or another checkout's): it cannot be accepted. Its holder offers it again, or it "
@@ -813,8 +817,8 @@ class Parser(argparse.ArgumentParser):
 def main(argv: list[str]) -> int:
     if any(a.split("=", 1)[0] == "--transfer-token" for a in argv):
         print("handoff.py: error: --transfer-token is retired (its value is not repeated here): a record names the "
-              "claim with --claim ID, and the successor accepts with `coordination.py accept --id ID`, which reads "
-              "the offer's secret from the checkout's private state", file=sys.stderr)
+              "claim with --claim ID, and the successor runs `coordination.py accept --id ID`, which takes over an "
+              "offer the holder addressed to it and never needs a secret", file=sys.stderr)
         return 2
     if argv == ["--self-test"]:
         failures = self_test()

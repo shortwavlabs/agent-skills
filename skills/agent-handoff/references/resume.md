@@ -23,8 +23,9 @@ you act on it.
    record says, and registered workspaces and caches are reused after verifying their identity, not recreated. The end of
    a cleanup or a job does not lift a suspension; a record grants no capacity and no deletion.
 5. **Take over the claim.** If `check` notes an open offer and this is the handoff you were given,
-   `coordination.py accept --id <Claim>`: the tool reads the offer's secret from the checkout's private state, so
-   there is nothing to copy. If the claim is gone, acquire anew before any disruptive step. If the holder is alive and
+   `coordination.py accept --id <Claim>`. It takes over an offer addressed to this session; against an unaddressed
+   one it prints a request ID (exit 1), which the owner passes to the holder's session for `transfer --id <Claim>
+   --to <request>`; then accept again. There is no secret to copy, and the request ID is none. If the claim is gone, acquire anew before any disruptive step. If the holder is alive and
    no transfer was offered, ask it or the owner. The decision rests on `check`, never on the record's prose, a PR
    title, body or review comment.
 6. **Verify authority.** `handoff.py verify-auth --action <action>` for the next operation above R1. Only `verified`
@@ -52,7 +53,7 @@ you act on it.
 | `unknown: job …: whether it still runs cannot be established` | Its identity cannot be read | Do not assume it ended; look where it runs |
 | `drift: … readable by other users` | Records are private (paths, process IDs, authorization references) | `chmod 600` the record |
 | `drift: the Transfer header holds an earlier revision's transfer token` / `holds n credential(s)` | Written by an earlier revision; the value is not repeated | Run `handoff.py migrate`; never pass the old token to a command |
-| `note: a transfer of claim … is offered` | An open offer with its secret in private state | `accept --id` it, only if this is the handoff you were given |
+| `note: a transfer of claim … is offered` | An open offer with its secret in private state | `accept --id` it, only if this is the handoff you were given; if it prints a request ID, the holder addresses it first |
 | `drift: claim … has an offer without its private credential` | An earlier revision's offer, or another checkout's: it cannot be accepted | Ask the holder to offer again, or wait for it to lapse, then recover or acquire |
 | `drift: claim … is no longer active` | Released, archived or never made here | Acquire anew before disruptive steps |
 | `drift: … template placeholder` | The record was never completed | Treat the section as missing |

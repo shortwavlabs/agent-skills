@@ -103,6 +103,7 @@ project (ignored by git) and `~/.local/state/agent-operations/storage/`: both ca
 | A short-lived subshell could become a claim's holder | A holder younger than ten seconds is refused unless named explicitly |
 | Adoption replaced the session token silently | No claim has a token: the holder's process identity is the authority (a claim ID only names a claim), and a transfer's secret stays in `.agent-state/credentials/`. Adoption records the dead session's uncommitted work as earlier changes |
 | `acquire`, `transfer` and `accept` printed session and transfer tokens, and handoff records held them | Nothing prints, takes or stores a credential an agent could copy; `--session` and `--transfer-token` are retired; `migrate` (both tools) upgrades earlier claims and records |
+| Any session that knew a claim ID could accept an open transfer offer | An offer is addressed to one requesting process (`transfer --to`); the claim ID, a request ID and the agent label grant nothing |
 | Every scratch removal needed the owner's words | Still so for `budget.py`'s registered run scratch; the session's own scratch and authorized disposable folders are cleaned without asking, under checks nothing switches off |
 | "Nothing is cleaned automatically", every cleanup by manifest | Classified disposable artifacts are cleaned by the guard; everything else still by manifest |
 | Superseded golden audio kept indefinitely; a raw waveform per simulated case | The manifest and statistics are the record; measurements are kept, raw output is session scratch |

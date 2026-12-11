@@ -4,8 +4,8 @@
     coordination.py acquire  --scope SCOPE --intent TEXT [--mode exclusive|shared] [--ttl MIN] [--agent NAME]
     coordination.py renew    --id ID [--ttl MIN]                       (the current holder only)
     coordination.py release  --id ID                                   (the current holder only)
-    coordination.py transfer --id ID [--ttl MIN]                       (offer: the credential stays in private state)
-    coordination.py accept   --id ID [--agent NAME]                    (the successor takes over, atomically)
+    coordination.py transfer --id ID [--to REQUEST] [--ttl MIN]        (offer, addressed to one requesting session)
+    coordination.py accept   --id ID [--agent NAME]                    (request the offer; take over once addressed)
     coordination.py adopt    --id ID [--agent NAME]                    (recovery once the holder has provably died)
     coordination.py status
     coordination.py check    [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH... |
@@ -21,7 +21,8 @@ Every command takes [--repo DIR]; all but status, archive-stale and migrate take
 by its public ID; no command prints, takes or stores a secret an agent could copy.
 
 SCOPE is `checkout`, `branch=NAME`, `paths=GLOB[,GLOB...]` or `resource=ID[@PATH]`, relative to the checkout root.
-Exit status: 0 granted, idle or done; 1 conflict or busy; 2 unknown, refused, unavailable or error. `guard` returns
+Exit status: 0 granted, idle or done; 1 conflict, busy or requested (accept: the holder addresses the offer next);
+2 unknown, refused, unavailable or error. `guard` returns
 COMMAND's own status once the check is idle, and never starts it otherwise.
 
 What this enforces, and what it does not:
@@ -29,14 +30,18 @@ What this enforces, and what it does not:
   `.agent-state/claims.lock`, non-blocking with a bounded retry, held only for check-and-publish. The lock file is never
   deleted or replaced. Cooperating agents never both hold overlapping claims, and a transfer leaves no window.
 - Ownership is the verified process identity (host, boot, PID, process start time) of the session's long-lived process.
-  A claim ID is public: it names a claim; renew, release, transfer and --claim need the holder's identity, accept an
-  open offer the holder made in this checkout, adopt a provably dead holder. The one credential is an offer's: a random
-  secret written to `.agent-state/credentials/<id>.transfer` (mode 0600, in a 0700 directory, never followed through
-  a symlink) whose SHA-256 the claim records. `accept` reads it there; it never appears in output, arguments or
-  records, so it never passes through an agent's context. This protects against accidents and transcript leaks, not
-  against a hostile process of the same OS user, which can read `.agent-state/` like this tool does. Claims written
-  by an earlier revision (version 1, with a session token) are read and honoured by identity; their token is never
-  printed or accepted, and any write, or `migrate`, drops it.
+  A claim ID is public: it names a claim; renew, release, transfer and --claim need the holder's identity, adopt a
+  provably dead holder, and accept an open offer the holder addressed to the caller's own process. A successor asks
+  first: `accept` against an offer addressed to nobody records a request (a public request ID with the caller's
+  process identity) and takes nothing; the holder then addresses the offer to that request (`transfer --to`). Only the
+  process the offer names can accept it; the claim ID, the request ID and --agent decide nothing, and --holder-pid
+  names only this process or an ancestor. Each offer also gets a random secret in
+  `.agent-state/credentials/<id>.transfer` (mode 0600, in a 0700 directory, never followed through a symlink) whose
+  SHA-256 the claim records: it marks an offer this revision made (an earlier revision printed its token, so such an
+  offer is never accepted) and never appears in output, arguments or records. This protects against accidents,
+  mistaken sessions and transcript leaks, not against a hostile process of the same OS user, which can read and write
+  `.agent-state/` like this tool does. Claims written by an earlier revision (version 1, with a session token) are
+  read and honoured by identity; their token is never printed or accepted, and any write, or `migrate`, drops it.
 - A claim is stale only when it has expired, its holder is established to be dead and no transfer is pending.
 - Anything that cannot be inspected or relied on (a malformed record, an unexpected registry file, a symlinked or
   git-tracked registry, a lock timeout, no `fcntl`, a network or unidentified filesystem, an isolated PID namespace,
@@ -103,6 +108,9 @@ STATE = ".agent-state"
 CLAIM_ID = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
 CLAIM_VERSION = 2                                     # 1: an earlier revision's, with a session token; read, never written
 SECRET = re.compile(r"^[0-9a-f]{64}$")                # a transfer credential, as stored in its private file
+REQUEST_ID = re.compile(r"^r-[0-9a-f]{8}$")           # a successor's request for an open offer: public, no authority
+MAX_REQUESTS = 8                                      # open requests one offer keeps, one per live session
+MAX_AGENT_LABEL = 64                                  # a self-declared label, as a request records it
 RETIRED = {"--session": "claims are no longer tied to a token: this session's process identity is its authority. "
                         "Name a claim with --claim ID (check, guard) or --id ID (renew, release, transfer, adopt)",
            "--transfer-token": "accept --id ID reads the offer's credential from this checkout's private state"}
@@ -564,6 +572,16 @@ def compact_paths(paths, limit: int | None = None) -> list[str]:
     return sorted(p for p in out if not within(p, out - {p}))
 
 
+def valid_request(r) -> bool:
+    """A successor's request (or the recipient an offer names): a request ID and one process identity."""
+    return (isinstance(r, dict) and isinstance(r.get("id"), str) and bool(REQUEST_ID.match(r["id"]))
+            and bool(parse_stamp(r.get("at"))) and isinstance(r.get("agent"), str)
+            and 0 < len(r["agent"]) <= MAX_AGENT_LABEL and type(r.get("pid")) is int and r["pid"] > 0
+            and isinstance(r.get("process_start"), str) and 0 < len(r["process_start"]) <= 128
+            and isinstance(r.get("host"), str) and 0 < len(r["host"]) <= 255
+            and (r.get("boot") is None or (isinstance(r["boot"], str) and len(r["boot"]) <= 128)))
+
+
 def validate_claim(data, stem: str) -> list[str]:
     where = f"claim {stem}"
     if not isinstance(data, dict):
@@ -611,7 +629,11 @@ def validate_claim(data, stem: str) -> list[str]:
     if t is not None and not (isinstance(t, dict) and isinstance(t.get("token_sha256"), str)
                               and re.fullmatch(r"[0-9a-f]{64}", t["token_sha256"])
                               and parse_stamp(t.get("offered")) and parse_stamp(t.get("expires"))
-                              and parse_stamp(t["expires"]) > parse_stamp(t["offered"])):
+                              and parse_stamp(t["expires"]) > parse_stamp(t["offered"])
+                              and (t.get("recipient") is None or valid_request(t["recipient"]))
+                              and (t.get("requests") is None or (isinstance(t["requests"], list)
+                                                                and len(t["requests"]) <= MAX_REQUESTS
+                                                                and all(valid_request(r) for r in t["requests"])))):
         p.append(f"{where}: invalid pending transfer")
     hist = data.get("history")
     if hist is not None and not (isinstance(hist, list) and all(
@@ -837,13 +859,20 @@ def public_identity(holder: dict) -> dict:
     return {k: holder.get(k) for k in ("agent", "host", "boot", "pid", "process_start")}
 
 
+def public_request(r: dict) -> dict:
+    return {k: r.get(k) for k in ("id", "at", "agent", "host", "pid")}
+
+
 def public_claim(claim: dict) -> dict:
     """What any output may show of a claim: an allowlist, so no field added later (or left by an earlier revision, such
     as holder.session) can leak. A pending offer is shown by its times, never by its digest."""
     out = {k: claim[k] for k in ("id", "scope", "mode", "intent", "created", "expires", "preexisting") if k in claim}
     out["holder"] = public_identity(claim["holder"])
     if claim.get("transfer"):
-        out["transfer"] = {"offered": claim["transfer"]["offered"], "expires": claim["transfer"]["expires"]}
+        t = claim["transfer"]
+        out["transfer"] = {"offered": t["offered"], "expires": t["expires"],
+                           "addressed_to": public_request(t["recipient"]) if t.get("recipient") else None,
+                           "requests": [public_request(r) for r in t.get("requests", [])]}
     if claim.get("history"):
         out["history"] = [{"event": e.get("event"), "at": e.get("at"),
                            **{side: public_identity(e[side]) for side in ("from", "to") if isinstance(e.get(side), dict)}}
@@ -995,27 +1024,49 @@ def release(repo, claim_id: str, *, holder_pid: int | None = None, lock_timeout:
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
-def offer_transfer(repo, claim_id: str, ttl_minutes=30, *, holder_pid: int | None = None,
+def offer_transfer(repo, claim_id: str, ttl_minutes=30, *, to: str | None = None, holder_pid: int | None = None,
                    lock_timeout: float = 10.0) -> dict:
-    """The current holder offers its claim to a successor. A one-time credential is written to this checkout's private
-    state and only its digest to the claim; nothing is printed. A new offer replaces an earlier one, whose credential
-    stops working. The claim stays the holder's until accepted; while the offer is open it is never archived as
-    stale."""
+    """The current holder offers its claim to one successor. Unaddressed (no `to`), the offer only invites requests:
+    nobody can accept it. Addressed (`to`, a request ID a successor's `accept` printed), only the process that made
+    that request can, while it is still the same running process. Every offer replaces the earlier one with a fresh
+    private credential, so addressing another request, or offering again unaddressed, withdraws the earlier
+    recipient's authority; open requests carry over. Nothing secret is printed. The claim stays the holder's until
+    accepted; while the offer is open it is never archived as stale."""
     ttl = _ttl(ttl_minutes)
+    if to is not None and not REQUEST_ID.match(to):
+        raise Usage("--to must be a request ID such as r-1a2b3c4d, as the successor's accept printed it (the value "
+                    "given is not repeated here)")
 
     def change(registry, claim, me, local, now):
         refused = _holder_only(claim, me)
         if refused:
             return refused
-        claim["transfer"] = {"token_sha256": registry.new_credential(claim["id"]), "offered": stamp(now),
-                             "expires": stamp(now + ttl)}
+        earlier = claim["transfer"] if transfer_pending(claim, now) else {}
+        requests = [r for r in earlier.get("requests", []) if holder_state(r, local)[0] == "live"]
+        offer = {"offered": stamp(now), "expires": stamp(now + ttl)}
+        if to is not None:
+            chosen = next((r for r in requests if r["id"] == to), None)
+            if chosen is None:
+                return {"status": "refused", "reason": f"no open request {to} from a running session: while an offer "
+                                                       f"is open, the successor runs `accept --id {claim['id']}`, "
+                                                       "which prints its request ID"}
+            offer["recipient"] = dict(chosen)
+        if requests:
+            offer["requests"] = requests
+        offer["token_sha256"] = registry.new_credential(claim["id"])
+        claim["transfer"] = offer
         if parse_stamp(claim["expires"]) < now + ttl:
             claim["expires"] = stamp(now + ttl)       # the claim outlives its own transfer offer
         registry.publish(claim)
-        return {"status": "offered", "id": claim["id"], "offer_expires": claim["transfer"]["expires"],
-                "note": "the offer's credential stays in this checkout's private state: there is nothing to copy. "
-                        f"Name the claim in the handoff; the successor runs `accept --id {claim['id']}` before the "
-                        "offer lapses"}
+        if to is None:
+            note = (f"nobody can accept this offer yet. The successor runs `accept --id {claim['id']}`, which records "
+                    "its request and prints a request ID; this session then addresses the offer to it with "
+                    f"`transfer --id {claim['id']} --to <request ID>`")
+        else:
+            note = (f"addressed to request {to} (process {offer['recipient']['pid']}): only that process can accept "
+                    f"it, with `accept --id {claim['id']}`, before the offer lapses. Offering again withdraws it")
+        return {"status": "offered", "id": claim["id"], "offer_expires": offer["expires"], "addressed_to": to,
+                "requests": [public_request(r) for r in requests], "note": note}
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
@@ -1049,12 +1100,17 @@ def _take_over(registry, claim, me, now, event: str, agent: str) -> dict:
 
 def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent: str = "agent",
                     lock_timeout: float = 10.0) -> dict:
-    """The successor takes over an offered claim, atomically. The offer's credential is read from this checkout's
-    private state, compared with the digest the claim records, and consumed: it works once, before the offer lapses."""
+    """The successor takes over a claim whose open offer is addressed to its own process, atomically, and consumes
+    the offer: it works once, before it lapses. Against an offer addressed to nobody, it records a request instead
+    (status requested), which the holder may address; it changes neither the offer's times nor the claim's. The
+    caller's process identity, resolved by this tool, is the only thing compared: never the claim ID, a request ID or
+    --agent."""
     def change(registry, claim, me, local, now):
         if not transfer_pending(claim, now):
             return {"status": "refused", "reason": "no open transfer offer for this claim (none was made, it lapsed, "
                                                    "or it was accepted already)"}
+        if me["pid"] is None:
+            return _unidentified()
         digest = registry.credential_digest(claim["id"])
         if digest is None:
             return {"status": "refused", "reason": "the open offer has no credential in this checkout's private state: "
@@ -1066,7 +1122,34 @@ def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent
                                                    "offers again with transfer"}
         if same_holder(claim["holder"], me):
             return {"status": "refused", "reason": "this process already holds the claim"}
-        return _take_over(registry, claim, me, now, "transferred", agent)
+        offer = claim["transfer"]
+        if offer.get("recipient"):
+            if same_holder(offer["recipient"], me):
+                return _take_over(registry, claim, me, now, "transferred", agent)
+            return {"status": "refused", "reason": f"the offer is addressed to another session (request "
+                                                   f"{offer['recipient']['id']}, process {offer['recipient']['pid']}): "
+                                                   "a claim or request ID is not ownership. If this session is the "
+                                                   "intended successor, the holder offers again, unaddressed, and "
+                                                   "this session requests it"}
+        if holder_state(claim["holder"], local)[0] == "dead":
+            return {"status": "refused", "reason": "the holder died before addressing its offer, so nobody can accept "
+                                                   f"it; once it lapses at {offer['expires']}, recover the claim with "
+                                                   "adopt"}
+        mine = next((r for r in offer.get("requests", []) if same_holder(r, me)), None)
+        others = [r for r in offer.get("requests", []) if r is not mine and holder_state(r, local)[0] == "live"]
+        if mine is None:
+            if len(others) >= MAX_REQUESTS:
+                return {"status": "refused", "reason": f"the offer already has {len(others)} open requests: the "
+                                                       "holder addresses one, or offers again"}
+            mine = {"id": "r-" + secrets.token_hex(4), "agent": (agent or "agent")[:MAX_AGENT_LABEL],
+                    "host": me["host"], "boot": me["boot"], "pid": me["pid"], "process_start": me["start"]}
+        mine["at"] = stamp(now)
+        offer["requests"] = others + [mine]
+        registry.publish(claim)                       # the offer's times and the claim's expiry are left as they were
+        return {"status": "requested", "id": claim["id"], "request": mine["id"], "offer_expires": offer["expires"],
+                "note": f"nothing is transferred yet. The holder's session addresses the offer to this request with "
+                        f"`transfer --id {claim['id']} --to {mine['id']}`; then this session runs `accept --id "
+                        f"{claim['id']}` again. The request ID is no credential: only this process can use it"}
     return _change(repo, claim_id, holder_pid, lock_timeout, change)
 
 
@@ -1655,6 +1738,8 @@ def main(argv: list[str]) -> int:
             p.add_argument("--agent", default=os.environ.get("CODING_AGENT", "agent"))
         if name in ("acquire", "renew", "transfer"):
             p.add_argument("--ttl", type=float, default=30 if name == "transfer" else 120)
+        if name == "transfer":
+            p.add_argument("--to", metavar="REQUEST", help="address the offer to this request (accept prints it)")
         if name == "acquire":
             p.add_argument("--intent", required=True)
             p.add_argument("--mode", default="exclusive", choices=("exclusive", "shared"))
@@ -1668,7 +1753,7 @@ def main(argv: list[str]) -> int:
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},
-          "transfer": {"offered": 0}, "accept": {"transferred": 0}, "adopt": {"recovered": 0}, "status": {"ok": 0},
+          "transfer": {"offered": 0}, "accept": {"transferred": 0, "requested": 1}, "adopt": {"recovered": 0}, "status": {"ok": 0},
           "archive-stale": {"done": 0}, "install-hooks": {"installed": 0, "partial": 1},
           "uninstall-hooks": {"removed": 0}, "migrate": {"done": 0}}
     try:
@@ -1712,7 +1797,7 @@ def main(argv: list[str]) -> int:
         elif c == "release":
             r = release(args.repo, args.id, holder_pid=args.holder_pid)
         elif c == "transfer":
-            r = offer_transfer(args.repo, args.id, args.ttl, holder_pid=args.holder_pid)
+            r = offer_transfer(args.repo, args.id, args.ttl, to=args.to, holder_pid=args.holder_pid)
         elif c == "accept":
             r = accept_transfer(args.repo, args.id, holder_pid=args.holder_pid, agent=args.agent)
         elif c == "adopt":
@@ -1762,7 +1847,7 @@ elif action == "acquire":
 elif action == "renew":
     r = c.renew(repo, args["id"], 30, holder_pid=me)
 elif action == "accept":
-    r = c.accept_transfer(repo, args["id"], holder_pid=me, agent="successor")
+    r = c.accept_transfer(repo, args["id"], holder_pid=me, agent=args.get("agent", "successor"))
 elif action == "call":                                # one operation by claim ID alone, as another session
     r = getattr(c, args["fn"])(repo, args["id"], holder_pid=me)
 elif action == "check":
@@ -1776,6 +1861,17 @@ elif action == "renew-loop":                          # renews as its parent's s
         time.sleep(0.01)
     r = {"status": out}
 print(json.dumps(r), flush=True)
+for step in args.get("then", []):                     # later steps, each once its file appears (it may name a request)
+    while not os.path.exists(step["when"]):
+        time.sleep(0.01)
+    cid = args.get("id") or r["claim"]["id"]
+    if step["do"] == "address":
+        out = c.offer_transfer(repo, cid, 30, to=open(step["when"]).read().strip() or None, holder_pid=me)
+    elif step["do"] == "accept":
+        out = c.accept_transfer(repo, cid, holder_pid=me, agent=args.get("agent", "successor"))
+    else:
+        out = c.renew(repo, cid, 30, holder_pid=me)
+    print(json.dumps(out), flush=True)
 if args.get("renew_when"):
     while not os.path.exists(args["renew_when"]):
         time.sleep(0.02)
@@ -2146,6 +2242,9 @@ def self_test() -> list[str]:
         seen_here = activity_check(repo("visibility"), holder_pid=me)
         partial_env = seen_here["verdict"] == "unknown" and all(e.startswith("process visibility: partial")
                                                                 for e in seen_here["evidence"])
+        if partial_env:                               # on standard output, so the validator's log shows the coverage
+            print("NOTE: process visibility is partial here: idle checks were asserted as unknown; claims, transfers "
+                  "and requests were exercised in full")
 
         def expect_idle(label: str, res: dict, fragment: str = "") -> None:
             if not partial_env:
@@ -2200,20 +2299,32 @@ def self_test() -> list[str]:
         expect("renewal of a released claim", renew(root, cid, holder_pid=me), "missing")
         end_agents()
 
-        # ---- transfer: offered by the holder, accepted by the successor under the lock, audited. The credential stays
-        # in private state; this test reads it only to tamper with it and to look for it, and never prints it.
+        # ---- transfer: offered by the holder, requested by successors, addressed by the holder to one of them, and
+        # accepted by that one process alone, under the lock, audited. The credential stays in private state; this
+        # test reads it only to tamper with it and to look for it, and never prints it.
+        def trigger(name: str, text: str = "") -> None:
+            tmp = base / f".{name}.tmp"
+            tmp.write_text(text)
+            tmp.replace(base / name)
+
+        def steps(*names: str, do: str) -> list:
+            return [{"when": str(base / n), "do": do} for n in names]
+
         t = repo("transfer")
         (t / "docs" / "earlier.md").write_text("present before the claim\n")
-        renew_a = base / "renew-a"
-        a = agent(t, "acquire", scope="checkout", agent="claude-code", offer=True, renew_when=str(renew_a))
+        a = agent(t, "acquire", scope="checkout", agent="claude-code", offer=True,
+                  then=steps("addr-1", "addr-2", "addr-3", do="address") + steps("renew-a", do="renew"))
         offered = reply(a)
         cid = offered["claim"]["id"]
         cred = t / STATE / "credentials" / f"{cid}.transfer"
         secret = cred.read_text().strip() if cred.is_file() else ""
+        seen_secrets = {secret}
         if offered.get("offer", {}).get("status") != "offered" or not SECRET.match(secret):
             fail("transfer: the offer was not made, or its credential was not stored")
         elif secret in json.dumps(offered) or "token" in json.dumps(offered):
             fail("transfer: the offer's output carries its credential")
+        elif offered["offer"].get("addressed_to") is not None:
+            fail("transfer: an offer made without --to names a recipient")
         if cred.stat().st_mode & 0o077 or cred.parent.stat().st_mode & 0o077:
             fail("transfer: the credential or its directory is readable by others")
         if secret and secret in (t / STATE / "claims" / f"{cid}.json").read_text():
@@ -2232,17 +2343,56 @@ def self_test() -> list[str]:
         expect("accept against a symlinked credential", reply(agent(t, "accept", id=cid)), "unknown", "safely")
         cred.unlink()
         (base / "moved-credential").rename(cred)
-        b = agent(t, "accept", id=cid)
-        took = reply(b)
-        expect("the successor accepts the transfer by claim ID alone, with the offer open", took, "transferred")
-        if secret and secret in json.dumps(took) or cred.exists():
-            fail("transfer: acceptance printed the credential, or left it in place")
-        renew_a.touch()
+        # Two sessions that know the same claim ID, with the same --agent label: neither can take an offer addressed
+        # to nobody; each only records a request.
+        before = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        b = agent(t, "accept", id=cid, agent="successor", then=steps("go-b1", "go-both", do="accept"))
+        x = agent(t, "accept", id=cid, agent="successor", then=steps("go-x1", "go-both", do="accept"))
+        rb, rx = reply(b), reply(x)
+        expect("transfer: an unaddressed offer is only requested (first session)", rb, "requested")
+        expect("transfer: an unaddressed offer is only requested (second session, same label)", rx, "requested")
+        if not rb.get("request") or rb.get("request") == rx.get("request"):
+            fail(f"transfer: two sessions got no request, or the same one: {rb.get('request')} {rx.get('request')}")
+        claim = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        if (claim["holder"] != before["holder"] or claim["expires"] != before["expires"]
+                or {k: claim["transfer"][k] for k in ("offered", "expires", "token_sha256")}
+                != {k: before["transfer"][k] for k in ("offered", "expires", "token_sha256")}):
+            fail("transfer: a request changed the holder, the claim's expiry or the offer")
+        if [r["pid"] for r in claim["transfer"]["requests"]] != [b[1], x[1]]:
+            fail(f"transfer: the requests do not name both sessions: {claim['transfer']['requests']}")
+        expect("another session cannot address the offer", offer_transfer(t, cid, to=rb["request"], holder_pid=me),
+               "refused", "not the recorded holder")
+        refused_usage("accept naming another session's process as this one's holder",
+                      lambda: accept_transfer(t, cid, holder_pid=b[1]))
+        refused_usage("transfer --to with a value that is not a request ID",
+                      lambda: offer_transfer(t, cid, to="0ffe" * 16, holder_pid=me))
+        trigger("addr-1", "r-00000000")
+        expect("the holder cannot address a request nobody made", reply(a), "refused", "no open request")
+        trigger("addr-2", rb["request"])
+        addressed = reply(a)
+        expect("the holder addresses the offer to the first session's request", addressed, "offered", rb["request"])
+        seen_secrets.add(cred.read_text().strip())
+        trigger("go-x1")
+        expect("the other session cannot accept an offer addressed to the first, with its ID and label",
+               reply(x), "refused", "addressed to another session")
+        trigger("addr-3", rx["request"])
+        expect("the holder re-addresses the offer to the second session", reply(a), "offered", rx["request"])
+        seen_secrets.add(cred.read_text().strip())
+        trigger("go-b1")
+        expect("re-addressing withdraws the first session's authority", reply(b), "refused",
+               "addressed to another session")
+        trigger("go-both")                            # both accept at once: the lock serializes, the identity decides
+        results = {reply(b)["status"], reply(x)["status"]}
+        if results != {"refused", "transferred"}:
+            fail(f"transfer: a concurrent accept by both sessions gave {sorted(results)}")
+        if cred.exists():
+            fail("transfer: acceptance left the credential in place")
+        trigger("renew-a")
         expect("the former holder cannot renew after the transfer", reply(a), "refused", "not the recorded holder")
         claim = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
         hist = claim.get("history", [])
-        if (claim["holder"]["pid"] != b[1] or len(hist) != 1 or hist[0]["event"] != "transferred"
-                or hist[0]["from"]["pid"] != a[1] or hist[0]["to"]["pid"] != b[1] or "session" in json.dumps(claim)
+        if (claim["holder"]["pid"] != x[1] or len(hist) != 1 or hist[0]["event"] != "transferred"
+                or hist[0]["from"]["pid"] != a[1] or hist[0]["to"]["pid"] != x[1] or "session" in json.dumps(claim)
                 or "transfer" in claim or claim.get("preexisting") != ["docs/earlier.md"] or claim["version"] != 2):
             fail(f"transfer record, 12/21 record of pre-existing changes kept: {json.dumps(claim)[:400]}")
         kill(a[1])
@@ -2263,28 +2413,70 @@ def self_test() -> list[str]:
         expect("an earlier offer's credential after a new offer", reply(agent(t, "accept", id=mine_t)), "refused",
                "does not match")
         (t / STATE / "credentials" / f"{mine_t}.transfer").write_text(second_secret)
-        expect("the current offer", reply(agent(t, "accept", id=mine_t)), "transferred")
+        s = agent(t, "accept", id=mine_t, then=steps("go-s", do="accept"))
+        asked = reply(s)
+        expect("the current offer is requested", asked, "requested")
+        expect("the holder addresses it", offer_transfer(t, mine_t, to=asked.get("request"), holder_pid=me), "offered")
+        if first_secret.strip() in json.dumps(asked) or second_secret.strip() in json.dumps(asked):
+            fail("transfer: a request printed a credential")
+        trigger("go-s")
+        expect("the addressed session accepts", reply(s), "transferred")
         end_agents()
         clear(t)
-        # A holder that dies while its offer is open: protected until the offer lapses, and the successor can accept.
-        d = agent(t, "acquire", scope="paths=docs/**", offer=True)
+        # A holder that dies with its offer addressed: protected until the offer lapses; the recipient can accept.
+        d = agent(t, "acquire", scope="paths=docs/**", offer=True, then=steps("addr-d", do="address"))
         offered = reply(d)
         cid = offered["claim"]["id"]
+        e = agent(t, "accept", id=cid, then=steps("go-e", do="accept"))
+        trigger("addr-d", reply(e).get("request", ""))
+        expect("the holder addresses the offer before it ends", reply(d), "offered")
         kill(d[1])
         expect("a third agent while a dead holder's offer is open", acquire(t, parse_scope("paths=docs/**"),
                                                                             intent="x", holder_pid=me), "conflict",
                "transfer-pending")
         expect("adopting while a transfer is pending", adopt(t, cid, holder_pid=me), "refused", "pending")
         expect("releasing a dead holder's claim", release(t, cid, holder_pid=me), "refused", "archive-stale --dead")
-        expect("the successor accepts after the holder died", reply(agent(t, "accept", id=cid)), "transferred")
+        trigger("go-e")
+        expect("the addressed successor accepts after the holder died", reply(e), "transferred")
+        end_agents()
+        clear(t)
+        # A holder that dies before addressing its offer: nobody can accept it; once it lapses, recovery applies.
+        d = agent(t, "acquire", scope="paths=docs/**", offer=True)
+        cid = reply(d)["claim"]["id"]
+        kill(d[1])
+        expect("accept after the holder died unaddressed", reply(agent(t, "accept", id=cid)), "refused",
+               "died before addressing")
+        expect("adopting while the unaddressed offer is open", adopt(t, cid, holder_pid=me), "refused", "pending")
+        reg = Registry(t)
+        lapsing = json.loads((t / STATE / "claims" / f"{cid}.json").read_text())
+        lapsing["transfer"]["offered"] = stamp(utcnow() - datetime.timedelta(minutes=31))
+        lapsing["transfer"]["expires"] = stamp(utcnow() - datetime.timedelta(minutes=1))
+        reg.publish(lapsing)
+        expect("once the offer lapsed, the dead holder's claim is recovered", adopt(t, cid, holder_pid=me),
+               "recovered")
         end_agents()
         clear(t)
         lapsed = {"transfer": {"token_sha256": hashlib.sha256(b"t0").hexdigest(),
                                "offered": stamp(utcnow() - datetime.timedelta(minutes=30)),
-                               "expires": stamp(utcnow() - datetime.timedelta(minutes=1))}}
+                               "expires": stamp(utcnow() - datetime.timedelta(minutes=1)),
+                               "recipient": {"id": "r-0000aaaa", "at": stamp(utcnow()), "agent": "successor",
+                                             "host": socket.gethostname(), "boot": boot_id(), "pid": me,
+                                             "process_start": process_start(me)}}}
         cid = fixture_claim(t, checkout, pid=holder, extra=lapsed)
-        expect("accepting a lapsed offer", accept_transfer(t, cid, holder_pid=me), "refused", "no open transfer")
+        expect("accepting a lapsed offer addressed to this very process", accept_transfer(t, cid, holder_pid=me),
+               "refused", "no open transfer")
         clear(t)
+        many = {"transfer": {"token_sha256": hashlib.sha256(b"t1").hexdigest(), "offered": stamp(utcnow()),
+                             "expires": stamp(utcnow() + datetime.timedelta(minutes=30)),
+                             "requests": [{"id": f"r-{i:08x}", "at": stamp(utcnow()), "agent": "x",
+                                           "host": socket.gethostname(), "boot": boot_id(), "pid": holder,
+                                           "process_start": process_start(holder)} for i in range(MAX_REQUESTS + 1)]}}
+        cid = fixture_claim(t, checkout, pid=holder, extra=many)
+        if not any("invalid pending transfer" in p for p in Registry(t).read()[2]):
+            fail("transfer: a claim with more requests than MAX_REQUESTS was read as valid")
+        clear(t)
+        if seen_secrets - {""} and any(s in json.dumps(v) for s in seen_secrets - {""} for v in (rb, rx, addressed)):
+            fail("transfer: a request or an addressed offer printed a credential")
 
         # ---- recovery (adopt): only once the holder has provably died; what it left is not the adopter's work
         rec = repo("recover")
@@ -3085,7 +3277,7 @@ def self_test() -> list[str]:
         if blind(r):
             if sentinel.exists():
                 fail("defect 2: a guard that could not see every process ran its command")
-            print("NOTE: the idle guard was not exercised: this machine's process list is only partly visible", file=sys.stderr)
+            print("NOTE: the idle guard was not exercised: this machine's process list is only partly visible")
         elif r.returncode != 7 or not sentinel.exists() or r.stdout != "ran\n" or "verdict: idle" not in r.stderr:
             fail(f"defect 2: an idle guard should run the command and return its status: {r.returncode} {r.stderr[:200]}")
         sentinel.unlink(missing_ok=True)
@@ -3406,6 +3598,11 @@ def self_test() -> list[str]:
                 if not r["coordination"].startswith("unavailable"):
                     fail(f"read-only check: {label}: coordination availability not reported: {r['coordination']}")
                 expect(f"acquire: {label}", acquire(caps, checkout, intent="x", holder_pid=me), "unknown", fragment)
+                some = "20261127T184000Z-7f3a1c2b"
+                expect(f"transfer --to: {label}", offer_transfer(caps, some, to="r-0000aaaa", holder_pid=me),
+                       "unknown", fragment)
+                expect(f"accept (request or take over): {label}", accept_transfer(caps, some, holder_pid=me),
+                       "unknown", fragment)
             finally:
                 setattr(module, attr, saved)
         if (caps / STATE).exists():
