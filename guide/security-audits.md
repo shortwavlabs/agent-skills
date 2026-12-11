@@ -11,16 +11,15 @@ handled in one of three ways:
 A pass or a warning only reflects the revision that was audited. Check a skill's page again after a change before
 quoting its result.
 
-## Fixed, or pending in a draft pull request
+## Fixed
 
-The first two rows describe changes under review in draft pull requests; until they merge, `main` behaves as the
-audit found.
+Each row names the pull request that made the change. All three are merged into `main` (from `a0cdef4`).
 
 | Skill | Finding | Change |
 |---|---|---|
-| `development-coordination`, `agent-handoff` | Snyk W007 (high): claim session and transfer tokens passed through agent context, command arguments and the handoff record | Claims are named by a public ID. Authority is the holder's process identity. A transfer offer is addressed to one requesting successor's process, so knowing the claim ID is not enough to accept it, and its secret stays in a private file the tools read themselves. Legacy records are migrated. Pending in draft [PR 45](https://github.com/shortwavlabs/agent-skills/pull/45) |
-| `spice-circuit-modeling` | Review finding: `spice_manifest.py check` ran the simulator command recorded in the manifest, before checking hashes | `check` starts no process. `check --probe` runs only the command given on the command line, after the passive check passes. `spice_order_stress.py` no longer lets a deck's file name add engine arguments. `netlist_compare.py` evaluates arithmetic with a bounded syntax-tree walk instead of `eval`. Pending in draft [PR 46](https://github.com/shortwavlabs/agent-skills/pull/46) |
-| `vcv-rack-plugin` | Socket (low): `harness/ci_check.py` parsed the documented workflow with Ruby's `YAML.load` | `YAML.safe_load`, in this change. The output is identical on Ruby 2.6 and 4.0 |
+| `development-coordination`, `agent-handoff` | Snyk W007 (high): claim session and transfer tokens passed through agent context, command arguments and the handoff record | Claims are named by a public ID. Authority is the holder's process identity. A transfer offer is addressed to one requesting successor's process, so knowing the claim ID is not enough to accept it, and its secret stays in a private file the tools read themselves. Legacy records are migrated. Merged in [PR 45](https://github.com/shortwavlabs/agent-skills/pull/45) |
+| `spice-circuit-modeling` | Review finding: `spice_manifest.py check` ran the simulator command recorded in the manifest, before checking hashes | `check` starts no process. `check --probe` runs only the command given on the command line, after the passive check passes. `spice_order_stress.py` no longer lets a deck's file name add engine arguments. `netlist_compare.py` evaluates arithmetic with a bounded syntax-tree walk instead of `eval`. Merged in [PR 46](https://github.com/shortwavlabs/agent-skills/pull/46) |
+| `vcv-rack-plugin` | Socket (low): `harness/ci_check.py` parsed the documented workflow with Ruby's `YAML.load` | `YAML.safe_load`, merged in [PR 47](https://github.com/shortwavlabs/agent-skills/pull/47). The output is identical on Ruby 2.6 and 4.0 |
 
 ## Guidance added at the step that reads outside content
 
