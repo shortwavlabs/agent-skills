@@ -1,401 +1,198 @@
-# Faust Compilation Targets and Architecture Files
+# From Faust to a running program
 
-How to compile Faust `.dsp` files to various platforms, plugins, and standalone applications.
+Version 2.95.5. "Run" means run here, on macOS and Apple silicon.
 
-## Table of Contents
+- [Options](#options)
+- [The generated class](#the-generated-class)
+- [Build rules](#build-rules)
+- [Around the kernel](#around-the-kernel)
+- [Memory](#memory)
+- [Measured cost](#measured-cost)
+- [Voices](#voices)
+- [Platforms](#platforms)
+- [Compiling at run time](#compiling-at-run-time)
+- [Licences of the tools](#licences-of-the-tools)
 
-- [Compiler Options](#compiler-options)
-- [Generated C++ Class](#generated-c-class)
-- [faust2xx Scripts](#faust2xx-scripts)
-- [Plugin Formats](#plugin-formats)
-- [Embedded Platforms](#embedded-platforms)
-- [Web and Mobile](#web-and-mobile)
-- [Architecture Files](#architecture-files)
-- [Code Generation Modes](#code-generation-modes)
-- [Online Tools](#online-tools)
+## Options
 
-## Compiler Options
+| Option | Effect |
+|---|---|
+| `-lang cpp` (default), `c`, `rust`, `wasm`, `llvm`, `cmajor`, `jsfx`, `julia` ... | Language of the output |
+| `-cn Name`, `-scn Name`, `-ns name` | Class, its base class, namespace |
+| `-a file.cpp` | Put the class into an architecture file, at its `<<includeclass>>` |
+| `-I folder`, `-A folder` | Search path for imports, for architecture files |
+| `-single`, `-double` | Precision inside. `FAUSTFLOAT` sets the type of the buffers and controls, separately |
+| `-vec -vs 32` | Loops over short vectors that a C++ compiler can vectorize |
+| `-inpl` | `compute()` may use one buffer as input and output; scalar code only |
+| `-rui` | Clip controls to their ranges |
+| `-ftz 1` or `2` | Code against denormals in recursive signals. Better: set flush-to-zero for the audio thread |
+| `-os`, `-ec` | One-sample `frame()` instead of `compute()`; controls in a separate `control()` |
+| `-it`, `-mem` | Tables as members of the instance instead of shared; memory from your own manager |
+| `-json`, `-svg`, `-flist` | Description with version, options, libraries and controls; diagrams; files read |
 
-### Basic Usage
+There are no options `-sr`, `-bs`, `-diff` or `-strip`. `faust -h` lists what your version has; many of the newest ones
+work for the experimental `ocpp` output only.
 
-```bash
-# Default: output C++ to stdout
-faust mydsp.dsp
-
-# Output to file
-faust mydsp.dsp -o mydsp.cpp
-
-# With architecture file
-faust -a architecture-file.cpp mydsp.dsp -o mydsp.cpp
-
-# Compile and link
-g++ -O3 mydsp.cpp -o mydsp
-```
-
-### Backend Selection
-
-```bash
--lang cpp        # C++ output (default)
--lang c          # C output
--lang llvm       # LLVM IR
--lang wasm       # WebAssembly
--lang rust       # Rust
--lang julia      # Julia
--lang cmajor     # Cmajor
--lang jsfx       # REAPER JSFX
-```
-
-### Precision
-
-```bash
--single          # Single precision float (default)
--double          # Double precision
--quad            # Quad precision (some backends)
--fx              # Fixed point
-```
-
-### Optimization
-
-```bash
--vec             # Vector code generation (for SIMD)
--vec --vec-size 64   # Vector size (default 32)
--omp             # OpenMP parallel code
--sch             # Work-stealing scheduler parallel code
--inpl            # In-place computation (scalar mode only)
--sp              # Scalar mode (default, explicit)
-```
-
-### Output Control
-
-```bash
--o file.cpp      # Output file
--strip           # Strip comments from generated code
--sd              # Static data allocation in global scope
--mdoc            # Generate mathematical documentation
--svg             # Generate SVG block diagram
--xml             # Generate XML description
--json            # Generate JSON description
--graph           # Generate graph for visualization
-```
-
-### Other Useful Options
-
-```bash
--I path          # Add include path for libraries
--sr rate         # Set sampling rate
--bs size         # Set block size
--mid             # Enable MIDI awareness
--ns name         # Set generated class name
--cn name         # Set class name
--scn name        # Set super class name
--diff            # Differentiate the DSP
--it              # Interactive mode
--time            # Print compilation time
-```
-
-## Generated C++ Class
-
-The Faust compiler generates a `dsp` subclass with this interface:
+## The generated class
 
 ```cpp
-class mydsp : public dsp {
-  public:
-    // Metadata
-    void metadata(Meta* m);
-
-    // Channel count
-    int getNumInputs();
-    int getNumOutputs();
-
-    // Initialization
-    void init(int sample_rate);
-    void instanceInit(int sample_rate);
-    void instanceConstants(int sample_rate);
-    void instanceResetUserInterface();
-    void instanceClear();
-
-    // Cloning
-    mydsp* clone();
-
-    // Sample rate
-    int getSampleRate();
-
-    // UI description
-    void buildUserInterface(UI* ui_interface);
-
-    // Audio processing
-    void compute(int count, FAUSTFLOAT** inputs, FAUSTFLOAT** outputs);
+class Lowpass : public dsp {                       // dsp, UI and Meta: from faust/dsp and faust/gui, or your own
+  static void metadata(Meta*);                     // non-virtual or virtual according to the version: call it on an object
+  int getNumInputs();  int getNumOutputs();
+  static void classInit(int rate);                 // fills tables shared by all instances
+  void instanceConstants(int rate);                // what depends on the rate
+  void instanceResetUserInterface();               // controls to their start values
+  void instanceClear();                            // delay lines and recursive states to 0
+  void instanceInit(int rate);                     // the three above
+  void init(int rate);                             // classInit and instanceInit
+  void buildUserInterface(UI*);                    // hands you a pointer per control
+  void compute(int count, FAUSTFLOAT** in, FAUSTFLOAT** out);
 };
 ```
 
-The `compute` method processes `count` samples. `inputs` and `outputs` are arrays of mono channel buffers. `FAUSTFLOAT` is typically `float` or `double` depending on the architecture.
+- **`init()` resets the controls.** After a change of rate, set them again.
+- `instanceClear()` is the reset: it keeps the controls and the rate.
+- `classInit()` writes shared tables: two instances prepared at once on two threads race. The table contents do not
+  depend on the rate unless the program makes them. `-it` gives each instance its own.
+- `compute()` takes any count, 0 to as much as you like, and gives the same samples for any division into blocks: the
+  suite checks it bit by bit, in scalar and vector code.
+- Delay lines are members. Allocate the object on the heap.
 
-## faust2xx Scripts
+## Build rules
 
-One-step compilation from `.dsp` to runnable binary. Run `faust2` then press Tab for a full list.
+[examples/cmake](../examples/cmake) is a complete project without an audio framework: Faust runs at build time, only when
+a `.dsp` file changed, and the program checks what a host relies on.
 
-### Audio Applications
+- Pin the version and stop on another one: libraries change with it.
+- After an error Faust exits 1 and **leaves an empty output file**, newer than its sources. Write to another name and
+  rename: [faust.cmake](../examples/cmake/faust.cmake).
+- Name every `.dsp` file that takes part as a dependency. `faust -flist x.dsp -o /dev/null` lists them, libraries
+  included.
+- Write version, options and digests of the sources into the output. `compile_options` in the metadata has the options.
+- Refuse licences you do not accept while developing, and settle the open ones before a release ([how](libraries.md#licences)).
+- `make` does not run a command again because its options changed. Write them to a file it depends on.
+- If machines without Faust must build, commit the generated file and check in CI that it can be regenerated.
 
-| Script | Description |
-|--------|-------------|
-| `faust2jaqt` | JACK application with Qt GUI |
-| `faust2jack` | JACK application with GTK GUI |
-| `faust2jackconsole` | JACK headless |
-| `faust2caqt` | CoreAudio application with Qt GUI (macOS) |
-| `faust2alqt` | ALSA application with Qt GUI (Linux) |
-| `faust2alsa` | ALSA application with GTK GUI (Linux) |
-| `faust2alsaconsole` | ALSA headless (Linux) |
-| `faust2netjackqt` | NetJack with Qt GUI |
-| `faust2netjackconsole` | NetJack headless |
+## Around the kernel
 
-### Audio Plugins
+What Faust leaves to the host, as done in [effect.hpp](../examples/cmake/effect.hpp):
 
-| Script | Description |
-|--------|-------------|
-| `faust2faustvst` | VST2 plugin |
-| `faust2lv2` | LV2 plugin |
-| `faust2au` | Audio Unit plugin (macOS) |
-| `faust2api` | C/C++ API (dsp.h + dsp.cpp) |
-| `faust2csound` | Csound opcode |
-| `faust2supercollider` | SuperCollider external |
-| `faust2puredata` | PureData external |
-| `faust2max6` | Max/MSP 6+ external |
-| `faust2msp` | Max/MSP 5 external |
-| `faust2owl` | OWL Program |
-| `faust2ck` | ChucK external |
-| `faust2unity` | Unity plugin |
-| `faust2juce` | JUCE plugin project |
-| `faust2rpnc` | RNBO compatible code |
+| Concern | There |
+|---|---|
+| Names and channels | The labels of the controls and the number of inputs and outputs are checked when the object is made. A mismatch is an exception with the name in it, instead of a null pointer later |
+| Controls | `buildUserInterface` gives a plain `float*`. Never write to it from a GUI thread: `std::atomic<float>` in between, copied at the start of a block, checked for range and NaN |
+| Events in a block | Split `compute()` at their frame, because controls are read once per call |
+| Audio-rate modulation | An input of `process`, not a control |
+| In-place buffers | Compute into buffers of the wrapper |
+| Latency | A constant the host reports; the bypass path is delayed by the same amount and faded |
+| Saved state | The controls, never the object |
+| Labels | The link between program and host. Renaming one breaks sessions and presets |
 
-### Mobile / Embedded
+Faust's own helpers do parts of this: `faust/gui/MapUI.h` (controls by path), `APIUI.h` (by index),
+`faust/dsp/poly-dsp.h` (voices).
 
-| Script | Description |
-|--------|-------------|
-| `faust2android` | Android app |
-| `faust2ios` | iOS app |
-| `faust2caqtios` | iOS app with Qt |
-| `faust2bela` | Bela board |
-| `faust2rpialsaconsole` | Raspberry Pi ALSA |
-| `faust2rpinetjackconsole` | Raspberry Pi JACK |
+## Memory
 
-### Visualization / Documentation
+A delay is sized at compile time for the largest value the compiler can prove, rounded up to a power of two, and
+`ma.SR` can be 192000. So `@(ma.SR*t)` with t up to 1 s takes 262144 values, 1 MB per channel, whatever the real rate.
+On a small device bound the delay yourself: `min(24000, int(t*ma.SR))`. `os.osc` adds one table of 256 KB per program.
+Check with `sizeof`, and read the size of the arrays in the generated class.
 
-| Script | Description |
-|--------|-------------|
-| `faust2svg` | SVG block diagram |
-| `faust2png` | PNG block diagram |
-| `faust2pdf` | PDF documentation |
-| `faust2graph` | SVG signal graph |
-| `faust2sig` | SVG signal diagram |
-| `faust2mathdoc` | Automatic mathematical PDF |
-| `faust2plot` | Command-line sample plotter |
+## Measured cost
 
-### Example Usage
+Nanoseconds per frame, one instance, blocks of 64 at 48 kHz, `-O2`, Apple M5 Max, median of five runs. The C++ column is
+the same algorithm by hand in single precision, not optimized further.
 
-```bash
-# VST plugin (outputs .so/.dll/.vst)
-faust2faustvst mydsp.dsp
+| Kernel | C++ | Faust | `-vec` | `-double` |
+|---|---|---|---|---|
+| `gain` | 2.3 | 3.0 | 2.0 | 1.8 |
+| `width` | 1.5 | 0.3 | 0.4 | 0.6 |
+| `onepole` | 3.6 | 3.5 | 1.9 | 1.8 |
+| `biquad` | 5.9 | 8.3 | 6.4 | 6.3 |
+| `svf` | 6.5 | 8.2 | 8.0 | 6.1 |
+| `saw` | 5.6 | 0.8 | 1.1 | 0.9 |
+| `adsr` | 1.5 | 6.3 | 4.3 | 3.9 |
+| `lfo` | 4.2 | 0.9 | 2.1 | 0.8 |
+| `noise` | 4.4 | 8.6 | 9.2 | 8.5 |
+| `echo` | 4.9 | 2.4 | 1.1 | 1.1 |
+| `vibrato` | 4.8 | 3.0 | 3.6 | 3.8 |
+| `drive` | 37.9 | 12.8 | 10.0 | 17.1 |
+| `string` | 4.7 | 8.7 | 9.7 | 8.6 |
+| `reverb` | 3.5 | 3.6 | 2.2 | 2.1 |
 
-# JACK Qt app
-faust2jaqt mydsp.dsp
+- Faust is of the order of plain C++: between 0.15 and 4 times. The large differences are differences of code: `drive` is
+  written as polyphase filters in Faust and is not in C++, and `adsr` is a state machine written as selections, which
+  compute both sides.
+- `-vec` helped the parallel kernels and did little for recursive ones. Measure; do not assume.
+- `-double` cost nothing here for most kernels, and memory twice. On a processor whose floating-point unit is single
+  precision only, such as Cortex-M4F, it is very slow.
+- Block times stayed under 0.1% of the period at the 99th percentile. Another processor needs its own measurement.
 
-# SVG block diagram
-faust2svg mydsp.dsp
+## Voices
 
-# PureData external
-faust2puredata mydsp.dsp
-
-# iOS app
-faust2ios mydsp.dsp
-
-# C/C++ API
-faust2api -double mydsp.dsp
-```
-
-## Plugin Formats
-
-### VST Plugin
-```bash
-faust2faustvst mydsp.dsp          # produces mydsp.vst
-```
-
-Metadata for the plugin:
-```faust
-declare name "Plugin Name";
-declare author "Author";
-declare description "Plugin description";
-declare version "1.0";
-declare category "Effect";  // or "Synth", "Instrument", etc.
-```
-
-### Audio Unit (macOS)
-```bash
-faust2au mydsp.dsp                # produces .component
-```
-
-### LV2 Plugin
-```bash
-faust2lv2 mydsp.dsp               # produces LV2 bundle
-```
-
-### JUCE Plugin
-```bash
-faust2juce mydsp.dsp              # produces JUCE project
-```
-
-## Embedded Platforms
-
-### Bela
-```bash
-faust2bela mydsp.dsp
-```
-
-Bela-specific: analog I/O, digital I/O accessible through special primitives.
-
-### Teensy
-Use the Faust Teensy tutorial for setup. Compile with:
-```bash
-faust -lang c -double mydsp.dsp -o mydsp.cpp
-```
-Then integrate with the Teensy Audio library.
-
-### ESP32
-```bash
-# WebAssembly output for ESP32
-faust -lang wasm mydsp.dsp -o mydsp.wasm
-```
-
-### Raspberry Pi
-```bash
-faust2rpialsaconsole mydsp.dsp
-faust2rpinetjackconsole mydsp.dsp
-```
-
-## Web and Mobile
-
-### WebAudio / WebAssembly
-```bash
-faust2wasm mydsp.dsp              # WebAssembly + JS wrapper
-```
-
-The generated code can be loaded directly in a browser. The Faust Web IDE provides a ready-to-use web environment.
-
-### Android
-```bash
-faust2android mydsp.dsp           # produces .apk
-```
-
-### iOS
-```bash
-faust2ios mydsp.dsp               # produces Xcode project
-```
-
-## Architecture Files
-
-Architecture files bridge the Faust DSP to the real world (audio drivers, GUI, MIDI, etc.). They are specified with `-a`:
-
-```bash
-faust -a architecture-file.cpp mydsp.dsp -o output.cpp
-```
-
-Standard architecture files are in the `architecture/` directory of the Faust distribution:
-
-### Audio Drivers
-- `alsa-gtk.cpp` — ALSA audio + GTK GUI
-- `alsa-qt.cpp` — ALSA audio + Qt GUI
-- `jack-gtk.cpp` — JACK audio + GTK GUI
-- `jack-qt.cpp` — JACK audio + Qt GUI
-- `coreaudio-qt.cpp` — CoreAudio + Qt (macOS)
-- `au/AU.cpp` — Audio Unit
-- `vst/vst2p4.cpp` — VST2
-- `lv2/` — LV2 architectures
-- `webaudio/wasm.cpp` — WebAssembly
-- `android/` — Android architectures
-- `ios/` — iOS architectures
-- `bela/` — Bela architectures
-
-### Key C++ Classes
-- `faust/dsp/dsp.h` — Base `dsp` class
-- `faust/gui/UI.h` — UI builder interface
-- `faust/gui/MidiUI.h` — MIDI handler
-- `faust/gui/OSCUI.h` — OSC handler
-- `faust/gui/HttpUI.h` — HTTP control
-- `faust/gui/SoundUI.h` — Soundfile loader
-- `faust/dsp/poly-dsp.h` — Polyphony handler
-- `faust/dsp/dsp-combiner.h` — DSP chain combiner
-
-## Code Generation Modes
-
-### Scalar (default)
-Single sample computation in one loop. Simple but prevents SIMD.
-
-```bash
-faust -sp mydsp.dsp -o mydsp.cpp
-```
-
-### Vector (`-vec`)
-Splits computation into simpler loops that communicate via vectors. Enables C++ compiler autovectorization. Typical speedup: 2-4x.
-
-```bash
-faust -vec --vec-size 32 mydsp.dsp -o mydsp.cpp
-```
-
-### OpenMP (`-omp`)
-Built on vector mode. Inserts OpenMP directives for multi-core parallelism. Best for complex Faust programs.
-
-```bash
-faust -omp mydsp.dsp -o mydsp.cpp
-g++ -O3 -fopenmp mydsp.cpp -o mydsp
-```
-
-### Scheduler (`-sch`)
-Built on vector mode. Uses a work-stealing scheduler with thread pool. Better than OpenMP for some workloads and on macOS.
-
-```bash
-faust -sch mydsp.dsp -o mydsp.cpp
-```
-
-## Online Tools
-
-### Faust Online IDE
-https://faustide.grame.fr — Full IDE with real-time compilation, audio output, block diagrams, and export to all targets.
-
-### Faust Online Editor
-https://fausteditor.grame.fr — Lightweight editor with instant compilation.
-
-### Faust Playground
-https://faustplayground.grame.fr — Visual drag-and-drop Faust programming in the browser.
-
-## Embedding Faust
-
-### Static Compilation
-```bash
-faust -a my-arch.cpp mydsp.dsp -o mydsp.cpp
-g++ mydsp.cpp -o mydsp
-```
-
-### Dynamic Compilation (libfaust)
-Use the LLVM backend to compile Faust at runtime:
+`mydsp_poly` allocates voices over a program that has controls named `freq`, `gain` and `gate`:
 
 ```cpp
-#include "faust/dsp/libfaust.h"
-
-dsp* DSP = createDSPFromString("process = _;", "", 0);
-DSP->init(44100);
-DSP->compute(count, inputs, outputs);
+#include "voice.hpp"                                // faust voice.dsp -o voice.hpp, with class mydsp
+#include "faust/dsp/poly-dsp.h"
+mydsp_poly synth(new mydsp(), 8, true, true);       // eight voices, allocated here; one set of controls moves all
+synth.init(48000);
+synth.keyOn(0, 60, 100);                            // channel, note, velocity: on the audio thread
 ```
 
-### Cmajor Backend
-```bash
-faust -lang cmajor mydsp.dsp -o mydsp.cmajor
+Run with four voices and six notes: voices are taken over, the release ends in silence, and `compute`, `keyOn` and
+`keyOff` do not allocate. `declare options "[midi:on][nvoices:8]";` and a definition `effect = ...;` for what all voices
+share are read by the architectures and the `faust2` scripts, not by the compiler; the `effect` is compiled apart, with
+`-pn effect`.
+
+## Platforms
+
+The release has 107 `faust2` scripts. Each is a wrapper around an architecture file and that platform's own
+toolchain. **None was run here**; this is what they say they do.
+
+| Target | Way | Know before |
+|---|---|---|
+| Any C++ host, JUCE, CLAP | The class, in your own wrapper | The way tested here |
+| JUCE, CLAP, AU | `faust2juce`, `faust2clap`, `faust2au` | Good for a prototype; a product needs its own parameter and state handling |
+| VST2 | `faust2vst`, `faust2faustvst` | Needs the VST2 SDK, which Steinberg no longer licenses. Use VST3 or CLAP |
+| VCV Rack | `faust2vcvrack`, or the class in a module | Signals are volts: scale by 5; take the rate from Rack |
+| Pure Data, Max, SuperCollider, Csound | `faust2puredata`, `faust2max6`, `faust2supercollider`, `faust2csound` | |
+| Daisy | `faust2daisy [-patch] [-sram] [-sdram] [-nvoices n] [-sr n] [-bs n]` | Long delays need `-sdram`; bound them anyway |
+| Teensy | `faust2teensy -lib` writes a class for the Teensy Audio Library | 16-bit buffers of 128 samples |
+| ESP32 | `faust2esp32 -lib` | Writes C++, not WebAssembly |
+| Browser | `-lang wasm`, and the `faustwasm` package | |
+
+Names in older texts that this release does not have: `faust2msp`, `faust2ck`, `faust2rpnc`, `faust2wasm`.
+
+**No device was used.** To qualify one: record toolchain, options, clock, block size and rate; measure cycles around
+`compute()` for at least 10 s, with mean, 99th percentile and largest; compare with `clock / rate * block` and leave a
+margin; read how much stack was used; record the output and compare it with the desktop render at the same rate.
+
+## Compiling at run time
+
+`libfaust` compiles a program inside yours, through LLVM or an interpreter: for live coding, patchers and tools. It is
+not needed for a plug-in or a device, adds tens of megabytes and a licence (LGPL), and must never run on the audio
+thread.
+
+```cpp
+#include "faust/dsp/llvm-dsp.h"                     // link with -lfaust
+std::string error;
+llvm_dsp_factory* f = createDSPFactoryFromString("live", code, 0, nullptr, "", error, -1);
+if (!f) return report(error);                       // a user's mistake arrives here
+dsp* d = f->createDSPInstance();
+d->init(48000);
+// hand d to the audio thread through an atomic pointer; later delete it here, and then the factory
 ```
 
-### JSFX (REAPER) Backend
-```bash
-faust -lang jsfx mydsp.dsp -o mydsp.jsfx
-```
+Run: the program compiled and played, and a wrong one returned a null pointer with its message. `FAUST_LIB_PATH` must
+point to the libraries. Treat programs from others as code: a foreign function can call anything, and an import of
+`http://...` makes the compiler, and so your program, fetch that address.
 
-### RNBO Backend
-```bash
-faust2rpnc mydsp.dsp
-```
+## Licences of the tools
+
+| Component | Licence |
+|---|---|
+| Compiler and `libfaust` | LGPL 2.1 or later. Linking `libfaust` into a product brings its conditions along; running `faust` in the build does not link it |
+| Architecture files and `faust/` headers | LGPL 2.1 or later with an exception: your work may have any terms **as long as you do not modify that section**. Read the head of each file |
+| Library functions | One by one: [libraries](libraries.md#licences) |
+| Examples in this skill | This repository's licence; the algorithms are standard, the library functions are called, not copied |

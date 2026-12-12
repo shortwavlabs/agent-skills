@@ -30,6 +30,9 @@ version = "2.95.5 (LLVM 23.1.3 embedded in the release build)"
 source = "https://github.com/grame-cncm/faust/releases/tag/2.95.5"
 commit = "ba7873735a7168ae2a7492f3a75312c6cbccd917"
 sha256 = { "faust-2.95.5.tar.gz" = "0ae56172af8b44199b7cecf4ac96fc613a6ead69b8e244bd524464e5e4a1b98e", "Faust-2.95.5-arm64.dmg" = "218cc3882545bf702d84db1075ceb7e02e077884fb4f4b79da005a7a107e4afe" }
+ask = "--version"
+says = "FAUST Version 2.95.5"
+files = { "faust" = "675ea2d0c2eda4c816004878b9c84f5f39734d23478563daa1d97a860e8b2ebc" }   # bin/faust of the image for Apple silicon
 licence = "LGPL-2.1-or-later (compiler)"
 
 [sources.vult_runtime]
@@ -43,6 +46,7 @@ licence = "MIT; the fixed-point code says it is based on libfixmath (also MIT)"
 [sources.faustlibraries]
 url = "https://github.com/grame-cncm/faustlibraries"
 commit = "d02cd2479fa657bf25e0fe714efb01a26e33d811"
+files = { "*.lib" = "1ea8da1984e4e08815117883d57fdde170d2fa01d0757a947a9e7bb636528aaa" }   # names and digests, in order
 read = "45 libraries; each file's git blob equals the copy in the Faust 2.95.5 archive"
 licence = "per function: STK-4.3, MIT, LGPL-2.1-or-later with the Faust exception, and some GPL-3.0-only and AGPL-3.0-only"
 

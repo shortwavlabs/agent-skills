@@ -19,6 +19,7 @@ import argparse
 import array
 import contextlib
 import hashlib
+import http.server
 import cmath
 import io
 import math
@@ -30,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 
@@ -102,12 +104,16 @@ def generate(cmd, *wanted):
 def identify(tool, pin):
     """Why this is not what pins.toml names, or nothing."""
     tool = pathlib.Path(tool).resolve()
-    said = sh([tool, "-version"]).stdout.strip() if "says" in pin else None
+    said = next(iter(sh([tool, pin.get("ask", "-version")]).stdout.splitlines()), "nothing").strip() if "says" in pin else None
     if said != pin.get("says"):
         return f"says {said!r}, not {pin['says']!r}"
     for name, digest in pin["files"].items():
         f = tool / name if tool.is_dir() else tool
-        got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "no such file"
+        if "*" in name:                                        # a folder of them: one digest of every name and digest
+            parts = [p.name.encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest() for p in sorted(tool.glob(name))]
+            got = hashlib.sha256(b"".join(parts)).hexdigest()
+        else:
+            got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "no such file"
         if got != digest:
             return f"{name}: {got[:12]}, not {digest[:12]}"
     return ""
@@ -415,6 +421,9 @@ class Builder:
         """One row per tool the language runs with: what it is, and whether it is the one the results are about."""
         use = {"vult-v1": [(self.vult1, PINS["compilers"]["vult_v1"])]} | dict.fromkeys(
             ("vult", "vult-fixed"), [(self.vultc, PINS["compilers"]["vult"]), (self.runtime, PINS["sources"]["vult_runtime"])])
+        if lang.startswith("faust"):
+            use[lang] = [(self.faust, PINS["compilers"]["faust"]),
+                         (self.faust and sh([self.faust, "-dspdir"]).stdout.strip(), PINS["sources"]["faustlibraries"])]
         for tool, pin in use.get(lang, []):
             why = identify(tool, pin) if tool else "not found"
             yield (lang, "-", f"pinned: {pin['commit'][:12]} {' '.join(pin['files'])}", "-", why or "sha256 as pinned",
@@ -566,17 +575,11 @@ def integration(b, lang, skill):
         if bad:
             print(lang, what, bad.stdout[-1500:], bad.stderr[-1500:], file=sys.stderr)
         out.append(row(what, not bad))
-    if lang == "vult":
-        out += [row(what, ok) for what, ok in vult_failures(b, copy, flags)]
+    out += [row(what, ok) for what, ok in {"vult": vult_failures, "faust": faust_failures}[lang](b, copy, flags)]
     module = next(p for p in (copy / "svf.vult", copy / "svf.dsp") if p.exists())
-    if lang == "faust":
-        good = module.read_text()
-        edit(module, good.replace("= x : fi", "= x : library(\"compressors.lib\").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1) : fi"))
-        p = sh(["cmake", "--build", copy / "build0"])
-        out.append(row("a GPL library function breaks the build", p.returncode != 0 and "GPL-3.0-only" in p.stdout + p.stderr))
-        edit(module, good)
+    good = sh(["cmake", "--build", copy / "build0"]).returncode == 0      # or it fails for another reason
     edit(module, module.read_text() + "\nthis is not a program\n")
-    out.append(row("a broken module breaks the build", sh(["cmake", "--build", copy / "build0"]).returncode != 0))
+    out.append(row("a broken module breaks the build", good and sh(["cmake", "--build", copy / "build0"]).returncode != 0))
     return out
 
 
@@ -619,6 +622,110 @@ def vult_failures(b, copy, flags):
     yield "a renamed parameter breaks the build", p.returncode != 0 and "Effect_set_fc" in p.stdout + p.stderr
     edit(main, good)
     yield "and its return repairs it", build().returncode == 0
+
+
+def faust_failures(b, copy, flags):
+    """The same for Faust, then its licences, which only a release check settles, and its labels, which no compiler checks."""
+    d, gen, fake = copy / "build0", copy / "build0" / "generated", copy / "faust-fake"
+    module, main, record = copy / "svf.dsp", copy / "cmake" / "effect.dsp", copy / "cmake" / "licences" / "REVIEWED"
+    real = f'"{pathlib.Path(b.faust).resolve()}" "$@"'
+    setup = lambda *extra: sh(["cmake", "-S", copy / "cmake", "-B", d, *flags, *extra])
+    good, whole, unsigned = module.read_text(), main.read_text(), record.read_text()
+    use = lambda call: good.replace("= x : fi", f"= x : {call} : fi")
+
+    def build(*says):
+        """Whether it built, and whether what it printed has every one of these in it."""
+        p = sh(["cmake", "--build", d])
+        text = " ".join((p.stdout + p.stderr).split())
+        return p.returncode == 0, all(s in text for s in says)
+
+    def refused(*says):
+        return [build(*says), build(*says)] == [(False, True)] * 2 and not (gen / "effect_dsp.hpp").exists()
+
+    for what, spoil, says in [("writes nothing and ends with 0", "echo List of file dependencies", "wrote no"),
+                              ("writes an empty file", f'{real}; : > "$out"', "wrote no"),
+                              ("ends with 3 after writing everything", f"{real}; exit 3", "ended with 3"),
+                              ("does not say what it read", f"{real} > /dev/null", "no list of the files"),
+                              ("says another version", "exit 0", "requalify")]:
+        version = "echo FAUST Version 2.95.6" if "version" in what else real
+        fake.write_text(f'#!/bin/sh\ncase "$*" in --version) {version}; exit;; esac\nfor out; do :; done\n{spoil}\n')
+        fake.chmod(0o755)
+        yield f"a compiler that {what} breaks the build", setup(f"-DFAUST={fake}").returncode == 0 and refused(says)
+    setup(f"-DFAUST={b.faust}")
+    yield "the right compiler builds again after them", build("licences: REVIEW REQUIRED") == (True, True)
+
+    # Licences. The example itself is the case of a library that states none for the whole file.
+    top = lambda: (gen / "effect_dsp.hpp").read_text()[:300]
+    yield "a development build says that it is not qualified", "REVIEW REQUIRED; a development build, not qualified for release" in top()
+    edit(module, use('library("compressors.lib").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1)'))
+    yield "licence: a GPL function breaks any build", refused("BLOCKED", "compressors.lib/limiter_lad_mono: GPL-3.0-only")
+    edit(module, use('library("basics.lib").slidingMin(64, 64)'))
+    yield "licence: so does one that another function uses", refused("basics.lib/parallelOp: GPL-3.0-only, not named in the project's sources")
+    edit(module, good)
+    setup("-DRELEASE_CHECK=ON")
+    yield "licence: an undeclared one stops a release", refused("REVIEW REQUIRED", "signals.lib: no licence declared for the file")
+    (copy / "cmake" / "vague.lib").write_text('declare name "vague.lib";\ndeclare license "free for most uses";\nsame(x) = x;\n')
+    edit(module, use('library("vague.lib").same'))
+    yield "licence: so does an unclear one", refused("REVIEW REQUIRED", "vague.lib: 'free for most uses' is not among")
+
+    # Faust imports over HTTP. The server is this process, and what it serves is harmless: a library that declares nothing,
+    # which is the one that a list without it would hide.
+    asked = []
+
+    class Library(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'same(x) = x;\n')
+
+        def log_message(self, *a):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Library) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/same.lib"
+        edit(module, use(f'library("{url}").same'))
+        yield "an import over the network is refused before Faust runs", refused("code from the network") and not asked
+        edit(module, use(f'library(/* */ "{url}").same'))
+        yield "one that only Faust recognizes breaks the build", refused(f"faust read '{url}', which is not a file") and bool(asked)
+        server.shutdown()
+
+    def sign(reason):
+        build()
+        lines = re.findall(r"^    (\S+ [0-9a-f]{64} [0-9a-f]{64}) $", (gen / "effect_dsp.licences.txt").read_text(), re.M)
+        edit(record, unsigned + "".join(f"{x} {reason}\n" for x in lines))
+        return len(lines)
+
+    edit(module, good)
+    yield "licence: a review without a reason does not count", sign("") == 5 and refused("REVIEW REQUIRED")
+    signed = sign("a test, 2026-12-12: not a real review")
+    ok = signed == 5 and build("licences: NO BLOCKING DECLARATION FOUND") == (True, True)
+    notes = (gen / "effect_dsp.notices.txt").read_text() if ok else ""
+    yield "licence: accepted and reviewed ones pass", ok and "passed the release check" in top() and sh([d / "effect_test"]).returncode == 0
+    yield "licence: the notices come with the code", all(s in notes for s in (
+        "filters.lib/svf, copyright: Copyright (C) 2020 Oleg Nesterov", "Permission is hereby granted", "EXCEPTION TO THE LGPL LICENSE"))
+    edit(module, good + "// another program\n")
+    yield "licence: a review ends when the sources change", refused("REVIEW REQUIRED", "signals.lib")
+    edit(module, use('library("compressors.lib").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1)'))
+    yield "licence: no review lifts a GPL one", sign("a test") >= 5 and refused("BLOCKED", "limiter_lad_mono")
+    edit(record, unsigned)
+    edit(module, good)
+    setup("-DRELEASE_CHECK=OFF")
+
+    # Labels and channels. Exit status 1 and a sentence, not a signal.
+    for what, file, text, says in [
+        ("a renamed control", module, good.replace('"fc', '"cutoff'), "no control named fc"),
+        ("a removed control", module, re.sub(r'hslider\("q.*?\)', "0.7071", good), "no control named q"),
+        ("a missing input", main, whole.replace("process(l, r, octaves) = channel(l, octaves), channel(r, octaves)",
+                                                "process(l, r) = channel(l, 0), channel(r, 0)"), "3 inputs and 2 outputs expected, not 2 and 2")]:
+        keep = file.read_text()
+        before = build() == (True, True)                       # or the next build fails for another reason
+        edit(file, text)
+        built = before and text != keep and build() == (True, True)
+        p = sh([d / "effect_test"]) if built else None
+        yield f"{what} ends the program with a message", built and p.returncode == 1 and says in p.stdout
+        edit(file, keep)
 
 
 def snippets(b, lang, skill):

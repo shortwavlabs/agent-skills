@@ -132,3 +132,57 @@ single-precision phase, and were corrected by counting in integers. The third is
 
 Half a file is left to the C++ compiler, which rejects it; that too is a control. 206 rows before, 232 now; the
 203 that both runs have show the same values and verdicts.
+
+## G3: Faust inventory
+
+| | |
+|---|---|
+| Objective | Know which library functions exist, how they are called, under which licence, and whether they run |
+| Done | [inventory.py](inventory.py) reads the documentation blocks of the 38 libraries that `stdfaust.lib` loads, then generates, compiles and runs upstream's own tests of each function for a second at 48 kHz: [faust-libraries.tsv](faust-libraries.tsv). Read closely: the lexer, the options, the generated class, the licence headers, `poly-dsp.h`, the Daisy, Teensy, ESP32 and JUCE scripts |
+| Result | 1270 functions; 1260 compile and stay finite; 4 of `dx7` fail because their own test names a path that is not there; 4 of `soundfiles` need a sound file; 2 print infinities by design |
+| Licences | 37 functions are GPL or AGPL, and 15 that declare STK-4.3 or MIT use one of them, `ba.slidingMin` and `ba.slidingMax` among them. The first version of the index missed those 15: it looked for the key `license`, and these authors write `licence` |
+| Measured apart | About 45 functions for what their comment promises: gains, times, aliases, decay at three rates, tuning, interpolation loss. The findings are in the skill's [library reference](../../skills/faust-dsp/references/libraries.md) |
+| Not done | Judging the 1260 for correctness: finite is not right. The compiler was not read as a whole |
+| Verdict | **PASS** |
+
+Findings that change how the libraries should be used:
+
+- 35 functions are GPL and 2 AGPL, most N-channel compressors and `limiter_lad_*` among them. 10 more are LGPL without a
+  word about the exception, and 47 state nothing.
+- `re.zita_rev1_*` decays in 0.99 s instead of 1.31 s when its last argument is below the sample rate; `re.dattorro_rev_default`
+  and `re.jpverb` decay twice as fast at 96 kHz as at 48 kHz.
+- `ve.korg35LPF` gives infinities above q 10; `ve.diodeLadder` has a small-signal gain of 43 dB at low frequencies.
+- `ma.SR` stops at 192 kHz.
+- `enable` holds its last value and does not stop recursive states, and neither it nor `control` compiles with `-vec`.
+
+## G4: `faust-dsp`
+
+| | |
+|---|---|
+| Objective | A skill whose statements and examples hold with the pinned compiler and libraries |
+| Done | Entry file and three references rewritten, a language reference added; 14 examples; a CMake project without an audio framework, with a licence gate |
+| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 302 rows in [results/faust.tsv](results/faust.tsv) |
+| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 12 checks, has no data race, and fails in each of the 18 ways it should; 17 of 17 code blocks, and the C++ made of them, compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
+| Tools | The binary and the 55 library files are, by SHA-256, those in the disk image of [pins.toml](pins.toml) |
+| Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
+| Cost | 0.15 to 4.2 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
+| Repository | `scripts/validate_skills.py` passes on this tree |
+| Not evaluated | Every `faust2` script, device, plug-in host and browser; `soundfile`; backends other than C++ and LLVM |
+| Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
+
+**Corrected after the independent review.** The first gate stopped the build on a list of unwanted names, and let
+everything else through:
+
+| Was | Is | Control |
+|---|---|---|
+| Only `GPL`, `AGPL` and `LGPL-…-only` stopped a build. An unknown or missing licence passed in silence | Only a licence whose text the project keeps is accepted. Everything else is blocked or a question | A GPL function; `ba.slidingMin`, which reaches one; a file that declares nothing; an unclear declaration |
+| Library files that declare no licence were invisible | Each file Faust read is listed with its digest, and needs a review before a release | A review without a reason, after a change of the sources, and over a GPL function: none of them counts |
+| No notices | Authors, copyright and licence texts are written next to the code | They are there for the accepted case |
+| A build was a build | A development build says in its first lines that it is not qualified for release | The header is read |
+| A renamed control left a null pointer, and the host crashed | An exception that names the control | A control renamed, a control removed, an input removed |
+| Faust's exit status was checked, its version only at configuration | Version, status and size at each generation | 5 compilers that fail in different ways |
+| Found by the security review: Faust fetches `import("http://...")` while it compiles. A library from there that declares nothing was in neither the list of files nor the report | Refused before Faust runs; an entry of the list that is no file here breaks the build | A server in the test itself: one import that is refused without a request, one written so that only Faust recognizes it. Both controls fail with the earlier script |
+
+The exact evidence for the 15 functions: their upstream test was compiled, and the generated metadata names a GPL
+function. It is an observation of those programs and not an analysis of everything the libraries can reach. 267 rows
+before, 302 now; the 263 that both runs have show the same values and verdicts.
