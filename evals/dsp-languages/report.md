@@ -95,7 +95,7 @@ None was reported upstream; that is the owner's decision.
 | Done | Entry file and three references rewritten, two added; 15 examples; a CMake project without an audio framework |
 | Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 206 rows. [results/vult.tsv](results/vult.tsv) now holds the later run of G6, which repeats them |
 | Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 10 checks, has no data race, and fails to build when a module is broken; 11 code blocks compile with both compilers, or with v1 where marked |
-| Cost | 0.3 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
+| Cost | 0.14 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every device, plug-in host and platform template except the Teensy one against a stub; `@[wave]`; JavaScript, Lua and other outputs |
 | Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
@@ -134,7 +134,7 @@ Findings that change how the libraries should be used:
 | Run | `run.py --lang faust,faust-vec,faust-double --bench`: 267 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
 | Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 10 checks, has no data race, and refuses a GPL function and a broken module; 16 of 16 code blocks compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
 | Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
-| Cost | 0.15 to 4.2 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
+| Cost | 0.15 to 4.3 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every `faust2` script, device, plug-in host and browser; `soundfile`; backends other than C++ and LLVM |
 | Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
@@ -150,7 +150,9 @@ Findings that change how the libraries should be used:
 | Result | The reference kernels at 3 MHz agree with ngspice within 27 µV. Every implementation agrees with its reference kernel within 3 µV, so what separates it from ngspice is the trapezoidal rule at the rate used: table below. Five circuit defects, three native and two in the languages' sources, are caught |
 | Not blind | The limit at 192 kHz was written after a probe of the Faust versions had shown the errors |
 | Not evaluated | Two or more nonlinear elements, op-amps that saturate, transistors, KiCad export, any measured hardware. The netlists hold a diode without series resistance or capacitance; what that omits was simulated (2 mV) and is in the text |
-| Verdict | **PASS** for the three circuits |
+| Revision | `70bf527`. The files in `results/` were committed right after it |
+| Remaining | A circuit with two coupled nonlinear elements would be the next one worth having |
+| Verdict | **PASS** for the three circuits; **NOT EVALUATED** beyond them |
 
 Largest error against ngspice, the same in every implementation to two digits:
 
@@ -172,8 +174,10 @@ The article's symbolic elimination was not reproduced: no open-source algebra sy
 | Objective | One owner per area, and no skill that assumes the model ends in JUCE or in hand-written C++ |
 | Found | `circuit-to-dsp` named C++ and JUCE as the only implementation and host, in its description and in steps 15, 17 and 18. Its method does not depend on either |
 | Changed | Those places; a paragraph saying that the gates qualify the generated code that ships, with its compiler and options; what to do when a named skill is missing; one row on wave digital filters. [Catalog](../../guide/skill-catalog.md) and [qualification](../../guide/qualification.md) pages of the guide |
-| Left alone | `spice-circuit-modeling`, `dsp`, `dsp-engineer`, `juce-plugin`, `vcv-rack-plugin`, `plugdata-patch`: nothing in them is wrong for this, and each would only gain a name |
+| Left alone | In `circuit-to-dsp`: lines of `integrators-and-rates.md`, `validation-gates.md` and `model-performance.md` that send JUCE specifics to `juce-plugin`. They are pointers, not assumptions. The skills `spice-circuit-modeling`, `dsp`, `dsp-engineer`, `juce-plugin`, `vcv-rack-plugin`, `plugdata-patch`: nothing in them is wrong for this, and each would only gain a name |
 | Links | No relative link from one skill into another was added; siblings are named |
+| Revision | `8182adc`. What the repository's validator says of the final text is in the last pull request |
+| Remaining | Nothing |
 | Verdict | **PASS** |
 
 ## G8: agent evaluations
@@ -181,11 +185,15 @@ The article's symbolic elimination was not reproduced: no open-source algebra sy
 | | |
 |---|---|
 | Objective | See whether agents do better with the new text than with the old |
-| Design | Four tasks, each done once with the text of `0d7cc59` and once with the new one, by eight fresh sessions of Claude Sonnet 5.5 that saw only the task and the skill. Tasks, limits and scorer were fixed before the first session: [agents/](agents). The scorer passes a solution of ours for the three coding tasks and fails each with one planted defect |
+| Design | Four tasks, each done once with the text of `0d7cc59` and once with the new one, by eight fresh sessions of Claude Sonnet 5.5 that were given only the task and the skill. Tasks and limits were fixed before the first session: [agents/](agents). The scorer passes a solution of ours for the three coding tasks and fails each with one planted defect |
+| Scorer | The sessions were scored with a first version, then [score.py](agents/score.py) was written from it for this folder and all eight were scored again. Every check that both versions have gave the same result; the first also counted "the program runs" for the flanger |
 | Kept apart | Writing our own limiter for the scorer exposed two gaps in the new Faust text (the 15 hidden GPL functions; a history that starts at 0). Both were fixed, and the sessions got the text from before the fixes |
-| Checked | In the sessions' logs: none opened the scorer, the solutions, the other text or this folder |
+| Checked | In the commands of the sessions' logs: none opened the scorer, the solutions, the other text, the skills in this repository or the installed ones. The names and descriptions of the installed skills were visible to all eight |
 | Result | 49 of 51 checks with the old text, 49 of 51 with the new: table below, every check in [results.tsv](agents/results.tsv) |
-| Verdict | **No difference shown.** One session per cell cannot show a small one, and this model tests its own work well enough to get past wrong text |
+| Not evaluated | Finding a defect in existing code; fidelity to sources; real-time discipline beyond allocation, block size and finite output; whether a live session picks the skill by itself; other models |
+| Revision | Old text `0d7cc59`; new text `8182adc` without the two fixes named above and without the paragraph on cost in each `circuits.md` |
+| Remaining | Repeats, and tasks that a session cannot rescue by testing |
+| Verdict | **PARTIAL.** The evaluation ran as planned and shows no difference. One session per cell cannot show a small one, and this model tests its own work well enough to get past wrong text |
 
 | Task | Old text | New text |
 |---|---|---|
@@ -215,8 +223,8 @@ The tasks are public now, so they can no longer serve as held-out ones.
 
 ## What is not established
 
-- **Devices.** Nothing ran on a Daisy, a Teensy or any other microcontroller. The generated examples were compiled to objects for
-  Cortex-M7 with the desktop's clang; no firmware was linked.
+- **Devices.** Nothing ran on a Daisy, a Teensy or any other microcontroller. The generated examples were compiled to
+  objects for Cortex-M7 with the desktop's clang; no firmware was linked.
 - **Hosts.** No VCV Rack module, plug-in, browser page or Pure Data external was built.
 - **Platforms.** Everything ran on one Apple-silicon Mac. The repository's checks run on Linux, without either language.
 - **Circuits** beyond one nonlinear element, and any comparison with measured hardware.
@@ -226,7 +234,8 @@ The tasks are public now, so they can no longer serve as held-out ones.
 ## Defects found upstream, not reported there
 
 Vult: `short_delay` interpolates in the wrong direction; `sin` and `tanh` in fixed point are wrong outside a narrow range; the
-Teensy template gives C++ that does not compile for a module with an input or with two outputs; arrays of 1000 or more elements stay uninitialized; errors exit 0.
+Teensy template gives C++ that does not compile for a module with an input or with two outputs; arrays of 1000 or more
+elements stay uninitialized; errors exit 0.
 Faust: the tests of `dx7` name a path that does not exist; `assertbounds(0, 1)` aborts the compiler;
 `wd.u_sixportPassive` does not compile in a tree; 15 library functions declare a permissive licence and use GPL code.
 
@@ -235,7 +244,7 @@ Faust: the tests of `dx7` name a path that does not exist; `assertbounds(0, 1)` 
 | | |
 |---|---|
 | Scratch | 1.5 GB of the 5 GB allowed, in a registered folder outside version control |
-| Processor time | Not metered as a whole. Measured: SUITECPU for one run of both suites, 8 minutes for one index of the libraries, VALCPU for one validator run |
+| Processor time | The limit of 2 hours was not metered while working, which it should have been. Counted afterwards: about a dozen suite runs of 2 to 3 minutes and four indexes of the libraries of 8 minutes make about an hour, without the probes and without the runs of the repository's validator. The last pull request gives the sum with those |
 | Paid services, installations | None |
 | Agent evaluations | 8 sessions of 8 allowed, 0.9 million tokens, most of them the standing instructions that every session reads |
 

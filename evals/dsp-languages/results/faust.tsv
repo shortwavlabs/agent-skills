@@ -355,3 +355,4 @@ faust	docs	SKILL.md: 1 blocks compile	-	-	pass
 faust	docs	circuits.md: 4 blocks compile	-	-	pass
 faust	docs	dsp-patterns.md: 6 blocks compile	-	-	pass
 faust	docs	language-reference.md: 9 blocks compile	-	-	pass
+faust	docs	libraries.md: 1 blocks compile	-	-	pass

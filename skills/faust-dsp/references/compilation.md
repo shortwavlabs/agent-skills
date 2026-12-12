@@ -103,20 +103,23 @@ the same algorithm by hand in single precision, not optimized further.
 
 | Kernel | C++ | Faust | `-vec` | `-double` |
 |---|---|---|---|---|
-| `gain` | 2.3 | 3.0 | 2.0 | 1.8 |
-| `width` | 1.5 | 0.3 | 0.4 | 0.6 |
-| `onepole` | 3.6 | 3.5 | 1.9 | 1.8 |
-| `biquad` | 5.9 | 8.3 | 6.4 | 6.3 |
-| `svf` | 6.5 | 8.2 | 8.0 | 6.1 |
-| `saw` | 5.6 | 0.8 | 1.1 | 0.9 |
-| `adsr` | 1.5 | 6.3 | 4.3 | 3.9 |
-| `lfo` | 4.2 | 0.9 | 2.1 | 0.8 |
-| `noise` | 4.4 | 8.6 | 9.2 | 8.5 |
-| `echo` | 4.9 | 2.4 | 1.1 | 1.1 |
-| `vibrato` | 4.8 | 3.0 | 3.6 | 3.8 |
-| `drive` | 37.9 | 12.8 | 10.0 | 17.1 |
-| `string` | 4.7 | 8.7 | 9.7 | 8.6 |
-| `reverb` | 3.5 | 3.6 | 2.2 | 2.1 |
+| `gain` | 1.9 | 2.7 | 1.8 | 1.5 |
+| `width` | 1.4 | 0.3 | 0.3 | 0.3 |
+| `onepole` | 3.4 | 3.7 | 1.3 | 1.5 |
+| `biquad` | 5.6 | 8.1 | 6.1 | 6.1 |
+| `svf` | 6.1 | 8.0 | 7.6 | 5.8 |
+| `saw` | 5.6 | 0.9 | 1.0 | 0.9 |
+| `adsr` | 1.5 | 6.3 | 4.6 | 3.6 |
+| `lfo` | 4.3 | 0.8 | 2.0 | 0.8 |
+| `noise` | 4.5 | 8.8 | 9.1 | 8.6 |
+| `echo` | 4.5 | 2.2 | 1.0 | 0.9 |
+| `vibrato` | 4.6 | 2.6 | 3.0 | 3.6 |
+| `drive` | 37.2 | 12.0 | 9.7 | 16.7 |
+| `string` | 4.6 | 8.7 | 9.9 | 8.7 |
+| `reverb` | 3.3 | 3.6 | 2.1 | 1.9 |
+| `rc` | 6.7 | 6.5 | 5.3 | 5.1 |
+| `sallenkey` | 11.8 | 8.0 | 6.5 | 6.4 |
+| `clipper` | 125.7 | 80.7 | 78.9 | 94.1 |
 
 - Faust is of the order of plain C++: between 0.15 and 4 times. The large differences are differences of code: `drive` is
   written as polyphase filters in Faust and is not in C++, and `adsr` is a state machine written as selections, which
@@ -124,7 +127,7 @@ the same algorithm by hand in single precision, not optimized further.
 - `-vec` helped the parallel kernels and did little for recursive ones. Measure; do not assume.
 - `-double` cost nothing here for most kernels, and memory twice. On a processor whose floating-point unit is single
   precision only, such as Cortex-M4F, it is very slow.
-- Block times stayed under 0.1% of the period at the 99th percentile. Another processor needs its own measurement.
+- Block times stayed under 0.1% of the period at the 99th percentile, the clipper's under 0.5%. Another processor needs its own measurement.
 
 ## Voices
 

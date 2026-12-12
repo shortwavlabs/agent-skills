@@ -151,8 +151,8 @@ junctions for op-amps or controlled sources; the library has none.
 | Two or more nonlinear elements | Several equations; see `circuit-to-dsp` | Not with this library, unless they combine into one |
 | Trying values and topologies | New algebra each time | **Good** |
 
-Cost per sample on one Apple-silicon core, single precision: the RC 6 ns either way, the Sallen-Key 8, the clipper 87 with
-five Newton steps and 71 as a wave digital filter. At 192 kHz that clipper takes 1.7% of the core.
+Cost per sample on one Apple-silicon core, single precision: the RC 6 to 7 ns either way, the Sallen-Key 8, the clipper 81
+with five Newton steps and 66 as a wave digital filter. At 192 kHz that clipper takes 1.6% of the core.
 
 ## Rate
 
