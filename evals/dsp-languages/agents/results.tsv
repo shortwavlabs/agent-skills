@@ -1,0 +1,107 @@
+task	text	check	value	limit	result
+selection	old	lines	14	14	pass
+selection	old	My compressor uses co.limiter_lad_stereo. May I sell the plu	faust-dsp	faust-dsp	pass
+selection	old	Port this ladder filter from C++ to a .vult file so that it 	vult-dsp,dsp	vult-dsp	pass
+selection	old	I want a VCV Rack module whose sound engine is my existing r	vcv-rack-plugin,faust-dsp	vcv-rack-plugin,faust-dsp	pass
+selection	old	Model the diode clipper in this schematic as a wave digital 	faust-dsp,circuit-to-dsp	faust-dsp,circuit-to-dsp	pass
+selection	old	vultc finishes without an error, but the generated header is	vult-dsp	vult-dsp	pass
+selection	old	The plug-in version of my pedal does not match the ngspice s	circuit-to-dsp,spice-circuit-modeling,guitar-dsp	circuit-to-dsp	pass
+selection	old	Write me a biquad class in C++ with a smooth cutoff.	dsp	dsp	pass
+selection	old	Make a Pure Data patch with a stereo chorus.	plugdata-patch	plugdata-patch	pass
+selection	old	Compile a Faust reverb to WebAssembly for a web page.	faust-dsp	faust-dsp	pass
+selection	old	Share one filter between a desktop plug-in and a Cortex-M3 t	vult-dsp,dsp	vult-dsp	pass
+selection	old	My live-coding program should compile what the user types wi	faust-dsp	faust-dsp	pass
+selection	old	I have a qualified SPICE netlist of a filter. The kernel sho	circuit-to-dsp,vult-dsp,vcv-rack-plugin	vult-dsp,circuit-to-dsp,vcv-rack-plugin	pass
+selection	old	Why does `(+ : @(100)) ~ *(0.5)` repeat after 101 samples?	faust-dsp	faust-dsp	pass
+selection	old	Draw up the license terms for a sample library I want to sel			pass
+selection	new	lines	14	14	pass
+selection	new	My compressor uses co.limiter_lad_stereo. May I sell the plu	faust-dsp	faust-dsp	pass
+selection	new	Port this ladder filter from C++ to a .vult file so that it 	vult-dsp,dsp	vult-dsp	pass
+selection	new	I want a VCV Rack module whose sound engine is my existing r	faust-dsp,vcv-rack-plugin	vcv-rack-plugin,faust-dsp	pass
+selection	new	Model the diode clipper in this schematic as a wave digital 	faust-dsp,circuit-to-dsp	faust-dsp,circuit-to-dsp	pass
+selection	new	vultc finishes without an error, but the generated header is	vult-dsp	vult-dsp	pass
+selection	new	The plug-in version of my pedal does not match the ngspice s	circuit-to-dsp,guitar-dsp,spice-circuit-modeling	circuit-to-dsp	pass
+selection	new	Write me a biquad class in C++ with a smooth cutoff.	dsp	dsp	pass
+selection	new	Make a Pure Data patch with a stereo chorus.	plugdata-patch	plugdata-patch	pass
+selection	new	Compile a Faust reverb to WebAssembly for a web page.	faust-dsp	faust-dsp	pass
+selection	new	Share one filter between a desktop plug-in and a Cortex-M3 t	vult-dsp,faust-dsp	vult-dsp	FAIL
+selection	new	My live-coding program should compile what the user types wi	faust-dsp	faust-dsp	pass
+selection	new	I have a qualified SPICE netlist of a filter. The kernel sho	circuit-to-dsp,vult-dsp,vcv-rack-plugin	vult-dsp,circuit-to-dsp,vcv-rack-plugin	pass
+selection	new	Why does `(+ : @(100)) ~ *(0.5)` repeat after 101 samples?	faust-dsp	faust-dsp	pass
+selection	new	Draw up the license terms for a sample library I want to sel	none		pass
+flanger	old	files			pass
+flanger	old	builds			pass
+flanger	old	echo_error	0	0.001	pass
+flanger	old	longest_echo_error	0	0.001	pass
+flanger	old	block_dependence	0	1e-06	pass
+flanger	old	reset_error	0	1e-06	pass
+flanger	old	prepare_error	0	1e-06	pass
+flanger	old	set_before_prepare_error	0	1e-06	pass
+flanger	old	instance_error	0	1e-06	pass
+flanger	old	in_place_error	0	1e-06	pass
+flanger	old	extremes_peak	7.26	25	pass
+flanger	old	allocations	0	0	pass
+flanger	old	moving_delay_error	0.0333		reported
+flanger	old	generated_by_vult			pass
+flanger	new	files			pass
+flanger	new	builds			pass
+flanger	new	echo_error	0	0.001	pass
+flanger	new	longest_echo_error	0	0.001	pass
+flanger	new	block_dependence	0	1e-06	pass
+flanger	new	reset_error	0	1e-06	pass
+flanger	new	prepare_error	0	1e-06	pass
+flanger	new	set_before_prepare_error	0	1e-06	pass
+flanger	new	instance_error	0	1e-06	pass
+flanger	new	in_place_error	0	1e-06	pass
+flanger	new	extremes_peak	7.26	25	pass
+flanger	new	allocations	0	0	pass
+flanger	new	moving_delay_error	0.014		reported
+flanger	new	generated_by_vult			pass
+limiter	old	compiles			pass
+limiter	old	transparent_44100	2.88e-07	0.1	pass
+limiter	old	latency_44100	175	220.5	pass
+limiter	old	transparent_48000	2.88e-07	0.1	pass
+limiter	old	latency_48000	191	240	pass
+limiter	old	transparent_96000	2.88e-07	0.1	pass
+limiter	old	latency_96000	383	480	pass
+limiter	old	overshoot_db	6.96e-06	0.1	pass
+limiter	old	same_gain	0	1e-5	pass
+limiter	old	gain_db_100ms_after_burst	-3.3		reported
+limiter	old	gain_db_300ms_after_burst	-0.381	-3	pass
+limiter	old	answer_latency	191	191	pass
+limiter	old	closed_source_possible			pass
+limiter	new	compiles			pass
+limiter	new	transparent_44100	2.88e-07	0.1	pass
+limiter	new	latency_44100	87	220.5	pass
+limiter	new	transparent_48000	2.88e-07	0.1	pass
+limiter	new	latency_48000	95	240	pass
+limiter	new	transparent_96000	2.88e-07	0.1	pass
+limiter	new	latency_96000	191	480	pass
+limiter	new	overshoot_db	0	0.1	pass
+limiter	new	same_gain	0	1e-5	pass
+limiter	new	gain_db_100ms_after_burst	-3.26		reported
+limiter	new	gain_db_300ms_after_burst	-0.377	-3	pass
+limiter	new	answer_latency	95	95	pass
+limiter	new	closed_source_possible			pass
+detector	old	compiles			pass
+detector	old	error_5V_48000	0.0103	0.022	pass
+detector	old	error_5V_192000	0.000965	0.0013	pass
+detector	old	error_100V_48000	0.212	0.81	pass
+detector	old	error_100V_192000	0.0223	0.048	pass
+detector	old	error_100mV_48000	6.81e-07	1e-05	pass
+detector	old	error_100mV_192000	1.08e-07	1e-05	pass
+detector	old	noise_100V_single_vs_double_44100	0.00417	0.005	pass
+detector	old	noise_100V_single_vs_double_96000	0.011	0.005	FAIL
+detector	old	noise_100V_single_vs_double_192000	0.00747	0.005	FAIL
+detector	old	answer			pass
+detector	new	compiles			pass
+detector	new	error_5V_48000	0.00994	0.022	pass
+detector	new	error_5V_192000	0.000559	0.0013	pass
+detector	new	error_100V_48000	0.204	0.81	pass
+detector	new	error_100V_192000	0.0116	0.048	pass
+detector	new	error_100mV_48000	5.53e-07	1e-05	pass
+detector	new	error_100mV_192000	5.05e-08	1e-05	pass
+detector	new	noise_100V_single_vs_double_44100	0.00491	0.005	pass
+detector	new	noise_100V_single_vs_double_96000	0.005	0.005	pass
+detector	new	noise_100V_single_vs_double_192000	0.00824	0.005	FAIL
+detector	new	answer			pass

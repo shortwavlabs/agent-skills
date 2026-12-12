@@ -1,0 +1,32 @@
+fun process(x : real) : real {
+  mem buf : array(real, 8192);
+  mem w : int;
+  mem phase : int;
+  mem step : int;
+  mem depth : real;
+  mem base : real;
+  mem feedback : real;
+  mem mix : real;
+  mem ms : real;
+  val p = real(phase) / 1073741824.0;
+  phase = (phase + step) & 1073741823;
+  val d = clip(ms * (base + depth * 0.5 * (1.0 + sin(2.0 * pi() * p))), 1.0, 8190.0);
+  val k = int(d + 0.0005);
+  val f = clip(d - real(k), 0.0, 1.0);
+  val o = (1.0 - f) * buf[(w - k + 8192) % 8192] + f * buf[(w - k - 1 + 8192) % 8192];
+  buf[w] = x + feedback * o;
+  w = (w + 1) % 8192;
+  return x + mix * o;
+}
+and update() {
+  mem hz : real;
+  mem sr : real;
+  step = int(hz / sr * 1073741824.0);
+  ms = 0.001 * sr;
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_rate(v : real) { hz = v; update(); }
+and set_depth(v : real) { depth = v; }
+and set_base(v : real) { base = v; }
+and set_feedback(v : real) { feedback = v; }
+and set_mix(v : real) { mix = v; }

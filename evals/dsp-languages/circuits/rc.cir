@@ -1,0 +1,7 @@
+* RC lowpass with a moving resistor: 4.7 k at control 0, halved at +1 and doubled at -1
+Vlow in mid SIN(0 0.7 200)
+Vhigh mid 0 SIN(0 0.3 3000)
+Vmod m 0 SIN(0 1 50)
+R1 in out r='4700*pow(2,-v(m))'
+C1 out 0 10n
+.end

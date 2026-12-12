@@ -1,6 +1,6 @@
 // Runs one kernel on one signal and writes its output as interleaved float32.
 //   driver KERNEL RATE BLOCK FRAMES SIGNAL [key=value]... [@frame:key=value]... [+option]...
-// SIGNAL: silence, impulse (channel 0), step, noise, sine:HZ:LEVEL. BLOCK 0: a repeating sequence from 1 to 257.
+// SIGNAL: silence, impulse (channel 0), step, noise, sine:HZ:LEVEL, circuit (the sources of circuits/*.cir). BLOCK 0: a repeating sequence from 1 to 257.
 // @frame changes a parameter at that frame; the block is split there, so the result cannot depend on BLOCK.
 // +dirty: run on noise, with the @ events, restore the parameters and reset first. +pair: a second instance runs on noise between blocks.
 // +rerate: start at 88.2 kHz, then change the rate, keeping the parameters.
@@ -76,6 +76,10 @@ struct Signal {
     if (kind == "impulse") return i == 0 && c == 0;
     if (kind == "step") return c == 0;
     if (kind == "sine") return c == 0 ? (float)(level * std::sin(2 * 3.14159265358979323846 * std::fmod(hz * i / rate, 1.0))) : 0.0f;
+    if (kind == "circuit") {
+      const auto tone = [&](double f) { return std::sin(2 * 3.14159265358979323846 * std::fmod(f * i / rate, 1.0)); };
+      return (float)(c ? tone(50) : 0.7 * tone(200) + 0.3 * tone(3000));
+    }
     if (kind == "noise") { s[c] = s[c] * 1664525u + 1013904223u; return (float)((int32_t)s[c] / 2147483648.0); }
     return 0;
   }

@@ -1,0 +1,21 @@
+// Sallen-Key lowpass around an ideal follower: two resistors of r ohms, 100 nF and 10 nF, so q is 1.58 and the cutoff
+// 5033 Hz at 1 kilohm. The second input halves r per octave. Signals are volts.
+// Trapezoidal rule, one state per capacitor. The two node equations are solved on paper: no sample of delay is left in
+// the feedback through the follower.
+fun process(x : real, octaves : real) : real {
+  mem z1 : real;
+  mem z2 : real;
+  mem r : real;
+  mem g1 : real;
+  mem g2 : real;
+  val g = exp(0.6931471805599453 * octaves) / r;
+  val d = (g * (x - z2) + g1 * z1) / (2.0 * g + g1 + g * g / g2);   // across the 100 nF
+  val v = z2 + d * g / g2;                                          // across the 10 nF: the output
+  z1 = 2.0 * d - z1;
+  z2 = 2.0 * v - z2;
+  return v;
+}
+and prepare(rate : real) { g1 = 2.0 * 0.0000001 * rate; g2 = 2.0 * 0.00000001 * rate; }
+and set_r(v : real) { r = v; }
+and clear() { z1 = 0.0; z2 = 0.0; }
+and start() @[init] { r = 10000.0; prepare(48000.0); }

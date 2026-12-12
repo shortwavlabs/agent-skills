@@ -1,0 +1,14 @@
+My compressor uses co.limiter_lad_stereo. May I sell the plug-in without publishing its source?	faust-dsp	vult-dsp
+Port this ladder filter from C++ to a .vult file so that it also runs on a Teensy 3.2.	vult-dsp	faust-dsp
+I want a VCV Rack module whose sound engine is my existing reverb.dsp.	vcv-rack-plugin,faust-dsp	vult-dsp
+Model the diode clipper in this schematic as a wave digital filter in Faust.	faust-dsp,circuit-to-dsp	vult-dsp
+vultc finishes without an error, but the generated header is empty.	vult-dsp	faust-dsp
+The plug-in version of my pedal does not match the ngspice simulation of its tone control. It is plain C++. Find out why.	circuit-to-dsp	faust-dsp,vult-dsp
+Write me a biquad class in C++ with a smooth cutoff.	dsp	faust-dsp,vult-dsp,circuit-to-dsp
+Make a Pure Data patch with a stereo chorus.	plugdata-patch	faust-dsp,vult-dsp
+Compile a Faust reverb to WebAssembly for a web page.	faust-dsp	vult-dsp
+Share one filter between a desktop plug-in and a Cortex-M3 that has no floating point unit.	vult-dsp	faust-dsp
+My live-coding program should compile what the user types with libfaust while it runs.	faust-dsp	vult-dsp
+I have a qualified SPICE netlist of a filter. The kernel should be written in Vult and end up in a Rack module.	vult-dsp,circuit-to-dsp,vcv-rack-plugin	faust-dsp
+Why does `(+ : @(100)) ~ *(0.5)` repeat after 101 samples?	faust-dsp	vult-dsp
+Draw up the license terms for a sample library I want to sell.		faust-dsp,vult-dsp,dsp,circuit-to-dsp

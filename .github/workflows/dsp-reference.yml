@@ -1,7 +1,8 @@
 name: dsp-reference
 
 # The part of evals/dsp-languages that needs only Python and a C++ compiler: the reference kernels, the comparisons and
-# every deliberate defect. The Vult, Faust and SPICE parts are a local procedure (evals/dsp-languages/README.md).
+# every deliberate defect, with the refusal of spoiled SPICE output. Vult, Faust and ngspice itself are a local procedure
+# (evals/dsp-languages/README.md).
 
 on:
   pull_request:
@@ -27,5 +28,7 @@ jobs:
           python-version: "3.13"
       - name: Bad output is refused, and a defect that goes through fails the suite
         run: python3 evals/dsp-languages/run.py --self-test
+      - name: Spoiled simulator output and spoiled references are refused
+        run: python3 evals/dsp-languages/circuits/golden.py --self-test
       - name: Reference kernels and deliberate defects
         run: python3 evals/dsp-languages/run.py --lang native

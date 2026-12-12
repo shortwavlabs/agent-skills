@@ -158,7 +158,8 @@ documented upstream and was not tested here.
 | `real int fix16 not size` | all | v1 also has `bool` |
 | `eps pi samplerate` | all | `eps()` is 1e-18, or one step in fixed point |
 | `random irandom` | all | `rand()` of the C library: shared, seeded nowhere, not for audio |
-| `min max round atan exp2` | none | Write them with `if`; v1 has `max` and `atan` |
+| `min max atan` | none | v1 has them. For 0.4.15 write `min` and `max` with `if` |
+| `round exp2` | none | Nor in v1: `floor(x + 0.5)`, `exp(0.6931472 * x)` |
 
 `samplerate()` is a fixed number with `-samplerate 48000`. Without the option the generated code calls
 `float_samplerate()` or `fix_samplerate()`, **which you must define**, and which serves the whole program. A `prepare`

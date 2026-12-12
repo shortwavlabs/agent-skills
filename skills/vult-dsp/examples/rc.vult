@@ -1,0 +1,15 @@
+// RC lowpass computed from its circuit: r ohms and 10 nF. The second input halves r per octave. Signals are volts.
+// Trapezoidal rule: the capacitor is a conductance gc in series with a voltage z, the only state.
+fun process(x : real, octaves : real) : real {
+  mem z : real;
+  mem r : real;
+  mem gc : real;
+  val g = exp(0.6931471805599453 * octaves) / r;
+  val v = (g * x + gc * z) / (g + gc);
+  z = 2.0 * v - z;
+  return v;
+}
+and prepare(rate : real) { gc = 2.0 * 0.00000001 * rate; }
+and set_r(v : real) { r = v; }
+and clear() { z = 0.0; }
+and start() @[init] { r = 4700.0; prepare(48000.0); }

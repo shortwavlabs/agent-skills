@@ -80,3 +80,11 @@ url = "https://github.com/modlfo/vult-webaudio"
 commit = "2b766fa4"
 sha256 = "0d109371cadf7bd0b255a5371bdbe82bd7db03556d93685745e2d7ba287bc024"
 licence = "none stated: read only, nothing reused"
+
+# circuits/golden.tsv. The suite refuses any other file, and golden.py any other simulator.
+[references.circuits]
+made_with = "ngspice-47"
+rate = 48000
+rows = 960
+columns = ["rc", "sallenkey", "clipper"]
+sha256 = "59979a38b767806446acda60bc600b53db5029229d58ebdec6f6ba521319afa8"
