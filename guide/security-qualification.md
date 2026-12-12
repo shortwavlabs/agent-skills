@@ -97,7 +97,9 @@ Read on 2026-12-12 in each project's own documentation. "Unmerged" means: can it
 | [Snyk Skill Inspector](https://labs.snyk.io/experiments/skill-scan/) | One skill, in a web form | Only by pasting or naming it | No | None found | What is submitted | NOT EVALUATED |
 | [Socket](https://docs.socket.dev/) | Skills that skills.sh lists; dependencies through its command line | No documented way for a skill | Only for dependencies | Token for the command line | Manifests | NOT EVALUATED before the merge |
 | [Gen Agent Trust Hub](https://agenttrusthub.ai/) | A published skill, by its address | No documented way | An interface that takes the address of a published skill | None found | The address | NOT EVALUATED before the merge |
-| [skills.sh audits](https://skills.sh/audits) | Collects Gen, Socket, Snyk and others for the published version | No | [An interface](https://skills.sh/docs/api) that needs a token of its host | Token | Nothing of ours | After the merge only; see [Security audits](security-audits.md) |
+| [Runlayer](https://docs.runlayer.com/platform-skills#scanning-from-the-cli) | One skill or a folder of them (`skills scan`). Its other command, `scan`, searches the home folder | Yes, given a path | JSON, an exit status on request | Runlayer account and key; price not looked up | The text of the skill, to Runlayer | NOT EVALUATED: needs the owner's account, and the owner's consent to the upload |
+| [ZeroLeaks](https://zeroleaks.ai/docs/sdk/skill-scans) | One skill, by a public address or as a ZIP; a hosted model judges it | Yes, as a ZIP or by a pushed commit | JSON through its interface | Account and key; from 149 USD a month, a trial needs a card | The skill, to ZeroLeaks and the model it uses | NOT EVALUATED: needs the owner's account, payment and consent to the upload |
+| [skills.sh audits](https://skills.sh/audits) | Collects Gen, Socket, Snyk, Runlayer and ZeroLeaks for the published version | No | [An interface](https://skills.sh/docs/api) that needs a token of its host | Token | Nothing of ours | After the merge only; see [Security audits](security-audits.md) |
 
 Rules for using them:
 
