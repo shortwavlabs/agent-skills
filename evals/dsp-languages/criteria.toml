@@ -1,0 +1,90 @@
+# Acceptance criteria of the shared suite, written before any Vult or Faust implementation was run against them.
+# A change after that is an amendment: add it under [[amendments]] with its reason, and keep the old value there.
+#
+# Hard gates decide the verdict. Targets are reported and decide nothing.
+
+version = 1
+frozen = "2026-12-12"
+
+[matrix]
+rates = [44100, 48000, 96000]
+blocks = [32, 64, 128, 256, 0]      # 0: a repeating sequence of block lengths from 1 to 257
+
+# Hard, for every kernel, at every rate.
+[generic]
+finite = "no NaN or infinity with noise at full scale, at the extremes of every parameter"
+bound = 100.0                       # largest absolute output in that test; inputs are within -1..1
+block = "identical bits for every block length"
+reset = "after running on noise and clearing, identical bits to a new instance"
+instances = "identical bits while a second instance runs on noise between blocks"
+silence = "a new instance fed silence, in memory filled with a nonzero pattern, gives what the reference gives"
+allocations = 0                     # calls to malloc or operator new while processing
+
+# Hard. Largest absolute difference from the double-precision reference, in single precision.
+# Basis: coefficient rounding for recursive kernels, phase accumulation for oscillators, 1e-6 for the rest.
+[reference]
+frames = 8192
+gain = 1e-4
+width = 1e-6
+onepole = 1e-5
+biquad = 5e-4
+svf = 5e-4
+saw = 1e-2
+adsr = 1e-3
+lfo = 1e-3
+noise = 1e-6
+echo = 1e-6
+vibrato = 2e-3
+drive = 1e-4
+string = 2e-3
+reverb = 1e-3
+
+# Hard. What the kernel is for, measured on its own output and not against the reference.
+[contract]
+gain_tau_error = 0.01               # relative error of the 10 ms time constant
+width_identity = 1e-6               # width 1 returns the input; width 0 returns equal channels
+onepole_dc_db = 0.01
+onepole_fc_db = [-3.01, 0.3]        # at fc = 500 Hz: value, tolerance
+biquad_fc_db = [-3.01, 0.1]         # at fc = 1 kHz, q = 0.7071
+biquad_dc_db = 0.01
+svf_fc_db = [6.02, 0.1]             # at fc = 1 kHz, q = 2
+saw_freq_cents = 0.5
+saw_alias_db = -42.0                # strongest component below 10 kHz that is not a harmonic; 2637.02 Hz at 44.1 kHz.
+                                    # Theory: a two-sample polyBLEP gives -45.3, a naive saw -22.3
+adsr_attack_samples = 2             # time to the peak, against attack * rate
+adsr_sustain = 1e-3
+adsr_release_db = [-60.0, 1.0]      # after the release time
+lfo_rate_error = 1e-3
+noise_rms = [0.57735, 0.01]         # one second
+noise_lag1 = 0.02                   # correlation between neighbours
+echo_tap = 1e-6                     # positions exact; amplitudes mix * feedback^(k-1)
+vibrato_fraction = 1e-4             # a static delay of n + 0.5 samples gives two taps of 0.5
+drive_alias_db = -45.0              # strongest component below 15 kHz that is not a harmonic; 5 kHz, drive 4, 44.1 kHz.
+                                    # Theory: ideal 2x oversampling gives -52.4, none gives -25.7
+drive_small_signal_db = 0.1         # gain of a 1 kHz tone at 1e-3, against drive
+string_cents = 3.0                  # 110, 440 and 1000 Hz
+string_t60 = 0.15                   # relative error of the decay time, 440 Hz
+reverb_t60 = 0.10                   # relative error of the decay time
+
+# Reported, not gates.
+[targets]
+load_p99 = 0.10                     # 99th percentile of block time over block period, 64 frames at 48 kHz
+
+# Each deliberate defect must make the named check fail; a defect that passes fails the suite.
+[negative_controls]
+wrong_rate = "onepole: coefficient for 44.1 kHz at every rate -> onepole_fc_db"
+shared_state = "onepole: state shared between instances -> instances"
+stale_coefficients = "biquad: coefficients cached behind a change test that misses the first value -> biquad_dc_db"
+feedback_gain = "echo: feedback 10% low -> echo_tap"
+loop_length = "echo: loop one sample long -> echo_tap"
+naive_saw = "saw: no band limiting -> saw_alias_db"
+no_filters = "drive: nonlinearity run twice without filters -> drive_alias_db"
+unstable = "svf: explicit integration -> finite or bound"
+not_finite = "drive: 0/0 on silence -> silence"
+no_reset = "echo: buffer kept on reset -> reset"
+uninitialized = "echo: buffer not cleared at the start -> silence"
+milliseconds = "adsr: milliseconds where seconds are due -> adsr_attack_samples"
+per_block = "gain: smoothing advanced once per block -> block"
+allocation = "width: allocates while processing -> allocations"
+
+# amendments: none

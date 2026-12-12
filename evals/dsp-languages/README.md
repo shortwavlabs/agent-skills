@@ -10,3 +10,4 @@ fixtures.
 | [baseline-ledger.tsv](baseline-ledger.tsv) | Every substantive claim of both skills at `0d7cc59`: class, severity, evidence, correction |
 | [pins.toml](pins.toml) | Compilers and sources by commit, digest and licence |
 | [report.md](report.md) | Gate by gate: what was done, run, found, and not evaluated |
+| [criteria.toml](criteria.toml) | Tolerances, contracts and deliberate defects, frozen before the first run |
