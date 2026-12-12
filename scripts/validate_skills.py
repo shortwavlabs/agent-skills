@@ -387,7 +387,7 @@ def load_script(path: Path):
 
 
 def check_operational(problems: list[str], skills: list[Path]) -> int:
-    sync, records = (load_script(p) for p in REPO_SCRIPTS)
+    sync, records = (load_script(p) for p in REPO_SCRIPTS[:2])
     structural, drift, _ = sync.plan(ROOT)
     problems.extend(f"operational copies: {p}" for p in structural + drift)
     try:
