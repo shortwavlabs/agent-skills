@@ -1,0 +1,53 @@
+name: security
+
+# Everything this repository publishes, checked on every change: guide/security-qualification.md has the procedure.
+# A pull request runs its own version of this file and of the scripts. So there is no secret and no right to write here,
+# the trigger is pull_request, and a change of this folder is for a person to read.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # for the revision the change starts from
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Every rule finds its case
+        run: python3 scripts/security_check.py --self-test
+      - name: Every match is fixed or has a disposition
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: python3 scripts/security_check.py --rev HEAD --base "$BASE"
+      - name: The workflows themselves (zizmor, offline)
+        run: |
+          echo "zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151" > "$RUNNER_TEMP/zizmor.txt"
+          python3 -m pip install --quiet --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zizmor.txt"
+          zizmor --version
+          look() { # prints where, and not the text that zizmor quotes: it can be a credential
+            local status=0
+            zizmor --offline --format=json-v1 "$1" > "$RUNNER_TEMP/found.json" 2> "$RUNNER_TEMP/zizmor.err" || status=$?
+            jq -r '.[] | [.ident, .determinations.severity] + (.locations[] | select(.symbolic.kind == "Primary") | [.symbolic.key.Local.verbatim_path, .concrete.location.start_point.row + 1])
+                   | map(tostring | gsub("[^A-Za-z0-9._/-]"; "?")) | join(" ")' "$RUNNER_TEMP/found.json"
+            echo "zizmor: exit status $status"
+            return "$status"
+          }
+          mkdir -p "$RUNNER_TEMP/control/.github/workflows"
+          printf '%s\n' 'on: push' 'jobs:' '  x:' '    runs-on: ubuntu-24.04' '    container:' '      image: registry.example/x' \
+            '      credentials: {username: x, password: made-up-tulip7}' '    steps: [{run: "true"}]' > "$RUNNER_TEMP/control/.github/workflows/x.yml"
+          if look "$RUNNER_TEMP/control" > "$RUNNER_TEMP/control.txt"; then echo "a planted problem was not found"; exit 1; fi
+          grep -q '^hardcoded-container-credentials High ' "$RUNNER_TEMP/control.txt" || { echo "the planted password was not reported"; exit 1; }
+          grep -q tulip7 "$RUNNER_TEMP/found.json" || { echo "the control shows nothing: zizmor does not quote the password"; exit 1; }
+          if grep -q tulip7 "$RUNNER_TEMP/control.txt"; then echo "the planted password would be printed"; exit 1; fi
+          look .github/workflows

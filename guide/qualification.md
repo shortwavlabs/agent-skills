@@ -7,6 +7,7 @@ What has been tested, on what, and what that does not show. The evidence itself,
 | Kind | What it is | State |
 |---|---|---|
 | Repository checks | Links, formats, copies, and leak patterns, in every document, this guide included ([what they miss](development.md#what-the-validator-checks)) | Run on every change |
+| Security check | Listed patterns in every file, each match fixed or explained ([procedure](security-qualification.md)). It is no statement that a skill is safe | Run on every change |
 | Self-tests | Each script against fixtures it builds; refusals have passing twins; normally and under `-O` | Run on every change |
 | Cross-skill scenarios | The operational tools' real commands together, in synthetic checkouts ([cross_skill.py](../evals/demos/cross_skill.py)) | Run on every change |
 | Mutation campaigns | Deliberate defects that the self-tests must notice ([evals/mutation](../evals/mutation/)) | Run by hand, for the code of one revision; never in CI. Results are not added up across revisions, and where code changed since, they no longer describe it |
