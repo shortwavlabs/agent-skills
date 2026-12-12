@@ -1,6 +1,6 @@
 ---
 name: circuit-to-dsp
-description: Turn a validated analog circuit reference (SPICE netlist, schematic) into a bounded realtime DSP model and prove it matches. Covers circuit reduction and physical state design, reduced op-amp and device models, monotone nonlinear solvers and lookup-table proofs, integrator and internal-rate selection, oversampling evidence, exact DC reset, time-varying controls, error decomposition, phase-ensemble and population-level validation gates, hard gates versus quality targets, and the end-to-end SPICE → KiCad → C++ → JUCE workflow. Use when building virtual-analog or circuit-accurate emulations (pedals, preamps, filters, compressors, synth circuits), choosing between waveshapers, nodal/state-space, DK or WDF models, designing Newton solvers for diode or transistor stages, choosing an integrator or oversampling rate for stiff circuits, designing SPICE-referenced regression gates for a realtime model, or reducing the CPU cost of a circuit model that already passes its gates.
+description: Turn a validated analog circuit reference (SPICE netlist, schematic) into a bounded realtime DSP model and prove it matches. Covers circuit reduction and physical state design, reduced op-amp and device models, monotone nonlinear solvers and lookup-table proofs, integrator and internal-rate selection, oversampling evidence, exact DC reset, time-varying controls, error decomposition, phase-ensemble and population-level validation gates, hard gates versus quality targets, and the end-to-end workflow from SPICE to a kernel in C++, Vult or Faust and its host. Use when building virtual-analog or circuit-accurate emulations (pedals, preamps, filters, compressors, synth circuits), choosing between waveshapers, nodal/state-space, DK or WDF models, designing Newton solvers for diode or transistor stages, choosing an integrator or oversampling rate for stiff circuits, designing SPICE-referenced regression gates for a realtime model, or reducing the CPU cost of a circuit model that already passes its gates.
 ---
 
 # Circuit To DSP
@@ -15,7 +15,10 @@ Ownership (load the other skills for their parts):
 - `guitar-dsp`: guitar-specific decisions (signal chain, drive and control feel, tone, aliasing ladders, guitar release checks).
 - `dsp-engineer`: measurement methodology (spectra, windows, coherent tones, error metrics).
 - `dsp`: filter and numerical building blocks.
-- `juce-plugin`: AudioProcessor/APVTS, lifecycle, latency and bypass APIs, CMake, formats, host validation.
+- `vult-dsp`, `faust-dsp`: writing the reduced model in one of these languages and integrating the C++ they generate. Use one only if the project does; otherwise write C++.
+- `juce-plugin`, `vcv-rack-plugin`, `plugdata-patch`: the host. For JUCE: AudioProcessor/APVTS, lifecycle, latency and bypass APIs, CMake, formats, host validation.
+
+The method and the gates are the same for every implementation language. What they qualify is the code that ships: for a generated kernel, that C++ with its compiler version, options and precision, not the Vult or Faust source. If a named skill is not installed, do its part from the project's own documentation and say so.
 
 This skill also owns [references/circuit-reference-validation.md](references/circuit-reference-validation.md), the instrument-agnostic authority for comparing DSP with a circuit reference: source hierarchy, the four result axes, the measurement contract (including the digital-sample ↔ physical-voltage calibration and electrical versus panel pot position), stage comparison, golden captures, drift and release integrity.
 
@@ -53,10 +56,10 @@ A reusable checklist; each step names the skill/reference that owns the details.
 | 12 | Choose integrator and internal rate from evidence | [integrators-and-rates.md](references/integrators-and-rates.md) |
 | 13 | Build realtime-safe nonlinear solvers and prove tables | [nonlinear-solvers.md](references/nonlinear-solvers.md) |
 | 14 | Generate independent golden data with complete gate populations | `spice-circuit-modeling` (golden-fixtures) |
-| 15 | Implement the C++ DSP (allocation-free, per-channel state, cached coefficients) | `dsp`; `juce-plugin` audio-thread-safety; `guitar-dsp` cpp-juce-dsp-modeling for guitar products |
+| 15 | Implement the kernel, in C++ or generated (allocation-free, per-channel state, cached coefficients) | `dsp`; `vult-dsp` or `faust-dsp` circuits; `juce-plugin` audio-thread-safety; `guitar-dsp` cpp-juce-dsp-modeling for guitar products |
 | 16 | Validate oracle → reduced model → production path, with decomposed errors | [validation-gates.md](references/validation-gates.md) |
-| 17 | Integrate into JUCE: rate policy, latency, bypass, state | `juce-plugin`; [integrators-and-rates.md](references/integrators-and-rates.md) |
-| 18 | Validate hosts (pluginval, auval, DAW smoke) | `juce-plugin` production-plugin-practices; `guitar-dsp` validation-and-release for guitar products |
+| 17 | Integrate into the host: rate policy, latency, bypass, state | `juce-plugin`, or `vcv-rack-plugin`, `plugdata-patch`; [integrators-and-rates.md](references/integrators-and-rates.md) |
+| 18 | Validate in the host (for JUCE: pluginval, auval, DAW smoke) | `juce-plugin` production-plugin-practices; `guitar-dsp` validation-and-release for guitar products |
 | 19 | Benchmark realtime performance (back-to-back and live callback); remove duplicated, inactive and settled work before any numerical change | [integrators-and-rates.md](references/integrators-and-rates.md); [model-performance.md](references/model-performance.md); `juce-plugin` performance-investigation for attribution and tooling |
 | 20 | Preserve evidence, known limitations, omission register and model/document identities | [validation-gates.md](references/validation-gates.md); [circuit-reference-validation.md](references/circuit-reference-validation.md) (release integrity) |
 

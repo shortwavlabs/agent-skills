@@ -110,20 +110,23 @@ algorithm by hand in single precision, not optimized further.
 
 | Kernel | C++ | Vult 0.4.15 | Vult v1 |
 |---|---|---|---|
-| `gain` | 2.2 | 4.2 | 4.3 |
-| `width` | 1.5 | 1.2 | 1.0 |
-| `onepole` | 3.6 | 3.9 | 3.8 |
-| `biquad` | 5.7 | 5.7 | 5.4 |
-| `svf` | 6.5 | 9.6 | 9.8 |
-| `saw` | 5.6 | 1.5 | 0.8 |
+| `gain` | 2.0 | 4.0 | 3.9 |
+| `width` | 1.4 | 1.1 | 0.8 |
+| `onepole` | 3.4 | 3.4 | 3.4 |
+| `biquad` | 5.5 | 5.4 | 5.1 |
+| `svf` | 6.1 | 9.3 | 9.5 |
+| `saw` | 5.6 | 1.6 | 0.8 |
 | `adsr` | 1.5 | 1.7 | 1.8 |
-| `lfo` | 4.2 | 1.3 | 1.1 |
-| `noise` | 4.1 | 5.0 | 4.9 |
-| `echo` | 4.9 | 5.4 | 2.1 |
-| `vibrato` | 4.8 | 4.4 | 4.3 |
-| `drive` | 38.2 | 61.7 | 61.7 |
-| `string` | 4.7 | 9.7 | 5.0 |
-| `reverb` | 3.5 | 3.7 | 3.0 |
+| `lfo` | 4.4 | 1.4 | 1.4 |
+| `noise` | 4.4 | 5.0 | 5.0 |
+| `echo` | 4.6 | 5.1 | 2.0 |
+| `vibrato` | 4.5 | 4.2 | 4.3 |
+| `drive` | 37.2 | 61.3 | 61.5 |
+| `string` | 4.6 | 9.9 | 5.0 |
+| `reverb` | 3.3 | 3.5 | 2.7 |
+| `rc` | 6.8 | 8.5 | 4.7 |
+| `sallenkey` | 11.7 | 10.2 | 13.4 |
+| `clipper` | 125.7 | 84.2 | 84.1 |
 
 Read it as "the same order as plain C++", not as a ranking. Where the columns differ, the code differs: the Vult
 oscillators count in integers, the C++ ones do not. Vult generates one sample at a time through a struct, which keeps

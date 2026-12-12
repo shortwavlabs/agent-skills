@@ -38,7 +38,7 @@ Compare candidates on measured error against the oracle, nonlinear dimension, wo
 | Series pre-filter → shaper → post-filter | Genuinely memoryless, voltage-domain clipping | Wrong structure for feedback clipping (see `nonlinear-solvers.md`) |
 | Block-structured nodal / state-space model with physical states and a small nonlinear solve | Most analog stages: op-amp gain stages, tone networks, followers | Coupling between blocks through shared nodes |
 | Monolithic nodal (DK-style) model of the whole path | Strong global coupling | Larger linear algebra per sample; compare CPU with the block model |
-| Wave digital filters | Networks with one nonlinearity per adaptor tree | Multiple nonlinearities, shared return paths and non-closed-form device laws complicate adaptors |
+| Wave digital filters | Networks with one nonlinearity per adaptor tree | Multiple nonlinearities, shared return paths and non-closed-form device laws complicate adaptors. A network that is not series-parallel needs a junction that contains the nodal solution anyway |
 | Full MNA of the transistor-level circuit | Offline studies only | Many nonlinear ports and MHz poles |
 | Lookup tables of the whole stage, neural models | When physics is unknown or too costly | Controls and states multiply table dimensions; validation of the shipped function is still required |
 

@@ -1,0 +1,10 @@
+* Sallen-Key lowpass around an ideal follower: two equal resistors that move together, q 1.58
+Vlow in mid SIN(0 0.7 200)
+Vhigh mid 0 SIN(0 0.3 3000)
+Vmod m 0 SIN(0 1 50)
+R1 in a r='10000*pow(2,-v(m))'
+R2 a b r='10000*pow(2,-v(m))'
+C1 a out 100n
+C2 b 0 10n
+E1 out 0 b 0 1
+.end

@@ -14,9 +14,11 @@ fixtures.
 | [results/](results) | What the last qualification run measured, and timings |
 | [vult-sources.tsv](vult-sources.tsv) | Every upstream Vult file outside the compiler's tests: subject, size, which compiler takes it |
 | [faust-libraries.tsv](faust-libraries.tsv) | Every documented function of the Faust libraries: usage, licence, and what upstream's own test of it does when run |
+| [agents/](agents) | Four tasks that fresh agent sessions did with the old and the new text, what they scored ([results.tsv](agents/results.tsv)), and [score.py](agents/score.py), which also tests itself. It compiles and runs what an agent delivered: read that first |
 | [inventory.py](inventory.py) | Regenerates the indexes of upstream sources after a change of pin |
 | [run.py](run.py) | The suite: builds, checks, deliberate defects, timings |
-| [native.hpp](native.hpp) | The 14 reference kernels in double precision: the definition the examples follow |
+| [native.hpp](native.hpp) | The 17 reference kernels in double precision: the definition the examples follow |
+| [circuits/](circuits) | Three netlists, what ngspice gives for them ([golden.tsv](circuits/golden.tsv)), and [golden.py](circuits/golden.py), which makes and re-checks it |
 | [kernel.hpp](kernel.hpp), [driver.cpp](driver.cpp), [faust_adapter.cpp](faust_adapter.cpp) | The interface, the program every build is run through, and the Faust side of it; the Vult side is generated |
 
 ## Running it
@@ -46,6 +48,7 @@ FAUST=/path/to/faust VULTC=/path/to/vultc VULT1=/path/to/vult VULT_RUNTIME=/path
 | `echo`, `vibrato` | Long buffers, loop length, feedback between channels, fractional delay |
 | `drive` | Nonlinearity with real 2x oversampling |
 | `string`, `reverb` | Tuned and dense feedback |
+| `rc`, `sallenkey`, `clipper` | Circuits: moving components, two coupled states, a nonlinear equation; in Faust also as wave digital filters |
 
 Each runs at 44.1, 48 and 96 kHz in blocks of 32, 64, 128, 256 and changing lengths; after a reset, after a change of
 rate, beside a second instance, from memory filled with a nonzero pattern, at the extremes of its parameters, and
@@ -69,3 +72,12 @@ compiles every code block marked `vult` or `faust` in the skills' documentation,
 Each result names the repository's commit, the system, the C++ compiler and its options. Before a language is judged, the
 compiler and the runtime have to be the files named in [pins.toml](pins.toml), by SHA-256 and by the version they print.
 Anything else fails the run: qualifying another version means changing the pin, knowingly.
+
+The circuits are compared twice: with the reference kernel at the same rate, which tests the implementation, and with
+`golden.tsv`, which tests the model and its discretization. The reference kernel at 3 MHz must agree with ngspice within 0.1
+mV. `golden.py` needs ngspice; `run.py` does not.
+
+A simulation counts only when ngspice ended without an error and its table has the right columns, finite values, and times
+that increase without a hole from the start to the end. `golden.tsv` is read by its exact form and SHA-256, and no option
+replaces it. `golden.py --self-test` shows that 13 spoiled tables, 4 simulators that fail and 11 spoiled references are
+refused; it needs no ngspice and runs in CI.
