@@ -185,7 +185,8 @@ d->init(48000);
 ```
 
 Run: the program compiled and played, and a wrong one returned a null pointer with its message. `FAUST_LIB_PATH` must
-point to the libraries. Treat programs from others as code: a foreign function can call anything.
+point to the libraries. Treat programs from others as code: a foreign function can call anything, and an import of
+`http://...` makes the compiler, and so your program, fetch that address.
 
 ## Licences of the tools
 

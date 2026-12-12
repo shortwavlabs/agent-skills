@@ -159,6 +159,8 @@ function uses:
 | A library file that declares none for the file as a whole. What its functions leave out is invisible | Reports | Stops until reviewed |
 | A licence whose text is in `licences/` | Accepts | Accepts |
 
+- Code from the network stops both: Faust fetches `import("http://...")`, also `library` and `component`, while it
+  compiles, and nothing pins what comes. Keep a copy in the project instead, with its version and licence.
 - It writes a report (`*.licences.txt`, with the digest of every file used) and the notices for the product
   (`*.notices.txt`). Ship the notices with what you build. The header says which of the two checks it passed.
 - A review is a line in `licences/REVIEWED`: which file, who, when and why. It holds for that version of the library and
@@ -166,7 +168,8 @@ function uses:
 - `stdfaust`, `basics`, `signals`, `routes`, `filters`, `noises`, `oscillators` and `platform` declare no licence for the
   file, so almost every program needs a review once. All but `filters` have the LGPL text with the Faust exception in a
   comment at the top. `filters` says there that each function has its own licence.
-- The example comes without reviews: a release check of it stops at five files. That decision is not the skill's.
+- The example comes without reviews: a release check of it stops at five files. That decision is not the skill's, and no
+  agent's: prepare the question with its evidence, and leave the line to the person who decides.
 
 **This is not a clearance.** It repeats what upstream declares, right or wrong, for the code this program generates. That
 a program compiles says nothing about the right to distribute it, and neither does a check that found nothing. Before

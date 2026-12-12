@@ -19,6 +19,7 @@ import argparse
 import array
 import contextlib
 import hashlib
+import http.server
 import cmath
 import io
 import math
@@ -30,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 
@@ -665,6 +667,29 @@ def faust_failures(b, copy, flags):
     (copy / "cmake" / "vague.lib").write_text('declare name "vague.lib";\ndeclare license "free for most uses";\nsame(x) = x;\n')
     edit(module, use('library("vague.lib").same'))
     yield "licence: so does an unclear one", refused("REVIEW REQUIRED", "vague.lib: 'free for most uses' is not among")
+
+    # Faust imports over HTTP. The server is this process, and what it serves is harmless: a library that declares nothing,
+    # which is the one that a list without it would hide.
+    asked = []
+
+    class Library(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'same(x) = x;\n')
+
+        def log_message(self, *a):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Library) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/same.lib"
+        edit(module, use(f'library("{url}").same'))
+        yield "an import over the network is refused before Faust runs", refused("code from the network") and not asked
+        edit(module, use(f'library(/* */ "{url}").same'))
+        yield "one that only Faust recognizes breaks the build", refused(f"faust read '{url}', which is not a file") and bool(asked)
+        server.shutdown()
 
     def sign(reason):
         build()
