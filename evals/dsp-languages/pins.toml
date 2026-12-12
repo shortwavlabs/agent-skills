@@ -1,6 +1,8 @@
 # Every upstream this work read or ran, on 2026-12-12. Nothing here is copied into the repository.
 # `sha256` is of the downloaded file; GitHub's generated archives may change bytes, so the commit is the identity.
 # `licence` is what the pinned revision says, not legal advice.
+# `says` is what the program prints and `files` the sha256 of what a run uses, taken out of the pinned archive. run.py
+# checks both before it qualifies anything: each build of the v1 prerelease says v1-dev, so the version alone proves nothing.
 
 [compilers.vult]
 role = "qualified: the published compiler"
@@ -8,6 +10,8 @@ version = "0.4.15"
 source = "npm: vult@0.4.15 (command: vultc)"
 commit = "5e54822b534e2e29bce07ac8bb080733d3d07e81"
 integrity = "sha512-8GMt6VNZ1bC7wgPxO8t7/WSZkyiNXUBVil1w3He6XvhpBH7iqPU4ThMCofy2Qo9Yhzd7mXq7YI9X3M9gpSM04w=="
+says = "v0.4.15"
+files = { "vultc.js" = "f9b53ad221a57381ebd08399408c3275a74b3e06c6bf163f00edab4dabbe3a22" }
 licence = "MIT, graphic assets and the logo excluded"
 
 [compilers.vult_v1]
@@ -16,6 +20,8 @@ version = "v1, tag v1-latest as of 2026-12-12 (command: vult)"
 source = "https://github.com/vult-dsp/vult/releases/tag/v1-latest"
 commit = "4299a2edfee17c1767a51a03abc2cb189815bd99"
 sha256 = { "vult-macos.zip" = "06f22fa788f142107407a4806d5d9fc55893d21f6ae3458aee2c00a80758bdfe", "source.tar.gz" = "88d819a3074cd198c6b5c2f3ceaa566fea0cbdc410522b941f5f371eaf6d3a53" }
+says = "v1-dev"
+files = { "vult" = "03652b347573a34843472344476b8247c84d6e7568f416af83c875a2a83fbc39" }   # the macOS build
 licence = "MIT"
 
 [compilers.faust]
@@ -30,6 +36,7 @@ licence = "LGPL-2.1-or-later (compiler)"
 url = "https://github.com/vult-dsp/vult"
 commit = "cc56038e06ae4745b17bcd7e611e7b21d87ea51c"
 sha256 = "22eab5eff4c555b85ce94a71639e84304f2e8f1ca793c564d5037424afbaf5a7"
+files = { "vultin.h" = "f4f6c58753230a1c8980ca35973c0be1b58cdff9a73f2bb2d844f29a529dffce", "vultin.cpp" = "f73594293d9d48123a109f81fca783861b505d0c184f78f48632e087f0000d2f" }
 read = "compiler sources, runtime/, examples/, tests, CMake functions"
 licence = "MIT; the fixed-point code says it is based on libfixmath (also MIT)"
 

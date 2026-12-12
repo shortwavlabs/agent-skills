@@ -46,8 +46,8 @@ The ones that matter most, with how they were established:
 | | |
 |---|---|
 | Objective | One set of kernels, checks and criteria for native C++, Vult and Faust, proven to notice errors |
-| Run | `run.py` on the reference: 14 kernels, 3 rates, 5 block patterns |
-| Result | Every hard check passes; all 14 deliberate defects fail the check named for them |
+| Run | `run.py --lang native`: 14 kernels, 3 rates, 5 block patterns; `run.py --self-test` |
+| Result | Every hard check passes; all 22 deliberate defects fail the check named for them |
 | Verdict | **PASS** for the reference; the languages are evaluated with their skills |
 
 The suite failed its own controls four times before it was right, and each time a defect went through unseen:
@@ -62,8 +62,23 @@ The suite failed its own controls four times before it was right, and each time 
 The last two, and one change to the envelope's definition, came after the first run of a language. They are recorded
 under `[[amendments]]` in [criteria.toml](criteria.toml); no tolerance changed.
 
+An independent review then found a fifth, in the comparison itself. `worst()` claimed that a NaN stays, and replaced it
+by the next finite difference; `zip()` ended at the shorter signal, so missing channels, missing samples and no output
+at all compared as equal. Of eight such cases the first version accepted seven. The bit comparisons shared the last
+one: two empty outputs are the same bits. The reference was run again with the corrected comparison: no tolerance
+changed, and neither did a verdict.
+
+| Refused now | Control |
+|---|---|
+| Another number of channels or samples; no channels, no samples, on one side or both | 8 cases of `--self-test` |
+| NaN or infinity, in the implementation, in the reference or in both, at any place | 8 cases of `--self-test`, `one_nan`, `one_infinity` |
+| A run that wrote too little, too much or nothing and still ended with 0 | `short_output`, `long_output`, `no_output` |
+| No allocation count, or an unreadable one | `no_count` |
+| A defect that no check notices, or not the check named for it | `--self-test`: the suite must end with 1 |
+
 What the suite does not show: anything about a device other than the machine named above, plug-in hosts, or sound
-judged by ear. Allocations inside the C library are counted on macOS only; elsewhere, only C++ ones.
+judged by ear. C allocations are counted on macOS only; the table in [README.md](README.md#running-it) says what each
+platform sees.
 
 ## G1: Vult inventory
 
@@ -93,8 +108,9 @@ None was reported upstream; that is the owner's decision.
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compilers |
 | Done | Entry file and three references rewritten, two added; 15 examples; a CMake project without an audio framework |
-| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 206 rows in [results/vult.tsv](results/vult.tsv) |
-| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 10 checks, has no data race, and fails to build when a module is broken; 11 code blocks compile with both compilers, or with v1 where marked |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 232 rows in [results/vult.tsv](results/vult.tsv) |
+| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 12 checks, has no data race, and refuses 6 compilers that fail in different ways, another runtime, a broken module and a renamed parameter; 11 code blocks, and the C++ made of them, compile with both compilers, or with v1 where marked |
+| Tools | `vultc.js`, the v1 binary and the runtime are, by SHA-256, the files in the archives of [pins.toml](pins.toml) |
 | Cost | 0.3 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every device, plug-in host and platform template except the Teensy one against a stub; `@[wave]`; JavaScript, Lua and other outputs |
@@ -103,38 +119,4 @@ None was reported upstream; that is the owner's decision.
 The language's first run failed three kernels, `saw`, `vibrato` and `adsr`. The first two had a real defect, a drifting
 single-precision phase, and were corrected by counting in integers. The third is the amendment about the peak.
 
-## G3: Faust inventory
-
-| | |
-|---|---|
-| Objective | Know which library functions exist, how they are called, under which licence, and whether they run |
-| Done | [inventory.py](inventory.py) reads the documentation blocks of the 38 libraries that `stdfaust.lib` loads, then generates, compiles and runs upstream's own tests of each function for a second at 48 kHz: [faust-libraries.tsv](faust-libraries.tsv). Read closely: the lexer, the options, the generated class, the licence headers, `poly-dsp.h`, the Daisy, Teensy, ESP32 and JUCE scripts |
-| Result | 1270 functions; 1260 compile and stay finite; 4 of `dx7` fail because their own test names a path that is not there; 4 of `soundfiles` need a sound file; 2 print infinities by design |
-| Licences | 37 functions are GPL or AGPL, and 15 that declare STK-4.3 or MIT use one of them, `ba.slidingMin` and `ba.slidingMax` among them. The first version of the index missed those 15: it looked for the key `license`, and these authors write `licence` |
-| Measured apart | About 45 functions for what their comment promises: gains, times, aliases, decay at three rates, tuning, interpolation loss. The findings are in the skill's [library reference](../../skills/faust-dsp/references/libraries.md) |
-| Not done | Judging the 1260 for correctness: finite is not right. The compiler was not read as a whole |
-| Verdict | **PASS** |
-
-Findings that change how the libraries should be used:
-
-- 35 functions are GPL and 2 AGPL, most N-channel compressors and `limiter_lad_*` among them. 10 more are LGPL without a
-  word about the exception, and 47 state nothing.
-- `re.zita_rev1_*` decays in 0.99 s instead of 1.31 s when its last argument is below the sample rate; `re.dattorro_rev_default`
-  and `re.jpverb` decay twice as fast at 96 kHz as at 48 kHz.
-- `ve.korg35LPF` gives infinities above q 10; `ve.diodeLadder` has a small-signal gain of 43 dB at low frequencies.
-- `ma.SR` stops at 192 kHz.
-- `enable` holds its last value and does not stop recursive states, and neither it nor `control` compiles with `-vec`.
-
-## G4: `faust-dsp`
-
-| | |
-|---|---|
-| Objective | A skill whose statements and examples hold with the pinned compiler and libraries |
-| Done | Entry file and three references rewritten, a language reference added; 14 examples; a CMake project without an audio framework, with a licence gate |
-| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 267 rows in [results/faust.tsv](results/faust.tsv) |
-| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 10 checks, has no data race, and refuses a GPL function and a broken module; 16 of 16 code blocks compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
-| Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
-| Cost | 0.15 to 4.2 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
-| Repository | `scripts/validate_skills.py` passes on this tree |
-| Not evaluated | Every `faust2` script, device, plug-in host and browser; `soundfile`; backends other than C++ and LLVM |
-| Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
+back

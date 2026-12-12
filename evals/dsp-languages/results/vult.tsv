@@ -1,3 +1,7 @@
+# repository: 63a8275245d5ee7e8c2833c57b41e003fe22df10
+# system: macOS-26.6.2-arm64-arm-64bit-Mach-O; allocations seen: C++ and C ones
+# C++: Apple clang version 21.0.0 (clang-2100.4.1.1); -std=c++17 -O2 -Wall; sanitizers: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+# node, which runs vultc: v24.22.1
 implementation	kernel	check	worst	limit	verdict
 native	gain	reference	0	0.0001	pass
 native	gain	silence block reset rate instances allocations finite bound			pass
@@ -63,6 +67,16 @@ defect	echo	uninitialized	-	silence	pass
 defect	adsr	milliseconds	-	adsr_attack_samples	pass
 defect	gain	per_block	-	block	pass
 defect	width	allocation	-	allocations	pass
+defect	width	aligned_allocation	-	allocations	pass
+defect	width	c_allocation	-	allocations	pass
+defect	gain	short_output	-	runs	pass
+defect	gain	long_output	-	runs	pass
+defect	gain	no_output	-	runs	pass
+defect	gain	one_nan	-	reference	pass
+defect	gain	one_infinity	-	reference	pass
+defect	gain	no_count	-	runs	pass
+vult	-	pinned: 5e54822b534e vultc.js	-	sha256 as pinned	pass
+vult	-	pinned: cc56038e06ae vultin.h vultin.cpp	-	sha256 as pinned	pass
 vult	gain	reference	3.129e-06	0.0001	pass
 vult	gain	silence block reset rate instances allocations finite bound			pass
 vult	gain	gain_tau_error	1.243e-05	0 +- 0.01	pass
@@ -127,6 +141,7 @@ vult	reverb	reference	2.384e-07	0.001	pass
 vult	reverb	silence block reset rate instances allocations finite bound			pass
 vult	reverb	reverb_t60	0.005625	0 +- 0.1	pass
 vult	reverb	sanitizers			pass
+vult-v1	-	pinned: 4299a2edfee1 vult	-	sha256 as pinned	pass
 vult-v1	gain	reference	3.129e-06	0.0001	pass
 vult-v1	gain	silence block reset rate instances allocations finite bound			pass
 vult-v1	gain	gain_tau_error	1.243e-05	0 +- 0.01	pass
@@ -191,6 +206,8 @@ vult-v1	reverb	reference	2.384e-07	0.001	pass
 vult-v1	reverb	silence block reset rate instances allocations finite bound			pass
 vult-v1	reverb	reverb_t60	0.005625	0 +- 0.1	pass
 vult-v1	reverb	sanitizers			pass
+vult-fixed	-	pinned: 5e54822b534e vultc.js	-	sha256 as pinned	pass
+vult-fixed	-	pinned: cc56038e06ae vultin.h vultin.cpp	-	sha256 as pinned	pass
 vult-fixed	fixed_voice	block reset rate instances allocations finite bound			pass
 vult-fixed	fixed_voice	fixed_freq_cents	-2.318	-1.5 +- 1.5	pass
 vult-fixed	fixed_voice	fixed_lowpass_db	-2.992	-3.01 +- 0.3	pass
@@ -201,7 +218,20 @@ vult defect	saw	half the phase step: an octave low	-	saw_freq_cents	pass
 vult defect	drive	no interpolation filter	-	drive_alias_db	pass
 vult	cmake	builds and passes its own checks	-	-	pass
 vult	cmake	no data race	-	-	pass
+vult	cmake	a compiler that writes nothing and ends with 0 breaks the build	-	-	pass
+vult	cmake	a compiler that writes an empty file breaks the build	-	-	pass
+vult	cmake	a compiler that leaves a file out breaks the build	-	-	pass
+vult	cmake	a compiler that ends with 3 after writing everything breaks the build	-	-	pass
+vult	cmake	a compiler that writes half a file breaks the build	-	-	pass
+vult	cmake	a compiler that says another version breaks the build	-	-	pass
+vult	cmake	the right compiler builds again after them	-	-	pass
+vult	cmake	another runtime is refused	-	-	pass
+vult	cmake	a renamed parameter breaks the build	-	-	pass
+vult	cmake	and its return repairs it	-	-	pass
 vult	cmake	a broken module breaks the build	-	-	pass
-vult	docs	SKILL.md: 1 blocks compile	-	-	pass
-vult	docs	dsp-patterns.md: 4 blocks compile	-	-	pass
-vult	docs	language-reference.md: 6 blocks compile	-	-	pass
+vult	docs	SKILL.md: 1 blocks, 0.4.15	-	-	pass
+vult	docs	SKILL.md: 1 blocks, v1	-	-	pass
+vult	docs	dsp-patterns.md: 4 blocks, 0.4.15	-	-	pass
+vult	docs	dsp-patterns.md: 4 blocks, v1	-	-	pass
+vult	docs	language-reference.md: 5 blocks, 0.4.15	-	-	pass
+vult	docs	language-reference.md: 6 blocks, v1	-	-	pass

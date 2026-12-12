@@ -65,7 +65,7 @@ float y = Onepole_process(left, x);   // on the audio thread; so are the setters
 
 | Trap | Rule |
 |---|---|
-| `vultc` 0.4.15 **exits 0 on an error** and leaves the previous output in place | Delete the outputs first, then check that they exist ([vultc.cmake](examples/cmake/vultc.cmake)) |
+| `vultc` 0.4.15 **exits 0 on an error** and leaves the previous output in place | Delete the outputs first, then check the status and that each file is there and not empty; on a failure leave none behind ([vultc.cmake](examples/cmake/vultc.cmake)) |
 | 0.4.15 leaves `mem` **arrays of 1000 or more elements uninitialized** | Clear them in a loop in `clear()`, and call that from the `@[init]` function |
 | Two 0.4.15 headers of modules that return two values **clash in one C++ file** | One root `.vult` module that uses both, or one header per `.cpp` |
 | `-template teensy` generates C++ that does not compile for a module with an input or two outputs | Write the `AudioStream` class around plain `-ccode` output |

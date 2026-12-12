@@ -7,7 +7,10 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
+// A setter missing from effect.vult, or renamed there, is an error of the C++ compiler: the names meet in apply().
 class Effect {
  public:
   enum Param { fc, q, drive, bypass, params };
@@ -26,6 +29,7 @@ class Effect {
 
   // Not while audio runs: allocates. Called again for a new sample rate; the parameters survive.
   void prepare(double rate) {
+    if (!(std::isfinite(rate) && rate > 0)) throw std::invalid_argument("Effect: no sample rate: " + std::to_string(rate));
     if (!dsp) dsp = std::make_unique<Effect_process_type>();
     Effect_process_init(*dsp);
     Effect_prepare(*dsp, float(rate));
@@ -35,6 +39,7 @@ class Effect {
 
   // Audio thread, or while audio is stopped.
   void reset() {
+    if (!dsp) return;
     Effect_clear(*dsp);
     for (auto& d : dry) d.fill(0.f);
     at = 0;
@@ -42,8 +47,13 @@ class Effect {
   }
 
   // Audio thread: no allocation, no lock. `octaves` may be null. In place is fine: in[c] == out[c].
+  // Silence before the first prepare(): some hosts ask for audio too early.
   void process(const float* const* in, float* const* out, int n, const float* octaves = nullptr,
                const Event* events = nullptr, int count = 0) {
+    if (!dsp) {
+      for (int c = 0; c < 2; c++) std::fill_n(out[c], n, 0.f);
+      return;
+    }
     for (int p = 0; p < params; p++) {                       // an event holds until the parameter itself moves
       const float v = wanted[p].load(std::memory_order_relaxed);
       if (v != seen[p]) apply(Param(p), seen[p] = v);
