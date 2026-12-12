@@ -5,7 +5,8 @@
   score.py --self-test     the solutions in solutions/ pass every check, and the same with one planted defect do not
 
 Environment: FAUST, VULTC, VULT_RUNTIME, CXX, as for ../run.py. The limits were set with the solutions, before any session.
-Output that cannot be compared (a channel or a sample too few or too many, NaN, infinity) ends the scoring as failed.
+It compiles and runs what was delivered, with the rights of whoever calls it: read the delivery first, or score it where
+there is nothing to lose. Output that cannot be compared (a channel or a sample too few or too many, NaN, infinity) ends the scoring as failed.
 """
 import math
 import os

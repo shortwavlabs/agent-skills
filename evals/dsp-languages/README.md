@@ -14,7 +14,7 @@ fixtures.
 | [results/](results) | What the last qualification run measured, and timings |
 | [vult-sources.tsv](vult-sources.tsv) | Every upstream Vult file outside the compiler's tests: subject, size, which compiler takes it |
 | [faust-libraries.tsv](faust-libraries.tsv) | Every documented function of the Faust libraries: usage, licence, and what upstream's own test of it does when run |
-| [agents/](agents) | Four tasks that fresh agent sessions did with the old and the new text, what they scored ([results.tsv](agents/results.tsv)), and [score.py](agents/score.py), which also tests itself |
+| [agents/](agents) | Four tasks that fresh agent sessions did with the old and the new text, what they scored ([results.tsv](agents/results.tsv)), and [score.py](agents/score.py), which also tests itself. It compiles and runs what an agent delivered: read that first |
 | [inventory.py](inventory.py) | Regenerates the indexes of upstream sources after a change of pin |
 | [run.py](run.py) | The suite: builds, checks, deliberate defects, timings |
 | [native.hpp](native.hpp) | The 17 reference kernels in double precision: the definition the examples follow |
