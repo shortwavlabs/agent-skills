@@ -4,7 +4,7 @@
 // @frame changes a parameter at that frame; the block is split there, so the result cannot depend on BLOCK.
 // +dirty: run on noise, with the @ events, restore the parameters and reset first. +pair: a second instance runs on noise between blocks.
 // +rerate: start at 88.2 kHz, then change the rate, keeping the parameters.
-// +count: print the allocations made while processing. +bench: print block times. +defect:NAME: see native.hpp.
+// +count: print the allocations made while processing, and which kinds can be seen here. +bench: print block times. +defect:NAME: see native.hpp.
 #include "kernel.hpp"
 #ifdef NATIVE
 #include "native.hpp"
@@ -23,7 +23,12 @@ Kernel* make_kernel(const char* name) { return native::make(name); }
 #include <string>
 #include <vector>
 
-// Every allocation is counted, and C++ ones are filled with a nonzero pattern so that memory nobody clears shows.
+// What is counted while processing, on any thread:
+//   everywhere  operator new and new[], plain, aligned and nothrow, and filled with a nonzero pattern so that memory
+//               nobody clears shows. The C library's own use of malloc and a direct call of it are NOT seen;
+//   macOS       also every malloc, calloc, realloc and free, through malloc_logger.
+// Seen nowhere: mmap and vm_allocate, a pool inside the kernel, locks, system calls.
+// alloca and other use of the stack is no allocation.
 static volatile bool counting = false;
 static volatile long allocations = 0;
 void* operator new(std::size_t n) {
@@ -34,6 +39,16 @@ void* operator new(std::size_t n) {
   return p;
 }
 void* operator new[](std::size_t n) { return operator new(n); }
+void* operator new(std::size_t n, std::align_val_t a) {
+  if (counting) allocations = allocations + 1;
+  void* p = nullptr;
+  if (posix_memalign(&p, std::max(sizeof(void*), (std::size_t)a), n)) throw std::bad_alloc();
+  std::memset(p, 0x3f, n);
+  return p;
+}
+void* operator new[](std::size_t n, std::align_val_t a) { return operator new(n, a); }
+void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete[](void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
@@ -41,6 +56,9 @@ void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 #ifdef __APPLE__
 extern "C" void (*malloc_logger)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t);
 static void log_malloc(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t) { if (counting) allocations = allocations + 1; }
+static const char seen[] = "C++ and C ones";
+#else
+static const char seen[] = "C++ ones only";
 #endif
 
 struct Event { int frame; std::string key; double value; };
@@ -153,7 +171,15 @@ int main(int argc, char** argv) {
     for (long i = 0; i < n; i++) for (int c = 0; c < no; c++) result[(at + i) * no + c] = b.out[c][i];
     at += n;
   }
-  if (count) std::fprintf(stderr, "allocations %ld\n", (long)allocations);
+#ifdef NATIVE                                                 // output no correct program gives, to show that run.py refuses it
+  if (native::is("short_output")) result.pop_back();
+  if (native::is("long_output")) result.push_back(0);
+  if (native::is("no_output")) result.clear();
+  if (native::is("one_nan")) result[1] = NAN;
+  if (native::is("one_infinity")) result[1] = -INFINITY;
+  if (native::is("no_count")) count = false;
+#endif
+  if (count) std::fprintf(stderr, "allocations %ld of %s\n", (long)allocations, seen);
   if (bench) {
     double sum = 0;
     for (double t : times) sum += t;

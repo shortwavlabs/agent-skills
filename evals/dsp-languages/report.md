@@ -46,8 +46,8 @@ The ones that matter most, with how they were established:
 | | |
 |---|---|
 | Objective | One set of kernels, checks and criteria for native C++, Vult and Faust, proven to notice errors |
-| Run | `run.py` on the reference: 14 kernels, 3 rates, 5 block patterns |
-| Result | Every hard check passes; all 14 deliberate defects fail the check named for them |
+| Run | `run.py --lang native`: 14 kernels, 3 rates, 5 block patterns; `run.py --self-test` |
+| Result | Every hard check passes; all 22 deliberate defects fail the check named for them |
 | Verdict | **PASS** for the reference; the languages are evaluated with their skills |
 
 The suite failed its own controls four times before it was right, and each time a defect went through unseen:
@@ -62,8 +62,23 @@ The suite failed its own controls four times before it was right, and each time 
 The last two, and one change to the envelope's definition, came after the first run of a language. They are recorded
 under `[[amendments]]` in [criteria.toml](criteria.toml); no tolerance changed.
 
+An independent review then found a fifth, in the comparison itself. `worst()` claimed that a NaN stays, and replaced it
+by the next finite difference; `zip()` ended at the shorter signal, so missing channels, missing samples and no output
+at all compared as equal. Of eight such cases the first version accepted seven. The bit comparisons shared the last
+one: two empty outputs are the same bits. The reference was run again with the corrected comparison: no tolerance
+changed, and neither did a verdict.
+
+| Refused now | Control |
+|---|---|
+| Another number of channels or samples; no channels, no samples, on one side or both | 8 cases of `--self-test` |
+| NaN or infinity, in the implementation, in the reference or in both, at any place | 8 cases of `--self-test`, `one_nan`, `one_infinity` |
+| A run that wrote too little, too much or nothing and still ended with 0 | `short_output`, `long_output`, `no_output` |
+| No allocation count, or an unreadable one | `no_count` |
+| A defect that no check notices, or not the check named for it | `--self-test`: the suite must end with 1 |
+
 What the suite does not show: anything about a device other than the machine named above, plug-in hosts, or sound
-judged by ear. Allocations inside the C library are counted on macOS only; elsewhere, only C++ ones.
+judged by ear. C allocations are counted on macOS only; the table in [README.md](README.md#running-it) says what each
+platform sees.
 
 ## G1: Vult inventory
 

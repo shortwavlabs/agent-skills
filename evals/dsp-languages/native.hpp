@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -72,10 +74,18 @@ struct Gain : Base<1, 1> {
 // Mid/side width: 0 is mono, 1 changes nothing.
 struct Width : Base<2, 2> {
   double width = 1;
+  struct alignas(64) Aligned { double v[8]; };
   std::vector<double> held;
+  std::unique_ptr<Aligned> apart;
+  void* raw = nullptr;
+  ~Width() override { std::free(raw); }
   Width() { params = {{"width", &width}}; }
   void clear() override {}
-  void block_start() override { if (is("allocation")) held = std::vector<double>(held.size() + 1); }
+  void block_start() override {
+    if (is("allocation")) held = std::vector<double>(held.size() + 1);
+    if (is("aligned_allocation")) apart.reset(new Aligned);
+    if (is("c_allocation")) { std::free(raw); raw = std::malloc(64); }
+  }
   void tick(const double* x, double* y) override {
     const double m = 0.5 * (x[0] + x[1]), s = 0.5 * (x[0] - x[1]) * width;
     y[0] = m + s;

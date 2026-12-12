@@ -2,6 +2,8 @@
 """Compile the same kernels from C++, Vult and Faust and check each against criteria.toml.
 
   run.py                          native reference, deliberate defects, then every language whose compiler is found
+  run.py --lang native            the reference and its defects only: a C++ compiler and nothing else
+  run.py --self-test              the comparisons, on output they must refuse; needs a C++ compiler
   run.py --lang faust --only saw  one language, one kernel
   run.py --bench                  adds timings (a quiet machine, please)
   run.py --out FILE               also writes the table as TSV
@@ -14,7 +16,9 @@ be evaluated.
 """
 import argparse
 import array
+import contextlib
 import cmath
+import io
 import math
 import os
 import pathlib
@@ -67,6 +71,7 @@ EDITS = [
     ("faust", "biquad", "(fc, q, 1)", "(q, fc, 1)", "biquad_dc_db", "arguments in another order"),
 ]
 KERNELS["fixed_voice"] = (0, 1, ["freq", "fc"], "silence", ["freq=0.44", "fc=2"], [["freq=0.02", "fc=0.02"], ["freq=8", "fc=16"]])
+LANGS = ["vult", "vult-v1", "vult-fixed", "faust", "faust-vec", "faust-double"]
 CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v in CRIT["negative_controls"].items()}
 
 
@@ -133,31 +138,74 @@ def t60(x, rate):
 
 
 # ---- running one binary --------------------------------------------------------------------------------------------
+class Invalid(RuntimeError):
+    """Output that cannot be judged: the wrong amount of it, or no numbers. It fails the check; it is never skipped."""
+
+
 class Runner:
     def __init__(self, binary, kernel, extra=()):
         self.binary, self.kernel, self.extra = binary, kernel, list(extra)
         self.outs = KERNELS[kernel][1]
 
     def raw(self, rate, frames, signal, params=(), block=64, options=()):
-        p = subprocess.run([self.binary, self.kernel, str(rate), str(block), str(frames), signal, *params, *options, *self.extra],
-                           capture_output=True)
+        """One run that ended well and wrote exactly the frames asked for: every comparison starts here."""
+        what = f"{self.kernel} at {rate}"
+        try:
+            p = subprocess.run([self.binary, self.kernel, str(rate), str(block), str(frames), signal, *params, *options, *self.extra],
+                               capture_output=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            raise Invalid(f"{what}: still running after 10 minutes") from None
         if p.returncode:
-            raise RuntimeError(f"{self.kernel} at {rate}: exit {p.returncode}: {p.stderr.decode()[-400:]}")
+            raise Invalid(f"{what}: exit {p.returncode}: {p.stderr.decode(errors='replace')[-400:]}")
+        want = 0 if "+bench" in options else 4 * frames * self.outs
+        if len(p.stdout) != want:
+            raise Invalid(f"{what}: {len(p.stdout)} bytes of output, not {want}")
         return p
 
-    def __call__(self, *a, **kw):
+    def samples(self, *a, **kw):
         v = array.array("f")
         v.frombytes(self.raw(*a, **kw).stdout)
         return [v[c :: self.outs] for c in range(self.outs)]
 
+    def __call__(self, *a, **kw):
+        y = self.samples(*a, **kw)
+        for c, x in enumerate(y):
+            finite(x, f"{self.kernel}, channel {c}")
+        return y
+
+    def allocations(self, *a):
+        """Allocations while processing, and the kinds this platform lets the driver see."""
+        said = re.findall(rb"^allocations (\d+) of (.+)$", self.raw(*a, options=["+count"]).stderr, re.M)
+        if len(said) != 1:
+            raise Invalid(f"{self.kernel}: {len(said)} allocation counts, not 1")
+        return int(said[0][0]), said[0][1].decode()
+
+
+def finite(x, what):
+    bad = next((i for i, v in enumerate(x) if not math.isfinite(v)), None)
+    if bad is not None:
+        raise Invalid(f"{what}: sample {bad} is {x[bad]}")
+
 
 def worst(a, b):
-    m = 0.0
-    for x, y in zip(a, b):
-        for u, v in zip(x, y):
-            d = abs(u - v)
-            m = d if not d <= m else m   # a NaN stays
-    return m
+    """Largest difference between two signals, as lists of channels. Refuses what zip() and max() would hide."""
+    if len(a) != len(b) or not len(a):
+        raise Invalid(f"{len(a)} channels against {len(b)}")
+    for c, (x, y) in enumerate(zip(a, b)):
+        if len(x) != len(y) or not len(x):
+            raise Invalid(f"channel {c}: {len(x)} samples against {len(y)}")
+        finite(x, f"channel {c}")
+        finite(y, f"channel {c} of the reference")
+    return max(abs(u - v) for x, y in zip(a, b) for u, v in zip(x, y))
+
+
+def difference(a, b):
+    """worst() of what the two functions return, or NaN with the reason on stderr: no limit passes a NaN."""
+    try:
+        return worst(a(), b())
+    except Invalid as e:
+        print(e, file=sys.stderr)
+        return math.nan
 
 
 def checks(run, ref):
@@ -169,19 +217,19 @@ def checks(run, ref):
     for rate in RATES:
         fresh = run.raw(rate, n, signal, params).stdout
         if ref:
-            d = worst(run(rate, n, signal, params), ref(rate, n, signal, params))
+            d = difference(lambda: run(rate, n, signal, params), lambda: ref(rate, n, signal, params))
             yield "reference", d, R[k], d <= R[k]
-            quiet = worst(run(rate, n, "silence", params), ref(rate, n, "silence", params))
+            quiet = difference(lambda: run(rate, n, "silence", params), lambda: ref(rate, n, "silence", params))
             yield "silence", quiet, R[k], quiet <= R[k]
         for b in BLOCKS:
             yield "block", b, "bits", run.raw(rate, n, signal, params, block=b).stdout == fresh
         yield "reset", rate, "bits", run.raw(rate, n, signal, params, options=["+dirty"]).stdout == fresh
         yield "rate", rate, "bits", run.raw(rate, n, signal, params, options=["+rerate"]).stdout == fresh
         yield "instances", rate, "bits", run.raw(rate, n, signal, params, options=["+pair"]).stdout == fresh
-        a = int(run.raw(rate, n, signal, params, options=["+count"]).stderr.split()[-1])
-        yield "allocations", a, G["allocations"], a == G["allocations"]
+        a, kinds = run.allocations(rate, n, signal, params)
+        yield "allocations", a, f"{G['allocations']} of {kinds}", a == G["allocations"]
         for e in extremes:
-            peak = max(abs(v) if math.isfinite(v) else math.inf for c in run(rate, 2 * n, "noise", e) for v in c)
+            peak = max(abs(v) if math.isfinite(v) else math.inf for c in run.samples(rate, 2 * n, "noise", e) for v in c)
             yield "finite", peak, "finite", math.isfinite(peak)
             yield "bound", peak, G["bound"], peak <= G["bound"]
         yield from contract(run, k, rate, {**C, **CRIT["fixed"]})
@@ -447,8 +495,8 @@ def evaluate(name, run, ref):
             old = got.get(check)
             if old is None or (bad and not old[2]) or (bad == old[2] and limit != "bits" and not abs(value) <= abs(old[0])):
                 got[check] = (value, limit, bad)
-    except RuntimeError as e:
-        got["runs"] = (math.nan, str(e).replace("\n", " ")[:160], True)
+    except (RuntimeError, ArithmeticError, LookupError, ValueError) as e:      # output no measurement can be made of, too
+        got["runs"] = (math.nan, f"{type(e).__name__}: {e}".replace("\n", " ")[:160], True)
     return [(name, run.kernel, c, f"{v:.4g}" if limit != "bits" else "-", str(limit), "FAIL" if bad else "pass")
             for c, (v, limit, bad) in got.items()]
 
@@ -519,8 +567,8 @@ def snippets(b, lang, skill):
 
 def sanitized(b, lang, k):
     """Address and undefined-behaviour sanitizers over the excitation and the extremes."""
-    run = Runner(b.build(lang, k, SANITIZE), k)
     try:
+        run = Runner(b.build(lang, k, SANITIZE), k)
         for p in [KERNELS[k][4], *KERNELS[k][5]]:
             run.raw(96000, 8192, "noise", p, block=0)
     except RuntimeError as e:
@@ -529,27 +577,75 @@ def sanitized(b, lang, k):
     return "pass"
 
 
-def main():
+def control(run, ref, expected):
+    """A deliberate defect passes only if a check named for it fails."""
+    got = {r[2] for r in evaluate("defect", run, ref) if r[5] == "FAIL"}
+    return "pass" if got & set(expected) else "FAIL"
+
+
+def self_test():
+    """What the comparison must refuse, and what the suite must report when a defect goes through."""
+    global CONTROLS
+    nan, inf, wrong = math.nan, math.inf, []
+    ok = [[0.0, 1.0], [2.0, 3.0]]
+    for what, a, b in [
+        ("a channel missing", ok[:1], ok), ("a channel too many", ok, ok[:1]), ("no channels", [], ok), ("no channels on either side", [], []),
+        ("samples missing", [[0.0], [2.0]], ok), ("samples too many", ok, [[0.0], [2.0]]), ("no samples", [[], []], ok),
+        ("no samples on either side", [[], []], [[], []]), ("NaN, then finite", [[nan, 1.0], ok[1]], ok), ("NaN last", [ok[0], [2.0, nan]], ok),
+        ("NaN in the reference", ok, [[nan, 1.0], ok[1]]), ("NaN in both", [[nan]], [[nan]]), ("infinity", [[inf, 1.0], ok[1]], ok),
+        ("minus infinity", [[-inf, 1.0], ok[1]], ok), ("infinity in the reference", ok, [[0.0, inf], ok[1]]), ("infinity in both", [[inf]], [[inf]])]:
+        with contextlib.suppress(Invalid):
+            wrong.append(f"{what}: worst() returned {worst(a, b)}")
+    if worst(ok, [[0.0, 1.5], [2.0, 2.0]]) != 1.0:
+        wrong.append("worst() is not the largest difference")
+    keep = CONTROLS
+    with tempfile.TemporaryDirectory(prefix="dsp-languages-") as d, contextlib.redirect_stderr(io.StringIO()):
+        native = Builder(pathlib.Path(d)).native()
+        for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
+            if control(Runner(native, "gain"), Runner(native, "gain", [f"+defect:{name}"]), ["reference"]) != "pass":
+                wrong.append(f"{name} in the reference went through")
+        for controls, status in ((keep, 0), ({"changes_nothing": ("gain", ["reference"])}, 1), ({"one_nan": ("gain", ["block"])}, 1)):
+            CONTROLS = controls
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                got = main(["--lang", "native", "--only", "gain", "--work", d])
+            CONTROLS = keep
+            if got != status or f" rows, {status} failed, 0 " not in said.getvalue():
+                wrong.append(f"{list(controls)}: the suite ended with {got}, not {status}")
+    print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
+    return 1 if wrong else 0
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lang", default="")
     ap.add_argument("--only", default="")
     ap.add_argument("--work")
     ap.add_argument("--out")
     ap.add_argument("--bench", action="store_true")
-    a = ap.parse_args()
+    ap.add_argument("--self-test", action="store_true")
+    a = ap.parse_args(argv)
+    if a.self_test:
+        return self_test()
+    langs = a.lang.split(",") if a.lang else LANGS
     work = pathlib.Path(a.work or tempfile.mkdtemp(prefix="dsp-languages-")).resolve()
     work.mkdir(parents=True, exist_ok=True)
     kernels = a.only.split(",") if a.only else [k for k in KERNELS if k != "fixed_voice"]
+    unknown = {*langs} - {*LANGS, "native"} | {*kernels} - {*KERNELS}
+    if unknown:
+        ap.error("unknown: " + ", ".join(sorted(unknown)))
     b = Builder(work)
     native = b.native()
+    kinds = Runner(native, "gain").allocations(RATES[0], 64, "noise")[1]
     rows, failed = [], 0
     for k in kernels:
         rows += evaluate("native", Runner(native, k), Runner(native, k))
     for name, (k, expected) in CONTROLS.items():
         if k in kernels:
-            got = {r[2] for r in evaluate("defect", Runner(native, k, [f"+defect:{name}"]), Runner(native, k)) if r[5] == "FAIL"}
-            rows.append(("defect", k, name, "-", " or ".join(expected), "pass" if got & set(expected) else "FAIL"))
-    for lang in a.lang.split(",") if a.lang else ["vult", "vult-v1", "vult-fixed", "faust", "faust-vec", "faust-double"]:
+            if name == "c_allocation" and kinds == "C++ ones only":
+                rows.append(("defect", k, name, "-", kinds, "NOT EVALUATED"))
+                continue
+            rows.append(("defect", k, name, "-", " or ".join(expected), control(Runner(native, k, [f"+defect:{name}"]), Runner(native, k), expected)))
+    for lang in (x for x in langs if x != "native"):          # the reference always runs
         for k in ["fixed_voice"] if lang == "vult-fixed" else kernels:
             try:
                 binary = b.build(lang, k)
@@ -563,13 +659,12 @@ def main():
             rows += evaluate(lang, Runner(binary, k), None if k == "fixed_voice" else Runner(native, k))
             rows.append((lang, k, "sanitizers", "-", "clean", sanitized(b, lang, k)))
     for lang, k, old, new, check, what in EDITS:
-        if k in kernels and (not a.lang or lang in a.lang.split(",")):
+        if k in kernels and lang in langs:
             b.edit = (old, new)
             binary = b.build(lang, k)
             b.edit = None
             if binary:
-                got = {r[2] for r in evaluate("defect", Runner(binary, k), Runner(native, k)) if r[5] == "FAIL"}
-                rows.append((f"{lang} defect", k, what, "-", check, "pass" if check in got else "FAIL"))
+                rows.append((f"{lang} defect", k, what, "-", check, control(Runner(binary, k), Runner(native, k), [check])))
             else:
                 rows.append((f"{lang} defect", k, b.missing[lang], "-", "-", "NOT EVALUATED"))
     if not a.only:
@@ -582,10 +677,10 @@ def main():
         bench(b, kernels, a.lang, a.out)
     failed += sum(r[5] == "FAIL" for r in rows)
     skipped = sum(r[5] == "NOT EVALUATED" for r in rows)
-    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Work folder: {work}")
+    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Allocations seen here: {kinds}. Work folder: {work}")
     if a.out:
         pathlib.Path(a.out).write_text("implementation\tkernel\tcheck\tworst\tlimit\tverdict\n" + "".join("\t".join(r) + "\n" for r in rows))
-    return 1 if failed else 2 if skipped and a.lang else 0
+    return 1 if failed else 2 if a.lang and any(r[5] == "NOT EVALUATED" and r[0] in langs for r in rows) else 0
 
 
 if __name__ == "__main__":
