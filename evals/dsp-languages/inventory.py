@@ -56,7 +56,7 @@ int main() {
   for (auto& v : b) y.push_back(v.data());
   bool ok = true; float peak = 0;
   for (int n = 0; n < 48000; n += 64) { d->compute(64, x.data(), y.data()); for (auto& v : b) for (float s : v) { ok = ok && std::isfinite(s); peak = std::max(peak, std::fabs(s)); } }
-  printf("%d\t%d\t%zu\t%s\t%.3g\t", ni, no, sizeof(mydsp), ok ? "yes" : "no", peak);
+  printf("%d\t%d\t%zu\t%s\t%.3g\t", ni, no, sizeof(mydsp), ok && no ? "yes" : "no", peak);
   for (auto& s : m.found) printf("%s; ", s.c_str());
 }
 """
@@ -84,8 +84,9 @@ def vult(folders: list[str]) -> None:
             took = []
             for cmd in ((os.environ.get("VULTC", "vultc"), "-ccode"), (os.environ.get("VULT1", "vult"), "-code", "cpp")):
                 with tempfile.TemporaryDirectory() as d:
-                    log = run(*cmd, f, *incs, "-o", f"{d}/out")[1]
-                    took.append("yes" if pathlib.Path(d, "out.cpp").exists() and "Error" not in log else "no")
+                    rc, log = run(*cmd, f, *incs, "-o", f"{d}/out")
+                    out = pathlib.Path(d, "out.cpp")
+                    took.append("yes" if rc == 0 and out.is_file() and out.stat().st_size and "Error" not in log else "no")
             flat = code.replace(" ", "")
             big = [int(n) for n in re.findall(r"array\(\w+,(\d+)", flat)]
             notes = [n for n, hit in (("table", "@[table" in flat), ("wave", "@[wave" in flat), ("init", "@[init]" in flat), ("samplerate()", "samplerate()" in flat),

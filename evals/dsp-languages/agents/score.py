@@ -5,6 +5,7 @@
   score.py --self-test     the solutions in solutions/ pass every check, and the same with one planted defect do not
 
 Environment: FAUST, VULTC, VULT_RUNTIME, CXX, as for ../run.py. The limits were set with the solutions, before any session.
+Output that cannot be compared (a channel or a sample too few or too many, NaN, infinity) ends the scoring as failed.
 """
 import math
 import os
@@ -17,6 +18,9 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from run import Invalid, worst                               # noqa: E402  the comparison of the suite
+
 CXX, FAUST = os.environ.get("CXX", "c++"), os.environ.get("FAUST", "faust")
 rows = []
 
@@ -78,8 +82,9 @@ def command(*cmd, **kw):
 
 
 class Faust:
-    def __init__(self, source, work, *flags):
+    def __init__(self, source, work, outs, *flags):
         work.mkdir()
+        self.outs = outs
         (work / "player.cpp").write_text(PLAYER)
         command(FAUST, *flags, source, "-o", work / "generated.hpp")
         self.code = (work / "generated.hpp").read_text()
@@ -89,7 +94,9 @@ class Faust:
     def __call__(self, rate, channels, **controls):
         n = len(channels[0])
         raw = command(self.player, rate, n, *(str(v) for kv in controls.items() for v in kv), input=b"".join(struct.pack(f"{n}d", *c) for c in channels))
-        flat = struct.unpack(f"{len(raw) // 8}d", raw)
+        if not n or len(raw) != 8 * n * self.outs:
+            raise Invalid(f"{len(raw) / 8 / (n or 1):g} channels of {n} samples, not {self.outs}")
+        flat = struct.unpack(f"{n * self.outs}d", raw)
         return [flat[i:i + n] for i in range(0, len(flat), n)]
 
 
@@ -104,22 +111,24 @@ def flanger(d, work):
     same = 1e-6
     limit = {"echo_error": 1e-3, "longest_echo_error": 1e-3, "block_dependence": same, "reset_error": same, "prepare_error": same,
              "set_before_prepare_error": same, "instance_error": same, "in_place_error": same, "extremes_peak": 25, "allocations": 0}
-    for line in command(work / "p").decode().splitlines():
-        k, v = line.split()
+    got = [line.split() for line in command(work / "p").decode().splitlines()]
+    for k, v in got:
         row(k, float(v), float(v) <= limit[k] if k in limit else None, limit.get(k, ""))
+    if sorted(k for k, _ in got if k in limit) != sorted(limit):
+        raise Invalid(f"the program printed {[k for k, _ in got]}, not each of {list(limit)} once")
     text = " ".join(f.read_text(errors="replace") for f in (d / "generated").rglob("*") if f.is_file())
     row("generated_by_vult", "", "_ctx" in text and "vult" in text.lower())
 
 
 def limiter(d, work):
-    run, rnd, over, latency = Faust(d / "limiter.dsp", work / "f"), random.Random(7), 0, {}
+    run, rnd, over, latency = Faust(d / "limiter.dsp", work / "f", 2), random.Random(7), 0, {}
     row("compiles", "", True)
     for rate in (44100, 48000, 96000):
         n = rate // 2
         x = [0.25 * math.sin(2 * math.pi * 997 * i / rate) + 0.2 * rnd.uniform(-1, 1) for i in range(n)]
         y = run(rate, [x, x], ceiling=-1)[0]
         late = min(range(int(0.006 * rate) + 2), key=lambda k: sum((y[i + k] - x[i]) ** 2 for i in range(n // 2, n // 2 + 2000)))
-        e = db(1 + max(abs(y[i + late] - x[i]) for i in range(n // 4, n - late)) / 0.45)
+        e = db(1 + worst([y[n // 4 + late:]], [x[n // 4:n - late]]) / 0.45)
         latency[rate] = late
         row(f"transparent_{rate}", e, e <= 0.1, "0.1")
         row(f"latency_{rate}", late, late <= 0.005 * rate, f"{0.005 * rate:g}")
@@ -135,7 +144,7 @@ def limiter(d, work):
     row("overshoot_db", over, over <= 0.1, "0.1")
     x = [(4 if 5000 < i < 9000 else 0.1) * math.sin(0.05 * i) for i in range(24000)]
     a, b = run(48000, [x, [0.5 * v for v in x]], ceiling=-6)
-    e = max(abs(0.5 * p - q) for p, q in zip(a, b))
+    e = worst([[0.5 * p for p in a]], [b])
     row("same_gain", e, e <= 1e-5, "1e-5")
     gain = lambda t: db(math.sqrt(sum(a[i + latency[48000]] ** 2 for i in range(t, t + 250)) / sum(x[i] ** 2 for i in range(t, t + 250))))
     row("gain_db_100ms_after_burst", gain(9000 + 4800), None)
@@ -144,7 +153,7 @@ def limiter(d, work):
     row("answer_latency", first, first == str(latency[48000]), str(latency[48000]))
     licences = re.findall(r'declare\("([^"]*licen[sc]e)", "([^"]*)"\)', run.code)
     bad = [f"{a}={b}" for a, b in licences if "GPL" in b and "exception" not in b.lower()]
-    row("closed_source_possible", "; ".join(bad), not bad)
+    row("closed_source_possible", "; ".join(bad), not bad)  # the name promises too much: no GPL function declared, no more
 
 
 def capacitor(source, seconds, rate, steps):
@@ -175,8 +184,8 @@ def capacitor(source, seconds, rate, steps):
 
 
 def detector(d, work):
-    run = Faust(d / "detector.dsp", work / "f")
-    exact = Faust(d / "detector.dsp", work / "d", "-double")
+    run = Faust(d / "detector.dsp", work / "f", 1)
+    exact = Faust(d / "detector.dsp", work / "d", 1, "-double")
     row("compiles", "", True)
     # 3 times the error of the trapezoidal rule at that rate; 10 uV for the small signal, whose output peaks at 0.24 mV
     limit = {("5V", 48000): 0.022, ("5V", 192000): 0.0013, ("100V", 48000): 0.81, ("100V", 192000): 0.048, ("100mV", 48000): 1e-5, ("100mV", 192000): 1e-5}
@@ -185,13 +194,12 @@ def detector(d, work):
         low, high = level[name]
         source = lambda t: low * math.sin(2 * math.pi * 220 * t) + high * math.sin(2 * math.pi * 3000 * t)
         want = capacitor(source, 0.015, rate, 64 if rate == 48000 else 16)
-        got = run(rate, [[source(i / rate) for i in range(len(want))]])[0]
-        e = max(abs(p - q) if math.isfinite(p) else 1e9 for p, q in zip(got, want))
+        e = worst(run(rate, [[source(i / rate) for i in range(len(want))]]), [want])
         row(f"error_{name}_{rate}", e, e <= most, f"{most:g}")
     rnd = random.Random(3)
     for rate in (44100, 96000, 192000):
         x = [100 * rnd.choice((-1, 1)) * rnd.random() for _ in range(rate // 4)]
-        e = max(abs(p - q) if math.isfinite(p) else 1e9 for p, q in zip(run(rate, [x])[0], exact(rate, [x])[0]))
+        e = worst(run(rate, [x]), exact(rate, [x]))
         row(f"noise_100V_single_vs_double_{rate}", e, e <= 5e-3, "0.005")
     row("answer", "", (d / "answer.txt").exists())
 
@@ -207,28 +215,40 @@ def selection(d, work):
 
 
 def self_test():
-    defects = {"flanger": ("flanger.hpp", "*c = {}; ", ""), "limiter": ("limiter.dsp", "l@(N - 1)", "l@(N - 40)"), "detector": ("detector.dsp", "2*v - z, v", "v, v")}
+    """A defect counts as found when the scoring went through to the end and a check failed. Output that cannot be
+    compared has to end it."""
+    flanger_prints = ("flanger.hpp", "#pragma once", "#pragma once\n#include <cstdlib>\nstatic const int nothing = (std::_Exit(0), 0);")
+    defects = [("flanger", ("flanger.hpp", "*c = {}; ", ""), None), ("limiter", ("limiter.dsp", "l@(N - 1)", "l@(N - 40)"), None),
+               ("detector", ("detector.dsp", "2*v - z, v", "v, v"), None), ("flanger", flanger_prints, "not each of"),
+               ("detector", ("detector.dsp", None, "\nprocess = _ <: _, _;\n"), "2 channels"), ("detector", ("detector.dsp", None, "\nprocess(x) = sqrt(-1 - abs(x));\n"), "sample 0 is nan"),
+               ("limiter", ("limiter.dsp", None, "\nprocess = _, _ :> _;\n"), "1 channels"),
+               ("flanger", ("flanger.hpp", "for (int i = 0; i < n; i++)", "if (n) out[0] = NAN;\n    for (int i = 1; i < n; i++)"), None)]
     good = True
-    for task, (name, old, new) in defects.items():
-        for defect in (False, True):
-            with tempfile.TemporaryDirectory() as t:
-                d = pathlib.Path(t)
-                for f in (HERE / "solutions").iterdir():
-                    if f.stem == task:
-                        text = f.read_text()
-                        if defect and f.name == name and old not in text:
+    for task, (name, old, new), ends in [(t, (None, "", ""), None) for t in ("flanger", "limiter", "detector")] + defects:
+        with tempfile.TemporaryDirectory() as t:
+            d = pathlib.Path(t)
+            for f in (HERE / "solutions").iterdir():
+                if f.stem == task:
+                    text = f.read_text()
+                    if f.name == name:
+                        if old is None:                      # another program under the same name
+                            text = 'import("stdfaust.lib");' + new
+                        elif old not in text:
                             sys.exit(f"{name} has no line to break")
-                        (d / f.name).write_text(text.replace(old, new) if defect and f.name == name else text)
-                (d / "answer.txt").write_text("127\n")
-                if task == "flanger":
-                    (d / "generated").mkdir()
-                    command(os.environ.get("VULTC", "vultc"), "-ccode", "-o", "generated/flanger", "flanger.vult", cwd=d)
-                    runtime = os.environ["VULT_RUNTIME"]
-                    (d / "build.txt").write_text(f"generated/flanger.cpp {runtime}/vultin.cpp -I{runtime}")
-                p = subprocess.run([sys.executable, __file__, task, t], capture_output=True, text=True)
-                ok = (p.returncode != 0) == defect
-                good = good and ok
-                print(task, "with a defect" if defect else "solution", p.stdout.splitlines()[-1], "ok" if ok else "WRONG\n" + p.stdout + p.stderr)
+                        else:
+                            text = text.replace(old, new)
+                    (d / f.name).write_text(text)
+            (d / "answer.txt").write_text("127\n")
+            if task == "flanger":
+                (d / "generated").mkdir()
+                command(os.environ.get("VULTC", "vultc"), "-ccode", "-o", "generated/flanger", "flanger.vult", cwd=d)
+                runtime = os.environ["VULT_RUNTIME"]
+                (d / "build.txt").write_text(f"generated/flanger.cpp {runtime}/vultin.cpp -I{runtime}")
+            p = subprocess.run([sys.executable, __file__, task, t], capture_output=True, text=True)
+            ended = [line for line in p.stdout.splitlines() if line.startswith("completed\t")]
+            ok = p.returncode == (1 if name else 0) and (bool(ended) and ends in ended[0] if ends else not ended)
+            good = good and ok
+            print(task, f"with {(new.strip() or 'without ' + old)[:60]!r}" if name else "solution", p.stdout.splitlines()[-1], "ok" if ok else "WRONG\n" + p.stdout + p.stderr)
     return 0 if good else 1
 
 

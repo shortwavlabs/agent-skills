@@ -66,8 +66,6 @@ KERNELS = {
     "sallenkey": (2, 1, ["r"], "noise", ["r=10000"], [["r=500"], ["r=1000000"]]),
     "clipper": (1, 1, ["gain"], "noise", ["gain=8"], [["gain=0"], ["gain=200"]]),
 }
-GOLDEN = [l.split("\t") for l in (HERE / "circuits/golden.tsv").read_text().splitlines()[1:]]
-GOLDEN = {k: [[float(v) for v in c]] for k, *c in zip(*GOLDEN)}
 # The same idea inside the languages: one edit of an example, and the checks that must then fail.
 EDITS = [
     ("vult", "onepole", "{ sr = rate; update(); }", "{ sr = rate; }", "rate", "coefficients not updated with the rate"),
@@ -226,6 +224,26 @@ class Runner:
         return int(said[0][0]), said[0][1].decode()
 
 
+def golden(path):
+    """The circuits' reference, {name: samples}: exactly the table golden.py writes, or Invalid. The digest finds what
+    the form cannot show, such as a changed digit."""
+    pin = PINS["references"]["circuits"]
+    names = pin["columns"]
+    lines = path.read_bytes().decode("ascii", "replace").split("\n") if path.is_file() else []
+    if not lines or lines[0] != f"# {pin['made_with']}; node out at n / {pin['rate']} s":
+        raise Invalid(f"{path.name}: {'another first line' if lines else 'no such file'}")
+    if lines[1:2] != ["\t".join(names)]:
+        raise Invalid(f"{path.name}: the columns are {lines[1:2]}, not {names}")
+    if len(lines) != pin["rows"] + 3 or lines[-1]:
+        raise Invalid(f"{path.name}: {len(lines) - 3} rows, not {pin['rows']}, or the last one is cut off")
+    for n, line in enumerate(lines[2:-1]):
+        if not re.fullmatch(r"-?\d+\.\d{7}" + r"\t-?\d+\.\d{7}" * (len(names) - 1), line):
+            raise Invalid(f"{path.name}: row {n} is {line[:60]!r}")
+    if hashlib.sha256(path.read_bytes()).hexdigest() != pin["sha256"]:
+        raise Invalid(f"{path.name}: not the file named in pins.toml")
+    return {k: list(c) for k, c in zip(names, zip(*(map(float, l.split("\t")) for l in lines[2:-1])))}
+
+
 def finite(x, what):
     bad = next((i for i, v in enumerate(x) if not math.isfinite(v)), None)
     if bad is not None:
@@ -358,9 +376,10 @@ def contract(run, k, rate, C):
         y, n, w = run(rate, rate, "silence", ["freq=440", "t60=1", "pluck=1"])[0], rate // 5, 2 * math.pi * 440 / rate
         fall = db(dft(y[n : 2 * n], w)) - db(dft(y[3 * n : 4 * n], w))
         yield within("string_t60", 60 * 2 * n / rate / fall - 1 if fall > 0 else math.inf, C["string_t60"])
-    elif k in GOLDEN and rate == RATES[0]:                   # the rates of this check are its own
+    elif k in PINS["references"]["circuits"]["columns"] and rate == RATES[0]:      # the rates of this check are its own
+        want = golden(HERE / "circuits/golden.tsv")[k]
         params, limit = KERNELS[k][4], CRIT["circuits"]
-        error = lambda over: worst([run(48000 * over, 960 * over, "circuit", params)[0][::over]], GOLDEN[k])
+        error = lambda over: worst([run(48000 * over, 960 * over, "circuit", params)[0][::over]], [want])
         if isinstance(run, Runner) and run.binary.name == "native":
             yield "circuit_model", error(64), limit["model"], error(64) <= limit["model"]
         for over in (1, 2, 4):
