@@ -1,0 +1,28 @@
+# Runs Faust and fails when it fails. After an error Faust exits 1 and leaves an empty output file, which a later build
+# could take for an up-to-date one: so it writes to a temporary name first.
+# The generated metadata names the licence of every library function in use, directly or through another one. Functions
+# that declare none are not listed there.
+file(REMOVE ${OUT} ${OUT}.tmp)
+get_filename_component(dir ${OUT} DIRECTORY)
+file(MAKE_DIRECTORY ${dir})
+execute_process(COMMAND ${FAUST} ${FLAGS} ${MAIN} -o ${OUT}.tmp RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE log)
+if(NOT status EQUAL 0)
+  file(REMOVE ${OUT}.tmp)
+  message(FATAL_ERROR "faust failed on ${MAIN}:\n${log}")
+endif()
+file(STRINGS ${OUT}.tmp licences REGEX "licen[sc]e\", \"")
+foreach(l IN LISTS licences)
+  if(l MATCHES "\"(A?GPL|LGPL-[0-9.]+-only)")
+    file(REMOVE ${OUT}.tmp)
+    message(FATAL_ERROR "A library function whose licence this project does not accept:\n${l}")
+  endif()
+endforeach()
+set(digests "")
+foreach(f ${MAIN} ${MODULES})
+  get_filename_component(n ${f} NAME)
+  file(SHA256 ${f} h)
+  string(APPEND digests "// ${n} sha256 ${h}\n")
+endforeach()
+file(READ ${OUT}.tmp code)
+file(WRITE ${OUT} "// faust ${VERSION} ${FLAGS}\n${digests}${code}")
+file(REMOVE ${OUT}.tmp)

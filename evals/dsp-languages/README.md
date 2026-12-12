@@ -13,6 +13,7 @@ fixtures.
 | [criteria.toml](criteria.toml) | Tolerances, contracts and deliberate defects, frozen before the first run; changes are amendments |
 | [results/](results) | What the last qualification run measured, and timings |
 | [vult-sources.tsv](vult-sources.tsv) | Every upstream Vult file outside the compiler's tests: subject, size, which compiler takes it |
+| [faust-libraries.tsv](faust-libraries.tsv) | Every documented function of the Faust libraries: usage, licence, and what upstream's own test of it does when run |
 | [inventory.py](inventory.py) | Regenerates the indexes of upstream sources after a change of pin |
 | [run.py](run.py) | The suite: builds, checks, deliberate defects, timings |
 | [native.hpp](native.hpp) | The 14 reference kernels in double precision: the definition the examples follow |

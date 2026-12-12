@@ -1,292 +1,145 @@
-# Faust Standard Libraries Reference
+# Faust libraries
 
-Quick reference for the most-used functions in Faust's standard libraries. Import with `import("stdfaust.lib");`.
+The copy that comes with Faust 2.95.5 ([faustlibraries](https://github.com/grame-cncm/faustlibraries) at `d02cd24`).
+Between releases arguments and licences change: pin, and read the source you compile with.
 
-## Library Environments
+- [Look it up](#look-it-up)
+- [Prefixes](#prefixes)
+- [What the important functions do](#what-the-important-functions-do)
+- [Fixed to one sample rate](#fixed-to-one-sample-rate)
+- [Licences](#licences)
 
-| Prefix | Library | Description |
-|--------|---------|-------------|
-| `sf` | all.lib | All functions from all libraries |
-| `aa` | aanl.lib | Analytical functions |
-| `an` | analyzers.lib | Signal analysis |
-| `ba` | basics.lib | Basic operations, counters, timers |
-| `co` | compressors.lib | Dynamic range processing |
-| `de` | delays.lib | Delay lines |
-| `dm` | demos.lib | Demo functions with built-in UI |
-| `dx` | dx7.lib | DX7 FM synthesis |
-| `en` | envelopes.lib | Envelope generators |
-| `fd` | fds.lib | Fractional delay systems |
-| `fi` | filters.lib | Audio filters |
-| `ho` | hoa.lib | Higher Order Ambisonics |
-| `it` | interpolators.lib | Interpolation |
-| `la` | linearalgebra.lib | Linear algebra |
-| `ma` | maths.lib | Math constants and functions |
-| `mi` | mi.lib | Mutable Instruments models |
-| `ef` | misceffects.lib | Miscellaneous effects |
-| `mo` | motion.lib | Motion/sensor processing |
-| `no` | noises.lib | Noise generators |
-| `os` | oscillators.lib | Oscillators |
-| `pf` | phaflangers.lib | Phase and flanger effects |
-| `pm` | physmodels.lib | Physical modeling |
-| `qu` | quantizers.lib | Quantization effects |
-| `rm` | reducemaps.lib | Reduction mappings |
-| `re` | reverbs.lib | Reverb algorithms |
-| `ro` | routes.lib | Signal routing |
-| `si` | signals.lib | Signal utilities |
-| `so` | soundfiles.lib | Sound file access |
-| `sp` | spats.lib | Spatial audio |
-| `sy` | synths.lib | Synthesis utilities |
-| `ve` | vaeffects.lib | Variable delay effects |
-| `vl` | version.lib | Version info |
-| `wa` | webaudio.lib | WebAudio integration |
-| `wd` | wdmodels.lib | Wave digital filter models |
+## Look it up
 
----
+Every public function has a comment with its usage, units and an example, beside the code:
 
-## basics.lib (`ba`)
+```bash
+L=$(faust -dspdir)
+grep -n -A 30 '`(fi.)lowpass`' "$L/filters.lib"          # one function, exactly
+grep -hoE '`\([a-z]+\.\)[A-Za-z0-9_]+`' "$L"/*.lib       # all names; pipe into grep for a word
+```
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `ba.counter` | `(trigger)` | Counts trigger impulses |
-| `ba.time` | `()` | Sample counter (0, 1, 2, ...) |
-| `ba.samp` | `()` | Current sample index |
-| `ba.impulse` | `(period)` | Impulse every `period` samples |
-| `ba.pulsen` | `(level, n)` | Pulse of `n` samples at `level` |
-| `ba.sequencer` | `(n, input, trigger)` | Sample-and-hold `n` values |
-| `ba.bypass` | `(enabled, x)` | Bypass signal when enabled=1 |
-| `ba.if` | `(cond, then, else)` | Conditional (cond is 0 or 1) |
-| `ba.select` | `(n, s)` | Select one of n signals |
-| `ba.selector` | `(index, n)` | Route selector for n outputs |
-| `ba.latch` | `(trigger, x)` | Sample and hold |
-| `ba.memo` | `(f)` | Memoize (share) computation |
-| `ba.once` | `(trigger)` | Single impulse on first trigger |
-| `ba.count` | `(trigger, max)` | Count up to max |
-| `ba.zerocross` | `(x)` | Zero crossing detector |
-| `ba.semi2ratio` | `(x)` | Semitones to frequency ratio |
-| `ba.ratio2semi` | `(x)` | Frequency ratio to semitones |
-| `ba.midikey2freq` | `(x)` | MIDI note to frequency |
-| `ba.freq2midikey` | `(x)` | Frequency to MIDI note |
-| `ba.db2linear` | `(x)` | dB to linear |
-| `ba.linear2db` | `(x)` | Linear to dB |
+The names and signatures in your memory are often those of another version or of no version. When a name is not found
+there, it does not exist. The same text is at [faustlibraries.grame.fr](https://faustlibraries.grame.fr/), for the newest
+version. In the usage line the last argument is usually the signal: `_ : lowpass(N, fc) : _` is called `lowpass(4, 1000, x)`
+or `x : lowpass(4, 1000)`.
 
-## maths.lib (`ma`)
+## Prefixes
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `ma.SR` | — | Sampling rate (constant) |
-| `ma.PI` | — | pi (3.14159...) |
-| `ma.PI2` | — | 2*pi |
-| `ma.EPSILON` | — | Smallest positive float |
-| `ma.INFINITY` | — | Positive infinity |
-| `ma.FMIN` | — | Smallest normal float |
-| `ma.FMAX` | — | Largest float |
-| `ma.TAU` | — | 2*PI |
-| `ma.min` | `(a, b)` | Minimum |
-| `ma.max` | `(a, b)` | Maximum |
-| `ma.inf` | `(n)` | Infinity check |
-| `ma.isnanan` | `(n)` | NaN check |
-| `ma.clamp` | `(x, lo, hi)` | Clamp to range |
-| `ma.sqrt` | `(x)` | Square root |
-| `ma.pow` | `(x, y)` | Power |
-| `ma.log` | `(x)` | Natural log |
-| `ma.log2` | `(x)` | Base-2 log |
-| `ma.log10` | `(x)` | Base-10 log |
-| `ma.exp` | `(x)` | Exponential |
-| `ma.abs` | `(x)` | Absolute value |
-| `ma.ceil` | `(x)` | Ceiling |
-| `ma.floor` | `(x)` | Floor |
-| `ma.round` | `(x)` | Round to nearest |
-| `ma.fmod` | `(x, y)` | Float modulo |
-| `ma.sign` | `(x)` | Sign (-1, 0, 1) |
-| `ma.inv` | `(x)` | 1/x |
+| | | | |
+|---|---|---|---|
+| `aa` | antialiased nonlinearities | `an` | analyzers, followers |
+| `ba` | basics: conversions, counters, selection | `co` | compressors, limiters |
+| `de` | delays | `dm` | demonstrations with interface |
+| `dx` | DX7 | `ef` | misceffects |
+| `en` | envelopes | `fa` | fast approximations |
+| `fd` | finite differences | `fi` | filters |
+| `ho` | ambisonics | `hy` | hysteresis |
+| `it` | interpolators | `la` | linear algebra |
+| `ma` | maths, `ma.SR` | `mi` | mass-interaction physical models |
+| `mo` | motion sensors | `no` | noises |
+| `os` | oscillators | `pf` | phasers and flangers |
+| `pm` | physical models | `qu` | quantizers to scales |
+| `re` | reverbs | `rm` | reductions over blocks |
+| `ro` | routing | `si` | signals, smoothing |
+| `so` | soundfiles | `sp` | spatialization |
+| `sy` | synthesizers | `ve` | virtual analog filters |
+| `wa` | webaudio filters | `wd` | wave digital filters |
 
-## oscillators.lib (`os`)
+## What the important functions do
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `os.osc` | `(freq)` | Sine oscillator |
-| `os.oscph` | `(freq, phase)` | Sine with phase |
-| `os.sawtooth` | `(freq)` | Bandlimited sawtooth |
-| `os.square` | `(freq)` | Bandlimited square |
-| `os.triangle` | `(freq)` | Bandlimited triangle |
-| `os.pulsetrain` | `(freq, width)` | Bandlimited pulse |
-| `os.phasor` | `(size, freq)` | Phasor (0 to size ramp) |
-| `os.phasormod` | `(size, freq, mod)` | Phasor with modulation |
-| `os.lf_imptrain` | `(freq)` | Low-frequency impulse train |
-| `os.lf_saw` | `(freq)` | Low-frequency saw (not bandlimited) |
-| `os.lf_squarewave` | `(freq)` | Low-frequency square |
-| `os.lf_triangle` | `(freq)` | Low-frequency triangle |
-| `os.lf_pulsetrain` | `(freq, width)` | Low-frequency pulse train |
-| `os.dwnSampSignal` | `(n, x)` | Downsample signal by n |
+Measured with 2.95.5, single precision, at 48 and 96 kHz unless stated. Times are seconds, levels dB, frequencies Hz.
 
-## filters.lib (`fi`)
+**Filters**
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `fi.resonlp` | `(freq, q, gain, x)` | Resonant lowpass |
-| `fi.resonhp` | `(freq, q, gain, x)` | Resonant highpass |
-| `fi.resonbp` | `(freq, q, gain, x)` | Resonant bandpass |
-| `fi.resonbr` | `(freq, q, x)` | Band reject (notch) |
-| `fi.peak_eq` | `(freq, q, gain, x)` | Parametric EQ |
-| `fi.svf1` | `(freq, q, x)` | 1st-order SVF (lp,hp,bp,br outputs) |
-| `fi.moogLadder` | `(freq, q, x)` | Moog ladder filter |
-| `fi.diodeLadder` | `(freq, q, x)` | Diode ladder filter |
-| `fi.butLP` | `(n, freq, x)` | Butterworth LP of order n |
-| `fi.butHP` | `(n, freq, x)` | Butterworth HP of order n |
-| `fi.butBP` | `(n, freq, x)` | Butterworth BP of order n |
-| `fi.butBR` | `(n, freq, x)` | Butterworth BR of order n |
-| `fi.lowpass` | `(freq, x)` | 1st-order lowpass |
-| `fi.highpass` | `(freq, x)` | 1st-order highpass |
-| `fi.allpass` | `(freq, x)` | 1st-order allpass |
-| `fi.dcblocker` | `(x)` | DC blocker |
-| `fi.zita_rev` | `(...)` | Zita reverb internals |
-| `fi.butterpole` | `(n, freq, x)` | General Butterworth |
-| `fi.slow_roe` | `(x)` | Smooth (1-pole) at ~1Hz |
-| `fi.smooth` | `(tau, x)` | Smooth with time constant |
+| Function | Measured |
+|---|---|
+| `fi.lowpass(N, fc)`, `fi.highpass(N, fc)` | Butterworth: -3.01 dB at fc. N is a constant |
+| `fi.svf.lp(fc, q)`, `.hp .bp .notch .peak .ap .bell .ls .hs` | For moving cutoffs; gain at fc = q |
+| `fi.resonlp(fc, q, gain)` | The same response with a gain |
+| `fi.peak_eq(level, fc, bandwidth)`, `fi.peak_eq_cq(level, fc, q)` | Bandwidth in Hz, or q |
+| `fi.dcblocker` | Corner at 35 Hz: -6 dB at 20 Hz. `fi.dcblockerat(20)` for another |
+| `ve.moogLadder(n, q)`, `ve.diodeLadder`, `ve.korg35LPF`, `ve.oberheimLPF` | **n is not a ratio to half the rate**: the cutoff is `20*1000^n` Hz, so n = `log10(fc/20)/3`. They differ at the cutoff: -12, -, -6, -3 dB at q 0.707 |
+| `ve.moogLadder` | Bass falls with resonance: -4.6 dB at q 5, -12 dB at q 20 |
+| `ve.diodeLadder` | Has a saturator inside and a small-signal gain of +43 dB at low frequencies: set the level into it |
+| `ve.korg35LPF` | q above 10 is unstable: NaN at 20 |
+| `ve.moog_vcf_2bn(res, fr)` | res first, from 0 to 1. With fr 1000 the -3 dB point is 441 Hz at res 0 and 623 at 0.5 |
 
-## delays.lib (`de`)
+**Oscillators and noise**, a 2640 Hz note at 48 kHz
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `de.delay` | `(max, d, x)` | Integer delay (max buffer, d samples) |
-| `de.fdelay` | `(max, d, x)` | Fractional delay (linear interp) |
-| `de.fdelaylti` | `(max, d, x)` | Fractional delay (Thiran allpass) |
-| `de.sdelay` | `(max, d, x)` | Spline-interpolated delay |
-| `de.cdelay` | `(max, x)` | Circular delay with write index |
-| `de.rev1` | `(delay, x)` | Simple reverb from allpass chain |
-| `de.fcomb` | `(max, d, fb, ff, x)` | Comb filter (delay, feedback, feedforward) |
+| Function | Strongest alias below 10 kHz | Relative cost |
+|---|---|---|
+| `os.lf_saw` | -23 dB | 1 |
+| `os.sawtooth`, the same as `os.saw2` | -37 dB | 1.2 |
+| `os.polyblep_saw` | -51 dB | 1.5 |
+| `os.saw3`, `os.saw4` | -51, -65 dB | 3, 7 |
+| `os.square`, `os.polyblep_square` | -38, -51 dB | 1.4, 2 |
 
-## reverbs.lib (`re`)
+`os.osc` reads a table of 65536 values shared by all instances, 256 KB; `os.oscsin` computes a rotation and needs none.
+`no.noise` is uniform, RMS 0.577, and the same signal wherever it appears; `no.multinoise(n)` gives n different ones.
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `re.zita_rev` | `(stereo_in)` | Zita reverb (full) |
-| `re.zita_light` | `(stereo_in)` | Zita reverb (simplified controls) |
-| `re.jcrev` | `(x)` | Schroeder reverb |
-| `re.freeverb` | `(stereo_in)` | Freeverb algorithm |
+**Envelopes and dynamics**
 
-## envelopes.lib (`en`)
+| Function | Measured |
+|---|---|
+| `en.adsr(a, d, s, r, gate)`, `en.ar`, `en.asr` | **Linear** segments with exactly these times; peak 1 at a. `en.adsre` and the others with an e are exponential: times to -60 dB |
+| `co.compressor_mono(ratio, threshold, attack, release)` | Ratio 4 from -20: a 0 dB sine leaves at -14.4 dB, not -15, because the detector ripples |
+| `co.limiter_1176_R4_mono` | Ratio 4 above -6 dB, no look-ahead. Not a limiter for protection |
+| `an.amp_follower(release)`, `an.rms_envelope_tau(t)` | 0.999 and 0.707 for a sine of 1 |
+| `si.smoo` | 63% after 1087 samples at 48 kHz, 2175 at 96 kHz. `si.smooth(ba.tau2pole(t))` for another time |
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `en.ar` | `(a, r, gate)` | Attack-Release envelope |
-| `en.adsr` | `(a, d, s, r, gate)` | ADSR envelope |
-| `en.asr` | `(a, s, r, gate)` | Attack-Sustain-Release |
-| `en.ahdsfr` | `(a,h,d,s,f,r,gate)` | Full envelope |
-| `en.smoothEnvelope` | `(tau, gate)` | Smooth envelope |
-| `en.tau2pole` | `(tau)` | Convert time constant to pole |
-| `en.pole2tau` | `(pole)` | Convert pole to time constant |
+**Delays**, at half a sample
 
-## compressors.lib (`co`)
+| Function | Loss at 5, 10, 15 kHz (48 kHz) |
+|---|---|
+| `de.fdelay(max, d)` linear | 0.5, 2.0, 5.1 dB |
+| `de.fdelaylti(3, max, d)` Lagrange | 0.0, 0.5, 2.5 dB |
+| `de.fdelay4(max, d)` | 0.0, 0.2, 1.3 dB |
+| `de.fdelay1a(max, d)` allpass | none, but its state rings when d moves |
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `co.compressor` | `(thresh, ratio, att, rel, x)` | Basic compressor |
-| `co.compressor_stereo` | `(thresh, ratio, att, rel, L, R)` | Stereo compressor |
-| `co.limiter_1176` | `(x, y)` | 1176-style limiter |
-| `co.gate` | `(thresh, x, y)` | Noise gate |
-| `co.expander` | `(thresh, ratio, att, rel, x)` | Expander |
+`de.delay(max, d)` takes whole samples; `de.sdelay(max, fade, d)` crossfades to a new length. `max` must cover the highest
+rate you support, and memory is the next power of two. `pm.ks` and `sy.combString` are in tune within 0.01 cents from 110
+to 1000 Hz. `ef.transpose(1000, 100, 12)` was 16 cents flat on a 440 Hz sine.
 
-## signals.lib (`si`)
+## Fixed to one sample rate
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `si.smoo` | `(x)` | Exponential smoothing (good for sliders) |
-| `si.polySmooth` | `(x, smooth, trigger)` | Polyphony-safe smoothing |
-| `si.bus` | `(n)` | N identity wires |
-| `si.block` | `(x)` | Block a signal (output 0) |
-| `si.cascade` | `(n, f, x)` | Apply f n times in series |
-| `si.sum` | `(n, f, x)` | Apply f n times and sum |
-| `si.count` | `(n, trigger)` | Count triggers modulo n |
-| `si.mix` | `(sig1, sig2, mix)` | Crossfade between two signals |
+Some blocks hold delays in samples and change with the rate. Decay measured from -5 to -25 dB, scaled to 60 dB:
 
-## demos.lib (`dm`)
+| Function | 44.1 | 48 | 96 kHz |
+|---|---|---|---|
+| `re.stereo_freeverb(0.84, 0.5, 0.2, 23)` | 1.01 | 1.01 | 1.01 s: follows the rate |
+| `re.zita_rev1_stereo(60, 200, 6000, 3, 2, 48000)` | 1.60 | 1.57 | **0.99 s: its last argument is below the rate** |
+| The same with 96000 | 1.60 | 1.57 | 1.31 s |
+| `re.dattorro_rev_default` | 1.21 | 1.11 | **0.56 s** |
+| `re.jpverb(2, ...)` | 3.8 | 3.5 | **1.8 s** |
 
-Demo functions include built-in UI elements (sliders, buttons, etc.) and are ready to use directly:
+Test any library reverb, phaser or physical model at two rates before promising that presets sound the same.
 
-| Function | I/O | Description |
-|----------|-----|-------------|
-| `dm.zita_light` | 2in/2out | High-quality reverb |
-| `dm.freeverb_demo` | 2in/2out | Freeverb |
-| `dm.wah4_demo` | 1in/1out | Auto-wah |
-| `dm.phaser2_demo` | 2in/2out | Phaser |
-| `dm.spectral_level_demo` | 1in/1out | Spectral level display |
-| `dm.flanger_demo` | 2in/2out | Flanger |
-| `dm.cubicnl_demo` | 1in/1out | Cubic nonlinearity |
-| `dm.compressor_demo` | 1in/1out | Compressor |
-| `dm.echo_demo` | 1in/1out | Echo effect |
-| `dm.karplus32` | 0in/1out | Karplus-Strong plucked string |
+## Licences
 
-## noises.lib (`no`)
+There is no licence of "the Faust libraries": each function can declare its own, and otherwise the header above it in
+the file speaks for it. The 1270 documented functions of 2.95.5:
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `no.noise` | `()` | White noise |
-| `no.pinknoise` | `()` | Pink noise (1/f) |
-| `no.randn` | `()` | Gaussian white noise |
+| Licence | Functions | For a closed-source product |
+|---|---|---|
+| STK-4.3 (MIT-style), MIT, ISC, BSD-3-Clause, Unlicense | 693 | Keep the notices |
+| LGPL 2.1 or later **with the Faust exception** | 479 | The exception lets you license the compiled result as you like |
+| No statement found | 47: in `motion`, `mi`, `aanl`, and one in `filters` | Ask upstream, or use another function |
+| **GPL-3.0-only**, GPL-2.0-or-later | 35 | Only in a compatible open-source program |
+| **AGPL-3.0-only** | `ba.processArray`, `ba.tabulateNd` | The same, more strictly |
+| LGPL without a word about the exception | 10: `hy.ja_*`, `it.frdtable`, `it.frwtable`, three demonstrations | Relinking conditions: take advice |
+| Apache-2.0 | 4, in `dx` | Keep the notices |
 
-## misceffects.lib (`ef`)
+The GPL ones are easy to pick by accident: in `co` everything named `peak_*`, `RMS_*`, `*_N_chan` (compressors and
+expanders) and `limiter_lad_*`; in `ba` `parallelOp`, `parallelMax`, `parallelMin`, `parallelMean`, `parallelRMS`; in
+`re` `vital_rev`, `kb_rom_rev1`; and some demonstrations.
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `ef.cubicnl` | `(drive, offset, x)` | Cubic nonlinearity |
-| `ef.softclip` | `(x)` | Soft clip |
-| `ef.stereoWidth` | `(width, L, R)` | Stereo width control |
-| `ef.talkbox` | `(source, excitation)` | Vocoder/talkbox |
-| `ef.crossover` | `(n, freq, x)` | N-band crossover |
+**Let the build check.** The generated code lists the licence of every library function in use, also those that another
+function uses:
 
-## vaeffects.lib (`ve`)
+```bash
+grep -E 'licen[sc]e", "' Lowpass.hpp
+```
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `ve.chorus` | `(rate, depth, fb, x)` | Mono chorus |
-| `ve.chorusStereo` | `(rate, depth, fb, L, R)` | Stereo chorus |
-| `ve.flanger` | `(rate, depth, fb, x)` | Mono flanger |
-| `ve.flangerStereo` | `(rate, depth, fb, L, R)` | Stereo flanger |
-| `ve.pitchShift` | `(shift, window, x)` | Pitch shifter |
-| `ve.transposer` | `(shift, x)` | Simple pitch transposition |
-
-## quantizers.lib (`qu`)
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `qu.bitbuster` | `(bits, x)` | Bit depth reduction |
-| `qu.sampleratebuster` | `(freq, x)` | Sample rate reduction |
-| `qu.quantize` | `(levels, x)` | Quantize to N levels |
-| `qu.ring` | `(x, y)` | Ring modulation |
-
-## physmodels.lib (`pm`)
-
-Contains physical modeling instruments: strings, brass, wind, drums, etc. Key entry points:
-
-- `pm.fireString` — Plucked string model
-- `pm.bowedString` — Bowed string model
-- `pm.brass` — Brass instrument model
-- `pm.flute` — Flute model
-- `pm.bell` — Church bell model
-- `pm.membrane` — Drum membrane model
-
-## synths.lib (`sy`)
-
-- `sy.combString` — Comb filter string synthesis
-- `sy.windInstrument` — Wind instrument model
-
-## routes.lib (`ro`)
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `ro.cross` | `(x, y)` | Cross signals: (x,y) -> (y,x) |
-| `ro.crossnn` | `(n, signals)` | Cross n pairs of signals |
-| `ro.interleave` | `(n, signals)` | Interleave n groups |
-| `ro.deinterleave` | `(n, signals)` | De-interleave n groups |
-| `ro.recursive` | `(n, f, signals)` | Apply f recursively n times |
-
-## analyzers.lib (`an`)
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `an.meter` | `(x)` | RMS level meter |
-| `an.amp_follower` | `(att, rel, x)` | Envelope follower |
-| `an.amp_follower_rel` | `(rel, x)` | Release envelope follower |
-| `an.zeroCrossing` | `(x)` | Zero crossing rate |
-| `an.freqmeter` | `(x)` | Frequency measurement |
+[faust.cmake](../examples/cmake/faust.cmake) stops the build on GPL and AGPL, and the repository's suite checks that it
+does. Functions that declare nothing themselves are not in that list: for those, read the header. This is a reading of the sources, not legal advice.
