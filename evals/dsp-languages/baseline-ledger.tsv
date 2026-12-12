@@ -1,0 +1,145 @@
+id	where	claim	class	severity	evidence	correction
+V01	vult-dsp/SKILL.md:3,8	Vult has "zero-cost abstractions"	unsupported	minor	No measurement in the skill or upstream; the generated context initializer copies the whole struct	Drop the phrase; report measured cost
+V02	vult-dsp/SKILL.md:8	Generates C/C++, JavaScript or Lua	incomplete	minor	The JS and Lua writers emit nothing unless process, noteOn, noteOff, controlChange and default exist	State the module contract for JS and Lua
+V03	vult-dsp/SKILL.md:28	Fixed point is Q16.16, range about 32767, step 0.0000153	verified-upstream	-	runtime/vultin.h: fix16_t is int32_t with 16 fractional bits	Keep; add that small constants fold silently to one step
+V04	vult-dsp/SKILL.md:38,42,51	Untyped parameters are fine in any function	version-dependent	major	0.4.15 refuses a root function whose types it cannot infer	Annotate the parameters of every function the host calls
+V05	vult-dsp/SKILL.md:58-64;vult-dsp/references/dsp-patterns.md:532-574	Calling a filter twice per sample is 2x oversampling	incorrect	major	Zero-order hold in, no decimation filter: images and aliases stay	Call it sub-stepping; show oversampling with interpolation and decimation filters
+V06	vult-dsp/SKILL.md:82-94	vultc -ccode, -real fixed, -template pd, -template teensy	verified-execution	-	All run with 0.4.15	Keep; pd and teensy need the module contract
+V07	vult-dsp/SKILL.md:96;vult-dsp/references/code-generation.md:66	Tables go to output_tables.h	incorrect	minor	0.4.15 writes output.tables.h, always	Correct the name
+V08	vult-dsp/SKILL.md:96	The runtime is vultin.h and vultin.cpp	verified-execution	-	0.4.15 output links with both; v1 writes its own runtime files next to the output	Keep, per version
+V09	vult-dsp/SKILL.md:113;vult-dsp/references/dsp-patterns.md:22,614	CV 0.0 is C0	incorrect	major	cv*120+24 is MIDI note 24: 32.703 Hz, C1 in scientific pitch notation; 8.1758 Hz is MIDI note 0, C-1	State MIDI numbers and Hz
+V10	vult-dsp/SKILL.md:109-118	Vult modules follow the Eurorack/10 ranges	unsupported	minor	It is the convention of the upstream examples, not of the language	Say whose convention it is
+V11	vult-dsp/SKILL.md:122-141;vult-dsp/references/dsp-patterns.md:42-53,141-164	change() recomputes coefficients when needed	incorrect	critical	A first value equal to the zero-initialized memory reports no change: cached(1, g=0) returned 0 instead of 1	Initialize the coefficients in @[init], or keep an initialized flag
+V12	vult-dsp/SKILL.md:126,134;vult-dsp/references/dsp-patterns.md:146,187,245,307,319,331,343,385,395,403,428,435,520	if cond { ... } without parentheses	incorrect	major	Syntax error in 0.4.15 and v1	if (cond) { ... }
+V13	vult-dsp/SKILL.md:152;vult-dsp/references/language-reference.md:332-344	@[wave] embeds 16- or 24-bit PCM and wraps the index	verified-upstream	-	Read in src and the wiki; not executed	Keep, labelled as read and not run
+V14	vult-dsp/references/language-reference.md:28	Nested block comments	verified-execution	-	Accepted by 0.4.15	Keep
+V15	vult-dsp/references/language-reference.md:45	int(x) truncates	version-dependent	minor	Float build: truncation, int(-1.7) = -1. Fixed build: fix_to_int shifts, so it floors	State both
+V16	vult-dsp/references/language-reference.md:62-63	fix16 type and 12.5x literals	version-dependent	minor	Accepted by 0.4.15	Keep, with the version
+V17	vult-dsp/references/language-reference.md:65-74,204	All variables and mem arrays start at zero	incorrect	critical	0.4.15 emits no initialization for an array of 1000 or more elements (isSmall in progToCode.ml); a fresh 44100-sample delay fed silence peaked at 1e6 at -O0	Clear large arrays in an @[init] function; the harness checks it
+V18	vult-dsp/references/language-reference.md:87	% works on real	verified-execution	-	-1.25 % 1.0 = -0.25: the sign of the dividend, as fmodf	Keep; state the sign rule
+V19	vult-dsp/references/language-reference.md:114-118	If-expressions need an else	verified-upstream	-	Grammar in src/parser	Keep
+V20	vult-dsp/references/language-reference.md:189-199	The Functions block compiles as written	incorrect	minor	0.4.15: Fatal error: exception Not_found	Use a tested block
+V21	vult-dsp/references/language-reference.md:207-211	mem x = expr runs on every call	verified-execution	-	counter() returns 1, 2, 3 with both compilers	Keep; warn that mem p = 0.5 resets p on each call
+V22	vult-dsp/references/language-reference.md:241-249	Named contexts: first, second, first gives 1, 1, 2	verified-execution	-	Executed	Keep
+V23	vult-dsp/references/language-reference.md:254	Named contexts give polyphony	incomplete	minor	Names are static: a voice count needs one name per voice, or contexts owned by the host	Say so
+V24	vult-dsp/references/language-reference.md:306-318	@[init] sets initial values	verified-execution	-	Executed; it runs after the zeroing	Keep
+V25	vult-dsp/references/language-reference.md:320-330	@[table] replaces a function by an interpolated table	incomplete	major	Executed: 0.4.15 extrapolates outside min..max and v1 clamps; the error depends on the size (sin, 128: 5.9e-5; exp, 16: 3.1e-4)	Give measured errors and the out-of-range rule; clip the input
+V26	vult-dsp/references/language-reference.md:372	random() is in [0, 1)	incorrect	minor	Runtime: rand()/RAND_MAX, so 1.0 is possible; one global generator for all instances	State it; use a generator held in mem for audio
+V27	vult-dsp/references/language-reference.md:373	irandom() is in [0, 2^32)	incorrect	minor	Runtime: rand(), 0 to RAND_MAX, which depends on the platform	State it
+V28	vult-dsp/references/language-reference.md:379	log(value) prints a debug line	incorrect	major	log(2.71828) = 1: it is the natural logarithm	Correct
+V29	vult-dsp/references/language-reference.md:358-367	List of math builtins	incomplete	major	pow, log10, sinh, cosh, clip, samplerate() and the bit operators are missing; exp2, min and max do not exist in 0.4.15	List what 0.4.15 and v1 accept, in float and fixed
+V30	vult-dsp/references/language-reference.md:413-420	44100-element delay line	incorrect	critical	Uninitialized (see V17), and its length is tied to one sample rate	Clear it; size it for the highest rate
+V31	vult-dsp/references/dsp-patterns.md:31-40	edge()	verified-execution	-	1 1 0 1 gives 1 0 0 1	Keep
+V32	vult-dsp/references/dsp-patterns.md:58-65	smooth() with 0.005	incomplete	major	The time constant is in samples: it halves when the rate doubles	Derive the coefficient from samplerate()
+V33	vult-dsp/references/dsp-patterns.md:69-76	dcblock with 0.995	incomplete	minor	The cutoff scales with the sample rate	Derive the pole from the sample rate
+V34	vult-dsp/references/dsp-patterns.md:88-92	clip() helper	version-dependent	minor	clip is a builtin in 0.4.15, float and fixed	Use the builtin
+V35	vult-dsp/references/dsp-patterns.md:96-107	Cubic clipper limits at 2/3	incorrect	major	x - x^3/3 is 0.568 at x = 2/3, where the function switches to 0.667: a jump of 0.099. The curve is flat at x = 1	Clip the input at 1
+V36	vult-dsp/references/dsp-patterns.md:126-135	Biquad, direct form II	verified-execution	-	Compiles once typed; the structure is the textbook one	Keep, typed
+V37	vult-dsp/references/dsp-patterns.md:146-156	Cached cookbook lowpass	incorrect	critical	Syntax error, then the change() defect; fc is a fraction of the sample rate and nothing says so	Take Hz and use samplerate()
+V38	vult-dsp/references/dsp-patterns.md:170-209	Zero-delay SVF with 44100 in the table	incorrect	critical	Hard-coded rate; syntax error; change(cv) at cv = 0 leaves g = 0	Compute g from samplerate(); initialize
+V39	vult-dsp/references/dsp-patterns.md:213-251	Diode ladder with 4x oversampling	incorrect	major	Rate fixed at 4 x 44.1 kHz; repeated calls without filters; the clipper above; syntax error	Name it sub-stepping; take the rate from samplerate()
+V40	vult-dsp/references/dsp-patterns.md:255	Heun gives better numerical stability	unsupported	minor	Heun is more accurate per step; it is explicit, so still conditionally stable	State the stability limit
+V41	vult-dsp/references/dsp-patterns.md:303-347	saw, square and triangle play the pitch of cv	incorrect	major	The rate is cycles per sample but the phase wraps at 2.0: 220 wraps per second for 440 Hz	Wrap at 1.0
+V42	vult-dsp/references/dsp-patterns.md:314-346	Saw, square and triangle oscillators	incomplete	major	Naive waveforms, with no aliasing warning	PolyBLEP versions with a measured alias level
+V43	vult-dsp/references/dsp-patterns.md:349-358	BLIT saw from a sinc table	incomplete	major	Only the sinc is given: no impulse spacing, integration or leak	Replace with a complete antialiased oscillator
+V44	vult-dsp/references/dsp-patterns.md:360-412	ADSR	incorrect	major	Rates in samples, a level of gate/5, helpers from elsewhere, and syntax errors	Times in seconds from samplerate()
+V45	vult-dsp/references/dsp-patterns.md:414-445	LFO, square	incomplete	minor	Saw and triangle are bipolar, the square is 0 to 1	State or unify the range
+V46	vult-dsp/references/dsp-patterns.md:449-485	Delay buffers of 44100 samples	incorrect	critical	Uninitialized; a time above 44100 reads the wrong place	As V17, and clip the time
+V47	vult-dsp/references/dsp-patterns.md:490-493	Soft saturation	incorrect	major	Does not compile (missing if); repaired, it jumps from 1 to 0.632 at 1	Use tanh or a continuous curve
+V48	vult-dsp/references/dsp-patterns.md:499-510	Polynomial approximation of tanh	incorrect	critical	Executed: infinite at 2 and -2, the wrong sign from 2 to 3, and a jump from 0.84 to 0.44 at 1	Remove
+V49	vult-dsp/references/dsp-patterns.md:514-530	Decimator	incorrect	major	exp2 does not exist; syntax error	Use pow(2.0, bits)
+V50	vult-dsp/references/dsp-patterns.md:590-592	pitchToRate returns cycles per sample	version-dependent	major	Only at 44.1 kHz: the constant is 8.1758/44100	Use samplerate()
+V51	vult-dsp/references/dsp-patterns.md:606-611	cvToperiod returns the period in samples	incorrect	major	It returns half the period, at 44.1 kHz only	Remove
+V52	vult-dsp/references/code-generation.md:19	The npm package vult provides vultc	verified-execution	-	vult 0.4.15, MIT: vultc -version prints v0.4.15	Keep, pinned
+V53	vult-dsp/references/code-generation.md:53	-o also names the module	incorrect	major	The symbol prefix is the .vult file name	Correct
+V54	vult-dsp/references/code-generation.md:56-58	-check, -eval, -deps	verified-execution	-	Accepted by 0.4.15; -deps prints one line of paths	Keep
+V55	vult-dsp/references/code-generation.md:(absent)	Exit status of vultc	incomplete	critical	0.4.15 exits 0 on a syntax error and writes nothing, so a stale file survives	Delete the outputs first and test that they exist
+V56	vult-dsp/references/code-generation.md:72-82	Name_fun_type, Name_fun_init, Name_fun	verified-execution	-	0.4.15; v1 names the initializer Name_fun_type_init	Keep, per version
+V57	vult-dsp/references/code-generation.md:84-96	_ret_N accessors	version-dependent	major	0.4.15 only; v1 stores the values as fields of the context	State both
+V58	vult-dsp/references/code-generation.md:98-142	Calling sequence	verified-execution	-	Compiled and run; it uses references, so it needs a C++ compiler	Keep; say C++, not C
+V59	vult-dsp/references/code-generation.md:(absent)	Stack use of _init	incomplete	major	0.4.15 builds the whole context on the stack and copies it out	State it: a context of 1 MB needs 1 MB of stack
+V60	vult-dsp/references/code-generation.md:(absent)	float_samplerate() and fix_samplerate()	incomplete	major	The host must define them when samplerate() is used without -samplerate	State it
+V61	vult-dsp/references/code-generation.md:163-189	VCV Rack module	incorrect	major	Passes volts into a -1 to 1 convention; ignores the sample rate	Scale, and handle a rate change
+V62	vult-dsp/references/code-generation.md:207	Coefficients are only recalculated when setParams is called	incomplete	major	Before the first call every coefficient is 0, so the output is silent	Call setParams after init
+V63	vult-dsp/references/code-generation.md:232-235	setParams from the GUI thread	incorrect	critical	A data race with the audio thread on five coefficients	Pass values through atomics; apply at the start of a block
+V64	vult-dsp/references/code-generation.md:226-230	One context for a plugin	incomplete	major	A context is mono: a second channel needs a second one	One context per channel
+V65	vult-dsp/references/code-generation.md:286-314	PureData module contract	verified-execution	-	The templates refuse without it and print the contract	Keep, shorter
+V66	vult-dsp/references/code-generation.md:338-344	Platform suffixes	verified-upstream	-	examples/cmake/pd.cmake	Link instead of copying
+V67	vult-dsp/references/code-generation.md:383-422	Table of the example externals	verified-upstream	-	Matches the 32 vult_pd() lines of examples/CMakeLists.txt	Link to the pinned file
+V68	vult-dsp/references/code-generation.md:436-439	Fixed point suits the Raspberry Pi Pico	incomplete	minor	True of the RP2040 (Cortex-M0+); the RP2350 has an FPU	Say which
+V69	vult-dsp/references/code-generation.md:452	Fixed code uses fix_mul, fix_exp	incomplete	critical	log, pow and sinh are not mapped: log(2)+2^2 returned 32768 instead of 4.693	List what is mapped; avoid the rest
+V70	vult-dsp/references/code-generation.md:459-464	44100 exceeds the range	verified-execution	-	The literal 44100.0 is a compile error; x/samplerate() with -samplerate 48000 folds to one step, 27% low	Keep; add the resolution of an increment, 44100/65536 = 0.67 Hz
+V71	vult-dsp/references/code-generation.md:482-521	Copy coefficient fields between voices	incomplete	minor	Works on one thread; the fields are a detail of the generator	Prefer one setter call per voice
+V72	vult-dsp/references/dsp-patterns.md:(many)	Patterns presented as the skill's own	incomplete	major	Twelve patterns share 41% to 100% of their lines with upstream (MIT, Leonardo Laguna Ruiz)	Attribute or rewrite
+F01	faust-dsp/SKILL.md:38-50	Composition operators	verified-upstream	-	Faust manual	Keep
+F02	faust-dsp/SKILL.md:35	fi.resonlp(freq, 1, gain)	verified-execution	-	The order is fc, Q, gain	Keep
+F03	faust-dsp/SKILL.md:73	Delay amounts are bounded	verified-execution	-	An unbounded one is refused at compile time	Keep
+F04	faust-dsp/SKILL.md:76	select2(s)	verified-execution	-	Executed	Keep; both branches are always computed
+F05	faust-dsp/SKILL.md:85-89	Infix operators and math primitives	verified-execution	-	Compiled	Keep
+F06	faust-dsp/SKILL.md:95-105	Pattern matching	verified-execution	-	Compiled: count((1,2,3,4)), swap	Keep
+F07	faust-dsp/SKILL.md:111	+ ~ *(0.99) as a filter	incorrect	major	DC gain 100	Multiply the input by 1 - 0.99
+F08	faust-dsp/SKILL.md:121-124	letrec example	incorrect	major	undefined symbol: n	A complete example
+F09	faust-dsp/SKILL.md:133	SR definition	outdated	minor	The limits now come from platform.lib	Use ma.SR
+F10	faust-dsp/SKILL.md:160;faust-dsp/references/libraries.md:39	ve: variable delay effects	incorrect	major	vaeffects.lib holds virtual analog filters	Correct
+F11	faust-dsp/SKILL.md:167;faust-dsp/references/libraries.md:24	mi: Mutable Instruments models	incorrect	major	mi.lib holds mass interaction physical models	Correct
+F12	faust-dsp/references/libraries.md:10,18,32	aa, fd, rm descriptions	incorrect	minor	Antiderivative antialiased nonlinearities; finite difference schemes; block reductions	Correct
+F13	faust-dsp/SKILL.md:175-193	UI primitives	verified-execution	-	Compiled	Keep
+F14	faust-dsp/SKILL.md:202	declare options "[midi:on][nvoices:12]"	verified-upstream	-	Faust manual; the architecture acts on it, not the compiler	Say who reads it
+F15	faust-dsp/SKILL.md:218-221	Shared effect example	incomplete	minor	freq is undefined, so the block alone does not compile	A complete example
+F16	faust-dsp/SKILL.md:232-241;faust-dsp/references/compilation.md:57-66	-a, -vec, -omp, -sch, -double	verified-execution	-	Accepted by 2.95.5; nothing shown about speed	Keep
+F17	faust-dsp/SKILL.md:248;faust-dsp/references/compilation.md:42	-lang c, rust, wasm, julia, cmajor, jsfx, llvm	verified-execution	-	All run in the release build	Keep
+F18	faust-dsp/SKILL.md:260;faust-dsp/references/compilation.md:155,197,219	faust2faustvst gives a VST2 plugin	outdated	critical	It needs the VST2 SDK, which Faust does not ship and Steinberg no longer licenses	State it; route to JUCE, CLAP or VST3
+F19	faust-dsp/SKILL.md:262-272;faust-dsp/references/compilation.md:133-191	faust2xx scripts	version-dependent	major	faust2msp, faust2ck, faust2rpnc and faust2wasm are not in 2.95.5 (RNBO is faust2rnbo)	List what the pinned release has
+F20	faust-dsp/SKILL.md:276-280	One-pole lowpass	incorrect	critical	DC gain 1/(1-a): 100 at the default	(1-a) input gain
+F21	faust-dsp/SKILL.md:282-290	Delay with feedback	incorrect	critical	fb scales the output only: the echoes never decay, and repeat every d+1 samples	Tested version, with an impulse test
+F22	faust-dsp/SKILL.md:307-311	Additive synthesis	incomplete	minor	Eight partials at 0.5 peak near 4	Normalize
+F23	faust-dsp/SKILL.md:323-331;faust-dsp/references/dsp-patterns.md:346-354	Karplus-Strong	incorrect	critical	ba.impulse does not exist, and the loop is one sample long	Tested version
+F24	faust-dsp/SKILL.md:345	si.smoo prevents clicks	incomplete	minor	Time constant 1/44.1 s: 63% after 1087 samples at 48 kHz, 2175 at 96 kHz	State it
+F25	faust-dsp/SKILL.md:346	A filter before or after a split gives identical code	verified-execution	minor	True for the case tested; not a general rule	State the case
+F26	faust-dsp/SKILL.md:347	UI ranges bound delays	incomplete	major	The buffer is sized for the highest rate the library allows, 192 kHz: 4 MB for 2 s in double	State the memory; bound by a constant
+F27	faust-dsp/references/compilation.md:53	-quad	verified-execution	-	Accepted; needs a compiler with a quad type	Keep
+F28	faust-dsp/references/compilation.md:65,333	-sp	incorrect	major	Unrecognized: the option is -scal	Correct
+F29	faust-dsp/references/compilation.md:64	-inpl: in place, scalar only	verified-execution	-	Help text; without it, input and output must not alias	Keep; state the aliasing rule
+F30	faust-dsp/references/compilation.md:72,78,85-87,91	-strip, -graph, -sr, -bs, -mid, -diff	incorrect	major	Unrecognized options	Remove
+F31	faust-dsp/references/compilation.md:73	-sd is static data allocation	incorrect	minor	-sd simplifies diagrams	Correct
+F32	faust-dsp/references/compilation.md:88	-ns sets the class name	incorrect	minor	-ns is the C++ namespace; -cn is the class	Correct
+F33	faust-dsp/references/compilation.md:92	-it is interactive mode	incorrect	minor	-it inlines tables	Correct
+F34	faust-dsp/references/compilation.md:(absent)	What a failed compile leaves behind	incomplete	major	faust exits 1 and leaves the -o file empty	Write to a temporary name, then rename
+F35	faust-dsp/references/compilation.md:100-129	Generated class	incomplete	major	No mention of classInit, shared static tables, or which call resets what	Full lifecycle, tested
+F36	faust-dsp/references/compilation.md:223-229	Metadata selects the plugin category	unsupported	minor	Depends on the architecture	Remove
+F37	faust-dsp/references/compilation.md:255-260	Teensy: -lang c -double	incorrect	major	faust2teensy exists and emits C++; double is software emulated on a single-precision FPU	Correct
+F38	faust-dsp/references/compilation.md:262-266	ESP32: compile to WebAssembly	incorrect	critical	faust2esp32 emits C++	Correct
+F39	faust-dsp/references/compilation.md:308-315	Paths of architecture files	incorrect	major	coreaudio-qt.cpp, au/AU.cpp, vst/vst2p4.cpp, lv2/, webaudio/wasm.cpp and bela/ are not there	Show how to list them
+F40	faust-dsp/references/compilation.md:322	faust/gui/HttpUI.h	incorrect	minor	Not in 2.95.5 under that name	Remove
+F41	faust-dsp/references/compilation.md:337	-vec: typical speedup 2-4x	unsupported	major	No source; it depends on the program	Measure
+F42	faust-dsp/references/compilation.md:352	-sch is better on macOS	unsupported	minor	No source	Remove
+F43	faust-dsp/references/compilation.md:377-386	createDSPFromString	incorrect	critical	Not in libfaust: create a factory, then an instance	Correct, as an optional path
+F44	faust-dsp/references/libraries.md:(names)	158 library names	incorrect	critical	78 do not exist at the pinned revision, and 13 more are primitives written as library functions	An index generated from the pinned libraries, every entry compiled
+F45	faust-dsp/references/libraries.md:53-70	Meaning of the ba functions	incorrect	major	ba.count counts list elements; ba.selector(i,n) picks one of n; ba.pulsen is (n, period)	Correct
+F46	faust-dsp/references/libraries.md:79	ma.EPSILON is the smallest positive float	incorrect	minor	It is the machine epsilon, 1.19e-7 in single precision; ma.MIN is the smallest normal	Correct
+F47	faust-dsp/references/libraries.md:138-139	fi.lowpass(freq)	incorrect	critical	The signature is (N, fc)	Correct
+F48	faust-dsp/references/libraries.md:130;faust-dsp/references/dsp-patterns.md:127-146	fi.peak_eq(freq, q, gain)	incorrect	critical	The order is (level in dB, centre in Hz, bandwidth in Hz); peak_eq(1000,1,6) is unstable, response up to 7.8e46	Correct, with the test
+F49	faust-dsp/references/libraries.md:152-154	fdelay, fdelaylti, sdelay	incorrect	major	fdelaylti is (order, max, d) and Lagrange; sdelay is (max, crossfade time, d) and crossfades	Correct
+F50	faust-dsp/references/libraries.md:172-176	en.ar, en.adsr, en.asr	incomplete	critical	Times are in seconds, and nothing says so	State units
+F51	faust-dsp/references/dsp-patterns.md:374-394	Envelopes driven by ms sliders	incorrect	critical	en.ar(10, ...) reaches 0.1 after 1 s	Divide by 1000
+F52	faust-dsp/references/libraries.md:185	co.compressor_stereo(thresh, ratio, ...)	incorrect	critical	The order is (ratio, thresh, att, rel)	Correct
+F53	faust-dsp/references/libraries.md:195	si.polySmooth(x, smooth, trigger)	incorrect	major	The signature is (gate, smooth, hold samples)	Correct
+F54	faust-dsp/references/libraries.md:197	si.block(x) outputs 0	incorrect	minor	si.block(n) ends n signals and has no output	Correct
+F55	faust-dsp/references/libraries.md:255	qu.quantize(levels, x)	incorrect	major	It quantizes a frequency to a musical scale: (rf, nl, x)	Correct
+F56	faust-dsp/references/libraries.md:278-280	ro.cross(x, y)	incorrect	minor	ro.cross(N) reverses N wires	Correct
+F57	faust-dsp/references/libraries.md:288	an.meter	incorrect	minor	Not in analyzers.lib	Use an.rms_envelope_tau
+F58	faust-dsp/references/dsp-patterns.md:53-65,67-78	Two process definitions in one block	incorrect	major	Redefinition error	Separate programs
+F59	faust-dsp/references/dsp-patterns.md:80-86	One-pole with input gain a	verified-execution	-	DC gain 1.000	Keep; take Hz, not alpha
+F60	faust-dsp/references/dsp-patterns.md:88-108	resonlp, resonhp, resonbp	verified-execution	-	Lowpass: 0 dB at DC and at fc for Q = 1	Keep
+F61	faust-dsp/references/dsp-patterns.md:150-156	Dry plus delayed	verified-execution	-	Impulse at 0 and d	Keep
+F62	faust-dsp/references/dsp-patterns.md:158-170,183-197,318	(+ : @(d)) ~ *(fb)	incorrect	major	The loop is d+1 samples long: echoes at 10, 21, 32 for d = 10	@(d-1) in the loop and one sample after it
+F63	faust-dsp/references/dsp-patterns.md:172-181	Ping-pong delay	incorrect	major	Left and right are identical	Cross-coupled delays
+F64	faust-dsp/references/dsp-patterns.md:252-258	Tremolo	incorrect	major	The gain runs from -1 to 1 at depth 1, inverting the phase	1 - depth*(1 - osc)/2
+F65	faust-dsp/references/dsp-patterns.md:260-266	Vibrato	incomplete	minor	Works; the buffer is larger than the depth needs	Bound by the depth
+F66	faust-dsp/references/dsp-patterns.md:270-295	Waveshapers	incorrect	major	tanh needs ma.tanh; the polynomial block does not compile; nothing on aliasing	Tested oversampled version
+F67	faust-dsp/references/dsp-patterns.md:313-323	Schroeder reverb	incorrect	major	Does not compile; delays in samples at one rate	Tested version
+F68	faust-dsp/references/dsp-patterns.md:404-422	Meters	incorrect	major	an.meter and ba.zeroCrossing do not exist	Tested version
+F69	faust-dsp/references/dsp-patterns.md:439-453	Mid/side	incorrect	major	The encoder has 5 inputs	Tested pair
+F70	faust-dsp/references/dsp-patterns.md:455-467	si.bus, reversal	verified-execution	-	Compiled	Keep
+F71	faust-dsp/SKILL.md:(absent)	Wave digital filters	incomplete	major	One table line for a library with its own method	A dedicated reference
+F72	faust-dsp/SKILL.md:(absent);vult-dsp/SKILL.md:(absent)	Licences of compilers, libraries and generated code	incomplete	major	Nothing in either skill	A table per component

@@ -1,0 +1,31 @@
+name: dsp-reference
+
+# The part of evals/dsp-languages that needs only Python and a C++ compiler: the reference kernels, the comparisons and
+# every deliberate defect. The Vult, Faust and SPICE parts are a local procedure (evals/dsp-languages/README.md).
+
+on:
+  pull_request:
+    paths: [evals/dsp-languages/**, .github/workflows/dsp-reference.yml]
+  push:
+    branches: [main]
+    paths: [evals/dsp-languages/**, .github/workflows/dsp-reference.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Bad output is refused, and a defect that goes through fails the suite
+        run: python3 evals/dsp-languages/run.py --self-test
+      - name: Reference kernels and deliberate defects
+        run: python3 evals/dsp-languages/run.py --lang native
