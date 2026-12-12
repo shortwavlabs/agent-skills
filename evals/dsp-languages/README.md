@@ -62,5 +62,9 @@ ended well and wrote exactly the frames asked for. Anything else fails the check
 So "0 allocations" from Linux says nothing about C ones, and from no platform does it mean "safe on an audio thread".
 
 `run.py` also edits single lines of the examples and checks that the suite notices, builds each skill's CMake project with
-and without the thread sanitizer, breaks one of its sources and expects the build to fail, and compiles every code block
-marked `vult` or `faust` in the skills' documentation.
+and without the thread sanitizer, breaks its sources and its compiler in several ways and expects the build to fail, and
+compiles every code block marked `vult` or `faust` in the skills' documentation, and the C++ made of it.
+
+Each result names the repository's commit, the system, the C++ compiler and its options. Before a language is judged, the
+compiler and the runtime have to be the files named in [pins.toml](pins.toml), by SHA-256 and by the version they print.
+Anything else fails the run: qualifying another version means changing the pin, knowingly.

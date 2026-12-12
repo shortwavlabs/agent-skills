@@ -1,6 +1,17 @@
-# Runs vultc and fails when it fails. vultc 0.4.15 exits 0 after an error, writes nothing and leaves old files alone,
-# and does not rewrite a file whose contents did not change: so the old ones go first, and the new ones are checked.
-file(REMOVE ${OUT}.cpp ${OUT}.h ${OUT}.tables.h)
+# Runs vultc and fails when it fails. vultc 0.4.15 exits 0 after an error, writes nothing, leaves old files alone, and
+# does not rewrite a file whose contents did not change. So the old files go first; the version, the exit status and
+# each new file are checked; and a failure leaves nothing behind that a later build could take for its output. Whether
+# the C++ is complete, the C++ compiler says next.
+set(files ${OUT}.cpp ${OUT}.h ${OUT}.tables.h)
+macro(fail)
+  file(REMOVE ${files})
+  message(FATAL_ERROR ${ARGN})
+endmacro()
+file(REMOVE ${files})
+execute_process(COMMAND ${VULTC} -version OUTPUT_VARIABLE found OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT found STREQUAL VERSION)
+  fail("vultc ${VERSION} expected, found '${found}': requalify before changing the version")
+endif()
 get_filename_component(dir ${OUT} DIRECTORY)
 file(MAKE_DIRECTORY ${dir})
 set(paths "")
@@ -13,10 +24,18 @@ foreach(f ${MAIN} ${MODULES})
   string(APPEND digests "// ${n} sha256 ${h}\n")
 endforeach()
 set(flags -ccode)
-execute_process(COMMAND ${VULTC} ${flags} ${MAIN} ${paths} -o ${OUT} OUTPUT_VARIABLE log ERROR_VARIABLE log)
-foreach(e cpp h tables.h)
-  if(NOT EXISTS ${OUT}.${e})
-    message(FATAL_ERROR "vultc produced no ${OUT}.${e}:\n${log}")
+execute_process(COMMAND ${VULTC} ${flags} ${MAIN} ${paths} -o ${OUT}
+                RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE log)
+if(NOT status EQUAL 0)
+  fail("vultc ended with ${status}:\n${log}")
+endif()
+foreach(f ${files})
+  set(size 0)
+  if(EXISTS ${f})
+    file(SIZE ${f} size)
+  endif()
+  if(size EQUAL 0)
+    fail("vultc wrote no ${f}, or an empty one:\n${log}")
   endif()
 endforeach()
 file(READ ${OUT}.cpp code)

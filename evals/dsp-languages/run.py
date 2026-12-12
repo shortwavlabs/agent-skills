@@ -17,21 +17,25 @@ be evaluated.
 import argparse
 import array
 import contextlib
+import hashlib
 import cmath
 import io
 import math
 import os
 import pathlib
+import platform
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
 SKILLS = HERE.parent.parent / "skills"
 CRIT = tomllib.loads((HERE / "criteria.toml").read_text())
+PINS = tomllib.loads((HERE / "pins.toml").read_text())
 RATES, BLOCKS = CRIT["matrix"]["rates"], CRIT["matrix"]["blocks"]
 CXX = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-Wall"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
@@ -77,6 +81,35 @@ CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v i
 
 def sh(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+
+
+def generate(cmd, *wanted):
+    """Runs a DSP compiler whose exit status proves little: Vult 0.4.15 ends with 0 after an error and keeps the old
+    files, and Faust leaves an empty one. What it must write goes first, and then has to be there and not be empty.
+    Whether it is complete, the C++ compiler says next."""
+    for f in wanted:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.unlink(missing_ok=True)
+    p = sh(cmd)
+    bad = [f.name for f in wanted if not f.exists() or not f.stat().st_size]
+    if p.returncode or bad:
+        for f in wanted:
+            f.unlink(missing_ok=True)
+        raise RuntimeError(f"exit {p.returncode}, {len(bad)} files missing or empty {bad}: {(p.stdout + p.stderr).strip()[:400]}")
+
+
+def identify(tool, pin):
+    """Why this is not what pins.toml names, or nothing."""
+    tool = pathlib.Path(tool).resolve()
+    said = sh([tool, "-version"]).stdout.strip() if "says" in pin else None
+    if said != pin.get("says"):
+        return f"says {said!r}, not {pin['says']!r}"
+    for name, digest in pin["files"].items():
+        f = tool / name if tool.is_dir() else tool
+        got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "no such file"
+        if got != digest:
+            return f"{name}: {got[:12]}, not {digest[:12]}"
+    return ""
 
 
 # ---- spectra -------------------------------------------------------------------------------------------------------
@@ -377,6 +410,15 @@ class Builder:
         bad.write_text(text.replace(*self.edit))
         return bad
 
+    def pinned(self, lang):
+        """One row per tool the language runs with: what it is, and whether it is the one the results are about."""
+        use = {"vult-v1": [(self.vult1, PINS["compilers"]["vult_v1"])]} | dict.fromkeys(
+            ("vult", "vult-fixed"), [(self.vultc, PINS["compilers"]["vult"]), (self.runtime, PINS["sources"]["vult_runtime"])])
+        for tool, pin in use.get(lang, []):
+            why = identify(tool, pin) if tool else "not found"
+            yield (lang, "-", f"pinned: {pin['commit'][:12]} {' '.join(pin['files'])}", "-", why or "sha256 as pinned",
+                   "NOT EVALUATED" if not tool else "FAIL" if why else "pass")
+
     def vult(self, lang, kernel, out, flags):
         """skills/vult-dsp/examples/<kernel>.vult: process(inputs), prepare(rate), set_<parameter>(value), clear()."""
         src = self.source(lang, kernel, "vult-dsp", "vult")
@@ -385,13 +427,12 @@ class Builder:
         if not src.exists() or not tool or (not v1 and not self.runtime):
             return self.skip(lang, f"no {src.name}" if not src.exists() else "VULT_RUNTIME is not set" if tool else "compiler not found")
         gen = self.work / lang / kernel
-        shutil.rmtree(gen, ignore_errors=True)               # 0.4.15 exits 0 on an error and keeps the old file
-        gen.mkdir(parents=True)
+        shutil.rmtree(gen, ignore_errors=True)
         name = kernel.capitalize()
         fixed = lang == "vult-fixed"
-        p = sh([tool, *(["-code", "cpp"] if v1 else ["-ccode"]), *(["-real", "fixed"] if fixed else []), src, "-o", gen / f"gen_{kernel}"])   # string.vult would give a string.h
-        if not (gen / f"gen_{kernel}.cpp").exists() or p.returncode:
-            raise RuntimeError(f"{lang} {kernel}: {(p.stdout + p.stderr).strip()[:400]}")
+        stem = gen / f"gen_{kernel}"                          # string.vult would give a string.h
+        generate([tool, *(["-code", "cpp"] if v1 else ["-ccode"]), *(["-real", "fixed"] if fixed else []), src, "-o", stem],
+                 *(gen / f"gen_{kernel}.{e}" for e in ("cpp", "h", "tables.h")), *([gen / "vultin.cpp", gen / "vultin.hpp"] if v1 else []))
         ins, outs, params, *_ = KERNELS[kernel]
         real, to, back = ("fix16_t", "float_to_fix", "fix_to_float") if fixed else ("float", "", "")
         khz = " / 1000" if fixed else ""
@@ -431,11 +472,8 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
             return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
         options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"]}[lang]
         gen = self.work / lang / kernel
-        shutil.rmtree(gen, ignore_errors=True)               # on an error faust leaves an empty file
-        gen.mkdir(parents=True)
-        p = sh([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"])
-        if p.returncode:
-            raise RuntimeError(f"{lang} {kernel}: {p.stderr.strip()[:400]}")
+        shutil.rmtree(gen, ignore_errors=True)
+        generate([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
         self.compile([HERE / "driver.cpp", HERE / "faust_adapter.cpp"], out, ["-Wno-unused", f"-I{gen}", *flags])
         return out
 
@@ -501,6 +539,12 @@ def evaluate(name, run, ref):
             for c, (v, limit, bad) in got.items()]
 
 
+def edit(path, text):
+    """A second later: make on macOS compares whole seconds, and misses a change in the second of the last build."""
+    time.sleep(1.1)
+    path.write_text(text)
+
+
 def integration(b, lang, skill):
     """The skill's CMake project, in a copy: builds and passes its own checks, is free of data races, and fails to
     build once one of its sources is broken."""
@@ -521,47 +565,89 @@ def integration(b, lang, skill):
         if bad:
             print(lang, what, bad.stdout[-1500:], bad.stderr[-1500:], file=sys.stderr)
         out.append(row(what, not bad))
+    if lang == "vult":
+        out += [row(what, ok) for what, ok in vult_failures(b, copy, flags)]
     module = next(p for p in (copy / "svf.vult", copy / "svf.dsp") if p.exists())
     if lang == "faust":
         good = module.read_text()
-        module.write_text(good.replace("= x : fi", "= x : library(\"compressors.lib\").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1) : fi"))
+        edit(module, good.replace("= x : fi", "= x : library(\"compressors.lib\").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1) : fi"))
         p = sh(["cmake", "--build", copy / "build0"])
         out.append(row("a GPL library function breaks the build", p.returncode != 0 and "GPL-3.0-only" in p.stdout + p.stderr))
-        module.write_text(good)
-    module.write_text(module.read_text() + "\nthis is not a program\n")
+        edit(module, good)
+    edit(module, module.read_text() + "\nthis is not a program\n")
     out.append(row("a broken module breaks the build", sh(["cmake", "--build", copy / "build0"]).returncode != 0))
     return out
 
 
+def vult_failures(b, copy, flags):
+    """Compilers and sources that are not right without saying so: every build must fail, and fail again when repeated."""
+    d, gen, fake = copy / "build0", copy / "build0" / "generated", copy / "vultc-fake"
+    real = f'"{pathlib.Path(b.vultc).resolve()}" "$@"'
+    setup = lambda *extra: sh(["cmake", "-S", copy / "cmake", "-B", d, *flags, *extra])
+    build = lambda: sh(["cmake", "--build", d])
+
+    def refused(text, whole=False):
+        """The build after a change of one source must not succeed, by itself or with what an earlier one left."""
+        edit(copy / "svf.vult", (copy / "svf.vult").read_text())
+        two = [build(), build()]
+        left = [p.name for p in gen.glob("effect.*")]
+        return all(p.returncode and text in p.stdout + p.stderr for p in two) and (whole or not left)
+
+    for what, spoil, says, whole in [
+        ("writes nothing and ends with 0", "exit 0", "wrote no", False),
+        ("writes an empty file", f'{real}; : > "$out.cpp"', "wrote no", False),
+        ("leaves a file out", f'{real}; mv "$out.tables.h" "{copy}/gone.h"', "wrote no", False),
+        ("ends with 3 after writing everything", f"{real}; exit 3", "ended with 3", False),
+        ("writes half a file", f'{real}; head -c 2000 "$out.cpp" > "$out.part"; mv "$out.part" "$out.cpp"', "error:", True),
+        ("says another version", "exit 0", "requalify", False)]:
+        version = "echo v0.4.16" if "version" in what else real
+        fake.write_text(f'#!/bin/sh\ncase "$*" in *-version*) {version}; exit;; esac\nfor out; do :; done\n{spoil}\n')
+        fake.chmod(0o755)
+        yield f"a compiler that {what} breaks the build", setup(f"-DVULTC={fake}").returncode == 0 and refused(says, whole)
+    yield "the right compiler builds again after them", setup(f"-DVULTC={b.vultc}").returncode == 0 and build().returncode == 0
+    runtime = copy / "runtime"
+    shutil.copytree(b.runtime, runtime)
+    (runtime / "vultin.h").write_text((runtime / "vultin.h").read_text() + "\n")
+    p = setup(f"-DVULT_RUNTIME={runtime}")
+    yield "another runtime is refused", p.returncode != 0 and "not the pinned runtime" in " ".join(p.stderr.split())
+    setup(f"-DVULT_RUNTIME={b.runtime}")
+    main = copy / "cmake" / "effect.vult"
+    good = main.read_text()
+    edit(main, good.replace("set_fc(v : real) {", "set_cutoff(v : real) {"))
+    p = build()
+    yield "a renamed parameter breaks the build", p.returncode != 0 and "Effect_set_fc" in p.stdout + p.stderr
+    edit(main, good)
+    yield "and its return repairs it", build().returncode == 0
+
+
 def snippets(b, lang, skill):
-    """Every code block marked with the language must compile on its own."""
-    out = []
-    tool = {"vult": b.vultc, "faust": b.faust}[lang]
-    ext = {"vult": "vult", "faust": "dsp"}[lang]
+    """Every code block marked with the language must compile on its own, and so must the C++ made of it."""
+    out, d = [], b.work / "snippets"
+    d.mkdir(exist_ok=True)
+    tools = {"vult": [("0.4.15", b.runtime and b.vultc, ["-ccode"]), ("v1", b.vult1, ["-code", "cpp"])],
+             "faust": [("faust", b.faust, ["-lang", "cpp", "-cn", "Generated"])]}[lang]
     for md in sorted((SKILLS / skill).rglob("*.md")):
         blocks = re.findall(rf"^```{lang}\n(.*?)^```", md.read_text(), re.S | re.M)
-        if not blocks:
-            continue
-        if not tool:
-            out.append((lang, "docs", "compiler not found", "-", "-", "NOT EVALUATED"))
-            continue
-        bad = []
-        for i, text in enumerate(blocks):
-            f = b.work / "snippets" / f"block{i}.{ext}"
-            f.parent.mkdir(exist_ok=True)
-            f.write_text(text)
-            for name, cmd in {"vult": [("0.4.15", [b.vultc, "-ccode"]), ("v1", [b.vult1, "-code", "cpp"])],
-                              "faust": [("faust", [b.faust])]}[lang]:
-                if not cmd[0] or (name == "0.4.15" and "v1 only" in text):
-                    continue
-                o = f.parent / f"out{i}"
-                for old in f.parent.glob(f"out{i}*"):
-                    old.unlink()
-                p = sh([*cmd, f, "-o", f"{o}.cpp" if lang == "faust" else o])
-                if p.returncode or not pathlib.Path(f"{o}.cpp").exists():
-                    bad.append(f"{i + 1} ({name})")
-                    print(md.name, "block", i + 1, name, (p.stdout + p.stderr)[:300], file=sys.stderr)
-        out.append((lang, "docs", f"{md.name}: {len(blocks)} blocks compile", "-", " ".join(bad) or "-", "FAIL" if bad else "pass"))
+        for name, tool, options in tools:
+            mine = [(i, text) for i, text in enumerate(blocks, 1) if name != "0.4.15" or "v1 only" not in text]
+            if not mine:
+                continue
+            bad = []
+            for i, text in mine if tool else []:
+                source = d / ("block.vult" if lang == "vult" else "block.dsp")
+                source.write_text(text)
+                try:
+                    if lang == "vult":
+                        generate([tool, *options, source, "-o", d / "block"], d / "block.cpp", d / "block.h")
+                        b.compile([d / "block.cpp"], d / "block.o", ["-c", "-w", f"-I{d}", *([f"-I{b.runtime}"] if name == "0.4.15" else [])])
+                    else:
+                        generate([tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
+                        b.compile([HERE / "faust_adapter.cpp"], d / "block.o", ["-c", "-w", f"-I{d}"])
+                except RuntimeError as e:
+                    bad.append(str(i))
+                    print(md.name, "block", i, name, e, file=sys.stderr)
+            out.append((lang, "docs", f"{md.name}: {len(mine)} blocks, {name}", "-", " ".join(bad) or "-",
+                        "NOT EVALUATED" if not tool else "FAIL" if bad else "pass"))
     return out
 
 
@@ -575,6 +661,16 @@ def sanitized(b, lang, k):
         print(f"{lang} {e}", file=sys.stderr)
         return "FAIL"
     return "pass"
+
+
+def setting(b, kinds):
+    """What else a result depends on: the head of the table."""
+    first = lambda *cmd: next(iter(sh(cmd).stdout.splitlines()), "unknown")
+    changed = sh(["git", "-C", HERE, "status", "--porcelain", "--", HERE, SKILLS]).stdout
+    return [f"repository: {first('git', '-C', HERE, 'rev-parse', 'HEAD')}{' with uncommitted changes' if changed else ''}",
+            f"system: {platform.platform()}; allocations seen: {kinds}",
+            f"C++: {first(CXX[0], '--version')}; {' '.join(CXX[1:])}; sanitizers: {' '.join(SANITIZE)}",
+            *([f"node, which runs vultc: {first('node', '--version')}"] if b.vultc and shutil.which("node") else [])]
 
 
 def control(run, ref, expected):
@@ -600,6 +696,23 @@ def self_test():
         wrong.append("worst() is not the largest difference")
     keep = CONTROLS
     with tempfile.TemporaryDirectory(prefix="dsp-languages-") as d, contextlib.redirect_stderr(io.StringIO()):
+        made, tool = pathlib.Path(d) / "made", pathlib.Path(d) / "tool"
+        for what, script in (("nothing", "exit 0"), ("an empty file", f": > {made}"), ("a file, and exit status 3", f"echo x > {made}; exit 3")):
+            made.write_text("stale")
+            with contextlib.suppress(RuntimeError):
+                generate(["sh", "-c", script], made)
+                wrong.append(f"a compiler that wrote {what} went through")
+            if made.exists():
+                wrong.append(f"a compiler that wrote {what}: a file is left")
+        generate(["sh", "-c", f"echo x > {made}"], made)
+        tool.write_text("#!/bin/sh\necho v1\n")
+        tool.chmod(0o755)
+        right = {"tool": hashlib.sha256(tool.read_bytes()).hexdigest()}
+        for what, at, pin, ok in (("the pinned tool", tool, {"says": "v1", "files": right}, True), ("another version", tool, {"says": "v2", "files": right}, False),
+                                  ("the same version, another file", tool, {"says": "v1", "files": {"tool": "0" * 64}}, False),
+                                  ("a source that is missing", tool.parent, {"files": {"gone": "0" * 64}}, False)):
+            if (identify(at, pin) == "") != ok:
+                wrong.append(f"identify: {what}: {identify(at, pin) or 'accepted'}")
         native = Builder(pathlib.Path(d)).native()
         for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
             if control(Runner(native, "gain"), Runner(native, "gain", [f"+defect:{name}"]), ["reference"]) != "pass":
@@ -646,6 +759,7 @@ def main(argv=None):
                 continue
             rows.append(("defect", k, name, "-", " or ".join(expected), control(Runner(native, k, [f"+defect:{name}"]), Runner(native, k), expected)))
     for lang in (x for x in langs if x != "native"):          # the reference always runs
+        rows += b.pinned(lang)
         for k in ["fixed_voice"] if lang == "vult-fixed" else kernels:
             try:
                 binary = b.build(lang, k)
@@ -672,14 +786,16 @@ def main(argv=None):
             if not a.lang or lang in a.lang.split(","):
                 rows += integration(b, lang, skill) + snippets(b, lang, skill)
     rows = condense(rows)
+    head = setting(b, kinds)
+    print("\n".join(head))
     table(rows)
     if a.bench:
         bench(b, kernels, a.lang, a.out)
     failed += sum(r[5] == "FAIL" for r in rows)
     skipped = sum(r[5] == "NOT EVALUATED" for r in rows)
-    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Allocations seen here: {kinds}. Work folder: {work}")
+    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Work folder: {work}")
     if a.out:
-        pathlib.Path(a.out).write_text("implementation\tkernel\tcheck\tworst\tlimit\tverdict\n" + "".join("\t".join(r) + "\n" for r in rows))
+        pathlib.Path(a.out).write_text("".join(f"# {x}\n" for x in head) + "implementation\tkernel\tcheck\tworst\tlimit\tverdict\n" + "".join("\t".join(r) + "\n" for r in rows))
     return 1 if failed else 2 if a.lang and any(r[5] == "NOT EVALUATED" and r[0] in langs for r in rows) else 0
 
 

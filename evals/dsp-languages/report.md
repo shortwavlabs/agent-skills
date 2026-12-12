@@ -108,8 +108,9 @@ None was reported upstream; that is the owner's decision.
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compilers |
 | Done | Entry file and three references rewritten, two added; 15 examples; a CMake project without an audio framework |
-| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 206 rows in [results/vult.tsv](results/vult.tsv) |
-| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 10 checks, has no data race, and fails to build when a module is broken; 11 code blocks compile with both compilers, or with v1 where marked |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 232 rows in [results/vult.tsv](results/vult.tsv) |
+| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 12 checks, has no data race, and refuses 6 compilers that fail in different ways, another runtime, a broken module and a renamed parameter; 11 code blocks, and the C++ made of them, compile with both compilers, or with v1 where marked |
+| Tools | `vultc.js`, the v1 binary and the runtime are, by SHA-256, the files in the archives of [pins.toml](pins.toml) |
 | Cost | 0.3 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every device, plug-in host and platform template except the Teensy one against a stub; `@[wave]`; JavaScript, Lua and other outputs |
@@ -117,3 +118,17 @@ None was reported upstream; that is the owner's decision.
 
 The language's first run failed three kernels, `saw`, `vibrato` and `adsr`. The first two had a real defect, a drifting
 single-precision phase, and were corrected by counting in integers. The third is the amendment about the peak.
+
+**Corrected after the independent review.** The first version of this part checked only that `vultc` had written files:
+
+| Was | Is | Control |
+|---|---|---|
+| The exit status and empty files were ignored | Status, presence and size of each file are checked | 4 compilers that write nothing, an empty file, one file too few, or end with 3 |
+| A failed generation could leave files newer than the sources, which the next build would take | A failure removes them | Each of these builds is repeated and must fail again |
+| The version was read when the project was configured, the runtime not at all | Both at their use, the runtime by SHA-256 | Another version, another runtime |
+| The harness took whatever compiler it found | It refuses what is not pinned | `--self-test` |
+| `process()` before `prepare()` read through a null pointer; a sample rate of 0 was accepted | Silence; refused | 2 checks of the example |
+| A code block counted as compiled when `vultc` had written a file | The C++ is compiled too | |
+
+Half a file is left to the C++ compiler, which rejects it; that too is a control. 206 rows before, 232 now; the
+203 that both runs have show the same values and verdicts.
