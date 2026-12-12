@@ -43,7 +43,7 @@ struct UI { void openTabBox(const char*){} void openHorizontalBox(const char*){}
   template <class T> void addNumEntry(const char*, T*, double, double, double, double){}
   template <class T> void addHorizontalBargraph(const char*, T*, double, double){} template <class T> void addVerticalBargraph(const char*, T*, double, double){}
   template <class T> void declare(T, const char*, const char*){} void addSoundfile(const char*, const char*, Soundfile**){} };
-struct Meta { std::set<std::string> found; void declare(const char* k, const char* v) { if (strstr(k, "license") && strchr(k, '/')) found.insert(v); } };
+struct Meta { std::set<std::string> found; void declare(const char* k, const char* v) { if ((strstr(k, "license") || strstr(k, "licence")) && strchr(k, '/')) found.insert(v); } };
 struct dsp { virtual ~dsp() {} };
 #define FAUSTFLOAT float
 <<includeIntrinsic>>

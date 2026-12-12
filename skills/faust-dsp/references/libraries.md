@@ -134,6 +134,17 @@ The GPL ones are easy to pick by accident: in `co` everything named `peak_*`, `R
 expanders) and `limiter_lad_*`; in `ba` `parallelOp`, `parallelMax`, `parallelMin`, `parallelMean`, `parallelRMS`; in
 `re` `vital_rev`, `kb_rom_rev1`; and some demonstrations.
 
+**Fifteen more say STK-4.3 or MIT and use a GPL function inside:** `ba.slidingReduce`, `slidingMax`, `slidingMin`,
+`slidingSump`, `slidingMeanp`, `slidingRMSp` (but not `slidingSum`, `slidingMean`, `slidingRMS`), `si.softmax`, and the
+vocal tract in `pt`. A look-ahead limiter is where this happens first. A moving minimum over a power of two needs no
+library:
+
+```faust
+least(1) = _;
+least(n) = least(n/2) <: min(_, @(n/2));   // over n samples, n a power of two
+process = least(128);
+```
+
 **Let the build check.** The generated code lists the licence of every library function in use, also those that another
 function uses:
 

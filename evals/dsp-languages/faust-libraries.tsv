@@ -210,15 +210,15 @@ basics.lib	ba.toggle	_ : toggle : _	STK-4.3 (header)	-	1	1	48	yes	1
 basics.lib	ba.on_and_off	on_and_off(a, b) : _	STK-4.3 (header)	-	1	1	168	yes	1
 basics.lib	ba.bitcrusher	_ : bitcrusher(nbits) : _	STK-4.3 (header)	-	1	1	32	yes	1
 basics.lib	ba.mulaw_bitcrusher	_ : mulaw_bitcrusher(mu,nbits) : _	STK-4.3 (header)	-	1	1	32	yes	1
-basics.lib	ba.slidingReduce	_ : slidingReduce(op,n,maxN,disabledVal) : _	STK-4.3 (header)	-	3	3	2272	yes	1
+basics.lib	ba.slidingReduce	_ : slidingReduce(op,n,maxN,disabledVal) : _	STK-4.3 (header)	GPL-3.0-only	3	3	2272	yes	1
 basics.lib	ba.slidingSum	_ : slidingSum(n) : _	STK-4.3 (header)	-	3	3	2120	yes	34.7
-basics.lib	ba.slidingSump	_ : slidingSump(n,maxN) : _	STK-4.3 (header)	-	3	3	3040	yes	34.7
-basics.lib	ba.slidingMax	_ : slidingMax(n,maxN) : _	STK-4.3 (header)	-	3	3	3040	yes	1
-basics.lib	ba.slidingMin	_ : slidingMin(n,maxN) : _	STK-4.3 (header)	-	3	3	3040	yes	1
+basics.lib	ba.slidingSump	_ : slidingSump(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	34.7
+basics.lib	ba.slidingMax	_ : slidingMax(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	1
+basics.lib	ba.slidingMin	_ : slidingMin(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	1
 basics.lib	ba.slidingMean	_ : slidingMean(n) : _	STK-4.3 (header)	-	3	3	2120	yes	0.543
-basics.lib	ba.slidingMeanp	_ : slidingMeanp(n,maxN) : _	STK-4.3 (header)	-	3	3	3040	yes	0.543
+basics.lib	ba.slidingMeanp	_ : slidingMeanp(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	0.543
 basics.lib	ba.slidingRMS	_ : slidingRMS(n) : _	STK-4.3 (header)	-	3	3	2120	yes	0.755
-basics.lib	ba.slidingRMSp	_ : slidingRMSp(n,maxN) : _	STK-4.3 (header)	-	3	3	3040	yes	0.755
+basics.lib	ba.slidingRMSp	_ : slidingRMSp(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	0.755
 basics.lib	ba.parallelOp	si.bus(N) : parallelOp(op,N) : _	GPL-3.0-only	-	1	1	16	yes	0.5
 basics.lib	ba.parallelMax	si.bus(N) : parallelMax(N) : _	GPL-3.0-only	-	1	1	16	yes	0.5
 basics.lib	ba.parallelMin	si.bus(N) : parallelMin(N) : _	GPL-3.0-only	-	1	1	16	yes	0.1
@@ -351,7 +351,7 @@ demos.lib	dm.total_accel_demo	total_accel_demo : _	LGPL-2.1-or-later with except
 demos.lib	dm.orientation6_demo	orientation6_demo : _,_,_,_,_,_	LGPL-2.1-or-later with exception (header)	-	1	6	16896	yes	0
 demos.lib	dm.motion_wrapper_demo	si.bus(18) : motion_wrapper_demo : si.bus(92)	LGPL-2.1-or-later with exception (header)	-	1	92	1752	yes	0
 demos.lib	dm.ja_transformer_demo	_,_ : ja_transformer_demo : _,_	LGPL-2.1-only	-	1	2	304	yes	1.11
-demos.lib	dm.pink_trombone_demo	pink_trombone_demo : _	MIT	-	1	1	10784	yes	0.172
+demos.lib	dm.pink_trombone_demo	pink_trombone_demo : _	MIT	GPL-3.0-only	1	1	10784	yes	0.172
 dx7.lib	dx.fdbkscalef	fdbkscalef(fb_shift) : _	Apache License, Version 2.0	-	1	-	-	does not compile	-
 dx7.lib	dx.fdbkscalef2	fdbkscalef2(fb_shift) : _	Apache License, Version 2.0	-	1	-	-	does not compile	-
 dx7.lib	dx.algorithms	algorithms : _	Apache License, Version 2.0	-	1	-	-	does not compile	-
@@ -782,7 +782,7 @@ noises.lib	no.multirandom	multirandom(N) : si.bus(N)	LGPL-2.1-or-later with exce
 noises.lib	no.multinoise	multinoise(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	24	yes	1
 noises.lib	no.noises	noises(N,i) : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	1
 noises.lib	no.dnoise	dnoise(t,sx) : _	LGPL-2.1-or-later with exception (header)	-	1	1	72	yes	1
-noises.lib	no.randomseed	randomseed : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	2.21e+09
+noises.lib	no.randomseed	randomseed : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	2.91e+09
 noises.lib	no.rnoise	rnoise : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1
 noises.lib	no.rmultirandom	rmultirandom(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	2.15e+09
 noises.lib	no.rmultinoise	rmultinoise(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
@@ -898,18 +898,18 @@ phaflangers.lib	pf.phaser2_stereo	_,_ : phaser2_stereo(Notches,width,frqmin,frat
 platform.lib	pl.SR	SR : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	4.8e+04
 platform.lib	pl.BS	BS : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	1
 platform.lib	pl.tablesize	tablesize : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	6.55e+04
-pinktrombone.lib	pt.ticksPerSample	ticksPerSample : _	MIT	-	1	1	18584	yes	0.277
+pinktrombone.lib	pt.ticksPerSample	ticksPerSample : _	MIT	GPL-3.0-only	1	1	18584	yes	0.277
 pinktrombone.lib	pt.noiseSeed	noiseSeed : _	MIT	-	1	1	472	yes	0.881
 pinktrombone.lib	pt.lfWaveform	lfWaveform(Rd0, t) : _	MIT	-	2	4	112	yes	1
 pinktrombone.lib	pt.glottis	glottis(freq, tenseness, voiced, wobble) : _, _, _, _	MIT	-	2	8	608	yes	1
 pinktrombone.lib	pt.tractDiameters	tractDiameters(tongueIndex, tongueDiameter, cIndex, cDiameter, cActive) : si.bus(44)	MIT	-	2	88	1040	yes	2.41
 pinktrombone.lib	pt.tractDiameters2	tractDiameters2(tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a) : si.bus(44)	MIT	-	1	44	648	yes	1.58
-pinktrombone.lib	pt.tract	tract(tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal, glottalOutput, noiseModulator) : _	MIT	-	6	6	58656	yes	0.245
-pinktrombone.lib	pt.tract2	tract2(tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal, glottalOutput, noiseModulator) : _	MIT	-	1	1	10160	yes	0.1
-pinktrombone.lib	pt.tractExt	tractExt(fricNoise, tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal, glottalOutput, noiseModulator) : _	MIT	-	1	1	10088	yes	0.375
-pinktrombone.lib	pt.tract2Ext	tract2Ext(fricNoise, tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal, glottalOutput, noiseModulator) : _	MIT	-	1	1	10136	yes	0.415
-pinktrombone.lib	pt.pinkTrombone	pinkTrombone(freq, tenseness, voiced, wobble, tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal) : _	MIT	-	1	1	10392	yes	0.172
-pinktrombone.lib	pt.pinkTrombone2	pinkTrombone2(freq, tenseness, voiced, wobble, tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal) : _	MIT	-	1	1	10424	yes	0.16
+pinktrombone.lib	pt.tract	tract(tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	6	6	58656	yes	0.245
+pinktrombone.lib	pt.tract2	tract2(tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	1	1	10160	yes	0.1
+pinktrombone.lib	pt.tractExt	tractExt(fricNoise, tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	1	1	10088	yes	0.375
+pinktrombone.lib	pt.tract2Ext	tract2Ext(fricNoise, tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	1	1	10136	yes	0.415
+pinktrombone.lib	pt.pinkTrombone	pinkTrombone(freq, tenseness, voiced, wobble, tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal) : _	MIT	GPL-3.0-only	1	1	10392	yes	0.172
+pinktrombone.lib	pt.pinkTrombone2	pinkTrombone2(freq, tenseness, voiced, wobble, tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal) : _	MIT	GPL-3.0-only	1	1	10424	yes	0.16
 physmodels.lib	pm.speedOfSound	speedOfSound : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	340
 physmodels.lib	pm.maxLength	maxLength : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	3
 physmodels.lib	pm.f2l	f2l(freq) : distanceInMeters	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.773
@@ -1161,7 +1161,7 @@ signals.lib	si.bprod	bus(N * inputs(f)) : bprod(N, f) : _	MIT	-	1	1	24	yes	0.4
 signals.lib	si.cumsum	bus(N) : cumsum(N) : bus(N)	MIT	-	1	4	16	yes	1
 signals.lib	si.normalizeL1	bus(N) : normalizeL1(N) : bus(N)	MIT	-	2	6	16	yes	0.873
 signals.lib	si.normalizeL2	bus(N) : normalizeL2(N) : bus(N)	MIT	-	2	6	16	yes	0.873
-signals.lib	si.softmax	bus(N) : softmax(N, temp) : bus(N)	MIT	-	3	12	40	yes	1
+signals.lib	si.softmax	bus(N) : softmax(N, temp) : bus(N)	MIT	GPL-3.0-only	3	12	40	yes	1
 soundfiles.lib	so.loop	loop(sf, part) : si.bus(outputs(sf) - 2)	LGPL-2.1-or-later with exception (header)	-	1	-	-	C++	-
 soundfiles.lib	so.loop_speed	loop_speed(sf, part, speed) : si.bus(outputs(sf) - 2)	LGPL-2.1-or-later with exception (header)	-	1	-	-	C++	-
 soundfiles.lib	so.loop_speed_level	loop_speed_level(sf, part, speed, level) : si.bus(outputs(sf) - 2)	LGPL-2.1-or-later with exception (header)	-	1	-	-	C++	-
