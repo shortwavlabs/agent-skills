@@ -67,6 +67,11 @@ string_cents = 3.0                  # 110, 440 and 1000 Hz
 string_t60 = 0.15                   # relative error of the decay time, 440 Hz
 reverb_t60 = 0.10                   # relative error of the decay time
 
+# Hard, for the fixed-point example alone (Q16.16). It has no reference: its pitch is off by design.
+[fixed]
+fixed_freq_cents = [-1.5, 1.5]      # 440 Hz. Theory: a step rounded down by up to 2^-16 cycles loses 0 to 2.9 cents
+fixed_lowpass_db = [-3.01, 0.3]     # level at the cutoff against level without the filter, from the harmonic there
+
 # Reported, not gates.
 [targets]
 load_p99 = 0.10                     # 99th percentile of block time over block period, 64 frames at 48 kHz
@@ -102,3 +107,8 @@ why = "A sawtooth at half the frequency has its second harmonic where the fundam
 date = "2026-12-12"
 what = "adsr, in the reference and in both languages: the peak is reached at 0.9999 and not at 1; tolerances unchanged"
 why = "attack * rate was an integer, so rounding chose the sample of the peak: single precision was one sample late and missed adsr = 1e-3 by 0.002."
+
+[[amendments]]
+date = "2026-12-12"
+what = "section [fixed] added before the fixed-point example was first run"
+why = "The frozen criteria had no fixed-point kernel."

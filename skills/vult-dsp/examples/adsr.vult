@@ -1,0 +1,45 @@
+// Gated envelope, 0 to 1. attack: seconds to the peak (an exponential aimed at 1.2). decay, release: seconds to fall
+// by 60 dB. sustain: level. gate: on above 0.5. A new gate during the release continues from the current level.
+fun coefficient(drop : real, seconds : real, rate : real) : real {
+  val n = seconds * rate;
+  return 1.0 - exp(-log(drop) / (if n < 1.0 then 1.0 else n));
+}
+
+fun process() : real {
+  mem env : real;
+  mem peaked : bool;
+  mem ka : real;
+  mem kd : real;
+  mem kr : real;
+  mem sustain : real;
+  mem gate : bool;
+  if (gate) {
+    if (peaked) {
+      env = env + kd * (sustain - env);
+    } else {
+      env = env + ka * (1.2 - env);
+      if (env >= 0.9999) { env = 1.0; peaked = true; }   // not 1.0: rounding would move the peak by a sample
+    }
+  } else {
+    peaked = false;
+    env = env - kr * env;
+  }
+  return env;
+}
+and update() {
+  mem attack : real;
+  mem decay : real;
+  mem release : real;
+  mem sr : real;
+  ka = coefficient(6.0, attack, sr);   // 1.2 / (1.2 - 1) = 6
+  kd = coefficient(1000.0, decay, sr);
+  kr = coefficient(1000.0, release, sr);
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_attack(v : real) { attack = v; update(); }
+and set_decay(v : real) { decay = v; update(); }
+and set_sustain(v : real) { sustain = v; }
+and set_release(v : real) { release = v; update(); }
+and set_gate(v : real) { gate = v > 0.5; }
+and clear() { env = 0.0; peaked = false; }
+and start() @[init] { sr = 48000.0; attack = 0.01; decay = 0.1; sustain = 0.5; release = 0.2; update(); }

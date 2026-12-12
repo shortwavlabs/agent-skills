@@ -1,0 +1,207 @@
+implementation	kernel	check	worst	limit	verdict
+native	gain	reference	0	0.0001	pass
+native	gain	silence block reset rate instances allocations finite bound			pass
+native	gain	gain_tau_error	-4.111e-08	0 +- 0.01	pass
+native	width	reference	0	1e-06	pass
+native	width	silence block reset rate instances allocations finite bound			pass
+native	width	width_identity	0	0 +- 1e-06	pass
+native	onepole	reference	0	1e-05	pass
+native	onepole	silence block reset rate instances allocations finite bound			pass
+native	onepole	onepole_dc_db	2.93e-08	0 +- 0.01	pass
+native	onepole	onepole_fc_db	-3.01	-3.01 +- 0.3	pass
+native	biquad	reference	0	0.0005	pass
+native	biquad	silence block reset rate instances allocations finite bound			pass
+native	biquad	biquad_dc_db	3.703e-08	0 +- 0.01	pass
+native	biquad	biquad_fc_db	-3.01	-3.01 +- 0.1	pass
+native	svf	reference	0	0.0005	pass
+native	svf	silence block reset rate instances allocations finite bound			pass
+native	svf	svf_fc_db	6.021	6.02 +- 0.1	pass
+native	saw	reference	0	0.01	pass
+native	saw	silence block reset rate instances allocations finite bound			pass
+native	saw	saw_freq_cents	7.688e-13	0 +- 0.5	pass
+native	saw	saw_alias_db	-45.08	<= -42.0	pass
+native	adsr	reference	0	0.001	pass
+native	adsr	silence block reset rate instances allocations finite bound			pass
+native	adsr	adsr_attack_samples	-1	0 +- 2	pass
+native	adsr	adsr_sustain	0	0 +- 0.001	pass
+native	adsr	adsr_release_db	-60.01	-60 +- 1	pass
+native	lfo	reference	0	0.001	pass
+native	lfo	silence block reset rate instances allocations finite bound			pass
+native	lfo	lfo_rate_error	-1.776e-14	0 +- 0.001	pass
+native	noise	reference	0	1e-06	pass
+native	noise	silence block reset rate instances allocations finite bound			pass
+native	noise	noise_rms	0.5766	0.57735 +- 0.01	pass
+native	noise	noise_lag1	0.001834	0 +- 0.02	pass
+native	echo	reference	0	1e-06	pass
+native	echo	silence block reset rate instances allocations finite bound			pass
+native	echo	echo_tap	1.192e-08	0 +- 1e-06	pass
+native	vibrato	reference	0	0.002	pass
+native	vibrato	silence block reset rate instances allocations finite bound			pass
+native	vibrato	vibrato_fraction	0	0 +- 0.0001	pass
+native	drive	reference	0	0.0001	pass
+native	drive	silence block reset rate instances allocations finite bound			pass
+native	drive	drive_small_signal_db	0.0009061	0 +- 0.1	pass
+native	drive	drive_alias_db	-52.33	<= -45.0	pass
+native	string	reference	0	0.002	pass
+native	string	silence block reset rate instances allocations finite bound			pass
+native	string	string_cents	-0.009527	0 +- 3	pass
+native	string	string_t60	-0.05393	0 +- 0.15	pass
+native	reverb	reference	0	0.001	pass
+native	reverb	silence block reset rate instances allocations finite bound			pass
+native	reverb	reverb_t60	0.005625	0 +- 0.1	pass
+defect	onepole	wrong_rate	-	onepole_fc_db	pass
+defect	onepole	shared_state	-	instances	pass
+defect	biquad	stale_coefficients	-	biquad_dc_db	pass
+defect	echo	feedback_gain	-	echo_tap	pass
+defect	echo	loop_length	-	echo_tap	pass
+defect	saw	naive_saw	-	saw_alias_db	pass
+defect	drive	no_filters	-	drive_alias_db	pass
+defect	svf	unstable	-	finite or bound	pass
+defect	drive	not_finite	-	silence	pass
+defect	echo	no_reset	-	reset	pass
+defect	echo	uninitialized	-	silence	pass
+defect	adsr	milliseconds	-	adsr_attack_samples	pass
+defect	gain	per_block	-	block	pass
+defect	width	allocation	-	allocations	pass
+vult	gain	reference	3.129e-06	0.0001	pass
+vult	gain	silence block reset rate instances allocations finite bound			pass
+vult	gain	gain_tau_error	1.243e-05	0 +- 0.01	pass
+vult	gain	sanitizers			pass
+vult	width	reference	1.192e-07	1e-06	pass
+vult	width	silence block reset rate instances allocations finite bound			pass
+vult	width	width_identity	5.96e-08	0 +- 1e-06	pass
+vult	width	sanitizers			pass
+vult	onepole	reference	8.941e-08	1e-05	pass
+vult	onepole	silence block reset rate instances allocations finite bound			pass
+vult	onepole	onepole_dc_db	-5.134e-07	0 +- 0.01	pass
+vult	onepole	onepole_fc_db	-3.01	-3.01 +- 0.3	pass
+vult	onepole	sanitizers			pass
+vult	biquad	reference	1.832e-05	0.0005	pass
+vult	biquad	silence block reset rate instances allocations finite bound			pass
+vult	biquad	biquad_dc_db	0.0002504	0 +- 0.01	pass
+vult	biquad	biquad_fc_db	-3.01	-3.01 +- 0.1	pass
+vult	biquad	sanitizers			pass
+vult	svf	reference	4.172e-07	0.0005	pass
+vult	svf	silence block reset rate instances allocations finite bound			pass
+vult	svf	svf_fc_db	6.021	6.02 +- 0.1	pass
+vult	svf	sanitizers			pass
+vult	saw	reference	0.002018	0.01	pass
+vult	saw	silence block reset rate instances allocations finite bound			pass
+vult	saw	saw_freq_cents	-0.0002439	0 +- 0.5	pass
+vult	saw	saw_alias_db	-45.08	<= -42.0	pass
+vult	saw	sanitizers			pass
+vult	adsr	reference	3.129e-06	0.001	pass
+vult	adsr	silence block reset rate instances allocations finite bound			pass
+vult	adsr	adsr_attack_samples	0	0 +- 2	pass
+vult	adsr	adsr_sustain	2.068e-05	0 +- 0.001	pass
+vult	adsr	adsr_release_db	-60.01	-60 +- 1	pass
+vult	adsr	sanitizers			pass
+vult	lfo	reference	1.305e-05	0.001	pass
+vult	lfo	silence block reset rate instances allocations finite bound			pass
+vult	lfo	lfo_rate_error	-3.58e-06	0 +- 0.001	pass
+vult	lfo	sanitizers			pass
+vult	noise	reference	5.96e-08	1e-06	pass
+vult	noise	silence block reset rate instances allocations finite bound			pass
+vult	noise	noise_rms	0.5766	0.57735 +- 0.01	pass
+vult	noise	noise_lag1	0.001834	0 +- 0.02	pass
+vult	noise	sanitizers			pass
+vult	echo	reference	1.192e-07	1e-06	pass
+vult	echo	silence block reset rate instances allocations finite bound			pass
+vult	echo	echo_tap	1.192e-08	0 +- 1e-06	pass
+vult	echo	sanitizers			pass
+vult	vibrato	reference	0.001454	0.002	pass
+vult	vibrato	silence block reset rate instances allocations finite bound			pass
+vult	vibrato	vibrato_fraction	9.537e-07	0 +- 0.0001	pass
+vult	vibrato	sanitizers			pass
+vult	drive	reference	3.576e-07	0.0001	pass
+vult	drive	silence block reset rate instances allocations finite bound			pass
+vult	drive	drive_small_signal_db	0.0009052	0 +- 0.1	pass
+vult	drive	drive_alias_db	-52.33	<= -45.0	pass
+vult	drive	sanitizers			pass
+vult	string	reference	2.076e-05	0.002	pass
+vult	string	silence block reset rate instances allocations finite bound			pass
+vult	string	string_cents	-0.009466	0 +- 3	pass
+vult	string	string_t60	-0.05393	0 +- 0.15	pass
+vult	string	sanitizers			pass
+vult	reverb	reference	2.384e-07	0.001	pass
+vult	reverb	silence block reset rate instances allocations finite bound			pass
+vult	reverb	reverb_t60	0.005625	0 +- 0.1	pass
+vult	reverb	sanitizers			pass
+vult-v1	gain	reference	3.129e-06	0.0001	pass
+vult-v1	gain	silence block reset rate instances allocations finite bound			pass
+vult-v1	gain	gain_tau_error	1.243e-05	0 +- 0.01	pass
+vult-v1	gain	sanitizers			pass
+vult-v1	width	reference	1.192e-07	1e-06	pass
+vult-v1	width	silence block reset rate instances allocations finite bound			pass
+vult-v1	width	width_identity	5.96e-08	0 +- 1e-06	pass
+vult-v1	width	sanitizers			pass
+vult-v1	onepole	reference	8.941e-08	1e-05	pass
+vult-v1	onepole	silence block reset rate instances allocations finite bound			pass
+vult-v1	onepole	onepole_dc_db	-5.134e-07	0 +- 0.01	pass
+vult-v1	onepole	onepole_fc_db	-3.01	-3.01 +- 0.3	pass
+vult-v1	onepole	sanitizers			pass
+vult-v1	biquad	reference	1.708e-05	0.0005	pass
+vult-v1	biquad	silence block reset rate instances allocations finite bound			pass
+vult-v1	biquad	biquad_dc_db	0.0002578	0 +- 0.01	pass
+vult-v1	biquad	biquad_fc_db	-3.01	-3.01 +- 0.1	pass
+vult-v1	biquad	sanitizers			pass
+vult-v1	svf	reference	4.172e-07	0.0005	pass
+vult-v1	svf	silence block reset rate instances allocations finite bound			pass
+vult-v1	svf	svf_fc_db	6.021	6.02 +- 0.1	pass
+vult-v1	svf	sanitizers			pass
+vult-v1	saw	reference	0.002018	0.01	pass
+vult-v1	saw	silence block reset rate instances allocations finite bound			pass
+vult-v1	saw	saw_freq_cents	-0.0002439	0 +- 0.5	pass
+vult-v1	saw	saw_alias_db	-45.08	<= -42.0	pass
+vult-v1	saw	sanitizers			pass
+vult-v1	adsr	reference	3.129e-06	0.001	pass
+vult-v1	adsr	silence block reset rate instances allocations finite bound			pass
+vult-v1	adsr	adsr_attack_samples	0	0 +- 2	pass
+vult-v1	adsr	adsr_sustain	2.068e-05	0 +- 0.001	pass
+vult-v1	adsr	adsr_release_db	-60.01	-60 +- 1	pass
+vult-v1	adsr	sanitizers			pass
+vult-v1	lfo	reference	1.305e-05	0.001	pass
+vult-v1	lfo	silence block reset rate instances allocations finite bound			pass
+vult-v1	lfo	lfo_rate_error	-3.58e-06	0 +- 0.001	pass
+vult-v1	lfo	sanitizers			pass
+vult-v1	noise	reference	5.96e-08	1e-06	pass
+vult-v1	noise	silence block reset rate instances allocations finite bound			pass
+vult-v1	noise	noise_rms	0.5766	0.57735 +- 0.01	pass
+vult-v1	noise	noise_lag1	0.001834	0 +- 0.02	pass
+vult-v1	noise	sanitizers			pass
+vult-v1	echo	reference	1.192e-07	1e-06	pass
+vult-v1	echo	silence block reset rate instances allocations finite bound			pass
+vult-v1	echo	echo_tap	1.192e-08	0 +- 1e-06	pass
+vult-v1	echo	sanitizers			pass
+vult-v1	vibrato	reference	0.001454	0.002	pass
+vult-v1	vibrato	silence block reset rate instances allocations finite bound			pass
+vult-v1	vibrato	vibrato_fraction	9.537e-07	0 +- 0.0001	pass
+vult-v1	vibrato	sanitizers			pass
+vult-v1	drive	reference	3.576e-07	0.0001	pass
+vult-v1	drive	silence block reset rate instances allocations finite bound			pass
+vult-v1	drive	drive_small_signal_db	0.0009052	0 +- 0.1	pass
+vult-v1	drive	drive_alias_db	-52.33	<= -45.0	pass
+vult-v1	drive	sanitizers			pass
+vult-v1	string	reference	2.076e-05	0.002	pass
+vult-v1	string	silence block reset rate instances allocations finite bound			pass
+vult-v1	string	string_cents	-0.009466	0 +- 3	pass
+vult-v1	string	string_t60	-0.05393	0 +- 0.15	pass
+vult-v1	string	sanitizers			pass
+vult-v1	reverb	reference	2.384e-07	0.001	pass
+vult-v1	reverb	silence block reset rate instances allocations finite bound			pass
+vult-v1	reverb	reverb_t60	0.005625	0 +- 0.1	pass
+vult-v1	reverb	sanitizers			pass
+vult-fixed	fixed_voice	block reset rate instances allocations finite bound			pass
+vult-fixed	fixed_voice	fixed_freq_cents	-2.318	-1.5 +- 1.5	pass
+vult-fixed	fixed_voice	fixed_lowpass_db	-2.992	-3.01 +- 0.3	pass
+vult-fixed	fixed_voice	sanitizers			pass
+vult defect	onepole	coefficients not updated with the rate	-	rate	pass
+vult defect	echo	array left as 0.4.15 leaves it	-	silence	pass
+vult defect	saw	half the phase step: an octave low	-	saw_freq_cents	pass
+vult defect	drive	no interpolation filter	-	drive_alias_db	pass
+vult	cmake	builds and passes its own checks	-	-	pass
+vult	cmake	no data race	-	-	pass
+vult	cmake	a broken module breaks the build	-	-	pass
+vult	docs	SKILL.md: 1 blocks compile	-	-	pass
+vult	docs	dsp-patterns.md: 4 blocks compile	-	-	pass
+vult	docs	language-reference.md: 6 blocks compile	-	-	pass

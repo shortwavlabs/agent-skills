@@ -1,0 +1,20 @@
+// Stereo lowpass into a saturator, built from two other modules. Each channel has its own named contexts; a setter
+// must reach every one of them. cutoff: an audio-rate input in octaves.
+fun process(l : real, r : real, octaves : real) {
+  val a = driveL:Drive.process(filterL:Svf.process(l, octaves));
+  val b = driveR:Drive.process(filterR:Svf.process(r, octaves));
+  return a, b;
+}
+and prepare(rate : real) {
+  _ = filterL:Svf.prepare(rate);
+  _ = filterR:Svf.prepare(rate);
+}
+and set_fc(v : real) { _ = filterL:Svf.set_fc(v); _ = filterR:Svf.set_fc(v); }
+and set_q(v : real) { _ = filterL:Svf.set_q(v); _ = filterR:Svf.set_q(v); }
+and set_drive(v : real) { _ = driveL:Drive.set_drive(v); _ = driveR:Drive.set_drive(v); }
+and clear() {
+  _ = filterL:Svf.clear();
+  _ = filterR:Svf.clear();
+  _ = driveL:Drive.clear();
+  _ = driveR:Drive.clear();
+}

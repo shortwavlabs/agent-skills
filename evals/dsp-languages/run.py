@@ -66,6 +66,7 @@ EDITS = [
     ("faust", "onepole", "si.smooth(exp", "+ ~ *(exp", "onepole_dc_db", "input not scaled by 1 - pole"),
     ("faust", "biquad", "(fc, q, 1)", "(q, fc, 1)", "biquad_dc_db", "arguments in another order"),
 ]
+KERNELS["fixed_voice"] = (0, 1, ["freq", "fc"], "silence", ["freq=0.44", "fc=2"], [["freq=0.02", "fc=0.02"], ["freq=8", "fc=16"]])
 CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v in CRIT["negative_controls"].items()}
 
 
@@ -167,22 +168,23 @@ def checks(run, ref):
     n = R["frames"]
     for rate in RATES:
         fresh = run.raw(rate, n, signal, params).stdout
-        d = worst(run(rate, n, signal, params), ref(rate, n, signal, params))
-        yield "reference", d, R[k], d <= R[k]
+        if ref:
+            d = worst(run(rate, n, signal, params), ref(rate, n, signal, params))
+            yield "reference", d, R[k], d <= R[k]
+            quiet = worst(run(rate, n, "silence", params), ref(rate, n, "silence", params))
+            yield "silence", quiet, R[k], quiet <= R[k]
         for b in BLOCKS:
             yield "block", b, "bits", run.raw(rate, n, signal, params, block=b).stdout == fresh
         yield "reset", rate, "bits", run.raw(rate, n, signal, params, options=["+dirty"]).stdout == fresh
         yield "rate", rate, "bits", run.raw(rate, n, signal, params, options=["+rerate"]).stdout == fresh
         yield "instances", rate, "bits", run.raw(rate, n, signal, params, options=["+pair"]).stdout == fresh
-        quiet = worst(run(rate, n, "silence", params), ref(rate, n, "silence", params))
-        yield "silence", quiet, R[k], quiet <= R[k]
         a = int(run.raw(rate, n, signal, params, options=["+count"]).stderr.split()[-1])
         yield "allocations", a, G["allocations"], a == G["allocations"]
         for e in extremes:
             peak = max(abs(v) if math.isfinite(v) else math.inf for c in run(rate, 2 * n, "noise", e) for v in c)
             yield "finite", peak, "finite", math.isfinite(peak)
             yield "bound", peak, G["bound"], peak <= G["bound"]
-        yield from contract(run, k, rate, C)
+        yield from contract(run, k, rate, {**C, **CRIT["fixed"]})
 
 
 def within(name, value, spec):
@@ -263,6 +265,12 @@ def contract(run, k, rate, C):
         y, n, w = run(rate, rate, "silence", ["freq=440", "t60=1", "pluck=1"])[0], rate // 5, 2 * math.pi * 440 / rate
         fall = db(dft(y[n : 2 * n], w)) - db(dft(y[3 * n : 4 * n], w))
         yield within("string_t60", 60 * 2 * n / rate / fall - 1 if fall > 0 else math.inf, C["string_t60"])
+    elif k == "fixed_voice":
+        y = run(rate, rate, "silence", ["freq=0.44", "fc=16"])[0]
+        yield within("fixed_freq_cents", cents(frequency(y, rate, 440.0), 440.0), C["fixed_freq_cents"])
+        n, w = rate // 2, 2 * math.pi * 1000 / rate
+        a, b = (abs(dft(run(rate, n, "silence", ["freq=1", f"fc={fc}"])[0][n // 2 :], w)) for fc in (1, 16))
+        yield within("fixed_lowpass_db", db(a / b), C["fixed_lowpass_db"])
     elif k == "reverb":
         y = run(rate, 2 * rate, "impulse", ["t60=1"])
         yield within("reverb_t60", t60([a + b for a, b in zip(*y)], rate) - 1, C["reverb_t60"])
@@ -290,7 +298,7 @@ class Builder:
         d.mkdir(exist_ok=True)
         s = re.sub(r"\bdouble\b", "float", (HERE / "native.hpp").read_text())
         s = re.sub(r"(?<![\w.])(\d+\.\d+)(?![\w.])", r"\1f", s)
-        s = s.replace("init(float rate) override", "init(double rate) override").replace("name, float v) override", "name, double v) override")
+        s = re.sub(r"\bfloat (rate|hz|v)\) override", r"double \1) override", s)           # the interface keeps its types
         (d / "native.hpp").write_text(s)
         shutil.copy(HERE / "driver.cpp", d)
         out = self.work / "native-float"
@@ -332,15 +340,18 @@ class Builder:
         shutil.rmtree(gen, ignore_errors=True)               # 0.4.15 exits 0 on an error and keeps the old file
         gen.mkdir(parents=True)
         name = kernel.capitalize()
-        p = sh([tool, *(["-code", "cpp"] if v1 else ["-ccode"]), src, "-o", gen / f"gen_{kernel}"])   # string.vult would give a string.h
+        fixed = lang == "vult-fixed"
+        p = sh([tool, *(["-code", "cpp"] if v1 else ["-ccode"]), *(["-real", "fixed"] if fixed else []), src, "-o", gen / f"gen_{kernel}"])   # string.vult would give a string.h
         if not (gen / f"gen_{kernel}.cpp").exists() or p.returncode:
             raise RuntimeError(f"{lang} {kernel}: {(p.stdout + p.stderr).strip()[:400]}")
         ins, outs, params, *_ = KERNELS[kernel]
-        args = "".join(f", in[{c}][i]" for c in range(ins))
+        real, to, back = ("fix16_t", "float_to_fix", "fix_to_float") if fixed else ("float", "", "")
+        khz = " / 1000" if fixed else ""
+        args = "".join(f", {to}(in[{c}][i])" for c in range(ins))
         call = f"{name}_process(*c{args})"
         ret = f"c->{name}_process_ret_{{}}" if v1 else name + "_process_ret_{}(*c)"
-        body = f"out[0][i] = {call};" if outs == 1 else f"{call}; " + " ".join(f"out[{c}][i] = {ret.format(c)};" for c in range(outs))
-        sets = "".join(f'if (!std::strcmp(n, "{q}")) {{ {name}_set_{q}(*c, ({"int" if q == "seed" else "float"})v); return true; }}\n    '
+        body = f"out[0][i] = {back}({call});" if outs == 1 else f"{call}; " + " ".join(f"out[{c}][i] = {back}({ret.format(c)});" for c in range(outs))
+        sets = "".join(f'if (!std::strcmp(n, "{q}")) {{ {name}_set_{q}(*c, {"(int)v" if q == "seed" else f"{to}((float)v)"}); return true; }}\n    '
                        for q in params)
         (gen / "adapter.cpp").write_text(f"""#include "kernel.hpp"
 #include "gen_{kernel}.h"
@@ -350,8 +361,8 @@ struct Adapter : Kernel {{
   std::unique_ptr<{name}_process_type> c{{new {name}_process_type}};
   int inputs() const override {{ return {ins}; }}
   int outputs() const override {{ return {outs}; }}
-  void init(double rate) override {{ {name}_process{"_type" if v1 else ""}_init(*c); {name}_prepare(*c, (float)rate); }}
-  void rate(double hz) override {{ {name}_prepare(*c, (float)hz); }}
+  void init(double rate) override {{ {name}_process{"_type" if v1 else ""}_init(*c); {name}_prepare(*c, {to}((float)rate{khz})); }}
+  void rate(double hz) override {{ {name}_prepare(*c, {to}((float)hz{khz})); }}
   void reset() override {{ {name}_clear(*c); }}
   bool set(const char* n, double v) override {{
     {sets}return false;
@@ -362,7 +373,7 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
 """)
         runtime = [gen / "vultin.cpp"] if v1 else [pathlib.Path(self.runtime) / "vultin.cpp"]
         inc = [f"-I{gen}"] + ([] if v1 else [f"-I{self.runtime}"])
-        self.compile([HERE / "driver.cpp", gen / "adapter.cpp", gen / f"gen_{kernel}.cpp", *runtime], out, ["-w", *inc, *flags])
+        self.compile([HERE / "driver.cpp", gen / "adapter.cpp", gen / f"gen_{kernel}.cpp", *runtime], out, ["-w", *inc, *flags, *(["-std=c++20"] if fixed else [])])   # 20: the runtime shifts negative numbers left
         return out
 
     def faust_(self, lang, kernel, out, flags):
@@ -386,7 +397,7 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
 
 def table(rows):
     for r in rows:
-        print("{:<15}{:<9}{:<42}{:>11}  {:<20}{}".format(*r))
+        print("{:<15}{:<12}{:<42}{:>11}  {:<20}{}".format(*r))
 
 
 def condense(rows):
@@ -409,7 +420,7 @@ def condense(rows):
 def bench(b, kernels, only, out):
     """Time per frame and block-time tail at 48 kHz in blocks of 64: the median of 5 runs of 20 s of audio each.
     ponytail: one thread, no pinning, no other rates; a verdict on a target device needs that device."""
-    langs = ["native-float", *(only.split(",") if only else ["vult", "vult-v1", "faust", "faust-vec"])]
+    langs = ["native-float", *(x for x in (only.split(",") if only else ["vult", "vult-v1", "faust", "faust-vec"]) if x != "vult-fixed")]
     budget = 64 / 48000 * 1e9
     native = b.native_float()
     lines = ["kernel\timplementation\tns_per_frame\tp50_ns\tp99_ns\tmax_ns\tp99_load"]
@@ -442,6 +453,70 @@ def evaluate(name, run, ref):
             for c, (v, limit, bad) in got.items()]
 
 
+def integration(b, lang, skill):
+    """The skill's CMake project, in a copy: builds and passes its own checks, is free of data races, and fails to
+    build once one of its sources is broken."""
+    src = SKILLS / skill / "examples"
+    row = lambda what, ok: (lang, "cmake", what, "-", "-", ok if isinstance(ok, str) else "pass" if ok else "FAIL")
+    tools = {"vult": b.vultc and b.runtime, "faust": b.faust}[lang]
+    if not (src / "cmake").exists() or not tools or not shutil.which("cmake"):
+        return [row("no cmake, compiler or example", "NOT EVALUATED")]
+    copy = b.work / f"integration-{lang}"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(src, copy)
+    flags = [f"-DVULTC={b.vultc}", f"-DVULT_RUNTIME={b.runtime}"] if lang == "vult" else [f"-DFAUST={b.faust}"]
+    out = []
+    for what, extra in (("builds and passes its own checks", []), ("no data race", ["-DCMAKE_CXX_FLAGS=-fsanitize=thread -O1 -g"])):
+        d = copy / f"build{len(extra)}"
+        steps = [["cmake", "-S", copy / "cmake", "-B", d, *flags, *extra], ["cmake", "--build", d], [d / "effect_test"]]
+        bad = next((p for p in map(sh, steps) if p.returncode), None)
+        if bad:
+            print(lang, what, bad.stdout[-1500:], bad.stderr[-1500:], file=sys.stderr)
+        out.append(row(what, not bad))
+    module = next(p for p in (copy / "svf.vult", copy / "svf.dsp") if p.exists())
+    if lang == "faust":
+        good = module.read_text()
+        module.write_text(good.replace("= x : fi", "= x : library(\"compressors.lib\").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1) : fi"))
+        p = sh(["cmake", "--build", copy / "build0"])
+        out.append(row("a GPL library function breaks the build", p.returncode != 0 and "GPL-3.0-only" in p.stdout + p.stderr))
+        module.write_text(good)
+    module.write_text(module.read_text() + "\nthis is not a program\n")
+    out.append(row("a broken module breaks the build", sh(["cmake", "--build", copy / "build0"]).returncode != 0))
+    return out
+
+
+def snippets(b, lang, skill):
+    """Every code block marked with the language must compile on its own."""
+    out = []
+    tool = {"vult": b.vultc, "faust": b.faust}[lang]
+    ext = {"vult": "vult", "faust": "dsp"}[lang]
+    for md in sorted((SKILLS / skill).rglob("*.md")):
+        blocks = re.findall(rf"^```{lang}\n(.*?)^```", md.read_text(), re.S | re.M)
+        if not blocks:
+            continue
+        if not tool:
+            out.append((lang, "docs", "compiler not found", "-", "-", "NOT EVALUATED"))
+            continue
+        bad = []
+        for i, text in enumerate(blocks):
+            f = b.work / "snippets" / f"block{i}.{ext}"
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(text)
+            for name, cmd in {"vult": [("0.4.15", [b.vultc, "-ccode"]), ("v1", [b.vult1, "-code", "cpp"])],
+                              "faust": [("faust", [b.faust])]}[lang]:
+                if not cmd[0] or (name == "0.4.15" and "v1 only" in text):
+                    continue
+                o = f.parent / f"out{i}"
+                for old in f.parent.glob(f"out{i}*"):
+                    old.unlink()
+                p = sh([*cmd, f, "-o", f"{o}.cpp" if lang == "faust" else o])
+                if p.returncode or not pathlib.Path(f"{o}.cpp").exists():
+                    bad.append(f"{i + 1} ({name})")
+                    print(md.name, "block", i + 1, name, (p.stdout + p.stderr)[:300], file=sys.stderr)
+        out.append((lang, "docs", f"{md.name}: {len(blocks)} blocks compile", "-", " ".join(bad) or "-", "FAIL" if bad else "pass"))
+    return out
+
+
 def sanitized(b, lang, k):
     """Address and undefined-behaviour sanitizers over the excitation and the extremes."""
     run = Runner(b.build(lang, k, SANITIZE), k)
@@ -464,7 +539,7 @@ def main():
     a = ap.parse_args()
     work = pathlib.Path(a.work or tempfile.mkdtemp(prefix="dsp-languages-")).resolve()
     work.mkdir(parents=True, exist_ok=True)
-    kernels = a.only.split(",") if a.only else list(KERNELS)
+    kernels = a.only.split(",") if a.only else [k for k in KERNELS if k != "fixed_voice"]
     b = Builder(work)
     native = b.native()
     rows, failed = [], 0
@@ -474,8 +549,8 @@ def main():
         if k in kernels:
             got = {r[2] for r in evaluate("defect", Runner(native, k, [f"+defect:{name}"]), Runner(native, k)) if r[5] == "FAIL"}
             rows.append(("defect", k, name, "-", " or ".join(expected), "pass" if got & set(expected) else "FAIL"))
-    for lang in a.lang.split(",") if a.lang else ["vult", "vult-v1", "faust", "faust-vec", "faust-double"]:
-        for k in kernels:
+    for lang in a.lang.split(",") if a.lang else ["vult", "vult-v1", "vult-fixed", "faust", "faust-vec", "faust-double"]:
+        for k in ["fixed_voice"] if lang == "vult-fixed" else kernels:
             try:
                 binary = b.build(lang, k)
             except RuntimeError as e:
@@ -485,7 +560,7 @@ def main():
             if not binary:
                 rows.append((lang, k, b.missing[lang], "-", "-", "NOT EVALUATED"))
                 continue
-            rows += evaluate(lang, Runner(binary, k), Runner(native, k))
+            rows += evaluate(lang, Runner(binary, k), None if k == "fixed_voice" else Runner(native, k))
             rows.append((lang, k, "sanitizers", "-", "clean", sanitized(b, lang, k)))
     for lang, k, old, new, check, what in EDITS:
         if k in kernels and (not a.lang or lang in a.lang.split(",")):
@@ -497,6 +572,10 @@ def main():
                 rows.append((f"{lang} defect", k, what, "-", check, "pass" if check in got else "FAIL"))
             else:
                 rows.append((f"{lang} defect", k, b.missing[lang], "-", "-", "NOT EVALUATED"))
+    if not a.only:
+        for lang, skill in (("vult", "vult-dsp"), ("faust", "faust-dsp")):
+            if not a.lang or lang in a.lang.split(","):
+                rows += integration(b, lang, skill) + snippets(b, lang, skill)
     rows = condense(rows)
     table(rows)
     if a.bench:

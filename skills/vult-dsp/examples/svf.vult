@@ -1,0 +1,22 @@
+// State-variable lowpass, trapezoidal, safe under audio-rate modulation. fc: Hz; q: gain at fc.
+// The second input moves the cutoff in octaves. It costs one tan and one exp per sample.
+fun process(x : real, octaves : real) : real {
+  mem s1 : real;
+  mem s2 : real;
+  mem fc : real;
+  mem q : real;
+  mem sr : real;
+  val f = clip(fc * exp(0.6931471805599453 * octaves), 20.0, 0.45 * sr);
+  val g = tan(pi() * f / sr);
+  val k = 1.0 / q;
+  val v1 = (s1 + g * (x - s2)) / (1.0 + g * (g + k));
+  val v2 = s2 + g * v1;
+  s1 = 2.0 * v1 - s1;
+  s2 = 2.0 * v2 - s2;
+  return v2;
+}
+and prepare(rate : real) { sr = rate; }
+and set_fc(v : real) { fc = v; }
+and set_q(v : real) { q = v; }
+and clear() { s1 = 0.0; s2 = 0.0; }
+and start() @[init] { sr = 48000.0; fc = 1000.0; q = 0.70710678; }

@@ -11,6 +11,9 @@ fixtures.
 | [pins.toml](pins.toml) | Compilers and sources by commit, digest and licence |
 | [report.md](report.md) | Gate by gate: what was done, run, found, and not evaluated |
 | [criteria.toml](criteria.toml) | Tolerances, contracts and deliberate defects, frozen before the first run; changes are amendments |
+| [results/](results) | What the last qualification run measured, and timings |
+| [vult-sources.tsv](vult-sources.tsv) | Every upstream Vult file outside the compiler's tests: subject, size, which compiler takes it |
+| [inventory.py](inventory.py) | Regenerates the indexes of upstream sources after a change of pin |
 | [run.py](run.py) | The suite: builds, checks, deliberate defects, timings |
 | [native.hpp](native.hpp) | The 14 reference kernels in double precision: the definition the examples follow |
 | [kernel.hpp](kernel.hpp), [driver.cpp](driver.cpp), [faust_adapter.cpp](faust_adapter.cpp) | The interface, the program every build is run through, and the Faust side of it; the Vult side is generated |
@@ -42,3 +45,7 @@ FAUST=/path/to/faust VULTC=/path/to/vultc VULT1=/path/to/vult VULT_RUNTIME=/path
 Each runs at 44.1, 48 and 96 kHz in blocks of 32, 64, 128, 256 and changing lengths; after a reset, after a change of
 rate, beside a second instance, from memory filled with a nonzero pattern, at the extremes of its parameters, and
 under the address and undefined-behaviour sanitizers. The results must be the same bits wherever that is the claim.
+
+`run.py` also edits single lines of the examples and checks that the suite notices, builds each skill's CMake project with
+and without the thread sanitizer, breaks one of its sources and expects the build to fail, and compiles every code block
+marked `vult` or `faust` in the skills' documentation.
