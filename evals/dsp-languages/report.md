@@ -188,7 +188,8 @@ function. It is an observation of those programs and not an analysis of everythi
 before the first review, 302 after it, 315 with the compiler off the network. The rows that two runs in a row both have
 show the same values and verdicts: 263, then 300.
 
-The boundary was tested with Faust on macOS only. On Linux CI starts a stand-in program with it, because it has no Faust.
+The boundary is established on macOS only. On Linux CI tries it with a stand-in program, because it has no Faust: Ubuntu
+24.04 refuses the namespace to an ordinary user, the program is not started, and so Faust would compile nothing there.
 
 ## G6: circuits against SPICE
 

@@ -87,11 +87,14 @@ connection, or does not start it: `sh offline.sh faust -cn Lowpass lowpass.dsp -
 [faust.cmake](../examples/cmake/faust.cmake) uses it for every start of Faust, and before each compilation tries an
 import from a port of the same machine, which has to be forbidden. Otherwise it compiles nothing.
 
-| Build machine | By | Tested |
+| Build machine | By | Established |
 |---|---|---|
 | macOS | `sandbox-exec`, which Apple calls deprecated and still ships | With Faust 2.95.5 and a server in the test that counts connections: 8 ways to write it, 0 connections |
-| Linux | `unshare` from util-linux: a user, a network and a mount namespace | With a stand-in program in CI, not with Faust |
-| Others, and where either is forbidden, as in some containers | Nothing | Nothing is compiled. Commit the generated file and compile that |
+| Linux | `unshare` from util-linux: a user, a network and a mount namespace | **Not that it works.** Ubuntu 24.04 as GitHub runs it refuses such a namespace to an ordinary user, so there nothing is compiled. Where the system allows it, the trial import decides; nobody has seen that yet |
+| Others, and where either is forbidden, as in some containers | Nothing | Nothing is compiled |
+
+Where nothing is compiled, generate on a machine where it works, commit the generated file with its report, and compile
+that. Do not take the boundary out.
 
 It is about the network alone: the compiler still reads and writes files with your rights. It does not hold for a program
 that compiles with `libfaust`: that one has to be kept off the network itself.
