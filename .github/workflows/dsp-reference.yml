@@ -5,10 +5,10 @@ name: dsp-reference
 
 on:
   pull_request:
-    paths: [evals/dsp-languages/**, .github/workflows/dsp-reference.yml]
+    paths: [evals/dsp-languages/**, skills/faust-dsp/examples/cmake/offline.sh, .github/workflows/dsp-reference.yml]
   push:
     branches: [main]
-    paths: [evals/dsp-languages/**, .github/workflows/dsp-reference.yml]
+    paths: [evals/dsp-languages/**, skills/faust-dsp/examples/cmake/offline.sh, .github/workflows/dsp-reference.yml]
   workflow_dispatch:
 
 permissions:
