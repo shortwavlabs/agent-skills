@@ -103,6 +103,14 @@ allocation = "width: allocates while processing -> allocations"
 voltage_state = "rc: the capacitor's voltage kept as the state of the trapezoidal rule -> circuit_total"
 emission = "clipper: thermal voltage without the emission coefficient -> circuit_total"
 one_step = "clipper: one Newton step -> reference"
+aligned_allocation = "width: allocates aligned memory while processing -> allocations"
+c_allocation = "width: calls malloc while processing -> allocations"
+short_output = "gain: one sample too few written -> runs"
+long_output = "gain: one sample too many written -> runs"
+no_output = "gain: nothing written, exit status 0 -> runs"
+one_nan = "gain: one NaN, then finite samples -> reference"
+one_infinity = "gain: one infinity, then finite samples -> reference"
+no_count = "gain: no allocation count written -> runs"
 
 [[amendments]]
 date = "2026-12-12"
@@ -128,3 +136,13 @@ why = "The frozen criteria had no fixed-point kernel."
 date = "2026-12-12"
 what = "circuits: rc, sallenkey and clipper, with their tolerances and three defects, added before the suite ran them"
 why = "Planned for G6. Not blind: a probe of the Faust versions had already shown total errors of 0.2, 0.07 and 5.3 mV at 192 kHz."
+
+[[amendments]]
+date = "2026-12-12"
+what = "generic.allocations also counts aligned operator new; each result names the kinds its platform can see; three controls"
+why = "Review: on Linux only plain C++ allocations were counted, and the result did not say so."
+
+[[amendments]]
+date = "2026-12-12"
+what = "every comparison refuses missing or extra channels and samples, no samples, NaN and infinity on either side, and a run that did not write exactly the frames asked for; six controls; no tolerance changed"
+why = "Review: a NaN followed by finite samples passed, and so did output that was too short, because zip() stopped at the shorter one."

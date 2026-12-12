@@ -30,7 +30,7 @@ For `onepole.vult` with `process`, `prepare`, `set_fc`, `clear`, whatever `-o` s
 
 | | 0.4.15 | v1 |
 |---|---|---|
-| Files | `out.h`, `out.cpp`, `out.tables.h` | `out.h`, `out.cpp`, and the runtime |
+| Files | `out.h`, `out.cpp`, `out.tables.h` | the same, and the runtime |
 | Context | `Onepole_process_type` | `Onepole_process_type` |
 | Initialize | `Onepole_process_init(ctx)` | `Onepole_process_type_init(ctx)` |
 | Call | `float y = Onepole_process(ctx, x);` | the same |
@@ -48,11 +48,16 @@ the problem.
 [examples/cmake](../examples/cmake) is a complete project without an audio framework: `vultc` runs at build time, only
 when a `.vult` file changed, and the program checks what a host relies on.
 
-- **Never trust the exit status of 0.4.15.** It is 0 after a syntax error, and the old files stay. Delete, run, and
-  test for the files: [vultc.cmake](../examples/cmake/vultc.cmake).
+- **An exit status of 0 from 0.4.15 proves nothing.** It is 0 after a syntax error, and the old files stay. Delete, run,
+  then check the status and that all three files are there and not empty: [vultc.cmake](../examples/cmake/vultc.cmake).
+  Whether they are complete, only the C++ compiler tells.
+- **A failed generation must leave no files.** Otherwise they are newer than the sources, and the next build takes them.
 - It does not rewrite a file whose contents are the same, so timestamps alone do not show that it ran.
 - Name every `.vult` file that takes part, imported modules included, as a dependency of the generated files.
-- Pin the compiler and stop on another version. Write version, options and the digests of the sources into the output.
+- Pin the compiler and stop on another version, at each generation and not only when the project is configured. Write
+  version, options and the digests of the sources into the output.
+- Pin the runtime by digest: it comes from the repository and not from the npm package, and no version is written in it.
+  For v1, pin the binary the same way, because each build of the prerelease says `v1-dev`.
 - The generated files belong to the build folder. If machines without `vultc` must build, commit them, marked as
   generated, with the same header, and check in CI that they can be regenerated.
 - Compile the runtime (`vultin.cpp`) once, with the same `-real` assumption everywhere. 0.4.15's runtime shifts negative
@@ -66,7 +71,8 @@ What Vult leaves to the host, as done in [effect.hpp](../examples/cmake/effect.h
 | Concern | There |
 |---|---|
 | Ownership | One context per instance and channel group, on the heap, behind `std::unique_ptr`. No globals: the generated code has none, except the tables, which are constant |
-| Preparation | Allocate and initialize outside the audio thread. 0.4.15's `_init` needs as much stack as the context is large |
+| Preparation | Allocate and initialize outside the audio thread. 0.4.15's `_init` needs as much stack as the context is large. Before it there is no context: `process` gives silence, and a sample rate that is none is refused |
+| Names | A setter that is missing from the module or renamed is an error of the C++ compiler, so it cannot reach the host |
 | Sample rate | `prepare(rate)` again, then the parameters, then `clear()`. The parameters survive because the host keeps them |
 | Parameters | `std::atomic<float>` per parameter, read once per block, checked for range and NaN before the setter |
 | Smoothing | In the kernel, where zipper noise matters ([gain.vult](../examples/gain.vult)); a setter alone jumps |

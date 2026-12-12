@@ -69,7 +69,8 @@ a `.dsp` file changed, and the program checks what a host relies on.
 - Name every `.dsp` file that takes part as a dependency. `faust -flist x.dsp -o /dev/null` lists them, libraries
   included.
 - Write version, options and digests of the sources into the output. `compile_options` in the metadata has the options.
-- Refuse licences you do not accept ([how](libraries.md#licences)).
+- Refuse licences you do not accept while developing, and settle the open ones before a release ([how](libraries.md#licences)).
+- `make` does not run a command again because its options changed. Write them to a file it depends on.
 - If machines without Faust must build, commit the generated file and check in CI that it can be regenerated.
 
 ## Around the kernel
@@ -78,6 +79,7 @@ What Faust leaves to the host, as done in [effect.hpp](../examples/cmake/effect.
 
 | Concern | There |
 |---|---|
+| Names and channels | The labels of the controls and the number of inputs and outputs are checked when the object is made. A mismatch is an exception with the name in it, instead of a null pointer later |
 | Controls | `buildUserInterface` gives a plain `float*`. Never write to it from a GUI thread: `std::atomic<float>` in between, copied at the start of a block, checked for range and NaN |
 | Events in a block | Split `compute()` at their frame, because controls are read once per call |
 | Audio-rate modulation | An input of `process`, not a control |
@@ -192,7 +194,7 @@ point to the libraries. Treat programs from others as code: a foreign function c
 
 | Component | Licence |
 |---|---|
-| Compiler and `libfaust` | LGPL 2.1 or later. Using the `faust` program puts no condition on its output |
+| Compiler and `libfaust` | LGPL 2.1 or later. Linking `libfaust` into a product brings its conditions along; running `faust` in the build does not link it |
 | Architecture files and `faust/` headers | LGPL 2.1 or later with an exception: your work may have any terms **as long as you do not modify that section**. Read the head of each file |
 | Library functions | One by one: [libraries](libraries.md#licences) |
 | Examples in this skill | This repository's licence; the algorithms are standard, the library functions are called, not copied |

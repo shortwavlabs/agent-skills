@@ -46,8 +46,8 @@ The ones that matter most, with how they were established:
 | | |
 |---|---|
 | Objective | One set of kernels, checks and criteria for native C++, Vult and Faust, proven to notice errors |
-| Run | `run.py` on the reference: 14 kernels, 3 rates, 5 block patterns |
-| Result | Every hard check passes; all 14 deliberate defects fail the check named for them |
+| Run | `run.py --lang native`: 14 kernels, 3 rates, 5 block patterns; `run.py --self-test` |
+| Result | Every hard check passes; all 22 deliberate defects fail the check named for them |
 | Verdict | **PASS** for the reference; the languages are evaluated with their skills |
 
 The suite failed its own controls four times before it was right, and each time a defect went through unseen:
@@ -62,8 +62,23 @@ The suite failed its own controls four times before it was right, and each time 
 The last two, and one change to the envelope's definition, came after the first run of a language. They are recorded
 under `[[amendments]]` in [criteria.toml](criteria.toml); no tolerance changed.
 
+An independent review then found a fifth, in the comparison itself. `worst()` claimed that a NaN stays, and replaced it
+by the next finite difference; `zip()` ended at the shorter signal, so missing channels, missing samples and no output
+at all compared as equal. Of eight such cases the first version accepted seven. The bit comparisons shared the last
+one: two empty outputs are the same bits. The reference was run again with the corrected comparison: no tolerance
+changed, and neither did a verdict.
+
+| Refused now | Control |
+|---|---|
+| Another number of channels or samples; no channels, no samples, on one side or both | 8 cases of `--self-test` |
+| NaN or infinity, in the implementation, in the reference or in both, at any place | 8 cases of `--self-test`, `one_nan`, `one_infinity` |
+| A run that wrote too little, too much or nothing and still ended with 0 | `short_output`, `long_output`, `no_output` |
+| No allocation count, or an unreadable one | `no_count` |
+| A defect that no check notices, or not the check named for it | `--self-test`: the suite must end with 1 |
+
 What the suite does not show: anything about a device other than the machine named above, plug-in hosts, or sound
-judged by ear. Allocations inside the C library are counted on macOS only; elsewhere, only C++ ones.
+judged by ear. C allocations are counted on macOS only; the table in [README.md](README.md#running-it) says what each
+platform sees.
 
 ## G1: Vult inventory
 
@@ -93,8 +108,9 @@ None was reported upstream; that is the owner's decision.
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compilers |
 | Done | Entry file and three references rewritten, two added; 15 examples; a CMake project without an audio framework |
-| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 206 rows. [results/vult.tsv](results/vult.tsv) now holds the later run of G6, which repeats them |
-| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 10 checks, has no data race, and fails to build when a module is broken; 11 code blocks compile with both compilers, or with v1 where marked |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 232 rows. [results/vult.tsv](results/vult.tsv) now holds the later run of G6, which repeats them |
+| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 12 checks, has no data race, and refuses 6 compilers that fail in different ways, another runtime, a broken module and a renamed parameter; 11 code blocks, and the C++ made of them, compile with both compilers, or with v1 where marked |
+| Tools | `vultc.js`, the v1 binary and the runtime are, by SHA-256, the files in the archives of [pins.toml](pins.toml) |
 | Cost | 0.14 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every device, plug-in host and platform template except the Teensy one against a stub; `@[wave]`; JavaScript, Lua and other outputs |
@@ -102,6 +118,20 @@ None was reported upstream; that is the owner's decision.
 
 The language's first run failed three kernels, `saw`, `vibrato` and `adsr`. The first two had a real defect, a drifting
 single-precision phase, and were corrected by counting in integers. The third is the amendment about the peak.
+
+**Corrected after the independent review.** The first version of this part checked only that `vultc` had written files:
+
+| Was | Is | Control |
+|---|---|---|
+| The exit status and empty files were ignored | Status, presence and size of each file are checked | 4 compilers that write nothing, an empty file, one file too few, or end with 3 |
+| A failed generation could leave files newer than the sources, which the next build would take | A failure removes them | Each of these builds is repeated and must fail again |
+| The version was read when the project was configured, the runtime not at all | Both at their use, the runtime by SHA-256 | Another version, another runtime |
+| The harness took whatever compiler it found | It refuses what is not pinned | `--self-test` |
+| `process()` before `prepare()` read through a null pointer; a sample rate of 0 was accepted | Silence; refused | 2 checks of the example |
+| A code block counted as compiled when `vultc` had written a file | The C++ is compiled too | |
+
+Half a file is left to the C++ compiler, which rejects it; that too is a control. 206 rows before, 232 now; the
+203 that both runs have show the same values and verdicts.
 
 ## G3: Faust inventory
 
@@ -131,13 +161,30 @@ Findings that change how the libraries should be used:
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compiler and libraries |
 | Done | Entry file and three references rewritten, a language reference added; 14 examples; a CMake project without an audio framework, with a licence gate |
-| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 267 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
-| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 10 checks, has no data race, and refuses a GPL function and a broken module; 16 of 16 code blocks compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
+| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 300 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
+| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 12 checks, has no data race, and fails in each of the 16 ways it should; 17 of 17 code blocks, and the C++ made of them, compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
+| Tools | The binary and the 55 library files are, by SHA-256, those in the disk image of [pins.toml](pins.toml) |
 | Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
 | Cost | 0.15 to 4.3 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every `faust2` script, device, plug-in host and browser; `soundfile`; backends other than C++ and LLVM |
 | Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
+
+**Corrected after the independent review.** The first gate stopped the build on a list of unwanted names, and let
+everything else through:
+
+| Was | Is | Control |
+|---|---|---|
+| Only `GPL`, `AGPL` and `LGPL-…-only` stopped a build. An unknown or missing licence passed in silence | Only a licence whose text the project keeps is accepted. Everything else is blocked or a question | A GPL function; `ba.slidingMin`, which reaches one; a file that declares nothing; an unclear declaration |
+| Library files that declare no licence were invisible | Each file Faust read is listed with its digest, and needs a review before a release | A review without a reason, after a change of the sources, and over a GPL function: none of them counts |
+| No notices | Authors, copyright and licence texts are written next to the code | They are there for the accepted case |
+| A build was a build | A development build says in its first lines that it is not qualified for release | The header is read |
+| A renamed control left a null pointer, and the host crashed | An exception that names the control | A control renamed, a control removed, an input removed |
+| Faust's exit status was checked, its version only at configuration | Version, status and size at each generation | 5 compilers that fail in different ways |
+
+The exact evidence for the 15 functions: their upstream test was compiled, and the generated metadata names a GPL
+function. It is an observation of those programs and not an analysis of everything the libraries can reach. 267 rows
+before, 300 now; the 263 that both runs have show the same values and verdicts.
 
 ## G6: circuits against SPICE
 

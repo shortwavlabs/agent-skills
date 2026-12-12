@@ -23,12 +23,16 @@ fixtures.
 
 ## Running it
 
-Python 3.11 or later and a C++17 compiler; nothing else for the reference and its deliberate defects:
+Python 3.11 or later and a C++17 compiler; nothing else for the reference and its deliberate defects. This part takes
+seconds and is what [the workflow](../../.github/workflows/dsp-reference.yml) runs on Linux for every pull request that
+changes this folder:
 
 ```bash
-python3 evals/dsp-languages/run.py
+python3 evals/dsp-languages/run.py --self-test      # what the comparisons must refuse; an escaped defect must fail
+python3 evals/dsp-languages/run.py --lang native    # the reference kernels and every deliberate defect
 ```
 
+The complete suite is a local procedure and no CI job: it needs the compilers below, and minutes instead of seconds.
 With the compilers of [pins.toml](pins.toml), any of them may be missing and is then reported as not evaluated:
 
 ```bash
@@ -50,9 +54,24 @@ Each runs at 44.1, 48 and 96 kHz in blocks of 32, 64, 128, 256 and changing leng
 rate, beside a second instance, from memory filled with a nonzero pattern, at the extremes of its parameters, and
 under the address and undefined-behaviour sanitizers. The results must be the same bits wherever that is the claim.
 
+A comparison is made only between outputs of the same number of channels and samples, all finite, from a program that
+ended well and wrote exactly the frames asked for. Anything else fails the check that asked for it.
+
+| Allocations while processing | macOS | Linux and others |
+|---|---|---|
+| `operator new`, `new[]`, aligned and nothrow ones | counted, control run | counted, control run |
+| `malloc`, `calloc`, `realloc`, `free`, also inside the C library | counted, control run | **not seen**: reported as NOT EVALUATED |
+| `mmap`, `vm_allocate`, a pool inside a kernel, locks, system calls | not seen | not seen |
+
+So "0 allocations" from Linux says nothing about C ones, and from no platform does it mean "safe on an audio thread".
+
 `run.py` also edits single lines of the examples and checks that the suite notices, builds each skill's CMake project with
-and without the thread sanitizer, breaks one of its sources and expects the build to fail, and compiles every code block
-marked `vult` or `faust` in the skills' documentation.
+and without the thread sanitizer, breaks its sources and its compiler in several ways and expects the build to fail, and
+compiles every code block marked `vult` or `faust` in the skills' documentation, and the C++ made of it.
+
+Each result names the repository's commit, the system, the C++ compiler and its options. Before a language is judged, the
+compiler and the runtime have to be the files named in [pins.toml](pins.toml), by SHA-256 and by the version they print.
+Anything else fails the run: qualifying another version means changing the pin, knowingly.
 
 The circuits are compared twice: with the reference kernel at the same rate, which tests the implementation, and with
 `golden.tsv`, which tests the model and its discretization. The reference kernel at 3 MHz must agree with ngspice within 0.1
