@@ -1,521 +1,141 @@
-# Vult Code Generation and Integration
+# From Vult to a running program
 
-How to compile Vult code and integrate the generated C/C++ into real projects.
+- [Options](#options)
+- [Generated names](#generated-names)
+- [Build rules](#build-rules)
+- [Around the kernel](#around-the-kernel)
+- [Hosts and platforms](#hosts-and-platforms)
+- [Measured cost](#measured-cost)
+- [Licences](#licences)
 
-## Table of Contents
+## Options
 
-- [Installation](#installation)
-- [Command Line Options](#command-line-options)
-- [Generated C/C++ Structure](#generated-cc-structure)
-- [Calling Generated Code from C++](#calling-generated-code-from-c)
-- [Platform Integration Patterns](#platform-integration-patterns)
-- [Fixed-Point Arithmetic](#fixed-point-arithmetic)
-- [Polyphony](#polyphony)
+| | `vultc` 0.4.15 | `vult` v1 |
+|---|---|---|
+| C++ | `-ccode` | `-code cpp` |
+| Other languages | `-jscode`, `-luacode`, `-javacode prefix` | `-code js`, `lua`, `java`, `julia`, `python`, `zig` |
+| Fixed point | `-real fixed` | `-real fixed` |
+| Search path, output | `-i folder` (repeatable), `-o prefix` | the same |
+| Fixed sample rate | `-samplerate 48000` | the same |
+| Check only, list files | `-check`, `-deps` (one line of paths) | the same |
+| Host templates | `-template pd`, `-template teensy` | `-template pd` |
 
-## Installation
+`-real double` is listed by the help of 0.4.15 and rejected when used. JavaScript and Lua output, and the templates, need
+five functions in the module (`process`, `noteOn`, `noteOff`, `controlChange`, `default`); without them 0.4.15 writes
+nothing for JavaScript and Lua, and still exits 0.
 
-```bash
-# Install globally via npm
-npm install vult -g
+## Generated names
 
-# This provides the 'vultc' command
-# Update to latest version with the same command
-```
+For `onepole.vult` with `process`, `prepare`, `set_fc`, `clear`, whatever `-o` says:
 
-Native binaries are available from the [releases page](https://github.com/vult-dsp/vult/releases) for faster compilation (the npm version uses Node.js and is slower).
+| | 0.4.15 | v1 |
+|---|---|---|
+| Files | `out.h`, `out.cpp`, `out.tables.h` | the same, and the runtime |
+| Context | `Onepole_process_type` | `Onepole_process_type` |
+| Initialize | `Onepole_process_init(ctx)` | `Onepole_process_type_init(ctx)` |
+| Call | `float y = Onepole_process(ctx, x);` | the same |
+| Two results | `Echo_process(ctx, l, r);` then `Echo_process_ret_0(ctx)`, `Echo_process_ret_1(ctx)` | then the fields `ctx.Echo_process_ret_0`, `ctx.Echo_process_ret_1` |
 
-## Command Line Options
+The context is passed by reference, so the result is C++ and not C. Every function of an `and` chain takes the same
+context type.
 
-### Code generation targets
+**Two 0.4.15 headers do not fit in one C++ file** when both modules return two values: each defines
+`_tuple___real_real__`. Compile one root module that uses both, or keep each header in its own `.cpp`. v1 does not have
+the problem.
 
-```bash
-vultc -ccode input.vult -o output     # C/C++ (default: floating-point)
-vultc -ccode -real fixed input.vult   # C/C++ with fixed-point (q16.16)
-vultc -jscode input.vult              # JavaScript (WebAudio)
-vultc -luacode input.vult             # LuaJIT
+## Build rules
 
-# Multiple targets at once
-vultc -jscode -ccode input.vult
-```
+[examples/cmake](../examples/cmake) is a complete project without an audio framework: `vultc` runs at build time, only
+when a `.vult` file changed, and the program checks what a host relies on.
 
-### Templates
+- **An exit status of 0 from 0.4.15 proves nothing.** It is 0 after a syntax error, and the old files stay. Delete, run,
+  then check the status and that all three files are there and not empty: [vultc.cmake](../examples/cmake/vultc.cmake).
+  Whether they are complete, only the C++ compiler tells.
+- **A failed generation must leave no files.** Otherwise they are newer than the sources, and the next build takes them.
+- It does not rewrite a file whose contents are the same, so timestamps alone do not show that it ran.
+- Name every `.vult` file that takes part, imported modules included, as a dependency of the generated files.
+- Pin the compiler and stop on another version, at each generation and not only when the project is configured. Write
+  version, options and the digests of the sources into the output.
+- Pin the runtime by digest: it comes from the repository and not from the npm package, and no version is written in it.
+  For v1, pin the binary the same way, because each build of the prerelease says `v1-dev`.
+- The generated files belong to the build folder. If machines without `vultc` must build, commit them, marked as
+  generated, with the same header, and check in CI that they can be regenerated.
+- Compile the runtime (`vultin.cpp`) once, with the same `-real` assumption everywhere. 0.4.15's runtime shifts negative
+  numbers left, undefined before C++20: compile fixed-point code as C++20.
+- Never ship or call the compiler at run time. Vult has no just-in-time path, and needs none.
 
-```bash
-vultc -ccode -template pd input.vult       # PureData external
-vultc -ccode -template teensy input.vult   # Teensy Audio Library object
-vultc -ccode -template modelica input.vult # Modelica simulation
-```
+## Around the kernel
 
-### Other options
+What Vult leaves to the host, as done in [effect.hpp](../examples/cmake/effect.hpp):
 
-| Flag | Description |
-|------|-------------|
-| `-o prefix` | Output file prefix (also used as module name) |
-| `-i directory` | Additional include directory for `.vult` files |
-| `-version` | Show compiler version |
-| `-check` | Syntax check only (no output) |
-| `-eval` | Execute the Vult code directly |
-| `-deps` | Print file dependencies (for build systems) |
+| Concern | There |
+|---|---|
+| Ownership | One context per instance and channel group, on the heap, behind `std::unique_ptr`. No globals: the generated code has none, except the tables, which are constant |
+| Preparation | Allocate and initialize outside the audio thread. 0.4.15's `_init` needs as much stack as the context is large. Before it there is no context: `process` gives silence, and a sample rate that is none is refused |
+| Names | A setter that is missing from the module or renamed is an error of the C++ compiler, so it cannot reach the host |
+| Sample rate | `prepare(rate)` again, then the parameters, then `clear()`. The parameters survive because the host keeps them |
+| Parameters | `std::atomic<float>` per parameter, read once per block, checked for range and NaN before the setter |
+| Smoothing | In the kernel, where zipper noise matters ([gain.vult](../examples/gain.vult)); a setter alone jumps |
+| Events in a block | Apply at their frame. The result does not depend on the block length |
+| Audio-rate modulation | An extra input of `process` |
+| Latency | A constant the host reports; the bypass path is delayed by the same amount and faded |
+| Saved state | The parameters, never the bytes of the context: its layout changes with the compiler and the source |
+| Denormals | Feedback that decays to silence can become very slow on x86. Set flush-to-zero for the audio thread |
 
-## Generated C/C++ Structure
-
-Running `vultc -ccode filter.vult -o filter` produces:
-
-- `filter.h` — Type definitions and function declarations
-- `filter.cpp` — Function implementations
-- `filter_tables.h` — Lookup table data (if `@[table]` tags are used)
-
-You must also include from the Vult runtime:
-- `runtime/vultin.h`
-- `runtime/vultin.cpp`
-
-### Generated function naming
-
-For a Vult file `Filter.vult` containing a function `lowpass`, Vult generates:
-
-```
-Filter_lowpass_type       // Context struct type
-Filter_lowpass_init       // Initialization function
-Filter_lowpass            // Processing function
-```
-
-Functions without memory (`mem` variables) generate only the function itself — no type or init.
-
-### Return value handling
-
-**Single return value** — function returns the value directly:
-```cpp
-float Filter_lowpass(Filter_lowpass_type &_ctx, float x);
-```
-
-**Multiple return values** — values are stored in the context struct and accessed via `_ret_N` functions:
-```cpp
-void Example_foo2(Example_foo2_type &_ctx, float x);
-float Example_foo2_ret_0(Example_foo2_type &_ctx);  // first return
-float Example_foo2_ret_1(Example_foo2_type &_ctx);  // second return
-```
-
-## Calling Generated Code from C++
-
-### Basic usage
+0.4.15 and large contexts where the stack is small: zero the memory yourself and call the `@[init]` function, which
+gives the same bytes as `_init` for a module without instances of other modules:
 
 ```cpp
-#include "filter.h"
-
-// 1. Declare the context
-Filter_lowpass_type ctx;
-
-// 2. Initialize
-Filter_lowpass_init(ctx);
-
-// 3. Process samples
-for (int i = 0; i < blockSize; i++) {
-    float output = Filter_lowpass(ctx, inputBuffer[i]);
-}
+static Echo_process_type echo;          // 1.5 MB, not on the stack
+std::memset(&echo, 0, sizeof echo);
+Echo_start(echo);                       // the function tagged @[init]
 ```
 
-### Multiple return values
-
-```cpp
-Example_foo2_type ctx;
-Example_foo2_init(ctx);
-
-Example_foo2(ctx, inputValue);
-float first = Example_foo2_ret_0(ctx);
-float second = Example_foo2_ret_1(ctx);
-```
-
-### Functions linked with `and`
-
-All functions in an `and` chain share the same context type. Initialize once, call any function:
-
-```cpp
-// From Vult:
-// fun process(x) { mem count; ... }
-// and reset() { count = 0; }
-
-Counter_process_type ctx;
-Counter_process_init(ctx);
-
-float val = Counter_process(ctx, input);  // calls process
-Counter_reset(ctx);                        // calls reset on same context
-```
-
-## Platform Integration Patterns
-
-### VCV Rack plugin
-
-The [RackPlayground](https://github.com/vult-dsp/RackPlayground) template shows the standard pattern:
-
-**Vult side** (`processor.vult`):
-```
-fun process(in1 : real, in2 : real, in3 : real, in4 : real) {
-    mem param1, param2, param3, param4;
-    val out1, out2, out3, out4 = 0.0, 0.0, 0.0, 0.0;
-
-    // Your DSP here
-    out1 = in1 * param1;
-
-    return out1, out2, out3, out4;
-}
-```
-
-**C++ side** (in your VCV Rack module):
-```cpp
-#include "processor.h"
-
-struct MyModule : Module {
-    Processor_process_type vultCtx;
-
-    MyModule() {
-        config(4, 4, 4, 0);
-        Processor_process_init(vultCtx);
-    }
-
-    void process(const ProcessArgs &args) override {
-        float in1 = inputs[0].getVoltage();
-        float in2 = inputs[1].getVoltage();
-        float in3 = inputs[2].getVoltage();
-        float in4 = inputs[3].getVoltage();
-
-        Processor_process(vultCtx, in1, in2, in3, in4);
-
-        outputs[0].setVoltage(Processor_process_ret_0(vultCtx));
-        outputs[1].setVoltage(Processor_process_ret_1(vultCtx));
-        outputs[2].setVoltage(Processor_process_ret_2(vultCtx));
-        outputs[3].setVoltage(Processor_process_ret_3(vultCtx));
-    }
-};
-```
-
-### Audio plugin pattern (JUCE, custom frameworks)
-
-Separate the processing function from parameter updates for efficiency:
-
-**Vult side**:
-```
-fun process(input : real) : real {
-    mem b0, b1, b2, a1, a2;
-    mem w1, w2;
-
-    // Coefficients are only recalculated when setParams is called
-    val w0 = input - a1 * w1 - a2 * w2;
-    val y = b0 * w0 + b1 * w1 + b2 * w2;
-    w2 = w1;
-    w1 = w0;
-    return y;
-}
-and setParams(fc : real, q : real) {
-    val w0 = 2.0 * 3.14159 * fc;
-    val alpha = sin(w0) / (2.0 * q);
-    val a0 = 1.0 + alpha;
-    b0 = (1.0 - cos(w0)) / 2.0 / a0;
-    b1 = (1.0 - cos(w0)) / a0;
-    b2 = (1.0 - cos(w0)) / 2.0 / a0;
-    a1 = -2.0 * cos(w0) / a0;
-    a2 = (1.0 - alpha) / a0;
-}
-```
-
-**C++ side**:
-```cpp
-Filter_process_type ctx;
-Filter_process_init(ctx);
-
-// Audio callback (called every sample or block)
-void processBlock(float* buffer, int numSamples) {
-    for (int i = 0; i < numSamples; i++) {
-        buffer[i] = Filter_process(ctx, buffer[i]);
-    }
-}
-
-// GUI callback (called when knob changes)
-void parameterChanged(float cutoff, float resonance) {
-    Filter_setParams(ctx, cutoff, resonance);
-}
-```
-
-### Teensy Audio Library
-
-Use the `-template teensy` flag to generate a Teensy Audio Library compatible object:
-
-```bash
-vultc -ccode -template teensy input.vult -o myeffect
-```
-
-See [teensy-vult-example](https://github.com/modlfo/teensy-vult-example) for a complete setup.
-
-### Arduino / bare metal
-
-Use external function stubs for hardware I/O:
-
-**Vult side**:
-```
-external readKnob(pin : int) : int "stub_readKnob";
-external writeDac(pin : int, val : int) : unit "stub_writeDac";
-
-fun process() {
-    val knob = readKnob(0);
-    writeDac(0, knob);
-}
-```
-
-**C++ side (in Arduino sketch)**:
-```cpp
-#include "output.h"
-
-// Stub implementations
-int stub_readKnob(int pin) { return analogRead(pin); }
-void stub_writeDac(int pin, int val) { analogWrite(pin, val); }
-
-Output_process_type ctx;
-
-void setup() {
-    Output_process_init(ctx);
-}
-
-void loop() {
-    Output_process(ctx);
-}
-```
-
-### PureData externals
-
-Vult can compile modules directly into PureData externals using the `-template pd` flag. The official examples in the Vult repository are all designed as standalone PD modules.
-
-#### Module interface
-
-PureData externals follow a specific function contract. A PD-compatible module defines a `process` function linked with `and` to optional MIDI and initialization handlers:
-
-```
-fun process(input : real, ...) {
-    // Main audio processing — called per sample
-    // Arguments map to PD inlets
-    return output;
-}
-and noteOn(note : int, velocity : int, channel : int) {
-    // Called on MIDI Note On
-}
-and noteOff(note : int, channel : int) {
-    // Called on MIDI Note Off
-}
-and controlChange(control : int, value : int, channel : int) {
-    // Called on MIDI CC — use to map CC numbers to parameters
-    if (control == 1)
-        knob1 = real(value) / 127.0;
-    if (control == 2)
-        knob2 = real(value) / 127.0;
-}
-and default() @[init] {
-    // Initial knob/parameter values (called at startup)
-    knob1 = 0.0;
-    knob2 = 0.5;
-}
-```
-
-All functions in this `and` chain share the same context, so `mem` variables declared in `process` are accessible from `controlChange`, `noteOn`, etc.
-
-#### Compiling a single PD external
-
-```bash
-vultc -ccode -template pd input.vult -o myeffect
-```
-
-This generates a PureData external with standard inlet/outlet handling. The `-template pd` flag wraps the Vult processing code in PD's `class_new` / `dsp_add` boilerplate, creating proper signal inlets and outlets.
-
-#### Building PD externals with the CMake system
-
-The examples include a complete CMake build system (`examples/CMakeLists.txt` + `examples/cmake/`) that automates the full pipeline: compiling Vult to C++, then building into PD externals.
-
-The core is the `vult_pd()` CMake function (defined in `examples/cmake/pd.cmake`). Given a Vult source file, it:
-1. Locates the Vult compiler (`vultc.native` or `vultc`)
-2. Runs `vultc -deps` to discover Vult file dependencies for correct incremental builds
-3. Runs `vultc -ccode -template pd` to generate the C++ PD external
-4. Compiles the generated code + Vult runtime (`runtime/vultin.cpp`) into a shared library
-
-The PureData API header (`m_pd.h`) is bundled in `examples/cmake/pd-deps/` — you don't need a PD installation to build.
-
-**Platform-specific output formats:**
-
-| Platform | File suffix | Link libraries |
-|----------|------------|----------------|
-| macOS | `.pd_darwin` | none (uses `undefined dynamic_lookup`) |
-| Linux | `.pd_linux` | `m`, `c` |
-| Windows | `.dll` | `pd` |
-
-External objects are named with the tilde convention (e.g., `ladder~.pd_darwin` for audio-rate objects).
-
-**Build commands:**
-
-```bash
-# Prerequisites: cmake installed, vultc in PATH
-
-cd examples
-mkdir build && cd build
-cmake ../
-make
-```
-
-On Windows:
-```bash
-cd examples
-mkdir build && cd build
-cmake ../ -G "NMake Makefiles"
-nmake
-```
-
-After building, all PD externals are in the `build/` directory. To use them in PureData, add this directory to PD's start path (Preferences → Path).
-
-#### Adding your own module to the CMake build
-
-In `CMakeLists.txt`, add a `vult_pd()` call following the existing pattern:
-
-```cmake
-# VULT_INCLUDES points to directories with imported Vult files
-set(VULT_INCLUDES util osc midi env filters effects)
-
-# Add your module
-vult_pd(mymodule ${CMAKE_CURRENT_SOURCE_DIR}/path/to/mymodule.vult VULT_INCLUDES)
-```
-
-This builds `mymodule~.pd_darwin` (or platform equivalent) from `mymodule.vult`.
-
-#### Complete list of example PD modules
-
-The CMakeLists.txt builds these externals from the example Vult sources:
-
-| Category | PD object name | Source file | Description |
-|----------|---------------|-------------|-------------|
-| **Oscillators** | `phase~` | `osc/phase.vult` | Phase accumulator |
-| | `blit~` | `osc/blit.vult` | Bandlimited impulse train |
-| | `saw_blit~` | `osc/saw_blit.vult` | BLIT-based sawtooth |
-| | `noise~` | `osc/noise.vult` | Noise generator |
-| | `phd~` | `osc/phd.vult` | Phase distortion |
-| | `saw_eptr~` | `osc/saw_eptr.vult` | Saw (efficient PTR) |
-| | `saw_ptr1~` | `osc/saw_ptr1.vult` | Saw (PTR variant 1) |
-| | `saw_ptr2~` | `osc/saw_ptr2.vult` | Saw (PTR variant 2) |
-| | `saw_r~` | `osc/saw_r.vult` | Basic sawtooth |
-| | `sawcore~` | `osc/sawcore.vult` | Saw core oscillator |
-| | `sine~` | `osc/sine.vult` | Sine oscillator |
-| | `tricore~` | `osc/tricore.vult` | Triangle core oscillator |
-| | `minblep~` | `osc/minblep.vult` | MinBLEP anti-aliased |
-| **MIDI** | `gates~` | `midi/gates.vult` | MIDI gate extraction |
-| | `monocv~` | `midi/monocv.vult` | Mono MIDI to CV |
-| | `polycv~` | `midi/monocv.vult` | Poly MIDI to CV |
-| **Envelopes** | `ad~` | `env/ad.vult` | Attack-Decay envelope |
-| | `adsr~` | `env/adsr.vult` | Full ADSR envelope |
-| | `ahr~` | `env/ahr.vult` | Attack-Hold-Release |
-| | `lfo~` | `env/lfo.vult` | Shape-selectable LFO |
-| | `swept~` | `env/swept.vult` | Swept resonator |
-| **Filters** | `ladder~` | `filters/ladder.vult` | Diode ladder filter |
-| | `svf~` | `filters/svf.vult` | State variable filter |
-| **Effects** | `saturate~` | `effects/saturate.vult` | Hard saturation |
-| | `saturate_soft~` | `effects/saturate_soft.vult` | Soft saturation |
-| | `short_delay~` | `effects/short_delay.vult` | Short delay/echo |
-| | `bitcrush~` | `effects/bitcrush.vult` | Bitcrusher / decimator |
-| | `rescomb~` | `effects/rescomb.vult` | Resonant comb filter |
-| | `clipper~` | `effects/clipper.vult` | Wave clipper |
-| | `fold~` | `effects/fold.vult` | Wavefolder |
-| **Units** | `kick~` | `units/kick.vult` | Kick drum synth |
-| | `voice_4~` | `units/voice_4.vult` | 4-voice polyphonic |
-
-These modules can also be imported into other Vult files to assemble more complex patches — they aren't limited to PureData use.
-
-### WebAudio (JavaScript)
-
-```bash
-vultc -jscode input.vult -o myeffect
-```
-
-See [vult-webaudio](https://github.com/modlfo/vult-webaudio) for browser integration examples.
-
-## Fixed-Point Arithmetic
-
-### When to use fixed-point
-
-Fixed-point (q16.16) is ideal for microcontrollers without an FPU:
-- Arduino (AVR, some ARM)
-- Raspberry Pi Pico
-- Low-power ARM Cortex-M0/M0+
-
-Floating-point is better for:
-- Desktop processors (x86, x64)
-- ARM Cortex-M4F/M7 (with FPU)
-- VCV Rack, JUCE plugins
-
-### Generating fixed-point code
-
-```bash
-vultc -ccode -real fixed input.vult -o output
-```
-
-This replaces all `real` operations with `fix16_t` operations. The generated code uses `fix_mul`, `fix_exp`, etc.
-
-### Range considerations
-
-q16.16 format limits:
-- Maximum value: ~32767.0
-- Minimum nonzero: ~0.0000153
-- Sample rate values (44100, 48000) **exceed** the range
-
-**Solutions**:
-- Scale computations (e.g., use kHz instead of Hz)
-- Pre-divide constants: `(44100.0 / 2.0) / hz` instead of `44100.0 / hz`
-- Use `@[table]` tags for expensive functions like `exp()`
-
-### Mixed fixed/floating-point
-
-In recent compiler versions, you can mix `fix16` and `real` in the same file without the `-real fixed` flag:
-
-```
-val x = 12.5x;          // 'x' suffix = fixed-point literal
-val y = 34.0x;
-val z = x + y;           // fixed-point addition
-val w = foo(real(z));    // convert to float for foo()
-```
-
-## Polyphony
-
-Vult doesn't have built-in polyphony, but it's straightforward with arrays of context structs:
-
-```cpp
-// C++ side for polyphonic VCV Rack module
-static const int MAX_VOICES = 16;
-
-struct MyModule : Module {
-    Processor_process_type voices[MAX_VOICES];
-    int numVoices = 1;
-
-    MyModule() {
-        for (int v = 0; v < MAX_VOICES; v++)
-            Processor_process_init(voices[v]);
-    }
-
-    void process(const ProcessArgs &args) override {
-        for (int v = 0; v < numVoices; v++) {
-            float input = inputs[POLY_INPUT].getVoltage(v);
-            Processor_process(voices[v], input);
-            outputs[POLY_OUTPUT].setVoltage(
-                Processor_process_ret_0(voices[v]), v
-            );
-        }
-        outputs[POLY_OUTPUT].setChannels(numVoices);
-    }
-};
-```
-
-### Voice sharing optimization
-
-If `setParameters` is expensive, compute once and copy to other voices:
-
-```cpp
-void parameterChanged(float param) {
-    Processor_setParameters(voices[0], param);
-    // Copy the computed coefficients to all other voices
-    for (int v = 1; v < numVoices; v++) {
-        voices[v].b0 = voices[0].b0;
-        voices[v].b1 = voices[0].b1;
-        // ... copy coefficient fields
-    }
-}
-```
+## Hosts and platforms
+
+| Target | What is there | State |
+|---|---|---|
+| Any C++ host | The wrapper above | Tested on macOS, Apple silicon |
+| VCV Rack | [RackPlayground](https://github.com/vult-dsp/RackPlayground) shows the build rule; its licence is not stated, so do not copy it. Rack signals are volts: divide audio by 5 and multiply back; take the rate from `args.sampleRate`; contexts per polyphony channel | Not built here |
+| Pure Data | `-template pd` writes an external; needs the five functions and `m_pd.h` | Generated, not compiled here |
+| Teensy Audio | `-template teensy` **works only for a module without inputs and with one output**. With an input the generated `update()` does not pass it, and with two outputs it uses an undeclared variable: neither compiles. Output at exactly 1.0 overflows the 16-bit conversion | Compiled against a stub |
+| Teensy, effects | Write the `AudioStream` class by hand around the plain `-ccode` output; blocks are 128 samples of `int16_t` | Not built here |
+| Daisy, Cortex-M | Plain `-ccode`; see [devices](fixed-point.md#qualifying-on-a-device) | Not run here |
+| Browser | 0.4.15 `-jscode`; upstream's demonstration uses the deprecated `ScriptProcessorNode` | Not tested |
+
+## Measured cost
+
+Nanoseconds per frame, one instance, blocks of 64 at 48 kHz, `-O2`, Apple M5 Max, median of five runs. The C++ column is the same
+algorithm by hand in single precision, not optimized further.
+
+| Kernel | C++ | Vult 0.4.15 | Vult v1 |
+|---|---|---|---|
+| `gain` | 2.2 | 4.2 | 4.3 |
+| `width` | 1.5 | 1.2 | 1.0 |
+| `onepole` | 3.6 | 3.9 | 3.8 |
+| `biquad` | 5.7 | 5.7 | 5.4 |
+| `svf` | 6.5 | 9.6 | 9.8 |
+| `saw` | 5.6 | 1.5 | 0.8 |
+| `adsr` | 1.5 | 1.7 | 1.8 |
+| `lfo` | 4.2 | 1.3 | 1.1 |
+| `noise` | 4.1 | 5.0 | 4.9 |
+| `echo` | 4.9 | 5.4 | 2.1 |
+| `vibrato` | 4.8 | 4.4 | 4.3 |
+| `drive` | 38.2 | 61.7 | 61.7 |
+| `string` | 4.7 | 9.7 | 5.0 |
+| `reverb` | 3.5 | 3.7 | 3.0 |
+
+Read it as "the same order as plain C++", not as a ranking. Where the columns differ, the code differs: the Vult
+oscillators count in integers, the C++ ones do not. Vult generates one sample at a time through a struct, which keeps
+compilers from vectorizing; a kernel that must be faster than this is one to write by hand. Block times stayed under
+0.5% of the period at the 99th percentile for every kernel. Nothing here says anything about another processor.
+
+## Licences
+
+| Component | Licence |
+|---|---|
+| Vult compilers, runtime, upstream examples | MIT, Leonardo Laguna Ruiz; keep the notice when you copy the runtime or an example. Logo and artwork excluded |
+| Fixed-point runtime functions | Based on libfixmath, MIT |
+| Generated code | Your program, translated; it needs the runtime's notice because it includes the runtime |
+| RackPlayground, teensy-vult-example, vult-webaudio | No licence stated at the revisions read: read them, do not copy |
+| Examples in this skill | This repository's licence; written for it, not derived from upstream's |

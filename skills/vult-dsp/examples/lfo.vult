@@ -1,0 +1,22 @@
+// Triangle from -1 to 1, starting at -1. rate: Hz. sync: a rise above 0.5 restarts the phase.
+fun process() : real {
+  mem phase : int;                     // 2^30 is one cycle; see saw.vult
+  mem step : int;
+  mem sync : bool;
+  mem before : bool;
+  if (sync && not(before)) { phase = 0; }
+  before = sync;
+  val p = real(phase) / 1073741824.0;
+  phase = (phase + step) & 1073741823;
+  return 1.0 - 4.0 * abs(p - 0.5);
+}
+and update() {
+  mem hz : real;
+  mem sr : real;
+  step = int(hz / sr * 1073741824.0);
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_rate(v : real) { hz = v; update(); }
+and set_sync(v : real) { sync = v > 0.5; }
+and clear() { phase = 0; before = false; }
+and start() @[init] { sr = 48000.0; hz = 1.0; update(); }

@@ -1,0 +1,129 @@
+source	file	topic	lines	functions	names	vultc 0.4.15	v1	notes
+vult-master-cc56038	examples/effects/bitcrush.vult	waveshaping	29	6	factor process noteOn noteOff controlChange default	yes	yes	table
+vult-master-cc56038	examples/effects/clipper.vult	waveshaping	15	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/effects/fold.vult	waveshaping	18	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/effects/rescomb.vult	filter	51	8	delay toneCurve do process noteOn noteOff controlChange default	yes	no	table, array 675
+vult-master-cc56038	examples/effects/saturate.vult	waveshaping	19	6	tanh_table process noteOn noteOff controlChange default	yes	yes	table
+vult-master-cc56038	examples/effects/saturate_soft.vult	waveshaping	21	6	tanh_table process noteOn noteOff controlChange default	yes	yes	table
+vult-master-cc56038	examples/effects/short_delay.vult	delay	46	7	soft do process noteOn noteOff controlChange default	yes	no	array 22050
+vult-master-cc56038	examples/env/ad.vult	envelope	62	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/env/adsr.vult	envelope	81	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/env/ahr.vult	envelope	91	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/env/lfo.vult	lfo	37	6	soft process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/env/swept.vult	envelope	23	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/filters/ladder.vult	filter	101	10	tune heun euler process_euler process_heun process noteOn noteOff cont	yes	yes	table, fixed rate
+vult-master-cc56038	examples/filters/svf.vult	filter	52	6	calc_g process noteOn noteOff controlChange default	yes	no	table, init, fixed rate
+vult-master-cc56038	examples/filters.vult	filter	7	1	change	no	no	-
+vult-master-cc56038	examples/midi/gates.vult	midi and gates	61	9	velToCV gates_noteOn gates_noteOff gates_state process noteOn noteOff 	yes	no	array 8
+vult-master-cc56038	examples/midi/monocv.vult	midi and gates	99	8	mono_noteOn mono_noteOff mono_isGateOn process noteOn noteOff controlC	yes	no	array 4
+vult-master-cc56038	examples/midi/polycv.vult	midi and gates	93	10	velToCV velToGate poly_noteOn poly_noteOff polyState process noteOn no	yes	no	array 4
+vult-master-cc56038	examples/osc/blit.vult	oscillator	91	9	pulse_train pulse_start osc_blit init process noteOn noteOff controlCh	yes	yes	init
+vult-master-cc56038	examples/osc/minblep.vult	oscillator	52	7	minblep_play minblep_step process noteOn noteOff controlChange default	yes	yes	wave, external
+vult-master-cc56038	examples/osc/noise.vult	noise	31	6	pinker process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/osc/phase.vult	oscillator	25	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/osc/phd.vult	oscillator	24	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/osc/saw_blit.vult	oscillator	72	9	pulse_train pulse_start do do_default process noteOn noteOff controlCh	yes	yes	init
+vult-master-cc56038	examples/osc/saw_eptr.vult	oscillator	30	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/osc/saw_ptr1.vult	oscillator	34	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/osc/saw_ptr2.vult	oscillator	40	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/osc/saw_r.vult	oscillator	38	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/osc/sawcore.vult	oscillator	75	6	ptr_w2 process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/osc/sine.vult	oscillator	26	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/osc/tricore.vult	oscillator	69	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-master-cc56038	examples/units/kick.vult	voice	40	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/units/voice_4.vult	voice	70	5	process noteOn noteOff controlChange default	yes	no	-
+vult-master-cc56038	examples/util/tables.vult	tables	13	1	nsine	yes	yes	table
+vult-master-cc56038	examples/util/util.vult	utility	94	15	edge change map dcblock smooth average2 cubic_clipper pitchToRate_1024	yes	yes	table, fixed rate
+vult-master-cc56038	examples/web/delay.vult	delay	210	17	smooth change edge each pitchToRate phasor lfo phd_osc delay mono_note	yes	no	fixed rate, array 30000
+vult-master-cc56038	examples/web/demo1.vult	voice	107	10	pitchToRate change svf_step svf phasor process noteOn noteOff controlC	yes	yes	fixed rate
+vult-master-cc56038	examples/web/phasedist.vult	oscillator	69	9	smooth change pitchToRate phasor process noteOn noteOff controlChange 	yes	yes	fixed rate
+vult-master-cc56038	examples/web/premaped.vult	tables	60	7	pitchToRate change process noteOn noteOff controlChange default	yes	yes	fixed rate
+vult-master-cc56038	examples/web/selfplay.vult	voice	131	18	change edge smooth pitchToRate cvToPitch cvToRate wave phase phase_sta	yes	yes	table, init, random
+vult-master-cc56038	examples/web/synth1.vult	voice	130	12	smooth change edge each pitchToRate phasor lfo process noteOn noteOff 	yes	yes	fixed rate
+vult-master-cc56038	examples/web/synth2.vult	voice	319	23	minFixed change bchange edge each near_zero dcblock smooth lpfilter pi	yes	no	init, fixed rate, array 4
+vult-master-cc56038	examples/web/template.vult	utility	23	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/web/volume.vult	utility	34	6	smooth process noteOn noteOff controlChange default	yes	yes	-
+vult-master-cc56038	examples/web/vultdemo.vult	voice	237	23	smooth edge change pitchToRate phasor phasorInit sineWave sineInit sli	yes	no	init, fixed rate, array 44100
+vult-v1-4299a2e	examples/effects/bitcrush.vult	waveshaping	29	6	factor process noteOn noteOff controlChange default	yes	yes	table
+vult-v1-4299a2e	examples/effects/clipper.vult	waveshaping	15	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/effects/rescomb.vult	filter	51	8	delay toneCurve do process noteOn noteOff controlChange default	yes	yes	table, array 675
+vult-v1-4299a2e	examples/effects/saturate.vult	waveshaping	19	6	tanh_table process noteOn noteOff controlChange default	yes	yes	table
+vult-v1-4299a2e	examples/effects/saturate_soft.vult	waveshaping	21	6	tanh_table process noteOn noteOff controlChange default	yes	yes	table
+vult-v1-4299a2e	examples/effects/short_delay.vult	delay	46	7	soft do process noteOn noteOff controlChange default	yes	yes	array 22050
+vult-v1-4299a2e	examples/env/ad.vult	envelope	62	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/env/adsr.vult	envelope	81	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/env/ahr.vult	envelope	91	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/env/lfo.vult	lfo	37	6	soft process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/env/swept.vult	envelope	22	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/features/ConstSpecialization.vult	other	186	24	add_n test_specialized_5 test_specialized_100 test_nonspec weighted te	no	yes	array 4
+vult-v1-4299a2e	examples/features/Constants.vult	other	12	1	foo	no	yes	-
+vult-v1-4299a2e	examples/features/DataTypes.vult	other	58	4	addPoint1 addPoint2 test1 test2	yes	yes	-
+vult-v1-4299a2e	examples/features/EmptyTypes.vult	other	25	3	foo setSettings setScreen	no	yes	external
+vult-v1-4299a2e	examples/features/FixedAndFloat.vult	other	50	4	test1 take_fix_return_fixed take_fix_return_real take_real_return_fixe	no	yes	table
+vult-v1-4299a2e	examples/features/GenericArrays.vult	other	22	2	sum test1	no	yes	-
+vult-v1-4299a2e	examples/features/InstanceArray.vult	other	29	3	counter test1 test2	no	yes	array 4
+vult-v1-4299a2e	examples/features/IterLoop.vult	other	8	1	test	no	yes	-
+vult-v1-4299a2e	examples/features/Match.vult	other	37	3	foo1 foo2 foo3	no	yes	-
+vult-v1-4299a2e	examples/features/SaveState.vult	other	28	4	counter reset nosave main	no	yes	array 3
+vult-v1-4299a2e	examples/features/StringType.vult	oscillator	28	4	test1 test2 test3 test4	no	yes	-
+vult-v1-4299a2e	examples/features/Tables.vult	tables	44	6	sineTable1 sineTable2 sineTable3 power2 square square16	no	yes	table
+vult-v1-4299a2e	examples/features/Waves.vult	oscillator	32	2	test1 test2	no	yes	wave, external
+vult-v1-4299a2e	examples/filters/ladder.vult	filter	101	10	tune heun euler process_euler process_heun process noteOn noteOff cont	yes	yes	table, fixed rate
+vult-v1-4299a2e	examples/filters/svf.vult	filter	52	6	calc_g process noteOn noteOff controlChange default	yes	yes	table, init, fixed rate
+vult-v1-4299a2e	examples/filters.vult	filter	137	14	pi min max clip change biquad lp6 lp12 hp6 allp6 hp12 bp12 notch12 all	yes	yes	fixed rate
+vult-v1-4299a2e	examples/midi/gates.vult	midi and gates	61	9	velToCV gates_noteOn gates_noteOff gates_state process noteOn noteOff 	yes	yes	array 8
+vult-v1-4299a2e	examples/midi/monocv.vult	midi and gates	99	8	mono_noteOn mono_noteOff mono_isGateOn process noteOn noteOff controlC	yes	yes	array 4
+vult-v1-4299a2e	examples/midi/polycv.vult	midi and gates	93	10	velToCV velToGate poly_noteOn poly_noteOff polyState process noteOn no	yes	yes	array 4
+vult-v1-4299a2e	examples/osc/blit.vult	oscillator	91	9	pulse_train pulse_start osc_blit init process noteOn noteOff controlCh	no	no	init
+vult-v1-4299a2e	examples/osc/noise.vult	noise	31	6	pinker process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/osc/phase.vult	oscillator	25	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/osc/phd.vult	oscillator	24	5	process noteOn noteOff controlChange default	no	no	-
+vult-v1-4299a2e	examples/osc/saw_blit.vult	oscillator	72	9	pulse_train pulse_start do do_default process noteOn noteOff controlCh	no	no	init
+vult-v1-4299a2e	examples/osc/saw_eptr.vult	oscillator	30	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/osc/saw_ptr1.vult	oscillator	34	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/osc/saw_ptr2.vult	oscillator	40	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/osc/saw_r.vult	oscillator	38	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/osc/sawcore.vult	oscillator	75	6	ptr_w2 process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/osc/sine.vult	oscillator	26	5	process noteOn noteOff controlChange default	no	no	-
+vult-v1-4299a2e	examples/osc/tricore.vult	oscillator	69	5	process noteOn noteOff controlChange default	yes	yes	init
+vult-v1-4299a2e	examples/units/kick.vult	voice	40	6	do process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/units/voice_4.vult	voice	70	5	process noteOn noteOff controlChange default	no	no	-
+vult-v1-4299a2e	examples/util/tables.vult	tables	13	1	nsine	yes	yes	table
+vult-v1-4299a2e	examples/util/util.vult	utility	94	15	edge change map dcblock smooth average2 cubic_clipper pitchToRate_1024	yes	yes	table, fixed rate
+vult-v1-4299a2e	examples/web/delay.vult	delay	210	17	smooth change edge each pitchToRate phasor lfo phd_osc delay mono_note	yes	yes	fixed rate, array 30000
+vult-v1-4299a2e	examples/web/phasedist.vult	oscillator	69	9	smooth change pitchToRate phasor process noteOn noteOff controlChange 	yes	yes	fixed rate
+vult-v1-4299a2e	examples/web/synth1.vult	voice	130	12	smooth change edge each pitchToRate phasor lfo process noteOn noteOff 	yes	yes	fixed rate
+vult-v1-4299a2e	examples/web/synth2.vult	voice	319	23	minFixed change bchange edge each near_zero dcblock smooth lpfilter pi	yes	yes	init, fixed rate, array 4
+vult-v1-4299a2e	examples/web/volume.vult	utility	34	6	smooth process noteOn noteOff controlChange default	yes	yes	-
+vult-v1-4299a2e	examples/web/vultdemo.vult	voice	237	23	smooth edge change pitchToRate phasor phasorInit sineWave sineInit sli	yes	yes	init, fixed rate, array 44100
+vult-examples-aac3b8c7	src/env_ad.vult	envelope	57	6	env_ad process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/env_adsr.vult	envelope	72	6	env_adsr process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/env_drum.vult	envelope	81	6	env_drum process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/env_lfo.vult	envelope	33	7	soft env_lfo process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/env_swept.vult	envelope	25	6	env_swept process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/flt_moog.vult	other	49	8	getTune moog flt_moog process noteOn noteOff controlChange default	yes	yes	table, fixed rate
+vult-examples-aac3b8c7	src/flt_svf.vult	filter	51	8	calc_g flt_svf init process noteOn noteOff controlChange default	yes	no	table, init, fixed rate
+vult-examples-aac3b8c7	src/fx_bitcrush.vult	waveshaping	23	6	fx_bitcrush process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/fx_delay.vult	delay	39	7	soft fx_delay process noteOn noteOff controlChange default	yes	no	array 22050
+vult-examples-aac3b8c7	src/fx_reverb.vult	other	33	7	delay_600 ap process noteOn noteOff controlChange default	yes	no	array 600
+vult-examples-aac3b8c7	src/fx_saturate.vult	waveshaping	13	6	fx_saturate process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/midi_gates.vult	midi and gates	55	9	velToCV gates_noteOn gates_noteOff gates_state process noteOn noteOff 	yes	no	array 8
+vult-examples-aac3b8c7	src/midi_monocv.vult	midi and gates	92	8	mono_noteOn mono_noteOff mono_isGateOn process noteOn noteOff controlC	yes	no	array 4
+vult-examples-aac3b8c7	src/midi_polycv.vult	midi and gates	85	10	velToCV velToGate poly_noteOn poly_noteOff polyState process noteOn no	yes	no	array 4
+vult-examples-aac3b8c7	src/osc_blit.vult	oscillator	88	10	period harmonics pulse_train osc_blit init process noteOn noteOff cont	yes	yes	table, init, fixed rate
+vult-examples-aac3b8c7	src/osc_noise.vult	oscillator	28	7	pinker osc_noise process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/osc_noisef.vult	oscillator	29	7	pinker osc_noisef process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/osc_phasor.vult	oscillator	29	7	osc_phasor init process noteOn noteOff controlChange default	yes	yes	init
+vult-examples-aac3b8c7	src/osc_phd.vult	oscillator	25	6	osc_phd process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/osc_saw.vult	oscillator	109	13	eptr eptr_start dpt_w2 dpt_w2_start dpt_w1 dpt_w1_start osc_saw_simple	yes	yes	init
+vult-examples-aac3b8c7	src/osc_sawcore.vult	oscillator	80	8	ptr_w2 sawcore init process noteOn noteOff controlChange default	yes	yes	init
+vult-examples-aac3b8c7	src/osc_sin.vult	oscillator	23	6	osc_sin process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/osc_tricore.vult	oscillator	74	7	tricore init process noteOn noteOff controlChange default	yes	yes	init
+vult-examples-aac3b8c7	src/osc_wave.vult	oscillator	23	7	wave_table osc_wave process noteOn noteOff controlChange default	yes	yes	table, wave, external
+vult-examples-aac3b8c7	src/smooth.vult	other	14	6	smooth process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/unit_drum.vult	other	34	6	unit_drum process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/unit_drum9.vult	other	16	5	process noteOn noteOff controlChange default	yes	yes	-
+vult-examples-aac3b8c7	src/unit_voice.vult	voice	64	5	process noteOn noteOff controlChange default	yes	no	-
+vult-examples-aac3b8c7	src/util.vult	utility	104	17	edge change map near_zero dcblock smooth average2 sine_table saturate_	yes	yes	table
+RackPlayground-28784f92	src/processor.vult	other	24	5	process setParam1 setParam2 setParam3 setParam4	yes	yes	-
+teensy-vult-example-dea7f93a	phasedist.vult	oscillator	58	8	change pitchToRate phasor process noteOn noteOff controlChange default	yes	yes	fixed rate

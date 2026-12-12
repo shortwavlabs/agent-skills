@@ -1,0 +1,12 @@
+// White noise from -1 to 1, one generator per instance: random() is rand(), shared by the whole process.
+// Park-Miller by Schrage's method: no product exceeds 31 bits. seed: 1 to 2147483646. Not for -real fixed.
+fun process() : real {
+  mem s : int;
+  val v = 16807 * (s % 127773) - 2836 * (s / 127773);
+  s = if v > 0 then v else v + 2147483647;
+  return 2.0 * (real(s) / 2147483647.0) - 1.0;
+}
+and prepare(rate : real) { }
+and set_seed(v : int) { mem seed : int; seed = v; s = v; }
+and clear() { s = seed; }
+and start() @[init] { seed = 1; s = 1; }

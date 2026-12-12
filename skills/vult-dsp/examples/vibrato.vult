@@ -1,0 +1,37 @@
+// Delay moved by a sine, read with linear interpolation: 1 sample + base + depth (1 + sin) / 2.
+// rate: Hz. depth, base: milliseconds, together up to 42 ms at 192 kHz. Linear interpolation dulls the top octave.
+fun process(x : real) : real {
+  mem buf : array(real, 8192);
+  mem w : int;
+  mem phase : int;                     // 2^30 is one cycle; see saw.vult
+  mem step : int;
+  mem depth : real;
+  mem base : real;
+  mem ms : real;                       // samples per millisecond
+  buf[w] = x;
+  val p = real(phase) / 1073741824.0;
+  phase = (phase + step) & 1073741823;
+  val d = clip(1.0 + ms * (base + depth * 0.5 * (1.0 + sin(2.0 * pi() * p))), 1.0, 8190.0);
+  val i = int(d);
+  val f = d - real(i);
+  val y = (1.0 - f) * buf[(w - i + 8192) % 8192] + f * buf[(w - i - 1 + 8192) % 8192];
+  w = (w + 1) % 8192;
+  return y;
+}
+and update() {
+  mem hz : real;
+  mem sr : real;
+  step = int(hz / sr * 1073741824.0);
+  ms = 0.001 * sr;
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_rate(v : real) { hz = v; update(); }
+and set_depth(v : real) { depth = v; }
+and set_base(v : real) { base = v; }
+and clear() {
+  val i = 0;
+  while (i < 8192) { buf[i] = 0.0; i = i + 1; }
+  w = 0;
+  phase = 0;
+}
+and start() @[init] { clear(); sr = 48000.0; hz = 5.0; depth = 2.0; update(); }

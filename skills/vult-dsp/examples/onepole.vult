@@ -1,0 +1,16 @@
+// One-pole lowpass with unity gain at DC. fc: cutoff in Hz, accurate while fc is well below half the rate.
+fun process(x : real) : real {
+  mem y : real;
+  mem a : real;
+  y = y + a * (x - y);
+  return y;
+}
+and update() {
+  mem fc : real;
+  mem sr : real;
+  a = 1.0 - exp(-2.0 * pi() * fc / sr);
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_fc(v : real) { fc = v; update(); }
+and clear() { y = 0.0; }
+and start() @[init] { sr = 48000.0; fc = 1000.0; update(); }
