@@ -1,3 +1,7 @@
+# repository: 1e74b9a4bb7e4e65312d104670d920437fff8376
+# system: macOS-26.6.2-arm64-arm-64bit-Mach-O; allocations seen: C++ and C ones
+# C++: Apple clang version 21.0.0 (clang-2100.4.1.1); -std=c++17 -O2 -Wall; sanitizers: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+# node, which runs vultc: v24.22.1
 implementation	kernel	check	worst	limit	verdict
 native	gain	reference	0	0.0001	pass
 native	gain	silence block reset rate instances allocations finite bound			pass
@@ -63,6 +67,16 @@ defect	echo	uninitialized	-	silence	pass
 defect	adsr	milliseconds	-	adsr_attack_samples	pass
 defect	gain	per_block	-	block	pass
 defect	width	allocation	-	allocations	pass
+defect	width	aligned_allocation	-	allocations	pass
+defect	width	c_allocation	-	allocations	pass
+defect	gain	short_output	-	runs	pass
+defect	gain	long_output	-	runs	pass
+defect	gain	no_output	-	runs	pass
+defect	gain	one_nan	-	reference	pass
+defect	gain	one_infinity	-	reference	pass
+defect	gain	no_count	-	runs	pass
+faust	-	pinned: ba7873735a71 faust	-	sha256 as pinned	pass
+faust	-	pinned: d02cd2479fa6 *.lib	-	sha256 as pinned	pass
 faust	gain	reference	3.129e-06	0.0001	pass
 faust	gain	silence block reset rate instances allocations finite bound			pass
 faust	gain	gain_tau_error	1.26e-05	0 +- 0.01	pass
@@ -127,6 +141,8 @@ faust	reverb	reference	2.384e-07	0.001	pass
 faust	reverb	silence block reset rate instances allocations finite bound			pass
 faust	reverb	reverb_t60	0.005625	0 +- 0.1	pass
 faust	reverb	sanitizers			pass
+faust-vec	-	pinned: ba7873735a71 faust	-	sha256 as pinned	pass
+faust-vec	-	pinned: d02cd2479fa6 *.lib	-	sha256 as pinned	pass
 faust-vec	gain	reference	3.129e-06	0.0001	pass
 faust-vec	gain	silence block reset rate instances allocations finite bound			pass
 faust-vec	gain	gain_tau_error	1.26e-05	0 +- 0.01	pass
@@ -191,6 +207,8 @@ faust-vec	reverb	reference	2.384e-07	0.001	pass
 faust-vec	reverb	silence block reset rate instances allocations finite bound			pass
 faust-vec	reverb	reverb_t60	0.005625	0 +- 0.1	pass
 faust-vec	reverb	sanitizers			pass
+faust-double	-	pinned: ba7873735a71 faust	-	sha256 as pinned	pass
+faust-double	-	pinned: d02cd2479fa6 *.lib	-	sha256 as pinned	pass
 faust-double	gain	reference	5.96e-08	0.0001	pass
 faust-double	gain	silence block reset rate instances allocations finite bound			pass
 faust-double	gain	gain_tau_error	-4.111e-08	0 +- 0.01	pass
@@ -261,8 +279,27 @@ faust defect	onepole	input not scaled by 1 - pole	-	onepole_dc_db	pass
 faust defect	biquad	arguments in another order	-	biquad_dc_db	pass
 faust	cmake	builds and passes its own checks	-	-	pass
 faust	cmake	no data race	-	-	pass
-faust	cmake	a GPL library function breaks the build	-	-	pass
+faust	cmake	a compiler that writes nothing and ends with 0 breaks the build	-	-	pass
+faust	cmake	a compiler that writes an empty file breaks the build	-	-	pass
+faust	cmake	a compiler that ends with 3 after writing everything breaks the build	-	-	pass
+faust	cmake	a compiler that does not say what it read breaks the build	-	-	pass
+faust	cmake	a compiler that says another version breaks the build	-	-	pass
+faust	cmake	the right compiler builds again after them	-	-	pass
+faust	cmake	a development build says that it is not qualified	-	-	pass
+faust	cmake	licence: a GPL function breaks any build	-	-	pass
+faust	cmake	licence: so does one that another function uses	-	-	pass
+faust	cmake	licence: an undeclared one stops a release	-	-	pass
+faust	cmake	licence: so does an unclear one	-	-	pass
+faust	cmake	licence: a review without a reason does not count	-	-	pass
+faust	cmake	licence: accepted and reviewed ones pass	-	-	pass
+faust	cmake	licence: the notices come with the code	-	-	pass
+faust	cmake	licence: a review ends when the sources change	-	-	pass
+faust	cmake	licence: no review lifts a GPL one	-	-	pass
+faust	cmake	a renamed control ends the program with a message	-	-	pass
+faust	cmake	a removed control ends the program with a message	-	-	pass
+faust	cmake	a missing input ends the program with a message	-	-	pass
 faust	cmake	a broken module breaks the build	-	-	pass
-faust	docs	SKILL.md: 1 blocks compile	-	-	pass
-faust	docs	dsp-patterns.md: 6 blocks compile	-	-	pass
-faust	docs	language-reference.md: 9 blocks compile	-	-	pass
+faust	docs	SKILL.md: 1 blocks, faust	-	-	pass
+faust	docs	dsp-patterns.md: 6 blocks, faust	-	-	pass
+faust	docs	language-reference.md: 9 blocks, faust	-	-	pass
+faust	docs	libraries.md: 1 blocks, faust	-	-	pass
