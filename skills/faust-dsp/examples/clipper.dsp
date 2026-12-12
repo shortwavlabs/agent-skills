@@ -1,6 +1,6 @@
 // Diode clipper computed from its circuit: 2.2 kilohm into two antiparallel diodes beside 10 nF. Signals are volts.
-// The trapezoidal rule leaves one equation in one unknown, v + k sinh(v/vd) = p. Its left side is convex, so Newton's
-// method comes down to the root from any upper bound; from this one, five steps leave at most 1e-8 V for p up to 1 kV.
+// The trapezoidal rule leaves one equation in one unknown, v + k sinh(v/vd) = p. For v > 0 its left side is convex, so
+// Newton's method comes down to the root from any upper bound; from this one, five steps leave at most 1e-8 V for p up to 1 kV.
 import("stdfaust.lib");
 gain = hslider("gain", 1, 0, 200, 0.01);
 vd = 1.752*0.0258649;                      // emission coefficient, thermal voltage at 27 degrees

@@ -86,6 +86,7 @@ Measured with 2.95.5, single precision, at 48 and 96 kHz unless stated. Times ar
 | `co.compressor_mono(ratio, threshold, attack, release)` | Ratio 4 from -20: a 0 dB sine leaves at -14.4 dB, not -15, because the detector ripples |
 | `co.limiter_1176_R4_mono` | Ratio 4 above -6 dB, no look-ahead. Not a limiter for protection |
 | `an.amp_follower(release)`, `an.rms_envelope_tau(t)` | 0.999 and 0.707 for a sine of 1 |
+| `ba.slidingMean(n)` | A running sum, whose rounding errors stay: after 20 s of bursts, 2e-3 away from double precision. Sum whole numbers where that matters, as a limiter does. `ba.slidingMeanp` has no such error but uses GPL code |
 | `si.smoo` | 63% after 1087 samples at 48 kHz, 2175 at 96 kHz. `si.smooth(ba.tau2pole(t))` for another time |
 
 **Delays**, at half a sample

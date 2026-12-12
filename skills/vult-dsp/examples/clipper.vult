@@ -1,6 +1,6 @@
 // Diode clipper computed from its circuit: 2.2 kilohm into two antiparallel diodes beside 10 nF. Signals are volts.
-// The trapezoidal rule leaves one equation in one unknown, v + k sinh(v / vd) = p. Its left side is convex, so Newton's
-// method comes down to the root from any upper bound; from this one, five steps leave at most 1e-8 V for p up to 1 kV.
+// The trapezoidal rule leaves one equation in one unknown, v + k sinh(v / vd) = p. For v > 0 its left side is convex, so
+// Newton's method comes down to the root from any upper bound; from this one, five steps leave at most 1e-8 V for p up to 1 kV.
 fun solve(p : real, k : real) : real {
   val vd = 0.0453153;                      // emission coefficient 1.752, thermal voltage 25.8649 mV at 27 degrees
   val a = abs(p);

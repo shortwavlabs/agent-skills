@@ -63,9 +63,10 @@ It leaves an equation. Reduce it on paper to one unknown: the clipper's is `v + 
 the linear part would reach alone. Then:
 
 - Use a **fixed number of Newton steps**, so that the slowest sample costs what every sample costs.
-- Start from a bound that depends only on `p`, not from the last sample's result. Here the left side is convex, so Newton's
-  steps come down from above and cannot diverge: five leave 1e-8 V for every `p` up to 1 kV. Prove this for your
-  equation and your range, over a grid of `p` and of every `k` the controls and the rates can give.
+- Start from a bound that depends only on `p`, not from the last sample's result. For positive `p` (the negative side is its
+  mirror image) the left side is convex, so Newton's steps come down from above and cannot diverge: five leave 1e-8 V for
+  every `p` up to 1 kV. Prove this for your equation and your range, over a grid of `p` and of every `k` the controls and
+  the rates can give.
 - Vult has no `sinh`, `min` or `max`: compute `e = exp(v / vd)` once and use `e - 1.0 / e` and `e + 1.0 / e`.
 - Check it loud: noise at 200 V.
 - A table (`@[table]`) of the solved curve is faster when nothing but `p` moves. Here `k` depends on the rate, so the table

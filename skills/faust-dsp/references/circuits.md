@@ -29,7 +29,7 @@ to 8 V into the clipper, the resistors moving over two octaves at 50 Hz. Largest
 | Sallen-Key, peak 1 V | 1.0 mV | 0.3 mV | 0.07 mV |
 | Clipper, peak 0.64 V | 78 mV | 13 mV | 5 mV |
 
-This is the error of the trapezoidal rule at that rate. Single precision adds at most 2 µV, and the choice between nodal and
+This is the error of the trapezoidal rule at that rate. Single precision adds at most 3 µV, and the choice between nodal and
 wave digital nothing. Do not put digits into the solver that the rate does not deliver. The parts matter more still:
 10 degrees of temperature move this clipper by 21 mV, 10% of saturation current by 4 mV, 0.6 ohm in the diode by 2 mV.
 
@@ -60,9 +60,10 @@ process(x) = step ~ _ : !, _ with {
 
 - Use a fixed number of Newton steps with `seq(i, 5, newton)`. Faust has no loop that stops on a condition, and a fixed
   count gives every sample the same cost.
-- Start from a bound that depends only on `p`, not from the last sample's result. Here the left side is convex, so Newton's
-  steps come down from above and cannot diverge: five leave 1e-8 V for every `p` up to 1 kV. Prove this for your
-  equation and your range, over a grid of `p` and of every `k` the controls and the rates can give.
+- Start from a bound that depends only on `p`, not from the last sample's result. For positive `p` (the negative side is its
+  mirror image) the left side is convex, so Newton's steps come down from above and cannot diverge: five leave 1e-8 V for
+  every `p` up to 1 kV. Prove this for your equation and your range, over a grid of `p` and of every `k` the controls and
+  the rates can give.
 - Check it loud: noise at 200 V.
 
 **Explicit steps** (the next state from the present slope) look simpler and are not an option here: on the RC they were ten

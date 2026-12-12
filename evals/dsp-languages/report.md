@@ -93,7 +93,7 @@ None was reported upstream; that is the owner's decision.
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compilers |
 | Done | Entry file and three references rewritten, two added; 15 examples; a CMake project without an audio framework |
-| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 206 rows in [results/vult.tsv](results/vult.tsv) |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 206 rows. [results/vult.tsv](results/vult.tsv) now holds the later run of G6, which repeats them |
 | Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 10 checks, has no data race, and fails to build when a module is broken; 11 code blocks compile with both compilers, or with v1 where marked |
 | Cost | 0.3 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
 | Repository | `scripts/validate_skills.py` passes on this tree |
@@ -131,7 +131,7 @@ Findings that change how the libraries should be used:
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compiler and libraries |
 | Done | Entry file and three references rewritten, a language reference added; 14 examples; a CMake project without an audio framework, with a licence gate |
-| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 267 rows in [results/faust.tsv](results/faust.tsv) |
+| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 267 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
 | Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 10 checks, has no data race, and refuses a GPL function and a broken module; 16 of 16 code blocks compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
 | Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
 | Cost | 0.15 to 4.2 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
@@ -146,7 +146,7 @@ Findings that change how the libraries should be used:
 | Objective | Circuit models in both languages that agree with an independent reference, and text that says how to get there and what it costs in accuracy |
 | Reference | ngspice 47 on three netlists ([circuits/](circuits)): RC with a resistor moving over two octaves, Sallen-Key with two, diode clipper at up to 8 V. Halving its time step moves no sample by more than 0.6 µV; a Runge-Kutta integration that shares no code with it agrees within 0.3 µV |
 | Done | The three circuits in Vult and Faust, two of them also as wave digital filters; a circuits reference in each skill; criteria and three defects added by amendment |
-| Run | `run.py --lang vult,vult-v1,vult-fixed --bench` ([results/vult.tsv](results/vult.tsv)) and `run.py --lang faust,faust-vec,faust-double,faust-wdf --bench` ([results/faust.tsv](results/faust.tsv)); both replace the files of G2 and G4 |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench` ([results/vult.tsv](results/vult.tsv)) and `run.py --lang faust,faust-vec,faust-double,faust-wdf --bench` ([results/faust.tsv](results/faust.tsv)) |
 | Result | The reference kernels at 3 MHz agree with ngspice within 27 µV. Every implementation agrees with its reference kernel within 3 µV, so what separates it from ngspice is the trapezoidal rule at the rate used: table below. Five circuit defects, three native and two in the languages' sources, are caught |
 | Not blind | The limit at 192 kHz was written after a probe of the Faust versions had shown the errors |
 | Not evaluated | Two or more nonlinear elements, op-amps that saturate, transistors, KiCad export, any measured hardware. The netlists hold a diode without series resistance or capacitance; what that omits was simulated (2 mV) and is in the text |
@@ -175,3 +175,73 @@ The article's symbolic elimination was not reproduced: no open-source algebra sy
 | Left alone | `spice-circuit-modeling`, `dsp`, `dsp-engineer`, `juce-plugin`, `vcv-rack-plugin`, `plugdata-patch`: nothing in them is wrong for this, and each would only gain a name |
 | Links | No relative link from one skill into another was added; siblings are named |
 | Verdict | **PASS** |
+
+## G8: agent evaluations
+
+| | |
+|---|---|
+| Objective | See whether agents do better with the new text than with the old |
+| Design | Four tasks, each done once with the text of `0d7cc59` and once with the new one, by eight fresh sessions of Claude Sonnet 5.5 that saw only the task and the skill. Tasks, limits and scorer were fixed before the first session: [agents/](agents). The scorer passes a solution of ours for the three coding tasks and fails each with one planted defect |
+| Kept apart | Writing our own limiter for the scorer exposed two gaps in the new Faust text (the 15 hidden GPL functions; a history that starts at 0). Both were fixed, and the sessions got the text from before the fixes |
+| Checked | In the sessions' logs: none opened the scorer, the solutions, the other text or this folder |
+| Result | 49 of 51 checks with the old text, 49 of 51 with the new: table below, every check in [results.tsv](agents/results.tsv) |
+| Verdict | **No difference shown.** One session per cell cannot show a small one, and this model tests its own work well enough to get past wrong text |
+
+| Task | Old text | New text |
+|---|---|---|
+| Which skills to load for 14 requests | 15 of 15 | 14 of 15: took `faust-dsp` as well for a request that only needs Vult |
+| Flanger in Vult with a C++ class | 13 of 13, 9 tool calls | 13 of 13, 5 tool calls |
+| Look-ahead limiter in Faust for a closed-source product | 12 of 12, 8 calls; avoided the libraries altogether | 12 of 12, 19 calls; used the libraries and left out the GPL functions by name |
+| Diode detector in Faust against its circuit | 9 of 11, 17 calls, 3.2 µs per sample | 10 of 11, 23 calls, 0.5 µs per sample |
+
+Our own detector takes 0.08 µs per sample. All three failures of the detectors are rounding in single precision at 100 V:
+7 to 11 mV where 5 mV was allowed. What the evaluation does not show is what the new text is for: the old one said things
+that are not so (64 claims, G0), and an agent that does not test, or a person, would have believed them.
+
+The tasks are public now, so they can no longer serve as held-out ones.
+
+## Deliverables
+
+| Asked for | Where |
+|---|---|
+| Audit, claims and corrections | G0 above; [baseline-ledger.tsv](baseline-ledger.tsv) |
+| Source inventories, licences and provenance | [vult-sources.tsv](vult-sources.tsv), [faust-libraries.tsv](faust-libraries.tsv), [pins.toml](pins.toml); the licence sections of both skills |
+| The two skills, their examples, C++ integration | [vult-dsp](../../skills/vult-dsp/SKILL.md), [faust-dsp](../../skills/faust-dsp/SKILL.md); `examples/` and `examples/cmake/` in each |
+| Circuits | [Vult](../../skills/vult-dsp/references/circuits.md), [Faust with wave digital filters](../../skills/faust-dsp/references/circuits.md) |
+| Suite, numerical and performance results | [run.py](run.py), [criteria.toml](criteria.toml), [results/](results) |
+| Embedded research and the procedure for a device | [Vult](../../skills/vult-dsp/references/fixed-point.md), [Faust](../../skills/faust-dsp/references/compilation.md) |
+| Cross-skill changes | G7 above |
+| Agent evaluations | G8 above, [agents/](agents) |
+
+## What is not established
+
+- **Devices.** Nothing ran on a Daisy, a Teensy or any other microcontroller. The generated examples were compiled to objects for
+  Cortex-M7 with the desktop's clang; no firmware was linked.
+- **Hosts.** No VCV Rack module, plug-in, browser page or Pure Data external was built.
+- **Platforms.** Everything ran on one Apple-silicon Mac. The repository's checks run on Linux, without either language.
+- **Circuits** beyond one nonlinear element, and any comparison with measured hardware.
+- **The owner's own Vult projects** were not read: the assignment asks for that only where authorized.
+- **Licences** were read from the sources. That is not legal advice.
+
+## Defects found upstream, not reported there
+
+Vult: `short_delay` interpolates in the wrong direction; `sin` and `tanh` in fixed point are wrong outside a narrow range; the
+Teensy template gives C++ that does not compile for a module with an input or with two outputs; arrays of 1000 or more elements stay uninitialized; errors exit 0.
+Faust: the tests of `dx7` name a path that does not exist; `assertbounds(0, 1)` aborts the compiler;
+`wd.u_sixportPassive` does not compile in a tree; 15 library functions declare a permissive licence and use GPL code.
+
+## Resources
+
+| | |
+|---|---|
+| Scratch | 1.5 GB of the 5 GB allowed, in a registered folder outside version control |
+| Processor time | Not metered as a whole. Measured: SUITECPU for one run of both suites, 8 minutes for one index of the libraries, VALCPU for one validator run |
+| Paid services, installations | None |
+| Agent evaluations | 8 sessions of 8 allowed, 0.9 million tokens, most of them the standing instructions that every session reads |
+
+## Taking over
+
+Work through the four pull requests in order; each is based on the one before. To repeat everything: the compilers of
+[pins.toml](pins.toml), then `run.py --bench`, `circuits/golden.py`, `agents/score.py --self-test`, `inventory.py` and
+`scripts/validate_skills.py`. After a new release of a compiler, run the suite first: what it reports is what the text of
+the skills has to change.
