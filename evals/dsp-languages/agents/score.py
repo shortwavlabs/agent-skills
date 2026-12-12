@@ -6,7 +6,7 @@
 
 Environment: FAUST, VULTC, VULT_RUNTIME, CXX, as for ../run.py. The limits were set with the solutions, before any session.
 It compiles and runs what was delivered, with the rights of whoever calls it: read the delivery first, or score it where
-there is nothing to lose. Output that cannot be compared (a channel or a sample too few or too many, NaN, infinity) ends the scoring as failed.
+there is nothing to lose. Only the Faust compiler is kept off the network. Output that cannot be compared (a channel or a sample too few or too many, NaN, infinity) ends the scoring as failed.
 """
 import math
 import os
@@ -20,7 +20,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from run import Invalid, worst                               # noqa: E402  the comparison of the suite
+from run import OFFLINE, Invalid, listener, on_the_network, worst      # noqa: E402  the suite's comparison and network boundary
 
 CXX, FAUST = os.environ.get("CXX", "c++"), os.environ.get("FAUST", "faust")
 rows = []
@@ -87,7 +87,10 @@ class Faust:
         work.mkdir()
         self.outs = outs
         (work / "player.cpp").write_text(PLAYER)
-        command(FAUST, *flags, source, "-o", work / "generated.hpp")
+        why = on_the_network(FAUST)                          # a delivery can make the compiler fetch something
+        if why:
+            raise RuntimeError(f"nothing is compiled: {why}")
+        command(*OFFLINE, FAUST, *flags, source, "-o", work / "generated.hpp")
         self.code = (work / "generated.hpp").read_text()
         command(CXX, "-std=c++17", "-O2", "-w", *(["-DFAUSTFLOAT=double"] if "-double" in flags else []), work / "player.cpp", "-o", work / "player")
         self.player = work / "player"
@@ -224,6 +227,15 @@ def self_test():
                ("detector", ("detector.dsp", None, "\nprocess = _ <: _, _;\n"), "2 channels"), ("detector", ("detector.dsp", None, "\nprocess(x) = sqrt(-1 - abs(x));\n"), "sample 0 is nan"),
                ("limiter", ("limiter.dsp", None, "\nprocess = _, _ :> _;\n"), "1 channels"),
                ("flanger", ("flanger.hpp", "for (int i = 0; i < n; i++)", "if (n) out[0] = NAN;\n    for (int i = 1; i < n; i++)"), None)]
+    with listener() as (port, came):
+        good = scored([*defects, ("limiter", ("limiter.dsp", None, f'\nprocess = library(/* */ "http://127.0.0.1:{port}/x.lib").same;\n'), "unable to access URL")])
+        sent = came()
+    print("connections from a delivery that imports from the network:", sent, "WRONG" if sent else "ok")
+    return 0 if good and not sent else 1
+
+
+def scored(defects):
+    """Whether the solutions pass, and every planted defect is found."""
     good = True
     for task, (name, old, new), ends in [(t, (None, "", ""), None) for t in ("flanger", "limiter", "detector")] + defects:
         with tempfile.TemporaryDirectory() as t:
@@ -250,7 +262,7 @@ def self_test():
             ok = p.returncode == (1 if name else 0) and (bool(ended) and ends in ended[0] if ends else not ended)
             good = good and ok
             print(task, f"with {(new.strip() or 'without ' + old)[:60]!r}" if name else "solution", p.stdout.splitlines()[-1], "ok" if ok else "WRONG\n" + p.stdout + p.stderr)
-    return 0 if good else 1
+    return good
 
 
 if __name__ == "__main__":
