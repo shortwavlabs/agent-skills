@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""Compile the same kernels from C++, Vult and Faust and check each against criteria.toml.
+
+  run.py                          native reference, deliberate defects, then every language whose compiler is found
+  run.py --lang native            the reference and its defects only: a C++ compiler and nothing else
+  run.py --self-test              the comparisons, on output they must refuse; needs a C++ compiler
+  run.py --lang faust --only saw  one language, one kernel
+  run.py --bench                  adds timings (a quiet machine, please)
+  run.py --out FILE               also writes the table as TSV
+
+Standard library only. Compilers come from PATH or from FAUST, VULTC and VULT1; the Vult 0.4.15 runtime folder from
+VULT_RUNTIME, because the npm package does not contain it. A missing compiler is reported as NOT EVALUATED, never as a
+pass. Generated code and binaries go to --work (a new or an empty folder, or one of an earlier run; default: a new
+temporary one) and never into the repository.
+Exit status: 0 every hard gate passed for what was evaluated, 1 a gate failed, 2 a language named in --lang could not
+be evaluated.
+"""
+import argparse
+import array
+import contextlib
+import cmath
+import io
+import math
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+HERE = pathlib.Path(__file__).resolve().parent
+SKILLS = HERE.parent.parent / "skills"
+CRIT = tomllib.loads((HERE / "criteria.toml").read_text())
+RATES, BLOCKS = CRIT["matrix"]["rates"], CRIT["matrix"]["blocks"]
+CXX = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-Wall"]
+SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+
+# inputs, outputs, parameters in the order of the native kernel; the excitation compared with the reference;
+# the parameter extremes of the `finite` test.
+KERNELS = {
+    "gain": (1, 1, ["gain"], "noise", ["gain=0.7", "@4000:gain=0.2"], [["gain=0"], ["gain=1"]]),
+    "width": (2, 2, ["width"], "noise", ["width=1.5"], [["width=0"], ["width=2"]]),
+    "onepole": (1, 1, ["fc"], "noise", ["fc=1000"], [["fc=1"], ["fc=20000"]]),
+    "biquad": (1, 1, ["fc", "q"], "noise", ["fc=1000", "q=2"], [["fc=20", "q=0.5"], ["fc=20000", "q=20"]]),
+    "svf": (2, 1, ["fc", "q"], "noise", ["fc=1000", "q=2"], [["fc=20", "q=0.5"], ["fc=20000", "q=20"], ["fc=8000", "q=20"]]),
+    "saw": (0, 1, ["freq"], "silence", ["freq=440"], [["freq=1"], ["freq=15000"]]),
+    "adsr": (0, 1, ["attack", "decay", "sustain", "release", "gate"], "silence",
+             ["attack=0.01", "decay=0.03", "sustain=0.4", "release=0.05", "gate=0", "@100:gate=1", "@6000:gate=0"],
+             [["attack=0", "decay=0", "release=0", "gate=1"], ["attack=10", "decay=10", "release=10", "gate=1"]]),
+    "lfo": (0, 1, ["rate", "sync"], "silence", ["rate=7", "sync=0", "@3000:sync=1", "@3100:sync=0"], [["rate=0.01"], ["rate=1000"]]),
+    "noise": (0, 1, ["seed"], "silence", ["seed=1234"], [["seed=1"], ["seed=16777215"]]),
+    "echo": (2, 2, ["time", "feedback", "mix", "cross"], "noise", ["time=0.011", "feedback=0.6", "mix=0.5", "cross=0.3"],
+             [["time=0", "feedback=0.95", "mix=1", "cross=0"], ["time=1", "feedback=0.95", "mix=1", "cross=1"]]),
+    "vibrato": (1, 1, ["rate", "depth", "base"], "noise", ["rate=5", "depth=2", "base=1"],
+                [["rate=20", "depth=20", "base=20"], ["rate=0.1", "depth=0", "base=0"]]),
+    "drive": (1, 1, ["drive"], "noise", ["drive=4"], [["drive=0.1"], ["drive=100"]]),
+    "string": (0, 1, ["freq", "t60", "pluck"], "silence", ["freq=220", "t60=2", "pluck=0", "@50:pluck=1", "@500:pluck=0"],
+               [["freq=27.5", "t60=20", "pluck=1"], ["freq=4000", "t60=20", "pluck=1"]]),
+    "reverb": (2, 2, ["t60"], "noise", ["t60=1.5"], [["t60=0.1"], ["t60=20"]]),
+}
+# The same idea inside the languages: one edit of an example, and the checks that must then fail.
+EDITS = [
+    ("vult", "onepole", "{ sr = rate; update(); }", "{ sr = rate; }", "rate", "coefficients not updated with the rate"),
+    ("vult", "echo", "@[init] { clear();", "@[init] {", "silence", "array left as 0.4.15 leaves it"),
+    ("vult", "saw", "int(dt * 1073741824.0)", "int(0.5 * dt * 1073741824.0)", "saw_freq_cents", "half the phase step: an octave low"),
+    ("vult", "drive", "up:fir(", "(", "drive_alias_db", "no interpolation filter"),
+    ("faust", "echo", "de.delay(192000, d - 1)", "de.delay(192000, d)", "echo_tap", "the delay of ~ not subtracted"),
+    ("faust", "adsr", "seconds*ma.SR", "0.001*seconds*ma.SR", "adsr_attack_samples", "seconds taken for milliseconds"),
+    ("faust", "onepole", "si.smooth(exp", "+ ~ *(exp", "onepole_dc_db", "input not scaled by 1 - pole"),
+    ("faust", "biquad", "(fc, q, 1)", "(q, fc, 1)", "biquad_dc_db", "arguments in another order"),
+]
+LANGS = ["vult", "vult-v1", "faust", "faust-vec", "faust-double"]
+CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v in CRIT["negative_controls"].items()}
+
+
+def sh(cmd, **kw):
+    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+
+
+# ---- spectra -------------------------------------------------------------------------------------------------------
+def dft(x, w):
+    """One bin at w radians per sample."""
+    z, r = 0j, cmath.exp(-1j * w)
+    for v in reversed(x):
+        z = z * r + v
+    return z
+
+
+def db(v):
+    return 20 * math.log10(max(abs(v), 1e-30))
+
+
+def fft(x):
+    n = len(x)
+    if n == 1:
+        return x
+    a, b = fft(x[::2]), fft(x[1::2])
+    t = [cmath.exp(-2j * math.pi * k / n) * b[k] for k in range(n // 2)]
+    return [a[k] + t[k] for k in range(n // 2)] + [a[k] - t[k] for k in range(n // 2)]
+
+
+def alias_db(x, rate, f0, below):
+    """Strongest component under `below` Hz that is no multiple of f0, against f0. Blackman-Harris window: -92 dB."""
+    n = 32768
+    c = (0.35875, -0.48829, 0.14128, -0.01168)
+    w = [sum(a * math.cos(2 * math.pi * k * i / n) for k, a in enumerate(c)) for i in range(n)]
+    s = [abs(v) for v in fft([complex(a * b) for a, b in zip(x[-n:], w)])[: n // 2]]
+    near = lambda i, f: abs(i - f * n / rate) <= 6
+    fund = max(v for i, v in enumerate(s) if near(i, f0))
+    rest = max(v for i, v in enumerate(s) if i > 6 and i * rate / n < below and not near(i, round(i * rate / n / f0) * f0))
+    return db(rest / fund)
+
+
+def frequency(x, rate, f):
+    """Frequency near f from the phase advance between two windows; f/2 if the sound is an octave low."""
+    n = int(int(f * len(x) / 4 / rate) * 2 * rate / f)       # an even number of periods
+    w = 2 * math.pi * f / rate
+    if abs(dft(x[:n], w / 2)) > 0.25 * abs(dft(x[:n], w)):
+        return f / 2
+    turn = cmath.phase(dft(x[n : 2 * n], w) / dft(x[:n], w) * cmath.exp(-1j * w * n))
+    return f + turn * rate / (2 * math.pi * n)
+
+
+def cents(a, b):
+    return 1200 * math.log2(a / b)
+
+
+def t60(x, rate):
+    """Decay time from the backward integral of the energy, between -5 and -35 dB."""
+    e, acc = [0.0] * len(x), 0.0
+    for i in range(len(x) - 1, -1, -1):
+        acc += x[i] * x[i]
+        e[i] = acc
+    at = lambda level: next(i for i, v in enumerate(e) if v < acc * 10 ** (level / 10))
+    return 2 * (at(-35) - at(-5)) / rate
+
+
+# ---- running one binary --------------------------------------------------------------------------------------------
+class Invalid(RuntimeError):
+    """Output that cannot be judged: the wrong amount of it, or no numbers. It fails the check; it is never skipped."""
+
+
+class Runner:
+    def __init__(self, binary, kernel, extra=()):
+        self.binary, self.kernel, self.extra = binary, kernel, list(extra)
+        self.outs = KERNELS[kernel][1]
+
+    def raw(self, rate, frames, signal, params=(), block=64, options=()):
+        """One run that ended well and wrote exactly the frames asked for: every comparison starts here."""
+        what = f"{self.kernel} at {rate}"
+        try:
+            p = subprocess.run([self.binary, self.kernel, str(rate), str(block), str(frames), signal, *params, *options, *self.extra],
+                               capture_output=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            raise Invalid(f"{what}: still running after 10 minutes") from None
+        if p.returncode:
+            raise Invalid(f"{what}: exit {p.returncode}: {p.stderr.decode(errors='replace')[-400:]}")
+        want = 0 if "+bench" in options else 4 * frames * self.outs
+        if len(p.stdout) != want:
+            raise Invalid(f"{what}: {len(p.stdout)} bytes of output, not {want}")
+        return p
+
+    def samples(self, *a, **kw):
+        v = array.array("f")
+        v.frombytes(self.raw(*a, **kw).stdout)
+        return [v[c :: self.outs] for c in range(self.outs)]
+
+    def __call__(self, *a, **kw):
+        y = self.samples(*a, **kw)
+        for c, x in enumerate(y):
+            finite(x, f"{self.kernel}, channel {c}")
+        return y
+
+    def allocations(self, *a):
+        """Allocations while processing, and the kinds this platform lets the driver see."""
+        said = re.findall(rb"^allocations (\d+) of (.+)$", self.raw(*a, options=["+count"]).stderr, re.M)
+        if len(said) != 1:
+            raise Invalid(f"{self.kernel}: {len(said)} allocation counts, not 1")
+        return int(said[0][0]), said[0][1].decode()
+
+
+def finite(x, what):
+    bad = next((i for i, v in enumerate(x) if not math.isfinite(v)), None)
+    if bad is not None:
+        raise Invalid(f"{what}: sample {bad} is {x[bad]}")
+
+
+def worst(a, b):
+    """Largest difference between two signals, as lists of channels. Refuses what zip() and max() would hide."""
+    if len(a) != len(b) or not len(a):
+        raise Invalid(f"{len(a)} channels against {len(b)}")
+    for c, (x, y) in enumerate(zip(a, b)):
+        if len(x) != len(y) or not len(x):
+            raise Invalid(f"channel {c}: {len(x)} samples against {len(y)}")
+        finite(x, f"channel {c}")
+        finite(y, f"channel {c} of the reference")
+    return max(abs(u - v) for x, y in zip(a, b) for u, v in zip(x, y))
+
+
+def difference(a, b):
+    """worst() of what the two functions return, or NaN with the reason on stderr: no limit passes a NaN."""
+    try:
+        return worst(a(), b())
+    except Invalid as e:
+        print(e, file=sys.stderr)
+        return math.nan
+
+
+def checks(run, ref):
+    """Yields (check, value, limit, passed) for one kernel; the same check may come several times."""
+    k = run.kernel
+    _, outs, _, signal, params, extremes = KERNELS[k]
+    G, R, C = CRIT["generic"], CRIT["reference"], CRIT["contract"]
+    n = R["frames"]
+    for rate in RATES:
+        fresh = run.raw(rate, n, signal, params).stdout
+        d = difference(lambda: run(rate, n, signal, params), lambda: ref(rate, n, signal, params))
+        yield "reference", d, R[k], d <= R[k]
+        for b in BLOCKS:
+            yield "block", b, "bits", run.raw(rate, n, signal, params, block=b).stdout == fresh
+        yield "reset", rate, "bits", run.raw(rate, n, signal, params, options=["+dirty"]).stdout == fresh
+        yield "rate", rate, "bits", run.raw(rate, n, signal, params, options=["+rerate"]).stdout == fresh
+        yield "instances", rate, "bits", run.raw(rate, n, signal, params, options=["+pair"]).stdout == fresh
+        quiet = difference(lambda: run(rate, n, "silence", params), lambda: ref(rate, n, "silence", params))
+        yield "silence", quiet, R[k], quiet <= R[k]
+        a, kinds = run.allocations(rate, n, signal, params)
+        yield "allocations", a, f"{G['allocations']} of {kinds}", a == G["allocations"]
+        for e in extremes:
+            peak = max(abs(v) if math.isfinite(v) else math.inf for c in run.samples(rate, 2 * n, "noise", e) for v in c)
+            yield "finite", peak, "finite", math.isfinite(peak)
+            yield "bound", peak, G["bound"], peak <= G["bound"]
+        yield from contract(run, k, rate, C)
+
+
+def within(name, value, spec):
+    want, tol = spec if isinstance(spec, list) else (0.0, spec)
+    return name, value, f"{want:g} +- {tol:g}", abs(value - want) <= tol
+
+
+def contract(run, k, rate, C):
+    if k == "gain":
+        i = int(0.01 * rate)
+        y = run(rate, 4 * i, "step", ["gain=1"])[0][i]
+        yield within("gain_tau_error", -(i + 1) / rate / math.log(1 - y) / 0.01 - 1 if 0 < y < 1 else math.inf, C["gain_tau_error"])
+    elif k == "width":
+        a, z = run(rate, 4096, "noise", ["width=1"]), run(rate, 4096, "noise", ["width=0"])
+        s, r = 1, 99
+        x = [[], []]
+        for _ in range(4096):
+            s, r = (s * 1664525 + 1013904223) % 2**32, (r * 1664525 + 1013904223) % 2**32
+            for c, v in ((0, s), (1, r)):
+                x[c].append(array.array("f", [(v - 2**32 if v >= 2**31 else v) / 2**31])[0])
+        yield within("width_identity", max(worst(a, x), worst(z[:1], z[1:])), C["width_identity"])
+    elif k == "onepole":
+        h = run(rate, rate // 2, "impulse", ["fc=500"])[0]
+        yield within("onepole_dc_db", db(sum(h)), C["onepole_dc_db"])
+        yield within("onepole_fc_db", db(dft(h, 2 * math.pi * 500 / rate)), C["onepole_fc_db"])
+    elif k == "biquad":
+        h = run(rate, rate // 4, "impulse", ["fc=1000", "q=0.70710678"])[0]
+        yield within("biquad_dc_db", db(sum(h)), C["biquad_dc_db"])
+        yield within("biquad_fc_db", db(dft(h, 2 * math.pi * 1000 / rate)), C["biquad_fc_db"])
+    elif k == "svf":
+        h = run(rate, rate // 4, "impulse", ["fc=1000", "q=2"])[0]
+        yield within("svf_fc_db", db(dft(h, 2 * math.pi * 1000 / rate)), C["svf_fc_db"])
+    elif k == "saw":
+        f = 440.0
+        yield within("saw_freq_cents", cents(frequency(run(rate, rate, "silence", [f"freq={f}"])[0], rate, f), f), C["saw_freq_cents"])
+        if rate == 44100:
+            a = alias_db(run(rate, 40000, "silence", ["freq=2637.02"])[0], rate, 2637.02, 10000)
+            yield "saw_alias_db", a, f"<= {C['saw_alias_db']}", a <= C["saw_alias_db"]
+    elif k == "adsr":
+        on, off = 100, 100 + rate // 2
+        y = run(rate, off + rate // 2, "silence", ["attack=0.05", "decay=0.05", "sustain=0.5", "release=0.1", f"@{on}:gate=1", f"@{off}:gate=0"])[0]
+        peak = next((i for i, v in enumerate(y) if v >= 0.999999), 10**9)
+        yield within("adsr_attack_samples", peak - on + 1 - 0.05 * rate, C["adsr_attack_samples"])
+        yield within("adsr_sustain", y[off - 1] - 0.5, C["adsr_sustain"])
+        yield within("adsr_release_db", db(y[off + rate // 10] / max(abs(y[off - 1]), 1e-30)), C["adsr_release_db"])
+    elif k == "lfo":
+        yield within("lfo_rate_error", frequency(run(rate, 2 * rate, "silence", ["rate=5"])[0], rate, 5.0) / 5 - 1, C["lfo_rate_error"])
+    elif k == "noise":
+        y = run(rate, rate, "silence", ["seed=1"])[0]
+        e = sum(v * v for v in y)
+        yield within("noise_rms", math.sqrt(e / len(y)), C["noise_rms"])
+        yield within("noise_lag1", sum(a * b for a, b in zip(y, y[1:])) / max(e, 1e-30), C["noise_lag1"])
+    elif k == "echo":
+        d, bad = int(math.floor(0.01 * rate + 0.5)), 0.0
+        for cross in (0, 1):
+            y = run(rate, 6 * d, "impulse", ["time=0.01", "feedback=0.5", "mix=0.8", f"cross={cross}"])
+            want = [[0.0] * (6 * d) for _ in range(2)]
+            want[0][0] = 1.0
+            for t in range(1, 6):
+                want[(t - 1) % 2 if cross else 0][t * d] = 0.8 * 0.5 ** (t - 1)
+            bad = max(bad, worst(y, want))
+        yield within("echo_tap", bad, C["echo_tap"])
+    elif k == "vibrato":
+        y = run(rate, 64, "impulse", ["depth=0", f"base={9.5 * 1000 / rate!r}"])
+        want = [0.5 if i in (10, 11) else 0.0 for i in range(64)]
+        yield within("vibrato_fraction", worst(y, [want]), C["vibrato_fraction"])
+    elif k == "drive":
+        n = rate // 10
+        y = run(rate, 2 * n, "sine:1000:0.001", ["drive=4"])[0][n:]
+        yield within("drive_small_signal_db", db(2 * abs(dft(y, 2 * math.pi * 1000 / rate)) / n / 0.001 / 4), C["drive_small_signal_db"])
+        if rate == 44100:
+            a = alias_db(run(rate, 40000, "sine:5000:1", ["drive=4"])[0], rate, 5000, 15000)
+            yield "drive_alias_db", a, f"<= {C['drive_alias_db']}", a <= C["drive_alias_db"]
+    elif k == "string":
+        for f in (110.0, 440.0, 1000.0):
+            y = run(rate, rate, "silence", [f"freq={f}", "t60=4", "pluck=1"])[0][rate // 5 :]
+            yield within("string_cents", cents(frequency(y, rate, f), f), C["string_cents"])
+        y, n, w = run(rate, rate, "silence", ["freq=440", "t60=1", "pluck=1"])[0], rate // 5, 2 * math.pi * 440 / rate
+        fall = db(dft(y[n : 2 * n], w)) - db(dft(y[3 * n : 4 * n], w))
+        yield within("string_t60", 60 * 2 * n / rate / fall - 1 if fall > 0 else math.inf, C["string_t60"])
+    elif k == "reverb":
+        y = run(rate, 2 * rate, "impulse", ["t60=1"])
+        yield within("reverb_t60", t60([a + b for a, b in zip(*y)], rate) - 1, C["reverb_t60"])
+
+
+# ---- building ------------------------------------------------------------------------------------------------------
+class Builder:
+    def __init__(self, work):
+        self.work = work
+        self.faust = shutil.which(os.environ.get("FAUST", "faust"))
+        self.vultc = shutil.which(os.environ.get("VULTC", "vultc"))
+        self.vult1 = shutil.which(os.environ.get("VULT1", "vult"))
+        self.runtime = os.environ.get("VULT_RUNTIME")
+        self.missing = {}
+        self.edit = None
+
+    def native(self):
+        out = self.work / "native"
+        self.compile([HERE / "driver.cpp"], out, ["-DNATIVE"])
+        return out
+
+    def native_float(self):
+        """The reference in single precision, for timing: the same source with the types and literals replaced."""
+        d = self.work / "float"
+        d.mkdir(exist_ok=True)
+        s = re.sub(r"\bdouble\b", "float", (HERE / "native.hpp").read_text())
+        s = re.sub(r"(?<![\w.])(\d+\.\d+)(?![\w.])", r"\1f", s)
+        s = s.replace("init(float rate) override", "init(double rate) override").replace("name, float v) override", "name, double v) override")
+        (d / "native.hpp").write_text(s)
+        shutil.copy(HERE / "driver.cpp", d)
+        out = self.work / "native-float"
+        self.compile([d / "driver.cpp"], out, ["-DNATIVE", "-DTIMED", "-Wno-narrowing"])
+        return out
+
+    def compile(self, sources, out, flags=()):
+        p = sh([*CXX, f"-I{HERE}", *flags, *sources, "-o", out])
+        if p.returncode:
+            raise RuntimeError(f"C++ compilation of {out.name} failed:\n{p.stderr[-2000:]}")
+
+    def build(self, lang, kernel, flags=()):
+        """Returns a binary, or None and a reason in self.missing."""
+        out = self.work / f"{lang}-{kernel}{'-san' if flags else ''}{'-edit' if self.edit else ''}"
+        make = self.faust_ if lang.startswith("faust") else self.vult
+        return make(lang, kernel, out, list(flags))
+
+    def source(self, lang, kernel, skill, ext):
+        """The example, or its edited copy for a defect inside the language."""
+        src = SKILLS / skill / "examples" / f"{kernel}.{ext}"
+        if not src.exists() or not self.edit:
+            return src
+        text = src.read_text()
+        if text.count(self.edit[0]) < 1:
+            raise RuntimeError(f"{src.name} no longer contains {self.edit[0]!r}")
+        bad = self.work / "edited" / src.name
+        bad.parent.mkdir(exist_ok=True)
+        bad.write_text(text.replace(*self.edit))
+        return bad
+
+    def vult(self, lang, kernel, out, flags):
+        """skills/vult-dsp/examples/<kernel>.vult: process(inputs), prepare(rate), set_<parameter>(value), clear()."""
+        src = self.source(lang, kernel, "vult-dsp", "vult")
+        v1 = lang.startswith("vult-v1")
+        tool = self.vult1 if v1 else self.vultc
+        if not src.exists() or not tool or (not v1 and not self.runtime):
+            return self.skip(lang, f"no {src.name}" if not src.exists() else "VULT_RUNTIME is not set" if tool else "compiler not found")
+        gen = self.work / lang / kernel
+        shutil.rmtree(gen, ignore_errors=True)               # 0.4.15 exits 0 on an error and keeps the old file
+        gen.mkdir(parents=True)
+        name = kernel.capitalize()
+        p = sh([tool, *(["-code", "cpp"] if v1 else ["-ccode"]), src, "-o", gen / f"gen_{kernel}"])   # string.vult would give a string.h
+        if not (gen / f"gen_{kernel}.cpp").exists() or p.returncode:
+            raise RuntimeError(f"{lang} {kernel}: {(p.stdout + p.stderr).strip()[:400]}")
+        ins, outs, params, *_ = KERNELS[kernel]
+        args = "".join(f", in[{c}][i]" for c in range(ins))
+        call = f"{name}_process(*c{args})"
+        ret = f"c->{name}_process_ret_{{}}" if v1 else name + "_process_ret_{}(*c)"
+        body = f"out[0][i] = {call};" if outs == 1 else f"{call}; " + " ".join(f"out[{c}][i] = {ret.format(c)};" for c in range(outs))
+        sets = "".join(f'if (!std::strcmp(n, "{q}")) {{ {name}_set_{q}(*c, ({"int" if q == "seed" else "float"})v); return true; }}\n    '
+                       for q in params)
+        (gen / "adapter.cpp").write_text(f"""#include "kernel.hpp"
+#include "gen_{kernel}.h"
+#include <cstring>
+#include <memory>
+struct Adapter : Kernel {{
+  std::unique_ptr<{name}_process_type> c{{new {name}_process_type}};
+  int inputs() const override {{ return {ins}; }}
+  int outputs() const override {{ return {outs}; }}
+  void init(double rate) override {{ {name}_process{"_type" if v1 else ""}_init(*c); {name}_prepare(*c, (float)rate); }}
+  void rate(double hz) override {{ {name}_prepare(*c, (float)hz); }}
+  void reset() override {{ {name}_clear(*c); }}
+  bool set(const char* n, double v) override {{
+    {sets}return false;
+  }}
+  void process(int n, const float* const* in, float* const* out) override {{ (void)in; for (int i = 0; i < n; i++) {{ {body} }} }}
+}};
+Kernel* make_kernel(const char*) {{ return new Adapter; }}
+""")
+        runtime = [gen / "vultin.cpp"] if v1 else [pathlib.Path(self.runtime) / "vultin.cpp"]
+        inc = [f"-I{gen}"] + ([] if v1 else [f"-I{self.runtime}"])
+        self.compile([HERE / "driver.cpp", gen / "adapter.cpp", gen / f"gen_{kernel}.cpp", *runtime], out, ["-w", *inc, *flags])
+        return out
+
+    def faust_(self, lang, kernel, out, flags):
+        """skills/faust-dsp/examples/<kernel>.dsp: the label of each control is the parameter's name."""
+        src = self.source(lang, kernel, "faust-dsp", "dsp")
+        if not src.exists() or not self.faust:
+            return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
+        options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"]}[lang]
+        gen = self.work / lang / kernel
+        shutil.rmtree(gen, ignore_errors=True)               # on an error faust leaves an empty file
+        gen.mkdir(parents=True)
+        p = sh([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"])
+        if p.returncode:
+            raise RuntimeError(f"{lang} {kernel}: {p.stderr.strip()[:400]}")
+        self.compile([HERE / "driver.cpp", HERE / "faust_adapter.cpp"], out, ["-Wno-unused", f"-I{gen}", *flags])
+        return out
+
+    def skip(self, lang, why):
+        self.missing[lang] = why
+
+
+def table(rows):
+    for r in rows:
+        print("{:<15}{:<9}{:<42}{:>11}  {:<20}{}".format(*r))
+
+
+def condense(rows):
+    """One line for the checks without a number of interest that passed; every failure keeps its own."""
+    plain = ["block", "reset", "rate", "instances", "silence", "allocations", "finite", "bound", "sanitizers"]
+    out = []
+    for r in rows:
+        if r[5] == "NOT EVALUATED" and out and out[-1][::2] == (r[0], r[2], r[4]):
+            out[-1] = (r[0], "several", *r[2:])
+        elif r[5] == "pass" and r[2] in plain and "defect" not in r[0]:
+            if out and out[-1][:2] == r[:2] and out[-1][3] == "" and out[-1][5] == "pass":
+                out[-1] = (*r[:2], f"{out[-1][2]} {r[2]}", "", "", "pass")
+            else:
+                out.append((*r[:2], r[2], "", "", "pass"))
+        else:
+            out.append(r)
+    return out
+
+
+def bench(b, kernels, only, out):
+    """Time per frame and block-time tail at 48 kHz in blocks of 64: the median of 5 runs of 20 s of audio each.
+    ponytail: one thread, no pinning, no other rates; a verdict on a target device needs that device."""
+    langs = ["native-float", *(only.split(",") if only else ["vult", "vult-v1", "faust", "faust-vec"])]
+    budget = 64 / 48000 * 1e9
+    native = b.native_float()
+    lines = ["kernel\timplementation\tns_per_frame\tp50_ns\tp99_ns\tmax_ns\tp99_load"]
+    for k in kernels:
+        for lang in langs:
+            binary = native if lang == "native-float" else b.build(lang, k)
+            if not binary:
+                continue
+            params = [p for p in KERNELS[k][4] if p[0] != "@"] + [f"{p}=1" for p in KERNELS[k][2] if p in ("gate", "pluck")]
+            runs = [Runner(binary, k).raw(48000, 960000, "noise", params, options=["+bench"]).stderr.split() for _ in range(5)]
+            v = [sorted(float(r[i]) for r in runs)[2] for i in (1, 3, 5, 7)]
+            lines.append(f"{k}\t{lang}\t{v[0]:.2f}\t{v[1]:.0f}\t{v[2]:.0f}\t{v[3]:.0f}\t{v[2] / budget:.5f}")
+    print("\n" + "\n".join(lines).expandtabs(16))
+    if out:
+        pathlib.Path(out).with_suffix(".bench.tsv").write_text("\n".join(lines) + "\n")
+
+
+def evaluate(name, run, ref):
+    """Worst value per check."""
+    got = {}
+    try:
+        for check, value, limit, ok in checks(run, ref):
+            bad = not ok
+            old = got.get(check)
+            if old is None or (bad and not old[2]) or (bad == old[2] and limit != "bits" and not abs(value) <= abs(old[0])):
+                got[check] = (value, limit, bad)
+    except (RuntimeError, ArithmeticError, LookupError, ValueError) as e:      # output no measurement can be made of, too
+        got["runs"] = (math.nan, f"{type(e).__name__}: {e}".replace("\n", " ")[:160], True)
+    return [(name, run.kernel, c, f"{v:.4g}" if limit != "bits" else "-", str(limit), "FAIL" if bad else "pass")
+            for c, (v, limit, bad) in got.items()]
+
+
+def sanitized(b, lang, k):
+    """Address and undefined-behaviour sanitizers over the excitation and the extremes."""
+    try:
+        run = Runner(b.build(lang, k, SANITIZE), k)
+        for p in [KERNELS[k][4], *KERNELS[k][5]]:
+            run.raw(96000, 8192, "noise", p, block=0)
+    except RuntimeError as e:
+        print(f"{lang} {e}", file=sys.stderr)
+        return "FAIL"
+    return "pass"
+
+
+def control(run, ref, expected):
+    """A deliberate defect passes only if a check named for it fails."""
+    got = {r[2] for r in evaluate("defect", run, ref) if r[5] == "FAIL"}
+    return "pass" if got & set(expected) else "FAIL"
+
+
+def self_test():
+    """What the comparison must refuse, and what the suite must report when a defect goes through."""
+    global CONTROLS
+    nan, inf, wrong = math.nan, math.inf, []
+    ok = [[0.0, 1.0], [2.0, 3.0]]
+    for what, a, b in [
+        ("a channel missing", ok[:1], ok), ("a channel too many", ok, ok[:1]), ("no channels", [], ok), ("no channels on either side", [], []),
+        ("samples missing", [[0.0], [2.0]], ok), ("samples too many", ok, [[0.0], [2.0]]), ("no samples", [[], []], ok),
+        ("no samples on either side", [[], []], [[], []]), ("NaN, then finite", [[nan, 1.0], ok[1]], ok), ("NaN last", [ok[0], [2.0, nan]], ok),
+        ("NaN in the reference", ok, [[nan, 1.0], ok[1]]), ("NaN in both", [[nan]], [[nan]]), ("infinity", [[inf, 1.0], ok[1]], ok),
+        ("minus infinity", [[-inf, 1.0], ok[1]], ok), ("infinity in the reference", ok, [[0.0, inf], ok[1]]), ("infinity in both", [[inf]], [[inf]])]:
+        with contextlib.suppress(Invalid):
+            wrong.append(f"{what}: worst() returned {worst(a, b)}")
+    if worst(ok, [[0.0, 1.5], [2.0, 2.0]]) != 1.0:
+        wrong.append("worst() is not the largest difference")
+    keep = CONTROLS
+    with tempfile.TemporaryDirectory(prefix="dsp-languages-") as d, contextlib.redirect_stderr(io.StringIO()):
+        native = Builder(pathlib.Path(d)).native()
+        for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
+            if control(Runner(native, "gain"), Runner(native, "gain", [f"+defect:{name}"]), ["reference"]) != "pass":
+                wrong.append(f"{name} in the reference went through")
+        for controls, status in ((keep, 0), ({"changes_nothing": ("gain", ["reference"])}, 1), ({"one_nan": ("gain", ["block"])}, 1)):
+            CONTROLS = controls
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                got = main(["--lang", "native", "--only", "gain", "--work", f"{d}/suite"])
+            CONTROLS = keep
+            if got != status or f" rows, {status} failed, 0 " not in said.getvalue():
+                wrong.append(f"{list(controls)}: the suite ended with {got}, not {status}")
+        theirs = pathlib.Path(d, "other", "native", "keep.txt")   # "native" is also a name the suite uses
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("")
+        with contextlib.suppress(SystemExit):
+            main(["--lang", "native", "--only", "gain", "--work", f"{d}/other"])
+            wrong.append("a folder with somebody else's files was taken as the work folder")
+        if not theirs.exists():
+            wrong.append("somebody else's file is gone")
+    print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
+    return 1 if wrong else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--lang", default="")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--work")
+    ap.add_argument("--out")
+    ap.add_argument("--bench", action="store_true")
+    ap.add_argument("--self-test", action="store_true")
+    a = ap.parse_args(argv)
+    if a.self_test:
+        return self_test()
+    langs = a.lang.split(",") if a.lang else LANGS
+    work = pathlib.Path(a.work or tempfile.mkdtemp(prefix="dsp-languages-")).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    mark = work / ".dsp-languages"                            # folders in here are deleted and made again
+    if any(work.iterdir()) and not mark.exists():
+        ap.error(f"{work} holds files that are not this suite's: name a new or an empty folder")
+    mark.touch()
+    kernels = a.only.split(",") if a.only else list(KERNELS)
+    unknown = {*langs} - {*LANGS, "native"} | {*kernels} - {*KERNELS}
+    if unknown:
+        ap.error("unknown: " + ", ".join(sorted(unknown)))
+    b = Builder(work)
+    native = b.native()
+    kinds = Runner(native, "gain").allocations(RATES[0], 64, "noise")[1]
+    rows, failed = [], 0
+    for k in kernels:
+        rows += evaluate("native", Runner(native, k), Runner(native, k))
+    for name, (k, expected) in CONTROLS.items():
+        if k in kernels:
+            if name == "c_allocation" and kinds == "C++ ones only":
+                rows.append(("defect", k, name, "-", kinds, "NOT EVALUATED"))
+                continue
+            rows.append(("defect", k, name, "-", " or ".join(expected), control(Runner(native, k, [f"+defect:{name}"]), Runner(native, k), expected)))
+    for lang in (x for x in langs if x != "native"):          # the reference always runs
+        for k in kernels:
+            try:
+                binary = b.build(lang, k)
+            except RuntimeError as e:
+                print(e, file=sys.stderr)
+                rows.append((lang, k, "builds", "-", "-", "FAIL"))
+                continue
+            if not binary:
+                rows.append((lang, k, b.missing[lang], "-", "-", "NOT EVALUATED"))
+                continue
+            rows += evaluate(lang, Runner(binary, k), Runner(native, k))
+            rows.append((lang, k, "sanitizers", "-", "clean", sanitized(b, lang, k)))
+    for lang, k, old, new, check, what in EDITS:
+        if k in kernels and lang in langs:
+            b.edit = (old, new)
+            binary = b.build(lang, k)
+            b.edit = None
+            if binary:
+                rows.append((f"{lang} defect", k, what, "-", check, control(Runner(binary, k), Runner(native, k), [check])))
+            else:
+                rows.append((f"{lang} defect", k, b.missing[lang], "-", "-", "NOT EVALUATED"))
+    rows = condense(rows)
+    table(rows)
+    if a.bench:
+        bench(b, kernels, a.lang, a.out)
+    failed += sum(r[5] == "FAIL" for r in rows)
+    skipped = sum(r[5] == "NOT EVALUATED" for r in rows)
+    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Allocations seen here: {kinds}. Work folder: {work}")
+    if a.out:
+        pathlib.Path(a.out).write_text("implementation\tkernel\tcheck\tworst\tlimit\tverdict\n" + "".join("\t".join(r) + "\n" for r in rows))
+    return 1 if failed else 2 if a.lang and any(r[5] == "NOT EVALUATED" and r[0] in langs for r in rows) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
