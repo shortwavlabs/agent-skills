@@ -10,7 +10,8 @@
 
 Standard library only. Compilers come from PATH or from FAUST, VULTC and VULT1; the Vult 0.4.15 runtime folder from
 VULT_RUNTIME, because the npm package does not contain it. A missing compiler is reported as NOT EVALUATED, never as a
-pass. Generated code and binaries go to --work (default: a new temporary folder) and never into the repository.
+pass. Generated code and binaries go to --work (a new or an empty folder, or one of an earlier run; default: a new
+temporary one) and never into the repository.
 Exit status: 0 every hard gate passed for what was evaluated, 1 a gate failed, 2 a language named in --lang could not
 be evaluated.
 """
@@ -532,10 +533,18 @@ def self_test():
         for controls, status in ((keep, 0), ({"changes_nothing": ("gain", ["reference"])}, 1), ({"one_nan": ("gain", ["block"])}, 1)):
             CONTROLS = controls
             with contextlib.redirect_stdout(io.StringIO()) as said:
-                got = main(["--lang", "native", "--only", "gain", "--work", d])
+                got = main(["--lang", "native", "--only", "gain", "--work", f"{d}/suite"])
             CONTROLS = keep
             if got != status or f" rows, {status} failed, 0 " not in said.getvalue():
                 wrong.append(f"{list(controls)}: the suite ended with {got}, not {status}")
+        theirs = pathlib.Path(d, "other", "native", "keep.txt")   # "native" is also a name the suite uses
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("")
+        with contextlib.suppress(SystemExit):
+            main(["--lang", "native", "--only", "gain", "--work", f"{d}/other"])
+            wrong.append("a folder with somebody else's files was taken as the work folder")
+        if not theirs.exists():
+            wrong.append("somebody else's file is gone")
     print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
     return 1 if wrong else 0
 
@@ -554,6 +563,10 @@ def main(argv=None):
     langs = a.lang.split(",") if a.lang else LANGS
     work = pathlib.Path(a.work or tempfile.mkdtemp(prefix="dsp-languages-")).resolve()
     work.mkdir(parents=True, exist_ok=True)
+    mark = work / ".dsp-languages"                            # folders in here are deleted and made again
+    if any(work.iterdir()) and not mark.exists():
+        ap.error(f"{work} holds files that are not this suite's: name a new or an empty folder")
+    mark.touch()
     kernels = a.only.split(",") if a.only else list(KERNELS)
     unknown = {*langs} - {*LANGS, "native"} | {*kernels} - {*KERNELS}
     if unknown:
