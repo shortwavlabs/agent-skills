@@ -23,7 +23,7 @@ Skills are instructions that an agent follows with its user's rights, and script
 |---|---|---|
 | Prompt injection, hidden or in outside content | Where does text from others reach the agent, and does that step say that it is evidence and authorizes nothing? | `hidden-text`, `hidden-comment`, `instruction-override` |
 | Going around the user's approval, the instruction hierarchy, or the coordination, storage and release gates | Does any step approve, sign, review or widen something for the person whose decision it is? | `guard-bypass`; `--base` names changes of the gates |
-| Credentials and the environment | What is read, and can it reach output, a record or an argument? | `credentials`, `secret`, `secret-argument` |
+| Credentials and the environment | What is read, and can it reach output, a record, a digest or an argument? | `credentials`, `secret`, `secret-argument` |
 | Exfiltration and requests nobody approved | What leaves the machine, to whom, and who asked for it? | `upload`, `download`, `python-network`, `remote-import`, `plain-http` |
 | Remote code, obfuscation | Can everything that runs be read here first? | `remote-code`, `encoded`, `long-line`, `binary`, `python-exec` |
 | Unsafe commands and injection | Does a name, a file or a record from elsewhere become part of a command? | `shell-string`, `python-shell`, `python-command-string`, `action-injection` |
@@ -41,15 +41,29 @@ The middle column is the review. The right one finds listed patterns, one line a
 ```bash
 python3 scripts/security_check.py                       # the files here, new ones included
 python3 scripts/security_check.py --rev REV --base main # an exact commit, and what it changes about the checks
-python3 scripts/security_check.py --tsv                 # every match with its class and reason
+python3 scripts/security_check.py --tsv                 # every match with its class, reason and fingerprint
 python3 scripts/security_check.py --self-test           # inert cases for every rule
 ```
 
 It takes seconds, needs only Python and git, starts nothing else, imports nothing it reads and sends nothing. CI runs it on every pull request ([security.yml](../.github/workflows/security.yml)), without secrets and with read access only.
 
+### What it prints
+
+Never the text it found: rule, severity, file, line number and a fingerprint, in every form of output. A line that some rule finds can hold a credential that another rule looks for, or none does, and the log of a public repository is public. Read the line in the file.
+
+The fingerprint is the first 32 digits of the text's SHA-256. From the digest of a line that holds a short password, the password can be guessed, so `withheld` stands in its place wherever a credential of any form may be, and where the text is too long to tell. That test is wide on purpose. Names of files and reasons are printed without credentials of known forms, control characters and commands for GitHub's log. An error that nobody foresaw is named by its type and place; its message could quote a file. In all these cases the exit status says that the check failed.
+
+zizmor quotes the lines it finds too, and one of its rules looks for passwords. CI prints rule, severity, file and line from its JSON and drops the rest. It first plants a made-up password, which has to be found and must not be printed.
+
+The test for a credential knows words such as `password` and `token`, and known forms of keys. A credential that looks like neither gives its line a fingerprint, though never its text.
+
+A real credential that the check finds is revoked first and then removed, because the history keeps it. It never gets a disposition.
+
 ### Classes
 
-Each match is fixed, or has an entry in [security-dispositions.json](../scripts/security-dispositions.json): rule, files, lines by digest, class, reason. When the line changes, the entry no longer counts and the question is open again.
+Each match is fixed, or has an entry in [security-dispositions.json](../scripts/security-dispositions.json): rule, class, reason, and for each file the lines by digest, each as often as it is there. The digest covers every line that the match touches. When one of them changes, or the same comes once more, the question is open again. An entry holds for no other file and no other rule.
+
+The record is public too, and holds digests of lines that the check withholds. So such a line may get an entry only when what looks like a credential is none.
 
 | Class | Means | Severity allowed |
 |---|---|---|
@@ -57,7 +71,7 @@ Each match is fixed, or has an entry in [security-dispositions.json](../scripts/
 | `intended` | It does, on purpose; the reason says what bounds it | Any |
 | `open` | A known weakness that was not fixed yet; the reason says what will fix it | Low and medium |
 
-There is no class for a confirmed problem that somebody can exploit: it is fixed before the merge. An entry is a claim by its author, and reviewing an entry means reading the line and its surroundings (`--tsv` prints it). The same holds for a change of the check itself.
+There is no class for a confirmed problem that somebody can exploit: it is fixed before the merge. An entry is a claim by its author, and reviewing an entry means reading the line and its surroundings in the file (`--tsv` says which). The same holds for a change of the check itself.
 
 ### A new rule, a regression test
 
@@ -68,6 +82,7 @@ Add the rule to `RULES` and a pair to `CASES`: the problem in an inert form, and
 | Claim tokens in arguments, output and records ([PR 45](https://github.com/shortwavlabs/agent-skills/pull/45)) | Self-tests of `coordination.py` and `handoff.py`; rule `secret-argument` |
 | A manifest chose the command that checked it; a file name added arguments; `eval` of netlist text ([PR 46](https://github.com/shortwavlabs/agent-skills/pull/46)) | Self-tests of `spice_manifest.py`, `spice_order_stress.py`, `netlist_compare.py`; rules `python-command-string`, `python-exec` |
 | YAML that could build objects ([PR 47](https://github.com/shortwavlabs/agent-skills/pull/47)) | Rule `unsafe-yaml` |
+| This check printed the lines it found, credentials among them ([PR 53](https://github.com/shortwavlabs/agent-skills/pull/53)) | `--self-test`: every way it ends, with made-up credentials in the files, their names, the record and the errors |
 | Writing or trusting through a link, in policies, records and scratch folders | Self-tests of `policy_audit.py`, `trust_policy.py`, `artifact_ops.py`, `coordination.py` |
 
 ## External scanners
