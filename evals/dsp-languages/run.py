@@ -783,7 +783,7 @@ def sanitized(b, lang, k):
 def setting(b, kinds):
     """What else a result depends on: the head of the table."""
     first = lambda *cmd: next(iter(sh(cmd).stdout.splitlines()), "unknown")
-    changed = sh(["git", "-C", HERE, "status", "--porcelain", "--", HERE, SKILLS]).stdout
+    changed = sh(["git", "-C", HERE, "status", "--porcelain", "--", HERE, SKILLS, f":(exclude,top)evals/dsp-languages/results"]).stdout
     return [f"repository: {first('git', '-C', HERE, 'rev-parse', 'HEAD')}{' with uncommitted changes' if changed else ''}",
             f"system: {platform.platform()}; allocations seen: {kinds}",
             f"C++: {first(CXX[0], '--version')}; {' '.join(CXX[1:])}; sanitizers: {' '.join(SANITIZE)}",

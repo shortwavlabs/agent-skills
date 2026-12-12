@@ -214,6 +214,23 @@ a leaf of a `wdmodels` tree arrives a sample late; `wd.u_sixportPassive` does no
 method of the Wolfram and Vult article, is 11 and 32 times worse on the linear circuits and overflows on the clipper.
 The article's symbolic elimination was not reproduced: no open-source algebra system is installed here.
 
+**Corrected after the independent review, and run again.** `golden.tsv` was not touched, and no tolerance was changed.
+
+| Was | Is | Control |
+|---|---|---|
+| The exit status of ngspice was ignored | It must be 0, without an error message: ngspice ends with 0 after most errors | 4 simulators that fail; 2 broken decks with the real one |
+| The first two columns of each line were taken | Two finite columns, and nothing else | 6 spoiled tables |
+| A table that ended early was continued with its last value | Times only increase, without a hole, from 0 to the last moment asked for | 7 spoiled tables |
+| `golden.tsv` was split and `zip()`ped; what was missing was not compared | Exact form and SHA-256, read in one place | 11 spoiled references |
+| `--write` replaced the reference | It never replaces one | |
+
+| | Before | Now |
+|---|---|---|
+| ngspice against `golden.tsv` | at most 5e-8 V, the last digit printed | the same |
+| Half the time step; Runge-Kutta | 0.56 µV; 0.25 µV | the same |
+| Vult, v1, fixed point | 265 rows, none failed | 292 rows, none failed; the 261 that both have are equal |
+| Faust, four ways | 357 rows, none failed | 391 rows, none failed; the 351 that both have are equal |
+
 ## G7: cross-skill integration
 
 | | |
@@ -255,6 +272,14 @@ that are not so (64 claims, G0), and an agent that does not test, or a person, w
 
 The tasks are public now, so they can no longer serve as held-out ones.
 
+**Corrected after the independent review.** The scorer had two ways to miss a failure: output with a channel or a sample
+missing was compared as far as it went, and a flanger program that printed nothing passed. In the flanger's own program a
+NaN was lost when a finite value followed. The comparison is the suite's now, the size and the list of figures are
+checked, and the self-test has 8 spoiled deliveries. **The eight stored deliveries were scored again: every row of
+[results.tsv](agents/results.tsv) came out the same.** No session was repeated and no model was used. The verdict stays
+PARTIAL: 49 of 51 against 49 of 51 shows no improvement, and does not say that the corrected facts are of no use. The check
+`closed_source_possible` means only that no GPL function was declared; it is not the licence review of G4.
+
 ## Deliverables
 
 | Asked for | Where |
@@ -273,7 +298,8 @@ The tasks are public now, so they can no longer serve as held-out ones.
 - **Devices.** Nothing ran on a Daisy, a Teensy or any other microcontroller. The generated examples were compiled to
   objects for Cortex-M7 with the desktop's clang; no firmware was linked.
 - **Hosts.** No VCV Rack module, plug-in, browser page or Pure Data external was built.
-- **Platforms.** Everything ran on one Apple-silicon Mac. The repository's checks run on Linux, without either language.
+- **Platforms.** Everything ran on one Apple-silicon Mac. On Linux, CI runs the reference kernels, their defects and the
+  repository's own checks, without either language and without counting C allocations.
 - **Circuits** beyond one nonlinear element, and any comparison with measured hardware.
 - **The owner's own Vult projects** were not read: the assignment asks for that only where authorized.
 - **Licences** were read from the sources. That is not legal advice.

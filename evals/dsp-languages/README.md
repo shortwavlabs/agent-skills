@@ -76,3 +76,8 @@ Anything else fails the run: qualifying another version means changing the pin, 
 The circuits are compared twice: with the reference kernel at the same rate, which tests the implementation, and with
 `golden.tsv`, which tests the model and its discretization. The reference kernel at 3 MHz must agree with ngspice within 0.1
 mV. `golden.py` needs ngspice; `run.py` does not.
+
+A simulation counts only when ngspice ended without an error and its table has the right columns, finite values, and times
+that increase without a hole from the start to the end. `golden.tsv` is read by its exact form and SHA-256, and no option
+replaces it. `golden.py --self-test` shows that 13 spoiled tables, 4 simulators that fail and 11 spoiled references are
+refused; it needs no ngspice and runs in CI.
