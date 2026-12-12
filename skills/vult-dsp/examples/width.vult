@@ -1,0 +1,11 @@
+// Stereo width in mid/side. width: 0 mono, 1 unchanged, 2 wider. No state besides the parameter.
+fun process(l : real, r : real) {
+  mem width : real;
+  val m = 0.5 * (l + r);
+  val s = 0.5 * (l - r) * width;
+  return m + s, m - s;
+}
+and prepare(rate : real) { }
+and set_width(v : real) { width = v; }
+and clear() { }
+and start() @[init] { width = 1.0; }

@@ -1,0 +1,41 @@
+// Stereo feedback delay. time: seconds, up to 1 s at 192 kHz. feedback: below 1. mix: level of the echoes.
+// cross: 0 keeps the channels apart, 1 is ping-pong. A change of time jumps; crossfade two of these to hide it.
+//
+// Vult 0.4.15 does not initialize arrays of 1000 or more elements, so clear() does it, and start() calls clear().
+// Its generated _init also builds this 1.5 MB context on the stack: run it on a thread that has the room.
+fun process(l : real, r : real) {
+  mem bufl : array(real, 192001);
+  mem bufr : array(real, 192001);
+  mem w : int;
+  mem d : int;
+  mem feedback : real;
+  mem mix : real;
+  mem cross : real;
+  val n = (w - d + 192001) % 192001;
+  val dl = bufl[n];
+  val dr = bufr[n];
+  bufl[w] = l + feedback * ((1.0 - cross) * dl + cross * dr);
+  bufr[w] = r + feedback * ((1.0 - cross) * dr + cross * dl);
+  w = (w + 1) % 192001;
+  return l + mix * dl, r + mix * dr;
+}
+and update() {
+  mem time : real;
+  mem sr : real;
+  d = int(clip(time * sr + 0.5, 1.0, 192000.0));
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_time(v : real) { time = v; update(); }
+and set_feedback(v : real) { feedback = v; }
+and set_mix(v : real) { mix = v; }
+and set_cross(v : real) { cross = v; }
+and clear() {
+  val i = 0;
+  while (i < 192001) {
+    bufl[i] = 0.0;
+    bufr[i] = 0.0;
+    i = i + 1;
+  }
+  w = 0;
+}
+and start() @[init] { clear(); sr = 48000.0; time = 0.25; feedback = 0.5; mix = 0.5; update(); }

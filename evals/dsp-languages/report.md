@@ -24,7 +24,7 @@ an OCaml one, and testing on hardware.
 | Validator at the baseline | `validate_skills.py` normally and with `-O`: all checks passed, 10 min each |
 | Verdict | **PASS** |
 
-144 claims: 64 incorrect, 28 incomplete, 7 version dependent, 6 unsupported, 2 outdated, 37 correct. 22 of the
+144 claims: 64 incorrect, 28 incomplete, 8 version dependent, 6 unsupported, 2 outdated, 36 correct. 22 of the
 defects are critical: following the text gives wrong or unstable sound, undefined behaviour, or code that cannot exist.
 "Verified by execution" means that the generated C++ was compiled and run, or that the compiler was.
 
@@ -79,3 +79,56 @@ changed, and neither did a verdict.
 What the suite does not show: anything about a device other than the machine named above, plug-in hosts, or sound
 judged by ear. C allocations are counted on macOS only; the table in [README.md](README.md#running-it) says what each
 platform sees.
+
+## G1: Vult inventory
+
+| | |
+|---|---|
+| Objective | Know what upstream offers, what it does, and what can be relied on |
+| Done | 224 `.vult` files of five repositories indexed and compiled with both compilers; the 128 outside the compilers' own tests are in [vult-sources.tsv](vult-sources.tsv). Read closely: the runtime, the Teensy template, initialization and table passes, and about 20 examples, at least one per subject |
+| Result | 185 files pass 0.4.15, 189 pass v1, 20 pass 0.4.15 only, 15 neither (modules that need others, and tests of errors) |
+| Not done | A reading of the whole compiler, any claim to understand every example, the owner's own Vult projects (not authorized) |
+| Verdict | **PASS** |
+
+Upstream defects found by running it, beyond the audit:
+
+- `effects/short_delay` interpolates in the wrong direction: asked for 100.25 samples it gives 100.75, and the reverse.
+- `-template teensy` of 0.4.15 gives C++ that does not compile for modules with an input or two outputs. The audit had
+  recorded the option as working, because the files were generated; ledger row V06 is corrected.
+- Fixed-point `sin` is wrong by up to 2 for angles below -pi/2 (repaired in v1), and fixed-point `tanh` has the wrong sign for
+  inputs from 10.40 to 11.78 (both versions).
+- Two headers of 0.4.15 cannot be included together when both modules return two values.
+- `_init` of 0.4.15 needs as much stack as the context is large: 1.5 MB for a stereo second at 192 kHz.
+
+None was reported upstream; that is the owner's decision.
+
+## G2: `vult-dsp`
+
+| | |
+|---|---|
+| Objective | A skill whose statements and examples hold with the pinned compilers |
+| Done | Entry file and three references rewritten, two added; 15 examples; a CMake project without an audio framework |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench`: 232 rows in [results/vult.tsv](results/vult.tsv) |
+| Result | All 14 kernels pass every hard check with 0.4.15 and v1; the fixed-point voice passes its own; 4 of 4 defects inside Vult sources are caught; the CMake project passes its 12 checks, has no data race, and refuses 6 compilers that fail in different ways, another runtime, a broken module and a renamed parameter; 11 code blocks, and the C++ made of them, compile with both compilers, or with v1 where marked |
+| Tools | `vultc.js`, the v1 binary and the runtime are, by SHA-256, the files in the archives of [pins.toml](pins.toml) |
+| Cost | 0.3 to 2.1 times the same algorithm in single-precision C++ ([timing](results/vult-timing.tsv)); 99th percentile of block time at most 0.32% of the period. One desktop processor, resolution of the clock 41 ns |
+| Repository | `scripts/validate_skills.py` passes on this tree |
+| Not evaluated | Every device, plug-in host and platform template except the Teensy one against a stub; `@[wave]`; JavaScript, Lua and other outputs |
+| Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
+
+The language's first run failed three kernels, `saw`, `vibrato` and `adsr`. The first two had a real defect, a drifting
+single-precision phase, and were corrected by counting in integers. The third is the amendment about the peak.
+
+**Corrected after the independent review.** The first version of this part checked only that `vultc` had written files:
+
+| Was | Is | Control |
+|---|---|---|
+| The exit status and empty files were ignored | Status, presence and size of each file are checked | 4 compilers that write nothing, an empty file, one file too few, or end with 3 |
+| A failed generation could leave files newer than the sources, which the next build would take | A failure removes them | Each of these builds is repeated and must fail again |
+| The version was read when the project was configured, the runtime not at all | Both at their use, the runtime by SHA-256 | Another version, another runtime |
+| The harness took whatever compiler it found | It refuses what is not pinned | `--self-test` |
+| `process()` before `prepare()` read through a null pointer; a sample rate of 0 was accepted | Silence; refused | 2 checks of the example |
+| A code block counted as compiled when `vultc` had written a file | The C++ is compiled too | |
+
+Half a file is left to the C++ compiler, which rejects it; that too is a control. 206 rows before, 232 now; the
+203 that both runs have show the same values and verdicts.

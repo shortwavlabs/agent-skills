@@ -1,0 +1,44 @@
+// tanh(drive x) at twice the rate, between two 31-tap half-band filters. Latency: 15 samples.
+// Calling a nonlinearity twice per sample is not oversampling: the filters are what removes the aliases.
+fun fir(x : real) : real {
+  mem h : array(real, 31);
+  mem z : array(real, 31);
+  mem w : int;
+  z[w] = x;
+  val acc = 0.0;
+  val i = 0;
+  val k = w;
+  while (i < 31) {
+    acc = acc + h[i] * z[k];
+    k = if k == 0 then 30 else k - 1;
+    i = i + 1;
+  }
+  w = if w == 30 then 0 else w + 1;
+  return acc;
+}
+and fir_clear() {
+  val i = 0;
+  while (i < 31) { z[i] = 0.0; i = i + 1; }
+  w = 0;
+}
+and fir_start() @[init] {              // half-band sinc under a Blackman window
+  val i = 0;
+  while (i < 31) {
+    val k = real(i - 15);
+    val s = if i == 15 then 0.5 else sin(0.5 * pi() * k) / (pi() * k);
+    val t = 2.0 * pi() * real(i + 1) / 32.0;
+    h[i] = s * (0.42 - 0.5 * cos(t) + 0.08 * cos(2.0 * t));
+    i = i + 1;
+  }
+}
+
+fun process(x : real) : real {
+  mem drive : real;
+  val y = down:fir(tanh(drive * up:fir(2.0 * x)));   // 2: zero stuffing halves the level
+  _ = down:fir(tanh(drive * up:fir(0.0)));           // the sample between two frames is dropped
+  return y;
+}
+and prepare(rate : real) { }
+and set_drive(v : real) { drive = v; }
+and clear() { _ = up:fir_clear(); _ = down:fir_clear(); }
+and start() @[init] { drive = 4.0; }

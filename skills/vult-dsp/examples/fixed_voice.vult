@@ -1,0 +1,34 @@
+// Sawtooth into a one-pole lowpass for processors without a floating-point unit: compile with -real fixed.
+// Q16.16 ends at 32767, so rates and frequencies are in kHz: prepare(48.0), set_freq(0.44), set_fc(2.0).
+// Pitch: the phase step has a resolution of rate/65536, 0.73 Hz at 48 kHz, and is rounded down: 440 Hz is 3 cents
+// flat at worst and 55 Hz is 23. Compile the generated C++ as C++20: the runtime shifts negative numbers left.
+fun process() : real {
+  mem p : real;                        // phase in cycles; sums of Q16.16 are exact, so it does not drift
+  mem dt : real;
+  mem a : real;
+  mem y : real;
+  val blep = 0.0;
+  if (p < dt) {
+    val t = p / dt;
+    blep = t + t - t * t - 1.0;
+  } else if (p > 1.0 - dt) {
+    val t = (p - 1.0) / dt;
+    blep = t * t + t + t + 1.0;
+  }
+  y = y + a * (2.0 * p - 1.0 - blep - y);
+  p = p + dt;
+  if (p >= 1.0) { p = p - 1.0; }
+  return y;
+}
+and update() {
+  mem freq : real;
+  mem fc : real;
+  mem sr : real;
+  dt = freq / sr;
+  a = 1.0 - exp(-2.0 * pi() * fc / sr);
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_freq(v : real) { freq = v; update(); }
+and set_fc(v : real) { fc = v; update(); }
+and clear() { p = 0.0; y = 0.0; }
+and start() @[init] { sr = 48.0; freq = 0.44; fc = 2.0; update(); }

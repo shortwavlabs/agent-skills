@@ -1,0 +1,32 @@
+// Second-order lowpass, transposed direct form II. fc: Hz, below half the rate. q: gain at fc, 0.7071 is Butterworth.
+// Coefficients change only in the setters: call them at the start of a block, from the audio thread.
+fun process(x : real) : real {
+  mem s1 : real;
+  mem s2 : real;
+  mem b0 : real;
+  mem b1 : real;
+  mem a1 : real;
+  mem a2 : real;
+  val y = b0 * x + s1;
+  s1 = b1 * x - a1 * y + s2;
+  s2 = b0 * x - a2 * y;
+  return y;
+}
+and update() {
+  mem fc : real;
+  mem q : real;
+  mem sr : real;
+  val w = 2.0 * pi() * fc / sr;
+  val alpha = sin(w) / (2.0 * q);
+  val a0 = 1.0 + alpha;
+  val half = sin(0.5 * w);             // 1 - cos(w) = 2 sin(w/2)^2 keeps its digits at low cutoffs
+  b0 = half * half / a0;
+  b1 = 2.0 * b0;
+  a1 = -2.0 * cos(w) / a0;
+  a2 = (1.0 - alpha) / a0;
+}
+and prepare(rate : real) { sr = rate; update(); }
+and set_fc(v : real) { fc = v; update(); }
+and set_q(v : real) { q = v; update(); }
+and clear() { s1 = 0.0; s2 = 0.0; }
+and start() @[init] { sr = 48000.0; fc = 1000.0; q = 0.70710678; update(); }

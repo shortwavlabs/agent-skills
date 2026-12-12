@@ -11,6 +11,9 @@ fixtures.
 | [pins.toml](pins.toml) | Compilers and sources by commit, digest and licence |
 | [report.md](report.md) | Gate by gate: what was done, run, found, and not evaluated |
 | [criteria.toml](criteria.toml) | Tolerances, contracts and deliberate defects, frozen before the first run; changes are amendments |
+| [results/](results) | What the last qualification run measured, and timings |
+| [vult-sources.tsv](vult-sources.tsv) | Every upstream Vult file outside the compiler's tests: subject, size, which compiler takes it |
+| [inventory.py](inventory.py) | Regenerates the indexes of upstream sources after a change of pin |
 | [run.py](run.py) | The suite: builds, checks, deliberate defects, timings |
 | [native.hpp](native.hpp) | The 14 reference kernels in double precision: the definition the examples follow |
 | [kernel.hpp](kernel.hpp), [driver.cpp](driver.cpp), [faust_adapter.cpp](faust_adapter.cpp) | The interface, the program every build is run through, and the Faust side of it; the Vult side is generated |
@@ -57,3 +60,11 @@ ended well and wrote exactly the frames asked for. Anything else fails the check
 | `mmap`, `vm_allocate`, a pool inside a kernel, locks, system calls | not seen | not seen |
 
 So "0 allocations" from Linux says nothing about C ones, and from no platform does it mean "safe on an audio thread".
+
+`run.py` also edits single lines of the examples and checks that the suite notices, builds each skill's CMake project with
+and without the thread sanitizer, breaks its sources and its compiler in several ways and expects the build to fail, and
+compiles every code block marked `vult` or `faust` in the skills' documentation, and the C++ made of it.
+
+Each result names the repository's commit, the system, the C++ compiler and its options. Before a language is judged, the
+compiler and the runtime have to be the files named in [pins.toml](pins.toml), by SHA-256 and by the version they print.
+Anything else fails the run: qualifying another version means changing the pin, knowingly.

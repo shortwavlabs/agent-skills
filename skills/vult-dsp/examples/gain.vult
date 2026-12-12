@@ -1,0 +1,12 @@
+// Gain with a 10 ms one-pole ramp. gain: linear, any value. State starts at 0, so the first block fades in.
+fun process(x : real) : real {
+  mem g : real;
+  mem target : real;
+  mem c : real;
+  g = g + c * (target - g);
+  return g * x;
+}
+and prepare(rate : real) { c = 1.0 - exp(-1.0 / (0.01 * rate)); }
+and set_gain(v : real) { target = v; }
+and clear() { g = 0.0; }
+and start() @[init] { target = 1.0; prepare(48000.0); }
