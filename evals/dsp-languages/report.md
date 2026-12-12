@@ -230,7 +230,7 @@ The article's symbolic elimination was not reproduced: no open-source algebra sy
 | ngspice against `golden.tsv` | at most 5e-8 V, the last digit printed | the same |
 | Half the time step; Runge-Kutta | 0.56 µV; 0.25 µV | the same |
 | Vult, v1, fixed point | 265 rows, none failed | 292 rows, none failed; the 261 that both have are equal |
-| Faust, four ways | 357 rows, none failed | 391 rows, none failed; the 351 that both have are equal |
+| Faust, four ways | 357 rows, none failed | 393 rows, none failed; the 351 that both have are equal |
 
 ## G7: cross-skill integration
 
