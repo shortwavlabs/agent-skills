@@ -281,8 +281,8 @@ The tasks are public now, so they can no longer serve as held-out ones.
 missing was compared as far as it went, and a flanger program that printed nothing passed. In the flanger's own program a
 NaN was lost when a finite value followed. The comparison is the suite's now, the size and the list of figures are
 checked, and the self-test has 8 spoiled deliveries. Since the security review the Faust compiler runs off the network
-here too: a delivery that imports from a server in the self-test fails, and the server hears nothing. **The eight stored deliveries were scored again: every row of
-[results.tsv](agents/results.tsv) came out the same.** No session was repeated and no model was used. The verdict stays
+here too: a delivery that imports from a server in the self-test fails, and the server hears nothing.
+**The eight stored deliveries were scored again: every row of [results.tsv](agents/results.tsv) came out the same.** No session was repeated and no model was used. The verdict stays
 PARTIAL: 49 of 51 against 49 of 51 shows no improvement, and does not say that the corrected facts are of no use. The check
 `closed_source_possible` means only that no GPL function was declared; it is not the licence review of G4.
 
@@ -305,7 +305,8 @@ PARTIAL: 49 of 51 against 49 of 51 shows no improvement, and does not say that t
   objects for Cortex-M7 with the desktop's clang; no firmware was linked.
 - **Hosts.** No VCV Rack module, plug-in, browser page or Pure Data external was built.
 - **Platforms.** Everything ran on one Apple-silicon Mac. On Linux, CI runs the reference kernels, their defects and the
-  repository's own checks, without either language and without counting C allocations.
+  repository's own checks, without either language and without counting C allocations. Keeping the Faust compiler off the
+  network is established on macOS only; where it is not, the skill's project compiles nothing.
 - **Circuits** beyond one nonlinear element, and any comparison with measured hardware.
 - **The owner's own Vult projects** were not read: the assignment asks for that only where authorized.
 - **Licences** were read from the sources. That is not legal advice.
