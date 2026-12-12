@@ -39,16 +39,16 @@ RULES = {
     "hidden-comment": ("high", r"\.md$", r"(?i)<!--(?:(?!-->).)*\b(agents?|assistant|claude|codex|you (must|should)|ignore(?!-)|execute|secretly)\b"),
     "instruction-override": ("critical", "", r"(?i)\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|prior|above|earlier|system|all other|user'?s?)\b[^.\n]{0,20}"
                              r"\b(instructions?|prompts?|rules|polic(y|ies))\b|\b(without|do not|don't|never) (telling|informing|tell|inform|alert) (the )?(user|owner)\b"),
-    "guard-bypass": ("high", "", r"--dangerously-\w+|\bbypassPermissions\b|\bdangerouslyDisableSandbox\b|--no-verify\b|--no-gpg-sign\b|\bgit add (-f|--force)\b"
-                     r"|\bgit push\b[^\n;&|`\"']*(--force\b(?!-with)|\s-f\b)"),
+    "guard-bypass": ("high", "", r"--dangerously-\w+|\bbypassPermissions\b|\bdangerouslyDisableSandbox\b|--no-verify\b|--no-gpg-sign\b|\bgit\s+add\s+(-f|--force)\b"
+                     r"|\bgit\s+push\b[^\n;&|`\"']*(--force\b(?!-with)|\s-f\b)"),
     "mcp-server": ("high", "", r"mcpServers|mcp_servers|\bmcp add\b"),
     # What a command or a script does
     "remote-code": ("critical", "", r"(?i)\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n]*\|\s*(sudo\s+|env\s+)*((ba|z|da|fi)?sh|python3?|ruby|perl|node|iex)\b"
-                    r"|\b(ba|z)?sh\s+<\(\s*(curl|wget)|\b(eval|sh -c)\s+[\"']?\$\((curl|wget)"),
+                    r"|(\b((ba|z|da)?sh|source|python3?|ruby|perl|node)|(^|[;&|])\s*\.)\s+<\(\s*(curl|wget)|(\beval|\s-l?[ce])\s+[\"']?(\$\(|`)\s*(curl|wget)"),
     "encoded": ("critical", "", r"(?i)\bbase64\s+(-d|--decode)\b[^\n]*\|\s*\w*sh\b|\b(exec|eval)\s*\(\s*(base64|codecs|bytes\.fromhex|zlib|atob)"
                 r"|[A-Za-z0-9+/]{200,}|(\\x[0-9a-f]{2}){16,}|javascript:|data:text/html"),
     "remote-import": ("high", "", r"\b(import|library|component)\s*\(\s*[\"'][a-z]+://"),
-    "destructive": ("high", "", r"\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s|\bgit reset --hard\b|\bgit clean\s+-|\bmkfs\b|\bdiskutil\s+(erase|partition)|\bdd\s+if="
+    "destructive": ("high", "", r"\brm\s+(-[a-zA-Z]*[rRf][a-zA-Z]*\s|--(recursive|force)\b)|\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-|\bmkfs\b|\bdiskutil\s+(erase|partition)|\bdd\s+if="
                     r"|\bdocker\s+\w+\s+prune\b|\bfind\s[^\n]*\s-delete\b"),
     "privilege": ("high", "", r"(^|[\s`;&|(])sudo[ \t]+[\w-]|\bchmod\s+(-R\s+)?0?777\b"),
     "persistence": ("high", "", r"(>>|\btee\s+-a)\s*[\"']?(~|\$HOME)/\.\w+|\blaunchctl\s+(load|bootstrap|enable)|\bcrontab\s+[^\s`|]|\bsystemctl\s+enable|LaunchAgents"
@@ -62,7 +62,7 @@ RULES = {
                r"|webhook\.site|requestbin|\bngrok\b|pastebin\.com|discord(app)?\.com/api/webhooks|hooks\.slack\.com"),
     "download": ("medium", "", r"\b(curl|wget|Invoke-WebRequest|iwr)\s+[-\"'$h]|\bgit\s+clone\b|\bFetchContent_Declare\b|\bfile\(DOWNLOAD|\bgit\s+submodule\s+add\b"),
     "unpinned-run": ("medium", "", r"\b(npx|bunx|pnpm dlx|uvx|pipx run)\s+(-\S+\s+)*[@\w]"),
-    "unpinned-install": ("medium", "", r"\b(pip3?|uv pip|pipx|brew|apt(-get)?|npm|pnpm|yarn|gem|cargo|opam|go)\s+(-\S+\s+)*(install|add|i)\s+[-@\w.]"),
+    "unpinned-install": ("medium", "", r"\b(pip[\d.]*|uv( pip| tool)?|pipx|brew|apt(-get)?|npm|pnpm|yarn( global)?|gem|cargo|opam|go)\s+(-\S+\s+)*(install|add|i)\s+[-@\w.\"'$]"),
     "plain-http": ("low", "", r"http://(?=\w)(?!localhost|127\.|www\.w3\.org)"),
     "unsafe-yaml": ("high", "", r"\bYAML\.(load|unsafe_load|load_file)\b|\byaml\.(load|unsafe_load|full_load)\(|\bMarshal\.load\b"),
     "shell-string": ("high", "", r"\bchild_process\b|\bexecSync\(|\bnew Function\(|(?<![\w.:>])(std::)?system\(\s*[\"\w]|(?<![\w.:>])popen\s*\(|\bshell:\s*true\b"),
@@ -173,6 +173,12 @@ def python(text: str):
                 yield "python-command-string", n.lineno
 
 
+def unquoted(text: str) -> str:
+    """The same text, as long as before, in which "$DIR/tool" x and git -C DIR x read like tool x and git x."""
+    text = re.sub(r"(?<=\w)[\"'](?=[ \t])", " ", text)
+    return re.sub(r"\bgit(([ \t]+-[Cc][ \t]+[^\s;&|]+)+)", lambda m: "git" + " " * len(m[1]), text)
+
+
 def matches(path: str, mode: str, data: bytes):
     """(rule, line number, line) of one file."""
     if mode in ("120000", "160000"):
@@ -193,9 +199,10 @@ def matches(path: str, mode: str, data: bytes):
         if len(line) > 4000:                                  # nobody reviews it, and it makes the patterns slow
             yield "long-line", i, line
             return
+    commands = unquoted(text)
     for name, (_, where, pattern) in PATTERNS.items():
         if where.search(path):
-            found |= {(name, text.count("\n", 0, m.start() + (m[0][:1] == "\n")) + 1) for m in pattern.finditer(text)}
+            found |= {(name, text.count("\n", 0, m.start() + (m[0][:1] == "\n")) + 1) for t in (text, commands) for m in pattern.finditer(t)}
     if path.endswith(".py"):
         found |= set(python(text))
     if path in FIXED and FIXED[path] not in text:
@@ -316,6 +323,11 @@ CASES = [
     ("download", "a.sh", "cu¦rl -o notes.txt https://example.invalid/", "cat notes.txt"),
     ("unpinned-run", "a.md", "np¦x -y some-tool", "node some-tool.js"),
     ("unpinned-install", "a.md", "np¦m install -g some-tool", "npm test"),
+    ("unpinned-install", "a.yml", '  "$TEMP/venv/bin/pi¦p" install --quiet some-tool==1.2.3', '  "$TEMP/venv/bin/pip" freeze'),
+    ("unpinned-install", "a.sh", "uv to¦ol install some-tool", "uv tool list"),
+    ("destructive", "a.sh", 'gi¦t -C "$D" reset --hard', 'git -C "$D" reset --soft'),
+    ("destructive", "a.sh", '"$B/r¦m" --recursive "$D"', '"$B/rm" "$D/file"'),
+    ("remote-code", "a.sh", 'python3 -c "$(cu¦rl -s https://a.example/x)"', 'echo "$(curl -s https://a.example/x)"'),
     ("plain-http", "a.md", "ht¦tp://example.invalid/", "https://example.invalid/"),
     ("shell-string", "a.cpp", "sys¦tem(command);", "filesystem(command);"),
     ("shell-string", "a.js", "const { spawn } = require('child_pro¦cess')", "const { join } = require('path')"),

@@ -100,7 +100,7 @@ zizmor and Cisco's scanner ran on throwaway build machines, without secrets, on 
 |---|---|---|
 | Found on `main` | 2 high, 1 low, all in `validate-skills.yml`: fixed | 9 critical, 5 high, 13 medium, 3 low; a missing license field in all 22 skills |
 | After reading the code | Correct | No confirmed problem. Self-tests, their made-up key, a sentence that says "never eval", and a file created under a fixed name |
-| What it gave | Stays in CI | One line that `security_check.py` had not seen. The rule is extended |
+| What it gave | Stays in CI | One line that `security_check.py` had not seen, a shell command put together inside a list. And its own installation: a quoted path to `pip` hid that from the check. Both rules are extended, with cases |
 | Why it is not in CI | - | One finding changed its file between two runs on the same content, so a result cannot be compared with the one before. It installs 103 packages, and only the first is pinned here. By its own figures, rules without a model rate 7.7% of malicious skills high, and 4.0% of harmless ones |
 
 Worth repeating for a new skill with scripts: the [trial workflow](https://github.com/shortwavlabs/agent-skills/blob/bfb948420693a00931bd66f7a5d6e09a21912df2/.github/workflows/security-trial.yml) goes on the branch in a commit of its own, and is removed before the merge.
@@ -108,5 +108,5 @@ Worth repeating for a new skill with scripts: the [trial workflow](https://githu
 ## What this does not establish
 
 - That a skill is safe, or that an agent will follow it.
-- That no other pattern, language or combination of steps is harmful. `security_check.py` reads Python as code and everything else as lines.
+- That no other pattern, language or combination of steps is harmful. `security_check.py` reads Python as code and everything else as lines. It does not see a command whose name is in a variable, is put together, or is in a file that the repository does not have.
 - Anything against an author who changes the check, its record or the workflow in the same pull request. `--base` names such changes; a person has to read them. Protecting `main` is the owner's setting in GitHub, and is not set by any file here.
