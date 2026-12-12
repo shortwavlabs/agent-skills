@@ -15,6 +15,7 @@ blocks = [32, 64, 128, 256, 0]      # 0: a repeating sequence of block lengths f
 finite = "no NaN or infinity with noise at full scale, at the extremes of every parameter"
 bound = 100.0                       # largest absolute output in that test; inputs are within -1..1
 block = "identical bits for every block length"
+rate = "after a change of sample rate that keeps the parameters, and a reset, identical bits to a new instance"
 reset = "after running on noise and clearing, identical bits to a new instance"
 instances = "identical bits while a second instance runs on noise between blocks"
 silence = "a new instance fed silence, in memory filled with a nonzero pattern, gives what the reference gives"
@@ -87,4 +88,17 @@ milliseconds = "adsr: milliseconds where seconds are due -> adsr_attack_samples"
 per_block = "gain: smoothing advanced once per block -> block"
 allocation = "width: allocates while processing -> allocations"
 
-# amendments: none
+[[amendments]]
+date = "2026-12-12"
+what = "generic.rate added; there was no such check"
+why = "A Vult kernel whose prepare() did not update its coefficients passed: the parameters set afterwards hid it."
+
+[[amendments]]
+date = "2026-12-12"
+what = "saw_freq_cents, lfo_rate_error and string_cents also fail a sound an octave low; the tolerances are unchanged"
+why = "A sawtooth at half the frequency has its second harmonic where the fundamental belongs, and passed."
+
+[[amendments]]
+date = "2026-12-12"
+what = "adsr, in the reference and in both languages: the peak is reached at 0.9999 and not at 1; tolerances unchanged"
+why = "attack * rate was an integer, so rounding chose the sample of the peak: single precision was one sample late and missed adsr = 1e-3 by 0.002."

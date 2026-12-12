@@ -21,7 +21,7 @@ an OCaml one, and testing on hardware.
 |---|---|
 | Objective | Classify what both skills claim, and fix the revisions everything else refers to |
 | Baseline | Repository `0d7cc59`; `vult-dsp` last changed in `dbc65a6`, `faust-dsp` in `dbc65a6` |
-| Validator at the baseline | `validate_skills.py`: all checks passed, 9 min 54 s |
+| Validator at the baseline | `validate_skills.py` normally and with `-O`: all checks passed, 10 min each |
 | Verdict | **PASS** |
 
 144 claims: 64 incorrect, 28 incomplete, 7 version dependent, 6 unsupported, 2 outdated, 37 correct. 22 of the
@@ -40,3 +40,27 @@ The ones that matter most, with how they were established:
   one sample late on each pass.
 - **The Vult oscillators play an octave low**, and one "approximation of tanh" is infinite at 2.
 - **"Oversampling" was a repeated call**, without interpolation or decimation filters.
+
+## G5, first part: the shared suite
+
+| | |
+|---|---|
+| Objective | One set of kernels, checks and criteria for native C++, Vult and Faust, proven to notice errors |
+| Run | `run.py` on the reference: 14 kernels, 3 rates, 5 block patterns |
+| Result | Every hard check passes; all 14 deliberate defects fail the check named for them |
+| Verdict | **PASS** for the reference; the languages are evaluated with their skills |
+
+The suite failed its own controls four times before it was right, and each time a defect went through unseen:
+
+- `no_reset` passed, because the run before the reset was shorter than the longest buffer.
+- A reset was not tested for the envelope and the string, because nothing sounded before it.
+- Coefficients left at the old sample rate passed, because the parameters set afterwards recomputed them. There is now
+  a check for a change of rate.
+- A sawtooth an octave low passed the frequency check, because its second harmonic is at the right frequency. That is
+  the defect both old Vult oscillators had.
+
+The last two, and one change to the envelope's definition, came after the first run of a language. They are recorded
+under `[[amendments]]` in [criteria.toml](criteria.toml); no tolerance changed.
+
+What the suite does not show: anything about a device other than the machine named above, plug-in hosts, or sound
+judged by ear. Allocations inside the C library are counted on macOS only; elsewhere, only C++ ones.

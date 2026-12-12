@@ -10,4 +10,35 @@ fixtures.
 | [baseline-ledger.tsv](baseline-ledger.tsv) | Every substantive claim of both skills at `0d7cc59`: class, severity, evidence, correction |
 | [pins.toml](pins.toml) | Compilers and sources by commit, digest and licence |
 | [report.md](report.md) | Gate by gate: what was done, run, found, and not evaluated |
-| [criteria.toml](criteria.toml) | Tolerances, contracts and deliberate defects, frozen before the first run |
+| [criteria.toml](criteria.toml) | Tolerances, contracts and deliberate defects, frozen before the first run; changes are amendments |
+| [run.py](run.py) | The suite: builds, checks, deliberate defects, timings |
+| [native.hpp](native.hpp) | The 14 reference kernels in double precision: the definition the examples follow |
+| [kernel.hpp](kernel.hpp), [driver.cpp](driver.cpp), [faust_adapter.cpp](faust_adapter.cpp) | The interface, the program every build is run through, and the Faust side of it; the Vult side is generated |
+
+## Running it
+
+Python 3.11 or later and a C++17 compiler; nothing else for the reference and its deliberate defects:
+
+```bash
+python3 evals/dsp-languages/run.py
+```
+
+With the compilers of [pins.toml](pins.toml), any of them may be missing and is then reported as not evaluated:
+
+```bash
+FAUST=/path/to/faust VULTC=/path/to/vultc VULT1=/path/to/vult VULT_RUNTIME=/path/to/vult-source/runtime \
+  python3 evals/dsp-languages/run.py --bench --out results.tsv
+```
+
+| Kernel | Covers |
+|---|---|
+| `gain`, `width` | Parameter ramp, stereo routing |
+| `onepole`, `biquad`, `svf` | Coefficients, sample rate, audio-rate modulation |
+| `saw`, `lfo`, `noise`, `adsr` | Phase accumulation, band limiting, integer state, gates and times |
+| `echo`, `vibrato` | Long buffers, loop length, feedback between channels, fractional delay |
+| `drive` | Nonlinearity with real 2x oversampling |
+| `string`, `reverb` | Tuned and dense feedback |
+
+Each runs at 44.1, 48 and 96 kHz in blocks of 32, 64, 128, 256 and changing lengths; after a reset, after a change of
+rate, beside a second instance, from memory filled with a nonzero pattern, at the extremes of its parameters, and
+under the address and undefined-behaviour sanitizers. The results must be the same bits wherever that is the claim.
