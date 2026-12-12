@@ -1,0 +1,1271 @@
+library	function	usage	licence	copyleft in its test	tests	outputs	bytes	finite	peak
+aanl.lib	aa.Rsqrt	Rsqrt(x) : _	not declared	-	1	1	32	yes	1
+aanl.lib	aa.Rlog	Rlog(x) : _	not declared	-	2	2	32	yes	1
+aanl.lib	aa.Rtan	Rtan(x) : _	not declared	-	1	1	32	yes	1.56
+aanl.lib	aa.Racos	Racos(x) : _	not declared	-	1	1	32	yes	3.14
+aanl.lib	aa.Rasin	Rasin(x) : _	not declared	-	1	1	32	yes	1.57
+aanl.lib	aa.Racosh	Racosh(x) : _	not declared	-	1	1	32	yes	1.57
+aanl.lib	aa.Rcosh	Rcosh(x) : _	not declared	-	2	2	32	yes	3.76
+aanl.lib	aa.Rsinh	Rsinh(x) : _	not declared	-	2	3	40	yes	3.63
+aanl.lib	aa.Ratanh	Ratanh(x) : _	not declared	-	2	3	32	yes	1.47
+aanl.lib	aa.ADAA1	ADAA1(EPS, f, F1, x) : _	MIT	-	1	1	40	yes	1
+aanl.lib	aa.ADAA2	ADAA2(EPS, f, F1, F2, x) : _	MIT	-	1	1	40	yes	1
+aanl.lib	aa.hardclip	hardclip(x) : _	MIT	-	1	1	40	yes	1
+aanl.lib	aa.hardclip2	hardclip2(x) : _	MIT	-	2	2	64	yes	1
+aanl.lib	aa.cubic1	cubic1(x) : _	MIT	-	2	2	56	yes	0.667
+aanl.lib	aa.parabolic	parabolic(x) : _	MIT	-	2	2	56	yes	1
+aanl.lib	aa.parabolic2	parabolic2(x) : _	MIT	-	3	3	80	yes	1
+aanl.lib	aa.hyperbolic	hyperbolic(x) : _	MIT	-	1	1	40	yes	0.5
+aanl.lib	aa.hyperbolic2	hyperbolic2(x) : _	MIT	-	2	2	64	yes	0.5
+aanl.lib	aa.sinarctan	sinarctan(x) : _	MIT	-	1	1	40	yes	0.707
+aanl.lib	aa.sinarctan2	sinarctan2(x) : _	MIT	-	2	2	64	yes	0.707
+aanl.lib	aa.sinarctanStable	sinarctanStable(x) : _	MIT	-	1	1	40	yes	0.981
+aanl.lib	aa.sinarctanTransparent	sinarctanTransparent(x) : _	MIT	-	1	1	48	yes	0.981
+aanl.lib	aa.softclipQuadratic1	softclipQuadratic1(x) : _	MIT	-	1	1	40	yes	1
+aanl.lib	aa.softclipQuadratic2	softclipQuadratic2(x) : _	MIT	-	2	2	64	yes	1
+aanl.lib	aa.tanh1	tanh1(x) : _	MIT	-	1	1	40	yes	0.762
+aanl.lib	aa.arctan	arctan(x) : _	MIT	-	1	1	40	yes	0.785
+aanl.lib	aa.arctan2	arctan2(x) : _	MIT	-	2	2	64	yes	0.785
+aanl.lib	aa.asinh1	asinh1(x) : _	MIT	-	1	1	40	yes	0.881
+aanl.lib	aa.asinh2	asinh2(x) : _	MIT	-	2	2	64	yes	0.881
+aanl.lib	aa.triangleFold1	triangleFold1(t, r, x) : _	MIT	-	3	3	72	yes	0.979
+aanl.lib	aa.triangleFold2	triangleFold2(t, r, x) : _	MIT	-	3	3	72	yes	0.913
+aanl.lib	aa.sineFold1	sineFold1(t, r, x) : _	MIT	-	3	3	72	yes	0.993
+aanl.lib	aa.sineFold2	sineFold2(t, r, x) : _	MIT	-	3	3	72	yes	0.971
+aanl.lib	aa.cosine1	cosine1(x) : _	MIT	-	1	1	40	yes	1
+aanl.lib	aa.cosine2	cosine2(x) : _	MIT	-	2	2	64	yes	1
+aanl.lib	aa.arccos	arccos(x) : _	MIT	-	1	1	40	yes	3.13
+aanl.lib	aa.arccos2	arccos2(x) : _	MIT	-	3	3	80	yes	3.13
+aanl.lib	aa.acosh1	acosh1(x) : _	MIT	-	1	1	40	yes	1.32
+aanl.lib	aa.acosh2	acosh2(x) : _	MIT	-	2	2	64	yes	3.87
+aanl.lib	aa.sine	sine(x) : _	MIT	-	1	1	40	yes	0.841
+aanl.lib	aa.sine2	sine2(x) : _	MIT	-	2	2	64	yes	0.841
+aanl.lib	aa.arcsin	arcsin(x) : _	MIT	-	1	1	40	yes	1.56
+aanl.lib	aa.arcsin2	arcsin2(x) : _	MIT	-	2	2	64	yes	1.56
+aanl.lib	aa.tangent	tangent(x) : _	MIT	-	1	1	40	yes	1
+aanl.lib	aa.atanh1	atanh1(x) : _	MIT	-	1	1	40	yes	1.1
+aanl.lib	aa.atanh2	atanh2(x) : _	MIT	-	2	2	64	yes	1.1
+analyzers.lib	an.abs_envelope_rect	_ : abs_envelope_rect(period) : _	LicenseRef-STK-4.3	-	1	1	65584	yes	0.637
+analyzers.lib	an.abs_envelope_tau	_ : abs_envelope_tau(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.64
+analyzers.lib	an.abs_envelope_t60	_ : abs_envelope_t60(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.657
+analyzers.lib	an.abs_envelope_t19	_ : abs_envelope_t19(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.643
+analyzers.lib	an.amp_follower	_ : amp_follower(rel) : _	STK-4.3 (header)	-	4	4	144	yes	1
+analyzers.lib	an.peak_envelope	_ : peak_envelope(rel) : _	STK-4.3 (header)	-	4	4	144	yes	1
+analyzers.lib	an.amp_follower_ud	_ : amp_follower_ud(att,rel) : _	STK-4.3 (header)	-	4	4	176	yes	0.994
+analyzers.lib	an.amp_follower_ar	_ : amp_follower_ar(att,rel) : _	STK-4.3 (header)	-	1	1	48	yes	0.933
+analyzers.lib	an.ms_envelope_rect	_ : ms_envelope_rect(period) : _	LicenseRef-STK-4.3	-	1	1	65584	yes	0.5
+analyzers.lib	an.ms_envelope_tau	_ : ms_envelope_tau(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.504
+analyzers.lib	an.ms_envelope_t60	_ : ms_envelope_t60(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.525
+analyzers.lib	an.ms_envelope_t19	_ : ms_envelope_t19(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.508
+analyzers.lib	an.rms_envelope_rect	_ : rms_envelope_rect(period) : _	LicenseRef-STK-4.3	-	1	1	65584	yes	0.707
+analyzers.lib	an.rms_envelope_tau	_ : rms_envelope_tau(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.71
+analyzers.lib	an.rms_envelope_t60	_ : rms_envelope_t60(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.725
+analyzers.lib	an.rms_envelope_t19	_ : rms_envelope_t19(period) : _	LicenseRef-STK-4.3	-	1	1	56	yes	0.713
+analyzers.lib	an.zcr	_ : zcr(tau) : _	LicenseRef-STK-4.3	-	1	1	64	yes	0.0102
+analyzers.lib	an.pitchTracker	_ : pitchTracker(N, tau) : _	MIT	-	2	2	240	yes	234
+analyzers.lib	an.spectralCentroid	_ : spectralCentroid(nonlinearity, tau) : _	MIT	-	2	2	200	yes	612
+analyzers.lib	an.mth_octave_analyzer	_ : mth_octave_analyzer(O,M,ftop,N) : par(i,N,_) // Oth-order Butterworth	STK-4.3 (header)	-	4	23	2472	yes	1.62
+analyzers.lib	an.mth_octave_analyzer3	_ : mth_octave_analyzer(O,M,ftop,N) : par(i,N,_) // Oth-order Butterworth	STK-4.3 (header)	-	4	23	2472	yes	1.62
+analyzers.lib	an.mth_octave_analyzer5	_ : mth_octave_analyzer(O,M,ftop,N) : par(i,N,_) // Oth-order Butterworth	STK-4.3 (header)	-	4	23	2472	yes	1.62
+analyzers.lib	an.mth_octave_analyzer6e	_ : mth_octave_analyzer6e(M,ftop,N) : par(i,N,_) // 6th-order elliptic	STK-4.3 (header)	-	4	23	2472	yes	1.62
+analyzers.lib	an.mth_octave_analyzer_default	_ : mth_octave_analyzer(O,M,ftop,N) : par(i,N,_) // Oth-order Butterworth	STK-4.3 (header)	-	4	23	2472	yes	1.62
+analyzers.lib	an.mth_octave_analyzer_tpt_df	_ : mth_octave_analyzer_tpt_df(L,O,M,ftop,N) : par(i,N,_)	MIT	-	2	24	3592	yes	1.62
+analyzers.lib	an.mth_octave_analyzer6e_tpt_df	_ : mth_octave_analyzer6e_tpt_df(L,M,ftop,N) : par(i,N,_)	MIT	-	2	24	3592	yes	1.62
+analyzers.lib	an.mth_octave_spectral_level6e	_ : mth_octave_spectral_level6e(M,ftop,NBands,tau,dB_offset) : _	STK-4.3 (header)	-	2	2	5240	yes	1
+analyzers.lib	an.mth_octave_spectral_level_default	_ : mth_octave_spectral_level_default(M,ftop,NBands,tau,dB_offset) : _	STK-4.3 (header)	-	2	2	5240	yes	1
+analyzers.lib	an.spectral_level	_ : mth_octave_spectral_level6e(M,ftop,NBands,tau,dB_offset) : _	STK-4.3 (header)	-	2	2	5240	yes	1
+analyzers.lib	an.octave_analyzer	_ : octave_analyzer(N) : par(i,N,_)	STK-4.3 (header)	-	6	37	4384	yes	1.62
+analyzers.lib	an.half_octave_analyzer	_ : half_octave_analyzer(N) : par(i,N,_)	STK-4.3 (header)	-	6	37	4384	yes	1.62
+analyzers.lib	an.third_octave_analyzer	_ : third_octave_analyzer(N) : par(i,N,_)	STK-4.3 (header)	-	6	37	4384	yes	1.62
+analyzers.lib	an.octave_filterbank	_ : octave_filterbank(N) : par(i,N,_)	STK-4.3 (header)	-	6	37	4384	yes	1.62
+analyzers.lib	an.half_octave_filterbank	_ : half_octave_filterbank(N) : par(i,N,_)	STK-4.3 (header)	-	6	37	4384	yes	1.62
+analyzers.lib	an.third_octave_filterbank	_ : third_octave_filterbank(N) : par(i,N,_)	STK-4.3 (header)	-	6	37	4384	yes	1.62
+analyzers.lib	an.analyzer	_ : analyzer(O,freqs) : par(i,ba.count(freqs)+1,_) // No delay equalizer	STK-4.3 (header)	-	1	3	176	yes	0.997
+analyzers.lib	an.analyzer_tpt_df	_ : analyzer_tpt_df(L,O,freqs) : par(i,ba.count(freqs)+1,_)	MIT	-	4	13	648	yes	1.66
+analyzers.lib	an.goertzelOpt	_ : goertzelOpt(freq,n) : _	STK-4.3 (header)	-	1	1	72	yes	65.7
+analyzers.lib	an.goertzelComp	_ : goertzelComp(freq,n) : _	STK-4.3 (header)	-	1	1	88	yes	65.7
+analyzers.lib	an.goertzel	_ : goertzel(freq,n) : _	STK-4.3 (header)	-	1	1	72	yes	65.7
+analyzers.lib	an.resonator	_ : resonator(N,f) : _,_ // magnitude, phase	STK-4.3 (header)	-	4	5	432	yes	3.14
+analyzers.lib	an.window_rect	window_rect(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_hann	window_hann(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_hamming	window_hamming(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_blackman	window_blackman(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_blackman_harris	window_blackman_harris(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_nuttall	window_nuttall(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_flattop	window_flattop(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_bartlett	window_bartlett(x) : _	STK-4.3 (header)	-	8	8	56	yes	1
+analyzers.lib	an.window_cosN	window_cosN(coeffs, x) : _	STK-4.3 (header)	-	1	1	56	yes	1
+analyzers.lib	an.window_tukey	window_tukey(a, x) : _	STK-4.3 (header)	-	2	2	56	yes	1
+analyzers.lib	an.window_kaiser	window_kaiser(beta, x) : _	STK-4.3 (header)	-	1	1	56	yes	1
+analyzers.lib	an.c_magsq	si.cbus(N) : c_magsq(N) : si.bus(N)	STK-4.3 (header)	-	1	2	40	yes	25
+analyzers.lib	an.c_magdb	si.cbus(N) : c_magdb(N) : si.bus(N)	STK-4.3 (header)	-	2	3	32	yes	23.5
+analyzers.lib	an.c_select_pos_freqs	si.cbus(N) : c_select_pos_freqs(N) : si.cbus(N/2+1)	STK-4.3 (header)	-	3	13	32	yes	6
+analyzers.lib	an.rtorv	rtorv(N,x) : si.bus(N)	STK-4.3 (header)	-	3	36	88	yes	8
+analyzers.lib	an.rtocv	rtocv(N,x) : si.cbus(N)	STK-4.3 (header)	-	3	36	88	yes	8
+analyzers.lib	an.rvtocv	si.bus(N) : rvtocv(N) : si.cbus(N)	STK-4.3 (header)	-	3	36	88	yes	8
+analyzers.lib	an.rtorv_chrono	rtorv_chrono(N,x) : si.bus(N)	LicenseRef-STK-4.3	-	1	4	40	yes	1
+analyzers.lib	an.rtocv_chrono	rtocv_chrono(N,x) : si.cbus(N)	LicenseRef-STK-4.3	-	2	24	56	yes	1
+analyzers.lib	an.bit_reverse_shuffle	si.bus(N) : bit_reverse_shuffle(N) : si.bus(N)	STK-4.3 (header)	-	3	24	32	yes	8
+analyzers.lib	an.c_bit_reverse_shuffle	si.cbus(N) : c_bit_reverse_shuffle(N) : si.cbus(N)	STK-4.3 (header)	-	3	24	32	yes	8
+analyzers.lib	an.bit_reverse_selector	bit_reverse_selector(N,i) : _	STK-4.3 (header)	-	3	24	32	yes	8
+analyzers.lib	an.fft	si.cbus(N) : fft(N) : si.cbus(N)	STK-4.3 (header)	-	1	16	64	yes	7.98
+analyzers.lib	an.fftb	si.cbus(N) : fftb(N) : si.cbus(N)	STK-4.3 (header)	-	1	16	64	yes	7.98
+analyzers.lib	an.ifft	si.cbus(N) : ifft(N) : si.cbus(N)	STK-4.3 (header)	-	1	16	64	yes	1
+analyzers.lib	an.ifftb	si.cbus(N) : ifftb(N) : si.cbus(N)	STK-4.3 (header)	-	1	16	64	yes	1
+analyzers.lib	an.rfft_analyzer_c	_ : rfft_analyzer_c(N) : si.cbus(N/2+1)	STK-4.3 (header)	-	3	20	112	yes	40.4
+analyzers.lib	an.rfft_analyzer_db	_ : rfft_analyzer_db(N) : si.bus(N/2+1)	STK-4.3 (header)	-	3	20	112	yes	40.4
+analyzers.lib	an.rfft_analyzer_magsq	_ : rfft_analyzer_magsq(N) : si.bus(N/2+1)	STK-4.3 (header)	-	3	20	112	yes	40.4
+analyzers.lib	an.rfft_analyzer_c_chrono	_ : rfft_analyzer_c_chrono(N) : si.cbus(N/2+1)	LicenseRef-STK-4.3	-	1	10	56	yes	6.35
+analyzers.lib	an.rfft_spectral_level	_ : rfft_spectral_level(N,tau,dB_offset) : _	STK-4.3 (header)	-	1	1	168	yes	1
+analyzers.lib	an.spectral_centroid	_ : spectral_centroid(O,M,ftop,N,T) : _	MIT	-	2	2	1573552	yes	1.38e+04
+analyzers.lib	an.spectral_spread	_ : spectral_spread(O,M,ftop,N,T) : _	MIT	-	2	2	1573552	yes	1.38e+04
+analyzers.lib	an.band_powers	_ : band_powers(O,M,ftop,N,T) : si.bus(N)	STK-4.3 (header)	-	6	15	49696	yes	1.48e+04
+analyzers.lib	an.band_center	band_center(M,ftop,N,i) : _	STK-4.3 (header)	-	6	15	49696	yes	1.48e+04
+analyzers.lib	an.moment	si.bus(N) : moment(M,ftop,N,K) : _	STK-4.3 (header)	-	6	15	49696	yes	1.48e+04
+analyzers.lib	an.safe_div	safe_div(num, den) : _	STK-4.3 (header)	-	6	15	49696	yes	1.48e+04
+analyzers.lib	an.spectral_flux	_ : spectral_flux(O,M,ftop,N,hop) : _	MIT	-	1	1	197080	yes	1.02
+analyzers.lib	an.loudness_momentary	si.bus(N) : loudness_momentary(N) : _	MIT	-	2	2	4194440	yes	63.3
+analyzers.lib	an.loudness_shortterm	si.bus(N) : loudness_shortterm(N) : _	MIT	-	2	2	4194440	yes	63.3
+analyzers.lib	an.loudness_meansquare	si.bus(N) : loudness_meansquare(T,N) : _	STK-4.3 (header)	-	3	3	524416	yes	100
+analyzers.lib	an.meansquare2lufs	_ : meansquare2lufs : _	STK-4.3 (header)	-	3	3	524416	yes	100
+analyzers.lib	an.loudness_integrated	si.bus(N) : loudness_integrated(N) : _	MIT	-	1	1	524440	yes	54.5
+analyzers.lib	an.true_peak	_ : true_peak : _	MIT	-	1	1	80	yes	0.979
+analyzers.lib	an.logsweep	logsweep(fs,fe,dur) : _	STK-4.3 (header)	-	1	1	80	yes	1
+analyzers.lib	an.linsweep	linsweep(fs,fe,dur) : _	STK-4.3 (header)	-	1	1	80	yes	1
+basics.lib	ba.samp2sec	samp2sec(n) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.0107
+basics.lib	ba.sec2samp	sec2samp(d) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	480
+basics.lib	ba.db2linear	db2linear(l) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.501
+basics.lib	ba.linear2db	linear2db(g) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	6.02
+basics.lib	ba.lin2LogGain	lin2LogGain(n) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.25
+basics.lib	ba.log2LinGain	log2LinGain(n) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.5
+basics.lib	ba.tau2pole	_ : si.smooth(tau2pole(tau)) : _	STK-4.3 (header)	-	1	1	16	yes	0.998
+basics.lib	ba.pole2tau	pole2tau(pole) : _	STK-4.3 (header)	-	1	1	16	yes	0.000198
+basics.lib	ba.midikey2hz	midikey2hz(mk) : _	STK-4.3 (header)	-	1	1	16	yes	262
+basics.lib	ba.hz2midikey	hz2midikey(freq) : _	STK-4.3 (header)	-	1	1	16	yes	69
+basics.lib	ba.hz2mel	hz2mel(freq) : _	MIT	-	1	1	16	yes	550
+basics.lib	ba.mel2hz	mel2hz(mel) : _	MIT	-	1	1	16	yes	1e+03
+basics.lib	ba.semi2ratio	semi2ratio(semi) : _	STK-4.3 (header)	-	1	1	16	yes	1.5
+basics.lib	ba.ratio2semi	ratio2semi(ratio) : _	STK-4.3 (header)	-	1	1	16	yes	12
+basics.lib	ba.cent2ratio	cent2ratio(cent) : _	STK-4.3 (header)	-	1	1	16	yes	1.06
+basics.lib	ba.ratio2cent	ratio2cent(ratio) : _	STK-4.3 (header)	-	1	1	16	yes	702
+basics.lib	ba.pianokey2hz	pianokey2hz(pk) : _	STK-4.3 (header)	-	1	1	16	yes	440
+basics.lib	ba.hz2pianokey	hz2pianokey(freq) : _	STK-4.3 (header)	-	1	1	16	yes	49
+basics.lib	ba.counter	counter(trig) : _	STK-4.3 (header)	-	1	1	48	yes	4.8e+03
+basics.lib	ba.countdown	countdown(n,trig) : _	STK-4.3 (header)	-	1	1	24	yes	0
+basics.lib	ba.countup	countup(n,trig) : _	STK-4.3 (header)	-	1	1	40	yes	8
+basics.lib	ba.sweep	sweep(period,run) : _	STK-4.3 (header)	-	1	1	24	yes	0
+basics.lib	ba.time	time : _	STK-4.3 (header)	-	1	1	24	yes	4.8e+04
+basics.lib	ba.ramp	_ : ramp(n) : _	STK-4.3 (header)	-	1	1	40	yes	1
+basics.lib	ba.line	_ : line(n) : _	STK-4.3 (header)	-	3	3	144	yes	1
+basics.lib	ba.tempo	tempo(t) : _	STK-4.3 (header)	-	1	1	16	yes	2.4e+04
+basics.lib	ba.period	period(p) : _	STK-4.3 (header)	-	1	1	32	yes	63
+basics.lib	ba.spulse	spulse(n,trig) : _	STK-4.3 (header)	-	1	1	32	yes	0
+basics.lib	ba.pulse	pulse(p) : _	STK-4.3 (header)	-	1	1	32	yes	1
+basics.lib	ba.pulsen	pulsen(n,p) : _	STK-4.3 (header)	-	1	1	32	yes	1
+basics.lib	ba.cycle	_ : cycle(n) : si.bus(n)	STK-4.3 (header)	-	1	3	24	yes	0
+basics.lib	ba.beat	beat(t) : _	STK-4.3 (header)	-	1	1	32	yes	1
+basics.lib	ba.pulse_countup	_ : pulse_countup(trig) : _	STK-4.3 (header)	-	1	1	48	yes	40
+basics.lib	ba.pulse_countdown	_ : pulse_countdown(trig) : _	STK-4.3 (header)	-	1	1	48	yes	40
+basics.lib	ba.pulse_countup_loop	_ : pulse_countup_loop(n,trig) : _	STK-4.3 (header)	-	2	2	56	yes	4
+basics.lib	ba.pulse_countdown_loop	_ : pulse_countdown_loop(n,trig) : _	STK-4.3 (header)	-	2	2	56	yes	4
+basics.lib	ba.resetCtr	_ : resetCtr(n,m) : _	STK-4.3 (header)	-	2	2	56	yes	1
+basics.lib	ba.count	count(l)	STK-4.3 (header)	-	1	1	16	yes	4
+basics.lib	ba.take	take(P,l)	STK-4.3 (header)	-	1	1	16	yes	30
+basics.lib	ba.pick	pick(l,n) : _	STK-4.3 (header)	-	1	1	16	yes	30
+basics.lib	ba.pickN	si.bus(N) : pickN(N,O) : si.bus(outputs(O))	STK-4.3 (header)	-	1	2	16	yes	3
+basics.lib	ba.subseq	subseq(l, P, N)	STK-4.3 (header)	-	1	3	16	yes	40
+basics.lib	ba.processArray	si.bus((inputs(processor)-outputs(loBounds))*N) : processArray(N, processor, interp, smoother, loBounds, hiBounds) : si.bus(N*outputs(processor))	AGPL-3.0-only	-	1	4	176	yes	11.1
+basics.lib	ba.tabulate	tabulate(C, FX, S, r0, r1, x).val : _	STK-4.3 (header)	-	3	3	40	yes	1.25e+04
+basics.lib	ba.tabulate_chebychev	tabulate_chebychev(C, FX, NX, CD, r0, r1, x) : _	LicenseRef-STK-4.3	-	1	1	16	yes	262
+basics.lib	ba.tabulateNd	tabulateNd(C, function, parameters).val : _	AGPL-3.0-only	-	4	7	344	yes	2
+basics.lib	ba.if		STK-4.3 (header)	-	1	1	16	yes	0.5
+basics.lib	ba.ifNc	ifNc(branches) : _	LicenseRef-STK-4.3	-	1	1	16	yes	10
+basics.lib	ba.ifNcNo	si.bus(Nc*(No+1)+No) : ifNcNo(Nc,No) : si.bus(No)	LicenseRef-STK-4.3	-	1	1	16	yes	10
+basics.lib	ba.selector	selector(I,N)	STK-4.3 (header)	-	1	1	16	yes	0.3
+basics.lib	ba.cselector	cselector(I,N)	STK-4.3 (header)	-	1	2	16	yes	0.4
+basics.lib	ba.select2stereo	_,_,_,_ : select2stereo(bpc) : _,_	STK-4.3 (header)	-	1	2	16	yes	0.4
+basics.lib	ba.selectn	selectn(N,i)	STK-4.3 (header)	-	1	1	16	yes	3
+basics.lib	ba.selectnX	si.bus(N) : selectnX(N,i,sel) : _	STK-4.3 (header)	-	1	1	16	yes	3
+basics.lib	ba.selectbus	process = si.bus(BUS_SIZE*NUM_BUSES) : selectbus(BUS_SIZE, NUM_BUSES, id) : si.bus(BUS_SIZE);	MIT	-	1	2	16	yes	4
+basics.lib	ba.selectxbus	process = si.bus(BUS_SIZE*NUM_BUSES) : selectxbus(BUS_SIZE, NUM_BUSES, fade, id) : si.bus(BUS_SIZE);	MIT	-	1	2	24	yes	2
+basics.lib	ba.selectmulti	selectmulti(n,lgen,id)	STK-4.3 (header)	-	1	2	56	yes	0.5
+basics.lib	ba.selectoutn	_ : selectoutn(N, i) : si.bus(N)	STK-4.3 (header)	-	1	3	16	yes	1
+basics.lib	ba.latch	_ : latch(trig) : _	STK-4.3 (header)	-	2	2	88	yes	1
+basics.lib	ba.sAndH	_ : sAndH(trig) : _	STK-4.3 (header)	-	1	1	56	yes	1
+basics.lib	ba.tAndH	_ : tAndH(pred) : _	STK-4.3 (header)	-	1	1	40	yes	1
+basics.lib	ba.downSample	_ : downSample(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+basics.lib	ba.downSampleCV	_ : downSampleCV(amount) : _	STK-4.3 (header)	-	2	2	80	yes	1
+basics.lib	ba.peakhold	_ : peakhold(mode) : _	STK-4.3 (header)	-	1	1	40	yes	1
+basics.lib	ba.peakholder	_ : peakholder(holdTime) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+basics.lib	ba.kr2ar	kr2ar : _	STK-4.3 (header)	-	1	1	16	yes	0
+basics.lib	ba.impulsify	button("gate") : impulsify;	STK-4.3 (header)	-	1	1	40	yes	0.0576
+basics.lib	ba.automat	hslider(...) : automat(t, size, init) : _	STK-4.3 (header)	-	1	1	104	yes	1
+basics.lib	ba.bpf	f = bpf.start(x0,y0) : bpf.end(x1,y1);	STK-4.3 (header)	-	3	3	48	yes	1
+basics.lib	ba.listInterp	process = listInterp((800,400,350,450,325),index);	STK-4.3 (header)	-	1	1	16	yes	375
+basics.lib	ba.bypass1	_ : bypass1(bpc,e) : _	STK-4.3 (header)	-	1	1	32	yes	0.5
+basics.lib	ba.bypass2	_,_ : bypass2(bpc,e) : _,_	STK-4.3 (header)	-	1	2	40	yes	0.5
+basics.lib	ba.bypass1to2	_ : bypass1to2(bpc,e) : _,_	STK-4.3 (header)	-	1	2	32	yes	0.5
+basics.lib	ba.bypass_fade	si.bus(inputs(e)) : bypass_fade(n,b,e) : si.bus(outputs(e))	STK-4.3 (header)	-	1	2	48	yes	0.5
+basics.lib	ba.toggle	_ : toggle : _	STK-4.3 (header)	-	1	1	48	yes	1
+basics.lib	ba.on_and_off	on_and_off(a, b) : _	STK-4.3 (header)	-	1	1	168	yes	1
+basics.lib	ba.bitcrusher	_ : bitcrusher(nbits) : _	STK-4.3 (header)	-	1	1	32	yes	1
+basics.lib	ba.mulaw_bitcrusher	_ : mulaw_bitcrusher(mu,nbits) : _	STK-4.3 (header)	-	1	1	32	yes	1
+basics.lib	ba.slidingReduce	_ : slidingReduce(op,n,maxN,disabledVal) : _	STK-4.3 (header)	GPL-3.0-only	3	3	2272	yes	1
+basics.lib	ba.slidingSum	_ : slidingSum(n) : _	STK-4.3 (header)	-	3	3	2120	yes	34.7
+basics.lib	ba.slidingSump	_ : slidingSump(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	34.7
+basics.lib	ba.slidingMax	_ : slidingMax(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	1
+basics.lib	ba.slidingMin	_ : slidingMin(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	1
+basics.lib	ba.slidingMean	_ : slidingMean(n) : _	STK-4.3 (header)	-	3	3	2120	yes	0.543
+basics.lib	ba.slidingMeanp	_ : slidingMeanp(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	0.543
+basics.lib	ba.slidingRMS	_ : slidingRMS(n) : _	STK-4.3 (header)	-	3	3	2120	yes	0.755
+basics.lib	ba.slidingRMSp	_ : slidingRMSp(n,maxN) : _	STK-4.3 (header)	GPL-3.0-only	3	3	3040	yes	0.755
+basics.lib	ba.parallelOp	si.bus(N) : parallelOp(op,N) : _	GPL-3.0-only	-	1	1	16	yes	0.5
+basics.lib	ba.parallelMax	si.bus(N) : parallelMax(N) : _	GPL-3.0-only	-	1	1	16	yes	0.5
+basics.lib	ba.parallelMin	si.bus(N) : parallelMin(N) : _	GPL-3.0-only	-	1	1	16	yes	0.1
+basics.lib	ba.parallelMean	si.bus(N) : parallelMean(N) : _	GPL-3.0-only	-	1	1	16	yes	0.267
+basics.lib	ba.parallelRMS	si.bus(N) : parallelRMS(N) : _	GPL-3.0-only	-	1	1	16	yes	0.316
+basics.lib	ba.millisec	millisec : _	STK-4.3 (header)	-	1	1	16	yes	480
+compressors.lib	co.ratio2strength	ratio2strength(ratio) : _	GPL-3.0-only	-	1	1	16	yes	0.75
+compressors.lib	co.strength2ratio	strength2ratio(strength) : _	GPL-3.0-only	-	1	1	16	yes	4
+compressors.lib	co.peak_compression_gain_mono_db	_ : peak_compression_gain_mono_db(strength,thresh,att,rel,knee,prePost) : _	GPL-3.0-only	-	5	5	184	yes	10.5
+compressors.lib	co.peak_compression_gain_N_chan_db	si.bus(N) : peak_compression_gain_N_chan_db(strength,thresh,att,rel,knee,prePost,link,N) : si.bus(N)	GPL-3.0-only	-	2	4	128	yes	5.43
+compressors.lib	co.FFcompressor_N_chan	si.bus(N) : FFcompressor_N_chan(strength,thresh,att,rel,knee,prePost,link,meter,N) : si.bus(N)	GPL-3.0-only	-	2	4	128	yes	1
+compressors.lib	co.FBcompressor_N_chan	si.bus(N) : FBcompressor_N_chan(strength,thresh,att,rel,knee,prePost,link,meter,N) : si.bus(N)	GPL-3.0-only	-	4	8	288	yes	1
+compressors.lib	co.FBFFcompressor_N_chan	si.bus(N) : FBFFcompressor_N_chan(strength,thresh,att,rel,knee,prePost,link,FBFF,meter,N) : si.bus(N)	GPL-3.0-only	-	2	4	216	yes	1
+compressors.lib	co.RMS_compression_gain_mono_db	_ : RMS_compression_gain_mono_db(strength,thresh,att,rel,knee,prePost) : _	GPL-3.0-only	-	4	4	1179832	yes	7.49
+compressors.lib	co.RMS_compression_gain_N_chan_db	si.bus(N) : RMS_compression_gain_N_chan_db(strength,thresh,att,rel,knee,prePost,link,N) : si.bus(N)	GPL-3.0-only	-	2	4	2097296	yes	7.49
+compressors.lib	co.RMS_FBFFcompressor_N_chan	si.bus(N) : RMS_FBFFcompressor_N_chan(strength,thresh,att,rel,knee,prePost,link,FBFF,meter,N) : si.bus(N)	GPL-3.0-only	-	2	4	2359472	yes	1
+compressors.lib	co.RMS_FBcompressor_peak_limiter_N_chan	si.bus(N) : RMS_FBcompressor_peak_limiter_N_chan(strength,thresh,threshLim,att,rel,knee,link,meter,meterLim,N) : si.bus(N)	GPL-3.0-only	-	2	4	2359488	yes	0.794
+compressors.lib	co.peak_compression_gain_mono	_ : peak_compression_gain_mono(strength,thresh,att,rel,knee,prePost) : _	GPL-3.0-only	-	2	2	96	yes	1
+compressors.lib	co.peak_compression_gain_N_chan	si.bus(N) : peak_compression_gain_N_chan(strength,thresh,att,rel,knee,prePost,link,N) : si.bus(N)	GPL-3.0-only	-	2	4	128	yes	1
+compressors.lib	co.RMS_compression_gain_mono	_ : RMS_compression_gain_mono(strength,thresh,att,rel,knee,prePost) : _	GPL-3.0-only	-	2	2	1048680	yes	1
+compressors.lib	co.RMS_compression_gain_N_chan	si.bus(N) : RMS_compression_gain_N_chan(strength,thresh,att,rel,knee,prePost,link,N) : si.bus(N)	GPL-3.0-only	-	2	4	2097320	yes	1
+compressors.lib	co.compressor_lad_mono	_ : compressor_lad_mono(lad,ratio,thresh,att,rel) : _	LicenseRef-STK-4.3	-	2	2	131200	yes	1
+compressors.lib	co.compressor_mono	_ : compressor_mono(ratio,thresh,att,rel) : _	LicenseRef-STK-4.3	-	2	2	112	yes	1
+compressors.lib	co.compressor_stereo	_,_ : compressor_stereo(ratio,thresh,att,rel) : _,_	LicenseRef-STK-4.3	-	2	4	120	yes	1
+compressors.lib	co.compression_gain_mono	_ : compression_gain_mono(ratio,thresh,att,rel) : _	LicenseRef-STK-4.3	-	4	4	224	yes	1
+compressors.lib	co.limiter_1176_R4_mono	_ : limiter_1176_R4_mono : _	LicenseRef-STK-4.3	-	1	1	72	yes	1
+compressors.lib	co.limiter_1176_R4_stereo	_,_ : limiter_1176_R4_stereo : _,_	LicenseRef-STK-4.3	-	1	2	80	yes	1
+compressors.lib	co.peak_expansion_gain_N_chan_db	si.bus(N) : peak_expansion_gain_N_chan_db(strength,thresh,range,att,hold,rel,knee,prePost,link,maxHold,N) : si.bus(N)	GPL-3.0-only	-	2	4	49304	yes	20
+compressors.lib	co.peak_expansion_gain_mono_db	_ : peak_expansion_gain_mono_db(maxHold,strength,thresh,range,attack,hold,release,knee,prePost) : _	GPL-3.0-only	-	6	6	49344	yes	40
+compressors.lib	co.expander_N_chan	si.bus(N) : expander_N_chan(strength,thresh,range,att,hold,rel,knee,prePost,link,meter,maxHold,N) : si.bus(N)	GPL-3.0-only	-	2	4	98464	yes	1
+compressors.lib	co.expanderSC_N_chan	si.bus(N) : expanderSC_N_chan(strength,thresh,range,att,hold,rel,knee,prePost,link,meter,maxHold,N,SCfunction,SCswitch,SCsignal) : si.bus(N)	GPL-3.0-only	-	2	4	147576	yes	1
+compressors.lib	co.limiter_lad_N	si.bus(N) : limiter_lad_N(N, LD, ceiling, attack, hold, release) : si.bus(N)	GPL-3.0-only	-	4	8	278792	yes	1
+compressors.lib	co.limiter_lad_mono	_ : limiter_lad_mono(LD, ceiling, attack, hold, release) : _	GPL-3.0-only	-	2	2	131216	yes	1
+compressors.lib	co.limiter_lad_stereo	_,_ : limiter_lad_stereo(LD, ceiling, attack, hold, release) : _,_	GPL-3.0-only	-	2	4	262296	yes	1
+compressors.lib	co.limiter_lad_quad	si.bus(4) : limiter_lad_quad(LD, ceiling, attack, hold, release) : si.bus(4)	GPL-3.0-only	-	2	8	524456	yes	1
+compressors.lib	co.limiter_lad_bw	_ : limiter_lad_bw : _	GPL-3.0-only	-	1	1	8280	yes	1
+compressors.lib	co.xfer_ott	_,_ : xfer_ott(depth, time, ingain, outgain, upward, downward,	MIT	-	6	12	1016	yes	0.789
+debug.lib	db.DEBUG	DEBUG : _	LGPL-2.1-or-later with exception (header)	-	1	2	16	yes	1
+debug.lib	db.probe_rms_lin	_ : probe_rms_lin(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131128	yes	1
+debug.lib	db.probe_rms_db	_ : probe_rms_db(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131128	yes	1
+debug.lib	db.probe_peak_lin	_ : probe_peak_lin(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_peak_db	_ : probe_peak_db(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_crest_db	_ : probe_crest_db(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131144	yes	1
+debug.lib	db.probe_env	_ : probe_env(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_min	_ : probe_min(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_max	_ : probe_max(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_dc	_ : probe_dc(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_slew	_ : probe_slew(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	65600	yes	1
+debug.lib	db.probe_zcr	_ : probe_zcr(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	64	yes	1
+debug.lib	db.probe_value	_ : probe_value(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	32	yes	1
+debug.lib	db.probe_bool	_ : probe_bool(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	32	yes	1
+debug.lib	db.probe_view	_ : probe_view(ID, HIDE, VIEW) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	2	4	40	yes	1
+debug.lib	db.probe_xy	probe_xy(ID, HIDE, x, y) : _,_	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	2	4	48	yes	1
+debug.lib	db.probe_band_lo	_ : probe_band_lo(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131160	yes	1
+debug.lib	db.probe_band_mid	_ : probe_band_mid(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131272	yes	1
+debug.lib	db.probe_band_hi	_ : probe_band_hi(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131160	yes	1
+debug.lib	db.probe_spectral_centroid	_ : probe_spectral_centroid(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	525304	yes	1
+debug.lib	db.probe_multiband	_ : probe_multiband(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	263184	yes	1
+debug.lib	db.probe_freq_lin	_ : probe_freq_lin(ID, HIDE, freq, q) : _	LGPL-2.1-or-later with exception (header)	-	2	2	65616	yes	1
+debug.lib	db.probe_freq_db	_ : probe_freq_db(ID, HIDE, freq, q) : _	LGPL-2.1-or-later with exception (header)	-	2	2	65616	yes	1
+debug.lib	db.probe_freq_ratio	_ : probe_freq_ratio(ID, HIDE, f1, f2, q) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131184	yes	1
+debug.lib	db.probe_env_lin	_ : probe_env_lin(ID, HIDE, att_s, rel_s) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_env_db	_ : probe_env_db(ID, HIDE, att_s, rel_s) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_peak_hold	_ : probe_peak_hold(ID, HIDE, decay_s) : _	LGPL-2.1-or-later with exception (header)	-	2	2	48	yes	1
+debug.lib	db.probe_below_threshold	_ : probe_below_threshold(ID, HIDE, thresh_db) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_attack_state	_ : probe_attack_state(ID, HIDE, floor_db) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_onset	_ : probe_onset(ID, HIDE, thresh_db, holdoff_ms) : _	LGPL-2.1-or-later with exception (header)	-	2	2	72	yes	1
+debug.lib	db.probe_dc_precise	_ : probe_dc_precise(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	72	yes	1
+debug.lib	db.probe_silence	_ : probe_silence(ID, HIDE, thresh_db) : _	LGPL-2.1-or-later with exception (header)	-	2	2	65592	yes	1
+debug.lib	db.probe_sample_count	_ : probe_sample_count(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	40	yes	1
+debug.lib	db.probe_time_ms	_ : probe_time_ms(ID, HIDE) : _	LGPL-2.1-or-later with exception (header)	-	2	2	56	yes	1
+debug.lib	db.probe_tap	_ : probe_tap(F) : _	LGPL-2.1-or-later with exception (header)	-	2	2	131128	yes	1
+debug.lib	db.probe_tap_n	probe_tap_n(N, F)	LGPL-2.1-or-later with exception (header)	-	2	4	131352	yes	1
+delays.lib	de.delay	_ : delay(n,d) : _	LGPL-2.1-or-later with exception (header)	-	1	1	131104	yes	1
+delays.lib	de.fdelay	_ : fdelay(n,d) : _	LGPL-2.1-or-later with exception (header)	-	3	3	263240	yes	1
+delays.lib	de.sdelay	_ : sdelay(n,it,d) : _	LGPL-2.1-or-later with exception (header)	-	3	3	278696	yes	1
+delays.lib	de.prime_power_delays	prime_power_delays(N,pathmin,pathmax) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	3	21	96	yes	8.19e+03
+delays.lib	de.fdelaylti	_ : fdelaylti(N, n, d) : _	LGPL-2.1-or-later with exception (header)	-	7	7	262800	yes	1.46
+delays.lib	de.fdelayltv	_ : fdelayltv(N, n, d) : _	LGPL-2.1-or-later with exception (header)	-	7	7	262800	yes	1.46
+delays.lib	de.fdelay	_ : fdelay1(maxdel,d) : _	LGPL-2.1-or-later with exception (header)	-	6	6	131656	yes	1.19
+delays.lib	de.fdelay	_ : fdelay[N]a(n, d) : _	LGPL-2.1-or-later with exception (header)	-	13	13	262680	yes	2.02
+delays.lib	de.multiTapSincDelay	_ : multiTapSincDelay(K, MaxDelay, tau1, tau2, alpha) : _	LGPL-2.1-or-later with exception (header)	-	4	4	49232	yes	1.55
+demos.lib	dm.mth_octave_spectral_level_demo	_ : mth_octave_spectral_level_demo(BandsPerOctave) : _	MIT	-	1	1	3184	yes	1
+demos.lib	dm.spectral_level_demo	_ : spectral_level_demo : _	MIT	-	1	1	3184	yes	1
+demos.lib	dm.parametric_eq_demo	_ : parametric_eq_demo : _	MIT	-	1	1	184	yes	2.11
+demos.lib	dm.spectral_tilt_demo	_ : spectral_tilt_demo(N) : _	MIT	-	1	1	88	yes	0.308
+demos.lib	dm.mth_octave_filterbank_demo	_ : mth_octave_filterbank_demo(M) : _	MIT	-	2	2	3440	yes	1.61
+demos.lib	dm.filterbank_demo	_ : mth_octave_filterbank_demo(M) : _	STK-4.3 (header)	-	2	2	3440	yes	1.61
+demos.lib	dm.tf2_tpt_demo	_ : tf2_tpt_demo : _	MIT	-	1	1	192	yes	0.402
+demos.lib	dm.cubicnl_demo	_ : cubicnl_demo : _	MIT	-	1	1	96	yes	0.737
+demos.lib	dm.gate_demo	_,_ : gate_demo : _,_	MIT	-	1	2	120	yes	1
+demos.lib	dm.compressor_demo	_,_ : compressor_demo : _,_	MIT	-	1	2	80	yes	3.96
+demos.lib	dm.xfer_ott_demo	_,_ : xfer_ott_demo : _,_	MIT	-	1	2	648	yes	0.454
+demos.lib	dm.moog_vcf_demo	_ : moog_vcf_demo : _	MIT	-	1	1	200	yes	0.0063
+demos.lib	dm.wah4_demo	_ : wah4_demo : _	MIT	-	1	1	96	yes	0.125
+demos.lib	dm.crybaby_demo	_ : crybaby_demo : _	MIT	-	1	1	136	yes	0.389
+demos.lib	dm.flanger_demo	_,_ : flanger_demo : _,_	MIT	-	1	2	131200	yes	1
+demos.lib	dm.phaser2_demo	_,_ : phaser2_demo : _,_	MIT	-	1	2	264	yes	1
+demos.lib	dm.tapeStop_demo	_,_ : tapeStop_demo : _,_	LicenseRef-STK-4.3	-	1	2	8388720	yes	1
+demos.lib	dm.freeverb_demo	_,_ : freeverb_demo : _,_	LGPL-2.1-or-later	-	1	2	610848	yes	0.813
+demos.lib	dm.springreverb_demo	_ : springreverb_demo : _	MIT	-	1	1	1040800	yes	1.05
+demos.lib	dm.stereo_reverb_tester	_,_ : stereo_reverb_tester(gui_group) : _,_	MIT	-	1	2	80	yes	1
+demos.lib	dm.fdnrev0_demo	_,_ : fdnrev0_demo(N,NB,BBSO) : _,_	MIT	-	1	2	267368	yes	0.159
+demos.lib	dm.zita_rev_fdn_demo	si.bus(8) : zita_rev_fdn_demo : si.bus(8)	MIT	-	1	8	1917528	yes	7.3
+demos.lib	dm.zita_light	_,_ : zita_light : _,_	MIT	-	1	2	1950480	yes	0.703
+demos.lib	dm.zita_rev1	_,_ : zita_rev1 : _,_	MIT	-	1	2	2048712	yes	0.14
+demos.lib	dm.vital_rev_demo	_,_ : vital_rev_demo : _,_	GPL-3.0-only	-	1	2	8192912	yes	0.999
+demos.lib	dm.reverbTank_demo	_,_ : reverbTank_demo : _,_	LicenseRef-STK-4.3	-	1	2	1705024	yes	0.975
+demos.lib	dm.kb_rom_rev1_demo	_,_ : kb_rom_rev1_demo : _,_	GPL-3.0-only	-	1	2	1585616	yes	3.15
+demos.lib	dm.dattorro_rev_demo	_,_ : dattorro_rev_demo : _,_	LicenseRef-STK-4.3	-	1	2	128848	yes	0.524
+demos.lib	dm.jprev_demo	_,_ : jprev_demo : _,_	GPL-2.0-or-later	-	1	2	2246152	yes	1.34
+demos.lib	dm.greyhole_demo	_,_ : greyhole_demo : _,_	GPL-2.0-or-later	-	1	2	2106128	yes	2.15
+demos.lib	dm.sawtooth_demo	sawtooth_demo : _	MIT	-	1	1	328	yes	0.0959
+demos.lib	dm.virtual_analog_oscillator_demo	virtual_analog_oscillator_demo : _	MIT	-	1	1	393728	yes	0.095
+demos.lib	dm.twin_osc_demo	twin_osc_demo : _,_	STK-4.3 (header)	-	1	2	32992	yes	0.784
+demos.lib	dm.oscrs_demo	oscrs_demo : _	MIT	-	1	1	96	yes	0.1
+demos.lib	dm.oscr_demo	oscr_demo : _	MIT	-	1	1	96	yes	0.1
+demos.lib	dm.velvet_noise_demo	velvet_noise_demo : _	MIT	-	1	1	88	yes	0.316
+demos.lib	dm.latch_demo	latch_demo : _,_,_	MIT	-	1	3	64	yes	1
+demos.lib	dm.envelopes_demo	envelopes_demo : si.bus(8)	MIT	-	1	8	8360	yes	1.1
+demos.lib	dm.fft_spectral_level_demo	_ : fft_spectral_level_demo(N) : _	MIT	-	1	1	3640	yes	1
+demos.lib	dm.reverse_echo_demo	_ : reverse_echo_demo(nChans) : _,_	MIT	-	1	2	262208	yes	1.32
+demos.lib	dm.pospass_demo	_ : pospass_demo : _,_	MIT	-	1	2	200	yes	0.171
+demos.lib	dm.exciter	_ : exciter : _	LicenseRef-STK-4.3	-	1	1	136	yes	1.09
+demos.lib	dm.vocoder_demo	_ : vocoder_demo : _,_	LGPL-2.1-or-later	-	1	2	1512	yes	1.77
+demos.lib	dm.colored_noise_demo	colored_noise_demo : _	LGPL-2.1-or-later with exception (header)	-	1	1	616	yes	0
+demos.lib	dm.shock_trigger_demo	shock_trigger_demo : _	LGPL-2.1-or-later with exception (header)	-	1	1	16576	yes	0
+demos.lib	dm.projected_gravity_demo	projected_gravity_demo : _	LGPL-2.1-or-later with exception (header)	-	1	1	16552	yes	0.0974
+demos.lib	dm.total_accel_demo	total_accel_demo : _	LGPL-2.1-or-later with exception (header)	-	1	1	16632	yes	0
+demos.lib	dm.orientation6_demo	orientation6_demo : _,_,_,_,_,_	LGPL-2.1-or-later with exception (header)	-	1	6	16896	yes	0
+demos.lib	dm.motion_wrapper_demo	si.bus(18) : motion_wrapper_demo : si.bus(92)	LGPL-2.1-or-later with exception (header)	-	1	92	1752	yes	0
+demos.lib	dm.ja_transformer_demo	_,_ : ja_transformer_demo : _,_	LGPL-2.1-only	-	1	2	304	yes	1.11
+demos.lib	dm.pink_trombone_demo	pink_trombone_demo : _	MIT	GPL-3.0-only	1	1	10784	yes	0.172
+dx7.lib	dx.fdbkscalef	fdbkscalef(fb_shift) : _	Apache License, Version 2.0	-	1	-	-	does not compile	-
+dx7.lib	dx.fdbkscalef2	fdbkscalef2(fb_shift) : _	Apache License, Version 2.0	-	1	-	-	does not compile	-
+dx7.lib	dx.algorithms	algorithms : _	Apache License, Version 2.0	-	1	-	-	does not compile	-
+dx7.lib	dx.algorithm	algorithm(algo) : _	Apache License, Version 2.0	-	32	-	-	does not compile	-
+envelopes.lib	en.ar	ar(at,rt,t) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	2	2	88	yes	0
+envelopes.lib	en.asr	asr(at,sl,rt,t) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	3	168	yes	0.7
+envelopes.lib	en.adsr	adsr(at,dt,sl,rt,t) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	3	184	yes	1
+envelopes.lib	en.adsrf_bias	adsrf_bias(at,dt,sl,rt,final,b_att,b_dec,b_rel,legato,t) : _	LicenseRef-STK-4.3	-	3	3	248	yes	0.2
+envelopes.lib	en.adsr_bias	adsr_bias(at,dt,sl,rt,b_att,b_dec,b_rel,legato,t) : _	LicenseRef-STK-4.3	-	1	1	96	yes	0
+envelopes.lib	en.ahdsrf_bias	ahdsrf_bias(at,ht,dt,sl,rt,final,b_att,b_dec,b_rel,legato,t) : _	LicenseRef-STK-4.3	-	3	3	280	yes	0.2
+envelopes.lib	en.ahdsr_bias	ahdsr_bias(at,ht,dt,sl,rt,b_att,b_dec,b_rel,legato,t) : _	LicenseRef-STK-4.3	-	1	1	104	yes	0
+envelopes.lib	en.smoothEnvelope	smoothEnvelope(ar,t) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	2	2	80	yes	0
+envelopes.lib	en.asrfe	asrfe(attT60,susLvl,relT60,finLvl,gate) : _	LicenseRef-STK-4.3	-	3	3	128	yes	0
+envelopes.lib	en.arfe	arfe(at,rt,fl,t) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0
+envelopes.lib	en.are	are(at,rt,t) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0
+envelopes.lib	en.asre	asre(at,sl,rt,t) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0
+envelopes.lib	en.adsre	adsre(at,dt,sl,rt,t) : _	LicenseRef-STK-4.3	-	2	2	120	yes	0
+envelopes.lib	en.ahdsre	ahdsre(at,ht,dt,sl,rt,t) : _	LicenseRef-STK-4.3	-	3	3	160	yes	0
+envelopes.lib	en.dx7envelope	dx7envelope(R1,R2,R3,R4,L1,L2,L3,L4,t) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	3	216	yes	0.999
+fds.lib	fd.model1D	si.bus(points) : model1D(points,R,T,scheme) : si.bus(points)	LGPL-2.1-or-later with exception (header)	-	1	2	32	yes	4.8e+04
+fds.lib	fd.model2D	si.bus(pointsX*pointsY) : model2D(pointsX,pointsY,R,T,scheme) :	LGPL-2.1-or-later with exception (header)	-	1	4	48	yes	4.8e+04
+fds.lib	fd.stairsInterp1D	si.bus(points) : stairsInterp1D(points,point) : si.bus(points)	LGPL-2.1-or-later with exception (header)	-	1	4	16	yes	0.5
+fds.lib	fd.stairsInterp2D	si.bus(pointsX*pointsY) : stairsInterp2D(pointsX,pointsY,pointX,pointY) :	LGPL-2.1-or-later with exception (header)	-	1	4	16	yes	0.5
+fds.lib	fd.linInterp1D	si.bus(points) : linInterp1D(points,point) : si.bus(points)	LGPL-2.1-or-later with exception (header)	-	2	8	40	yes	1
+fds.lib	fd.linInterp2D	si.bus(pointsX*pointsY) : linInterp2D(pointsX,pointsY,pointX,pointY) :	LGPL-2.1-or-later with exception (header)	-	2	8	40	yes	0.5
+fds.lib	fd.stairsInterp1DOut	si.bus(points) : stairsInterp1DOut(points,point) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.5
+fds.lib	fd.stairsInterp2DOut	si.bus(pointsX*pointsY) : stairsInterp2DOut(pointsX,pointsY,pointX,pointY) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.5
+fds.lib	fd.linInterp1DOut	si.bus(points) : linInterp1DOut(points,point) : _	LGPL-2.1-or-later with exception (header)	-	2	2	40	yes	1
+fds.lib	fd.linInterp2DOut	si.bus(pointsX*pointsY) : linInterp2DOut(pointsX,pointsY,pointX,pointY) : _	LGPL-2.1-or-later with exception (header)	-	2	2	40	yes	0.5
+fds.lib	fd.route1D	si.bus((2*R+1)*(T+1)*points),si.bus(points*2) : route1D(points, R, T) :	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	1
+fds.lib	fd.route2D	route2D(pointsX, pointsY, R, T) :	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	1
+fds.lib	fd.schemePoint	_,si.bus((2*R+1)^D*(T+1)),si.bus((2*R+1)^D) : schemePoint(R,T,D) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.875
+fds.lib	fd.buildScheme1D	si.bus((1 + ((2*R+1)*(T+1)) + (2*R+1))*points) : buildScheme1D(points,R,T) :	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.875
+fds.lib	fd.buildScheme2D	buildScheme2D(pointsX,pointsY,R,T) : si.bus(pointsX*pointsY)	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.875
+fds.lib	fd.hammer	_ :hammer(coeff,omega0Sqr,sigma0,kH,alpha,k,offset,fIn) : _	LGPL-2.1-or-later with exception (header)	-	2	2	104	yes	598
+fds.lib	fd.bow	_ :bow(coeff,alpha,k,vb) : _	LGPL-2.1-or-later with exception (header)	-	1	1	40	yes	0.0705
+filters.lib	fi.zero	_ : zero(z) : _	LicenseRef-STK-4.3	-	4	4	96	yes	1.89
+filters.lib	fi.pole	_ : pole(p) : _	LicenseRef-STK-4.3	-	4	4	112	yes	31.8
+filters.lib	fi.integrator	_ : integrator : _	LicenseRef-STK-4.3	-	1	1	40	yes	34.7
+filters.lib	fi.dcblockerat	_ : dcblockerat(fb) : _	LicenseRef-STK-4.3	-	4	4	168	yes	1.16
+filters.lib	fi.dcblocker	_ : dcblocker : _	LicenseRef-STK-4.3	-	1	1	56	yes	1.05
+filters.lib	fi.lptN	_ : lptN(N, tN) : _	MIT	-	4	4	136	yes	0.599
+filters.lib	fi.lptau	_ : lptau(tN) : _	MIT	-	4	4	136	yes	0.197
+filters.lib	fi.lpt60	_ : lpt60(tN) : _	MIT	-	4	4	136	yes	0.599
+filters.lib	fi.lpt19	_ : lpt19(tN) : _	MIT	-	4	4	136	yes	0.319
+filters.lib	fi.ff_comb	_ : ff_comb(maxdel,intdel,b0,bM) : _	LicenseRef-STK-4.3	-	3	3	16976	yes	1.69
+filters.lib	fi.ff_fcomb	_ : ff_fcomb(maxdel,del,b0,bM) : _	LicenseRef-STK-4.3	-	4	4	16992	yes	1.69
+filters.lib	fi.ffcombfilter	_ : ffcombfilter(maxdel,del,g) : _	LicenseRef-STK-4.3	-	3	3	16976	yes	1.69
+filters.lib	fi.fb_comb_common	_ : fb_comb_common(dop,N,b0,aN) : _	not declared	-	3	3	9808	yes	1.69
+filters.lib	fi.fb_comb	_ : fb_comb(maxdel,del,b0,aN) : _	LicenseRef-STK-4.3	-	3	3	25176	yes	1.49
+filters.lib	fi.fb_fcomb	_ : fb_fcomb(maxdel,del,b0,aN) : _	LicenseRef-STK-4.3	-	4	4	19048	yes	1.52
+filters.lib	fi.rev1	_ : rev1(maxdel,N,g) : _	LicenseRef-STK-4.3	-	3	3	25168	yes	2.11
+filters.lib	fi.fbcombfilter	_ : fbcombfilter(maxdel,del,g) : _	LicenseRef-STK-4.3	-	7	7	44184	yes	2.24
+filters.lib	fi.ffbcombfilter	_ : ffbcombfilter(maxdel,del,g) : _	LicenseRef-STK-4.3	-	7	7	44184	yes	2.24
+filters.lib	fi.allpass_comb	_ : allpass_comb(maxdel,intdel,aN) : _	LicenseRef-STK-4.3	-	3	3	24936	yes	1.91
+filters.lib	fi.allpass_fcomb	_ : allpass_fcomb(maxdel,del,aN) : _	LicenseRef-STK-4.3	-	4	4	10872	yes	1.89
+filters.lib	fi.rev2	_ : rev2(maxlen,len,g) : _	LicenseRef-STK-4.3	-	3	3	24936	yes	1.86
+filters.lib	fi.allpass_fcomb5	_ : allpass_fcomb5(maxdel,N,aN) : _	LicenseRef-STK-4.3	-	8	8	28856	yes	2.28
+filters.lib	fi.allpass_fcomb1a	_ : allpass_fcomb1a(maxdel,N,aN) : _	LicenseRef-STK-4.3	-	8	8	28856	yes	2.28
+filters.lib	fi.iir	_ : iir(bcoeffs,acoeffs) : _	LicenseRef-STK-4.3	-	1	1	40	yes	0.769
+filters.lib	fi.fir	_ : fir(bv) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0.997
+filters.lib	fi.conv	_ : conv(kv) : _	LicenseRef-STK-4.3	-	2	2	48	yes	0.998
+filters.lib	fi.convN	si.bus(N) : convN(N,kv) : _ // Useful when N < ba.count(kv)	LicenseRef-STK-4.3	-	2	2	48	yes	0.998
+filters.lib	fi.tf1	_ : tf1(b0,b1,a1) : _	LicenseRef-STK-4.3	-	3	3	72	yes	2.37
+filters.lib	fi.tf2	_ : tf2(b0,b1,b2,a1,a2) : _	LicenseRef-STK-4.3	-	3	3	72	yes	2.37
+filters.lib	fi.tf3	_ : tf3(b0,b1,b2,b3,a1,a2,a3) : _	LicenseRef-STK-4.3	-	3	3	72	yes	2.37
+filters.lib	fi.TF2	_ : TF2(b0,b1,b2,a1,a2) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	40	yes	1
+filters.lib	fi.tf2_tpt	_ : tf2_tpt(P,S,fq,Np,Nm,nd) : _	MIT	-	8	8	520	yes	0.763
+filters.lib	fi.notchw	_ : notchw(width,freq) : _	LicenseRef-STK-4.3	-	10	10	880	yes	1.38
+filters.lib	fi.tf21	_ : tf21(b0,b1,b2,a1,a2) : _	LicenseRef-STK-4.3	-	4	4	96	yes	0.713
+filters.lib	fi.tf22	_ : tf22(b0,b1,b2,a1,a2) : _	LicenseRef-STK-4.3	-	4	4	96	yes	0.713
+filters.lib	fi.tf22t	_ : tf22t(b0,b1,b2,a1,a2) : _	LicenseRef-STK-4.3	-	4	4	96	yes	0.713
+filters.lib	fi.tf21t	_ : tf21t(b0,b1,b2,a1,a2) : _	LicenseRef-STK-4.3	-	4	4	96	yes	0.713
+filters.lib	fi.av2sv	av2sv(av) : si.bus(ba.count(av))	LicenseRef-STK-4.3	-	1	2	16	yes	0.364
+filters.lib	fi.bvav2nuv	bvav2nuv(bv,av) : si.bus(ba.count(av)+1)	LicenseRef-STK-4.3	-	1	3	16	yes	0.32
+filters.lib	fi.iir_lat2	_ : iir_lat2(bv,av) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0.856
+filters.lib	fi.allpassnt	_ : allpassnt(n,sv) : si.bus(n+1)	LicenseRef-STK-4.3	-	1	3	48	yes	1.25
+filters.lib	fi.iir_kl	_ : iir_kl(bv,av) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0.856
+filters.lib	fi.allpassnklt	_ : allpassnklt(n,sv) : si.bus(n+1)	LicenseRef-STK-4.3	-	1	3	48	yes	1
+filters.lib	fi.iir_lat1	_ : iir_lat1(bv,av) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0.856
+filters.lib	fi.allpassn1mt	_ : allpassn1mt(N,sv) : si.bus(N+1)	LicenseRef-STK-4.3	-	1	3	48	yes	1
+filters.lib	fi.iir_nl	_ : iir_nl(bv,av) : _	LicenseRef-STK-4.3	-	1	1	48	yes	0.856
+filters.lib	fi.allpassnnlt	_ : allpassnnlt(N,sv) : si.bus(N+1)	LicenseRef-STK-4.3	-	2	5	64	yes	1.5
+filters.lib	fi.tf2np	_ : tf2np(b0,b1,b2,a1,a2) : _	LicenseRef-STK-4.3	-	1	1	48	yes	1.57
+filters.lib	fi.wgr	_ : wgr(f,r) : _,_	LicenseRef-STK-4.3	-	4	8	200	yes	201
+filters.lib	fi.nlf2	_ : nlf2(f,r) : _,_	LicenseRef-STK-4.3	-	4	8	168	yes	201
+filters.lib	fi.apnl	_ : apnl(a1,a2) : _	LicenseRef-STK-4.3	-	2	2	56	yes	1.46
+filters.lib	fi.scatN	si.bus(N) : scatN(N,av,filter) : si.bus(N)	LicenseRef-STK-4.3	-	1	2	40	yes	1
+filters.lib	fi.scat	_ : scat(s,r) : _	LicenseRef-STK-4.3	-	1	1	40	yes	1
+filters.lib	fi.allpassn	_ : allpassn(n,sv) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+filters.lib	fi.allpassnn	_ : allpassnn(n,tv) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+filters.lib	fi.allpassnkl	_ : allpassnkl(n,sv) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+filters.lib	fi.allpassn1m	_ : allpassn1m(n,sv) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+filters.lib	fi.allpass1_noclip	_ : allpass1_noclip(M, c) : _	MIT	-	8	8	272	yes	1
+filters.lib	fi.allpass2_noclip	_ : allpass2_noclip(M, c0, c1) : _	MIT	-	8	8	272	yes	1
+filters.lib	fi.tf2s	_ : tf2s(b2,b1,b0,a1,a0,w1) : _	LicenseRef-STK-4.3	-	13	13	456	yes	1.54
+filters.lib	fi.tf2snp	_ : tf2snp(b2,b1,b0,a1,a0,w1) : _	LicenseRef-STK-4.3	-	13	13	456	yes	1.54
+filters.lib	fi.tf1snp	_ : tf1snp(b1,b0,a0,w1) : _	LicenseRef-STK-4.3	-	5	5	160	yes	1
+filters.lib	fi.tf3slf	_ : tf3slf(b3,b2,b1,b0,a3,a2,a1,a0) : _	LicenseRef-STK-4.3	-	7	7	264	yes	1.12
+filters.lib	fi.tf1s	_ : tf1s(b1,b0,a0,w1) : _	LicenseRef-STK-4.3	-	6	6	152	yes	1.32
+filters.lib	fi.tf2s_df	_ : tf2s_df(b2,b1,b0,a1,a0,w1) : _	LicenseRef-STK-4.3	-	10	10	256	yes	1.26
+filters.lib	fi.tf1s_df	_ : tf1s_df(b1,b0,a0,w1) : _	LicenseRef-STK-4.3	-	10	10	256	yes	1.26
+filters.lib	fi.tpt_df_fmin	tpt_df_fmin : _	MIT	-	1	1	32	yes	1
+filters.lib	fi.tf2sb	_ : tf2sb(b2,b1,b0,a1,a0,w1,wc) : _	LicenseRef-STK-4.3	-	6	6	392	yes	1.62
+filters.lib	fi.tf1sb	_ : tf1sb(b1,b0,a0,w1,wc) : _	LicenseRef-STK-4.3	-	5	5	216	yes	0.784
+filters.lib	fi.resonlp	_ : resonlp(fc,Q,gain) : _	LicenseRef-STK-4.3	-	5	5	200	yes	1.32
+filters.lib	fi.resonhp	_ : resonhp(fc,Q,gain) : _	LicenseRef-STK-4.3	-	5	5	208	yes	1.88
+filters.lib	fi.resonbp	_ : resonbp(fc,Q,gain) : _	LicenseRef-STK-4.3	-	5	5	200	yes	1.2
+filters.lib	fi.lowpass	_ : lowpass(N,fc) : _	LicenseRef-STK-4.3	-	7	7	368	yes	1
+filters.lib	fi.highpass	_ : highpass(N,fc) : _	LicenseRef-STK-4.3	-	7	7	368	yes	2.43
+filters.lib	fi.lowpass0_highpass1	_ : lowpass0_highpass1(s,N,fc) : _	LicenseRef-STK-4.3	-	4	4	176	yes	0.982
+filters.lib	fi.lowpass_tpt_df	_ : lowpass_tpt_df(L,N,fc) : _	MIT	-	10	10	496	yes	2.08
+filters.lib	fi.highpass_tpt_df	_ : highpass_tpt_df(L,N,fc) : _	MIT	-	10	10	496	yes	2.08
+filters.lib	fi.highpass_plus_lowpass	_ : highpass_plus_lowpass(N,fc) : _	LicenseRef-STK-4.3	-	4	4	176	yes	2.6
+filters.lib	fi.highpass_minus_lowpass	_ : highpass_minus_lowpass(N,fc) : _	LicenseRef-STK-4.3	-	4	4	136	yes	1.87
+filters.lib	fi.highpass_plus_lowpass_tpt_df	_ : highpass_plus_lowpass_tpt_df(L,N,fc) : _	MIT	-	10	10	360	yes	2.9
+filters.lib	fi.highpass_minus_lowpass_tpt_df	_ : highpass_minus_lowpass_tpt_df(L,N,fc) : _	MIT	-	10	10	360	yes	2.9
+filters.lib	fi.highpass_plus_lowpass_even	_,_ : highpass_plus_lowpass_even(N,fc) : _	LicenseRef-STK-4.3	-	4	4	320	yes	2.92
+filters.lib	fi.highpass_minus_lowpass_even	_,_ : highpass_minus_lowpass_even(N,fc) : _	LicenseRef-STK-4.3	-	4	4	320	yes	1.95
+filters.lib	fi.highpass_plus_lowpass_odd	_,_ : highpass_plus_lowpass_odd(N,fc) : _	LicenseRef-STK-4.3	-	4	4	288	yes	2.6
+filters.lib	fi.highpass_minus_lowpass_odd	_,_ : highpass_minus_lowpass_odd(N,fc) : _	LicenseRef-STK-4.3	-	4	4	288	yes	1.87
+filters.lib	fi.lowpass3e	_ : lowpass3e(fc) : _	LicenseRef-STK-4.3	-	2	2	128	yes	1.01
+filters.lib	fi.lowpass6e	_ : lowpass6e(fc) : _	LicenseRef-STK-4.3	-	2	2	192	yes	0.996
+filters.lib	fi.highpass3e	_ : highpass3e(fc) : _	LicenseRef-STK-4.3	-	4	4	224	yes	1.9
+filters.lib	fi.highpass6e	_ : highpass6e(fc) : _	LicenseRef-STK-4.3	-	4	4	336	yes	2.48
+filters.lib	fi.lowpass6e_tpt_df	_ : lowpass6e_tpt_df(L,fc) : _	MIT	-	10	10	824	yes	2.48
+filters.lib	fi.highpass6e_tpt_df	_ : highpass6e_tpt_df(L,fc) : _	MIT	-	10	10	824	yes	2.48
+filters.lib	fi.bandpass	_ : bandpass(Nh,fl,fu) : _	LicenseRef-STK-4.3	-	11	11	984	yes	1.52
+filters.lib	fi.bandstop	_ : bandstop(Nh,fl,fu) : _	LicenseRef-STK-4.3	-	7	7	616	yes	2.94
+filters.lib	fi.bandpass0_bandstop1	_ : bandpass0_bandstop1(s,Nh,fl,fu) : _	LicenseRef-STK-4.3	-	4	4	352	yes	1.29
+filters.lib	fi.bandpass6e	_ : bandpass6e(fl,fu) : _	LicenseRef-STK-4.3	-	5	5	528	yes	1.5
+filters.lib	fi.bandpass12e	_ : bandpass12e(fl,fu) : _	LicenseRef-STK-4.3	-	5	5	944	yes	1.49
+filters.lib	fi.pospass	_ : pospass(N,fc) : _,_	LicenseRef-STK-4.3	-	4	8	320	yes	0.774
+filters.lib	fi.pospass6e	_ : pospass6e(fc) : _,_	LicenseRef-STK-4.3	-	4	8	536	yes	1.11
+filters.lib	fi.hilbert	_ : hilbert(N,fc) : _	LicenseRef-STK-4.3	-	4	4	392	yes	1.38
+filters.lib	fi.lowshelf	_ : lowshelf(N,L0,fx) : _	LicenseRef-STK-4.3	-	4	4	288	yes	3.14
+filters.lib	fi.low_shelf	_ : low_shelf(L0,fx) : _	LicenseRef-STK-4.3	-	4	4	288	yes	3.14
+filters.lib	fi.low_shelf1	_ : low_shelf1(L0,fx) : _	LicenseRef-STK-4.3	-	4	4	136	yes	1.21
+filters.lib	fi.low_shelf1_l	_ : low_shelf1_l(G0,fx) : _	LicenseRef-STK-4.3	-	4	4	136	yes	1.87
+filters.lib	fi.lowshelf_other_freq	lowshelf_other_freq(N,L0,fx) : _	LicenseRef-STK-4.3	-	4	4	56	yes	6.29e+03
+filters.lib	fi.highshelf	_ : highshelf(N,Lpi,fx) : _	LicenseRef-STK-4.3	-	4	4	288	yes	4.66
+filters.lib	fi.high_shelf	_ : high_shelf(Lpi,fx) : _	LicenseRef-STK-4.3	-	4	4	288	yes	4.66
+filters.lib	fi.high_shelf1	_ : high_shelf1(Lpi,fx) : _	LicenseRef-STK-4.3	-	4	4	144	yes	2.38
+filters.lib	fi.high_shelf1_l	_ : high_shelf1_l(Gpi,fx) : _	LicenseRef-STK-4.3	-	4	4	136	yes	2.39
+filters.lib	fi.highshelf_other_freq	highshelf_other_freq(N,Lpi,fx) : _	LicenseRef-STK-4.3	-	4	4	56	yes	3.97e+03
+filters.lib	fi.peak_eq	_ : peak_eq(Lfx,fx,B) : _	LicenseRef-STK-4.3	-	5	5	256	yes	1.46
+filters.lib	fi.peak_eq_cq	_ : peak_eq_cq(Lfx,fx,Q) : _	LicenseRef-STK-4.3	-	4	4	224	yes	1.52
+filters.lib	fi.peak_eq_rm	_ : peak_eq_rm(Lfx,fx,tanPiBT) : _	LicenseRef-STK-4.3	-	12	12	616	yes	2.5
+filters.lib	fi.spectral_tilt	_ : spectral_tilt(N,f0,bw,alpha) : _	LicenseRef-STK-4.3	-	4	4	408	yes	34.2
+filters.lib	fi.levelfilter	_ : levelfilter(L,freq) : _	LicenseRef-STK-4.3	-	5	5	168	yes	0.946
+filters.lib	fi.levelfilterN	_ : levelfilterN(N,freq,L) : _	LicenseRef-STK-4.3	-	5	5	344	yes	0.536
+filters.lib	fi.mth_octave_filterbank	_ : mth_octave_filterbank(O,M,ftop,N) : par(i,N,_) // Oth-order	LicenseRef-STK-4.3	-	1	2	128	yes	1
+filters.lib	fi.mth_octave_filterbank	_ : mth_octave_filterbank(O,M,ftop,N) : par(i,N,_) // Oth-order	LicenseRef-STK-4.3	-	1	2	128	yes	1
+filters.lib	fi.mth_octave_filterbank_tpt_df	_ : mth_octave_filterbank_tpt_df(L,O,M,ftop,N) : par(i,N,_)	MIT	-	4	22	4776	yes	2.44
+filters.lib	fi.mth_octave_filterbank_alt_tpt_df	_ : mth_octave_filterbank_alt_tpt_df(L,O,M,ftop,N) : par(i,N,_)	MIT	-	4	22	4776	yes	2.44
+filters.lib	fi.mth_octave_filterbank_alt	_ : mth_octave_filterbank_alt(O,M,ftop,N) : par(i,N,_)	LicenseRef-STK-4.3	-	3	8	1112	yes	2.59
+filters.lib	fi.mth_octave_filterbank3	_ : mth_octave_filterbank3(M,ftop,N) : par(i,N,_)	LicenseRef-STK-4.3	-	2	7	512	yes	1
+filters.lib	fi.mth_octave_filterbank5	_ : mth_octave_filterbank5(M,ftop,N) : par(i,N,_)	LicenseRef-STK-4.3	-	1	2	160	yes	1
+filters.lib	fi.mth_octave_filterbank_default	_ : mth_octave_filterbank_default(M,ftop,N) : par(i,N,_)	LicenseRef-STK-4.3	-	1	2	160	yes	1
+filters.lib	fi.filterbank	_ : filterbank(O,freqs) : par(i,ba.count(freqs)+1,_) // Butterworth band-splits	LicenseRef-STK-4.3	-	1	3	208	yes	0.826
+filters.lib	fi.filterbank_tpt_df	_ : filterbank_tpt_df(L,O,freqs) : par(i,ba.count(freqs)+1,_)	MIT	-	5	14	1144	yes	2.08
+filters.lib	fi.filterbanki	_ : filterbanki(O,freqs) : par(i,ba.count(freqs)+1,_) // Inverted-dc version	LicenseRef-STK-4.3	-	2	4	624	yes	2.13
+filters.lib	fi.filterbanki_tpt_df	_ : filterbanki_tpt_df(L,O,freqs) : par(i,ba.count(freqs)+1,_)	MIT	-	5	14	1112	yes	1.97
+filters.lib	fi.svf	_ : svf.lp(freq, Q) : _	LicenseRef-STK-4.3	-	16	18	408	yes	1.61
+filters.lib	fi.svf_morph	_ : svf_morph(freq, Q, blend) : _	LicenseRef-STK-4.3	-	4	4	184	yes	1.48
+filters.lib	fi.svf_notch_morph	_ : svf_notch_morph(freq, Q, blend) : _	LicenseRef-STK-4.3	-	4	4	184	yes	1.48
+filters.lib	fi.SVFTPT	_ : SVFTPT.SVF(CF, Q) : si.bus(7)	MIT	-	11	35	184	yes	2.82
+filters.lib	fi.dynamicSmoothing	_ : dynamicSmoothing(sensitivity, baseCF) : _	MIT	-	4	4	200	yes	0.941
+filters.lib	fi.oneEuro	_ : oneEuro(derivativeCutoff, beta, minCutoff) : _	MIT	-	4	4	168	yes	0.21
+filters.lib	fi.lowpassLR4	_ : lowpassLR4(cf) : _	LicenseRef-STK-4.3	-	4	4	240	yes	0.964
+filters.lib	fi.highpassLR4	_ : highpassLR4(cf) : _	LicenseRef-STK-4.3	-	4	4	240	yes	2.39
+filters.lib	fi.crossover2LR4	_ : crossover2LR4(cf) : si.bus(2)	LicenseRef-STK-4.3	-	4	8	304	yes	2.39
+filters.lib	fi.crossover3LR4	_ : crossover3LR4(cf1, cf2) : si.bus(3)	LicenseRef-STK-4.3	-	4	12	592	yes	2.42
+filters.lib	fi.crossover4LR4	_ : crossover4LR4(cf1, cf2, cf3) : si.bus(4)	LicenseRef-STK-4.3	-	4	16	880	yes	2.45
+filters.lib	fi.crossover8LR4	_ : crossover8LR4(cf1, cf2, cf3, cf4, cf5, cf6, cf7) : si.bus(8)	LicenseRef-STK-4.3	-	4	32	2288	yes	1.88
+filters.lib	fi.itu_r_bs_1770_4_kfilter	_ : itu_r_bs_1770_4_kfilter : _	ISC	-	1	1	104	yes	1.01
+filters.lib	fi.avg_rect	_ : avg_rect(period) : _	LicenseRef-STK-4.3	-	4	4	131152	yes	0.331
+filters.lib	fi.avg_tau	_ : avg_tau(period) : _	LicenseRef-STK-4.3	-	4	4	112	yes	0.197
+filters.lib	fi.avg_t60	_ : avg_t60(period) : _	LicenseRef-STK-4.3	-	4	4	112	yes	0.599
+filters.lib	fi.avg_t19	_ : avg_t19(period) : _	LicenseRef-STK-4.3	-	4	4	112	yes	0.319
+filters.lib	fi.kalman	kalman(N, M, B, R, H, Q, F, reset, u, z) : si.bus(N)	MIT	-	1	1	64	yes	0.565
+filters.lib	fi.lms	x, d : lms(N, mu) : _, _ // outputs: y (filter output), e (error)	MIT	-	2	4	216	yes	0.746
+filters.lib	fi.nlms	x, d : nlms(N, mu) : _, _	MIT	-	2	4	216	yes	0.746
+filters.lib	fi.adaptFIR	x, d : adaptFIR(N, step) : _, _ // outputs: y (filter output), e (error)	MIT	-	1	2	136	yes	0.746
+fastmath.lib	fa.fexp2	fexp2(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	9	72	yes	1.05e+06
+fastmath.lib	fa.fexp2_faster	fexp2_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1.05e+06
+fastmath.lib	fa.fexp	fexp(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1.2e+06
+fastmath.lib	fa.fexp_faster	fexp_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1.2e+06
+fastmath.lib	fa.fexpm1	fexpm1(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	9	72	yes	1.2e+06
+fastmath.lib	fa.fexp10	fexp10(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1e+06
+fastmath.lib	fa.fdb2linear	fdb2linear(l) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	15.8
+fastmath.lib	fa.fdb2linear_faster	fdb2linear_faster(l) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	15.8
+fastmath.lib	fa.flog2	flog2(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	19.9
+fastmath.lib	fa.flog2_faster	flog2_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	19.9
+fastmath.lib	fa.flog2_sqrt	flog2_sqrt(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	29.9
+fastmath.lib	fa.flog	flog(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	13.8
+fastmath.lib	fa.flog1p	flog1p(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	6.91
+fastmath.lib	fa.flog10	flog10(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	6
+fastmath.lib	fa.flinear2db	flinear2db(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	120
+fastmath.lib	fa.flinear2db_faster	flinear2db_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	120
+fastmath.lib	fa.flinear2db_sqrt	flinear2db_sqrt(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	180
+fastmath.lib	fa.fpow	fpow(x, y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	6	72	yes	1e+09
+fastmath.lib	fa.fsin2pi	fsin2pi(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1
+fastmath.lib	fa.fsin2pi_faster	fsin2pi_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1
+fastmath.lib	fa.fcos2pi	fcos2pi(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1
+fastmath.lib	fa.fsin	fsin(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	14	88	yes	1
+fastmath.lib	fa.fsin_faster	fsin_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	1
+fastmath.lib	fa.fcos	fcos(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	14	88	yes	1
+fastmath.lib	fa.ftanpi	ftanpi(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	31.8
+fastmath.lib	fa.ftan	ftan(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	14	88	yes	14.1
+fastmath.lib	fa.ftanh	ftanh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	9	64	yes	1
+fastmath.lib	fa.ftanh_faster	ftanh_faster(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	9	64	yes	1
+hoa.lib	ho.encoder	encoder(N, x, a) : si.bus(2*N+1)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.rEncoder	_ : rEncoder(N, sp, a, it) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	72	yes	1
+hoa.lib	ho.stereoEncoder	_,_ : stereoEncoder(N, a) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	1.91
+hoa.lib	ho.multiEncoder	_,_, ... : multiEncoder(N, lspeed, langle, it) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	64	yes	1.91
+hoa.lib	ho.decoder	si.bus(2*N+1) : decoder(N, P) : si.bus(P)	LGPL-2.1-or-later with exception (header)	-	1	4	32	yes	0.75
+hoa.lib	ho.decoderStereo	si.bus(2*N+1) : decoderStereo(N) : _,_	LGPL-2.1-or-later with exception (header)	-	1	2	32	yes	0.733
+hoa.lib	ho.iBasicDecoder	_,_, ... : iBasicDecoder(N,la, direct, shift) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.circularScaledVBAP	_ : circularScaledVBAP(l, t) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.707
+hoa.lib	ho.imlsDecoder	_,_, ... : imlsDecoder(N,la, direct, shift) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	4	32	yes	0.75
+hoa.lib	ho.iDecoder	si.bus(2*N+1) : iDecoder(N, la, direct, shift, st, g) : si.bus(outputs(la))	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.779
+hoa.lib	ho.optimBasic	si.bus(2*N+1) : optimBasic(N) : si.bus(2*N+1)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.optimMaxRe	si.bus(2*N+1) : optimMaxRe(N) : si.bus(2*N+1)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.optimInPhase	si.bus(2*N+1) : optimInPhase(N) : si.bus(2*N+1)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.optim	_,_, ... : optim(N, ot) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	56	yes	1
+hoa.lib	ho.wider	si.bus(2*N+1) : wider(N, w) : si.bus(2*N+1)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1.35
+hoa.lib	ho.mirror	_,_, ... : mirror(N, fa) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.map	map(N, x, r, a)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1.35
+hoa.lib	ho.rotate	si.bus(2*N+1) : rotate(N, a) : si.bus(2*N+1)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+hoa.lib	ho.scope	si.bus(2*N+1) : scope(N, rt) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	72	yes	1
+hoa.lib	ho.fxDecorrelation	_,_, ... : fxDecorrelation(N, d, wf, fa, fd, tf) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	2	6	10728	yes	1.14
+hoa.lib	ho.synDecorrelation	_,_, ... : synDecorrelation(N, d, wf, fa, fd, tf) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	2	6	15104	yes	1.13
+hoa.lib	ho.fxRingMod	_,_, ... : fxRingMod(N, f0, fa, tf) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	88	yes	1
+hoa.lib	ho.synRingMod	_,_, ... : synRingMod(N, f0, fa, tf) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	3	152	yes	1
+hoa.lib	ho.encoder3D	encoder3D(N, x, a, e) : si.bus((N+1)*(N+1))	LGPL-2.1-or-later with exception (header)	-	2	8	56	yes	1
+hoa.lib	ho.rEncoder3D	_ : rEncoder3D(N, azsp, elsp, az, el, it) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	4	104	yes	1
+hoa.lib	ho.optimBasic3D	si.bus((N+1)*(N+1)) : optimBasic3D(N) : si.bus((N+1)*(N+1))	LGPL-2.1-or-later with exception (header)	-	1	4	32	yes	1
+hoa.lib	ho.optimMaxRe3D	si.bus((N+1)*(N+1)) : optimMaxRe3D(N) : si.bus((N+1)*(N+1))	LGPL-2.1-or-later with exception (header)	-	1	4	32	yes	1
+hoa.lib	ho.optimInPhase3D	si.bus((N+1)*(N+1)) : optimInPhase3D(N) : si.bus((N+1)*(N+1))	LGPL-2.1-or-later with exception (header)	-	1	4	32	yes	1
+hoa.lib	ho.optim3D	_,_, ... : optim3D(N, ot) : _,_, ...	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	1
+hysteresis.lib	hy.ja_hysteresis	_ : ja_hysteresis(Ms, a, alpha, k, c) : _	LGPL-2.1-only	-	3	3	112	yes	0.164
+hysteresis.lib	hy.ja_processor	_ : ja_processor(Ms, a, alpha, k, c, drive, trim) : _	LGPL-2.1-only	-	3	3	224	yes	0.538
+hysteresis.lib	hy.ja_processor_stereo	_,_ : ja_processor_stereo(Ms, a, alpha, k, c, drive, trim) : _,_	LGPL-2.1-only	-	1	2	144	yes	1.07
+hysteresis.lib	hy.ja_processor_ui	_ : ja_processor_ui : _	LGPL-2.1-only	-	1	1	160	yes	0.506
+hysteresis.lib	hy.ja_processor_stereo_ui	_,_ : ja_processor_stereo_ui : _,_	LGPL-2.1-only	-	1	2	208	yes	1.01
+interpolators.lib	it.make_idv	make_idv(index)	MIT	-	3	4	40	yes	75
+interpolators.lib	it.int_part	int_part(idv) : _	MIT	-	3	4	40	yes	75
+interpolators.lib	it.frac_part	frac_part(idv) : _	MIT	-	3	4	40	yes	75
+interpolators.lib	it.raise	idv = raise(trig, step, length);	MIT	-	6	12	176	yes	6.9e+03
+interpolators.lib	it.raise_modulo	idv = raise_modulo(trig, step, length);	MIT	-	6	12	176	yes	6.9e+03
+interpolators.lib	it.decrease	idv = decrease(trig, step, length);	MIT	-	6	12	168	yes	3.5e+03
+interpolators.lib	it.decrease_modulo	idv = decrease_modulo(trig, step, length);	MIT	-	6	12	168	yes	3.5e+03
+interpolators.lib	it.interpolate_linear	interpolate_linear(dv,v0,v1) : _	MIT	-	3	3	40	yes	1
+interpolators.lib	it.interpolate_cosine	interpolate_cosine(dv,v0,v1) : _	MIT	-	3	3	40	yes	1
+interpolators.lib	it.interpolate_logarithmic	interpolate_logarithmic(dv,v0,v1) : _	MIT	-	3	3	40	yes	1e+04
+interpolators.lib	it.interpolate_power	interpolate_power(p,dv,v0,v1) : _	MIT	-	3	3	48	yes	1
+interpolators.lib	it.interpolate_exponential	interpolate_exponential(k,dv,v0,v1) : _	MIT	-	3	3	48	yes	0.924
+interpolators.lib	it.interpolate_smoothstep	interpolate_smoothstep(dv,v0,v1) : _	MIT	-	3	3	40	yes	1
+interpolators.lib	it.interpolate_smootherstep	interpolate_smootherstep(dv,v0,v1) : _	MIT	-	3	3	40	yes	1
+interpolators.lib	it.interpolate_mel	interpolate_mel(dv,v0,v1) : _	MIT	-	3	3	40	yes	8e+03
+interpolators.lib	it.interpolate_cubic	interpolate_cubic(dv,v0,v1,v2,v3) : _	MIT	-	3	3	40	yes	2.04
+interpolators.lib	it.interpolator_two_points	interpolator_two_points(gen, idv, interpolate_two_points) : si.bus(outputs(gen))	MIT	-	1	1	24	yes	14.2
+interpolators.lib	it.interpolator_linear	interpolator_linear(gen, idv) : si.bus(outputs(gen))	MIT	-	1	1	24	yes	14.2
+interpolators.lib	it.interpolator_cosine	interpolator_cosine(gen, idv) : si.bus(outputs(gen))	MIT	-	1	1	24	yes	15
+interpolators.lib	it.interpolator_null	interpolator_null(gen, idv) : si.bus(outputs(gen))	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	9
+interpolators.lib	it.interpolator_four_points	interpolator_four_points(gen, idv, interpolate_four_points) : si.bus(outputs(gen))	MIT	-	1	1	24	yes	7
+interpolators.lib	it.interpolator_cubic	interpolator_cubic(gen, idv) : si.bus(outputs(gen))	MIT	-	1	1	24	yes	7
+interpolators.lib	it.linear	linear : _	LGPL-2.1-or-later with exception (header)	-	1	5	16	yes	4
+interpolators.lib	it.cosine	cosine : _	LGPL-2.1-or-later with exception (header)	-	1	5	16	yes	4
+interpolators.lib	it.cubic	cubic : _	LGPL-2.1-or-later with exception (header)	-	1	5	16	yes	4
+interpolators.lib	it.nointerp	nointerp : _	LGPL-2.1-or-later with exception (header)	-	1	5	16	yes	4
+interpolators.lib	it.MAX_INTER	MAX_INTER : _	LGPL-2.1-or-later with exception (header)	-	1	5	16	yes	4
+interpolators.lib	it.interpolator_select	interpolator_select(gen, idv, sel) : si.bus(outputs(gen))	MIT	-	1	1	40	yes	7
+interpolators.lib	it.lerp	lerp(x0, x1, y0, y1, x) : si.bus(1);	MIT	-	1	1	16	yes	2.5
+interpolators.lib	it.piecewise	piecewise(xList, yList, x) : si.bus(1);	MIT	-	1	1	40	yes	4
+interpolators.lib	it.lagrangeCoeffs	lagrangeCoeffs(N, xCoordsList, x) : si.bus(N + 1)	MIT	-	2	6	40	yes	1
+interpolators.lib	it.lagrange_h	lagrange_h(N, x) : si.bus(N + 1)	LGPL-2.1-or-later with exception (header)	-	2	6	40	yes	1
+interpolators.lib	it.lagrangeInterpolation	si.bus(N + 1) : lagrangeInterpolation(N, xCoordsList, x) : _	MIT	-	1	1	16	yes	1.94
+interpolators.lib	it.lagrangeN	si.bus(N + 1) : lagrangeN(N, x) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	1.94
+interpolators.lib	it.frdtable	frdtable(N, S, init, idx) : _	LGPL-3.0-only	-	1	1	56	yes	1
+interpolators.lib	it.frwtable	frwtable(N, S, init, w_idx, x, r_idx) : _	LGPL-3.0-only	-	1	1	152	yes	1.01
+interpolators.lib	it.remap	_ : remap(from1, from2, to1, to2) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1e+03
+linearalgebra.lib	la.determinant	si.bus(N*N) : determinant(N) : _	LGPL-2.1-or-later with exception (header)	-	3	3	16	yes	72
+linearalgebra.lib	la.minor	si.bus(N*N) : minor(N, ROW, COL) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	12
+linearalgebra.lib	la.inverse	si.bus(N*N) : inverse(N) : si.bus(N*N)	LGPL-2.1-or-later with exception (header)	-	4	32	16	yes	3
+linearalgebra.lib	la.transpose2	si.bus(N*M) : transpose2(N, M) : si.bus(M*N)	LGPL-2.1-or-later with exception (header)	-	1	6	16	yes	6
+linearalgebra.lib	la.matMul	matMul(J, K, L, M, si.bus(J*K), si.bus(L*M)) : si.bus(J*M)	LGPL-2.1-or-later with exception (header)	-	1	4	16	yes	50
+linearalgebra.lib	la.identity	identity(N) : si.bus(N*N)	LGPL-2.1-or-later with exception (header)	-	1	9	16	yes	1
+linearalgebra.lib	la.diag	si.bus(N) : diag(N) : si.bus(N*N)	LGPL-2.1-or-later with exception (header)	-	1	9	16	yes	3
+maths.lib	ma.SR	SR : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	4.8e+04
+maths.lib	ma.T	T : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	2.08e-05
+maths.lib	ma.BS	BS : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	64
+maths.lib	ma.PI	PI : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	3.14
+maths.lib	ma.deg2rad	deg2rad(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.785
+maths.lib	ma.rad2deg	rad2deg(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	180
+maths.lib	ma.E	E : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	2.72
+maths.lib	ma.EPSILON	EPSILON : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1.19e-07
+maths.lib	ma.MIN	MIN : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	no	inf
+maths.lib	ma.MAX	MAX : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	3.4e+38
+maths.lib	ma.INFINITY	INFINITY : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.FTZ	FTZ(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	2	16	no	inf
+maths.lib	ma.copysign	copysign(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.neg	neg(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	3.5
+maths.lib	ma.not	not(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	6
+maths.lib	ma.sub	sub(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	7
+maths.lib	ma.inv	inv(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.25
+maths.lib	ma.cbrt	cbrt(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	2
+maths.lib	ma.hypot	hypot(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	5
+maths.lib	ma.ldexp	ldexp(x,n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	12
+maths.lib	ma.scalb	scalb(x,n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.log1p	log1p(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	9	64	yes	69.1
+maths.lib	ma.logb	logb(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	3
+maths.lib	ma.ilogb	ilogb(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	3
+maths.lib	ma.log2	log2(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	3
+maths.lib	ma.expm1	expm1(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	8	64	yes	2.2e+04
+maths.lib	ma.acosh	acosh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.962
+maths.lib	ma.asinh	asinh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.481
+maths.lib	ma.atanh	atanh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.549
+maths.lib	ma.sinh	sinh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.521
+maths.lib	ma.cosh	cosh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1.13
+maths.lib	ma.tanh	tanh(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.462
+maths.lib	ma.erf	erf(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.52
+maths.lib	ma.erfc	erfc(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.48
+maths.lib	ma.gamma	gamma(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	2
+maths.lib	ma.lgamma	lgamma(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.693
+maths.lib	ma.J0	J0(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.765
+maths.lib	ma.J1	J1(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.44
+maths.lib	ma.Jn	Jn(n,x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.115
+maths.lib	ma.Y0	Y0(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.0883
+maths.lib	ma.Y1	Y1(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.781
+maths.lib	ma.Yn	Yn(n,x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1.65
+maths.lib	ma.fabs	fabs(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	3	40	yes	1
+maths.lib	ma.fmax	fmax(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	3	40	yes	1
+maths.lib	ma.fmin	fmin(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	3	3	40	yes	1
+maths.lib	ma.np2	np2(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	8
+maths.lib	ma.frac	frac(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.75
+maths.lib	ma.decimal	decimal(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.75
+maths.lib	ma.modulo	modulo(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.isnan	isnan(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	32	yes	1
+maths.lib	ma.isinf	isinf(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.nextafter	nextafter(x,y) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.chebychev	_ : chebychev(N) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.chebychevpoly	_ : chebychevpoly(lcoef) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	0.5
+maths.lib	ma.diffn	diffn(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	40	yes	0.0576
+maths.lib	ma.signum	signum(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	1
+maths.lib	ma.nextpow2	nextpow2(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	4
+maths.lib	ma.zc	zc(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	40	yes	1
+maths.lib	ma.unwrap	_ : unwrap(pi) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	56	yes	1
+maths.lib	ma.primes	primes(x) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	31
+mi.lib	mi.initState	x : initState(x0) : _	not declared	-	1	1	24	yes	1
+mi.lib	mi.mass	_ : mass(m, grav, x0, xr0) : _	not declared	-	1	1	40	yes	3.14e+07
+mi.lib	mi.oscil	_ : oscil(m, k, z, grav, x0, xr0) : _	not declared	-	3	3	96	yes	0.419
+mi.lib	mi.ground	_ : ground(x0) : _	not declared	-	1	1	32	yes	0.1
+mi.lib	mi.posInput	_,_ : posInput(x0) : _	not declared	-	1	1	32	yes	1
+mi.lib	mi.spring	_,_ : spring(k, x1r, x2r) : _,_	not declared	-	1	2	16	yes	2
+mi.lib	mi.damper	_,_ : damper(z, x1r, x2r) : _,_	not declared	-	1	2	56	yes	0.0072
+mi.lib	mi.springDamper	_,_ : springDamper(k, z, x1r, x2r) : _,_	not declared	-	3	6	104	yes	2
+mi.lib	mi.nlSpringDamper2	_,_ : nlSpringDamper2(k, q, z, x1r, x2r) : _,_	not declared	-	1	2	56	yes	0.989
+mi.lib	mi.nlSpringDamper3	_,_ : nlSpringDamper3(k, q, z, x1r, x2r) : _,_	not declared	-	1	2	56	yes	0.956
+mi.lib	mi.nlSpringDamperClipped	_,_ : nlSpringDamperClipped(s, c, k, z, x1r, x2r) : _,_	not declared	-	1	2	56	yes	38.1
+mi.lib	mi.nlPluck	_,_ : nlPluck(knl, scale, z, x1r, x2r) : _,_	not declared	-	2	5	64	yes	0.182
+mi.lib	mi.nlBow	_,_ : nlBow(znl, scale, type, x1r, x2r) : _,_	not declared	-	1	2	40	yes	0.0111
+mi.lib	mi.collision	_,_ : collision(k, z, thres, x1r, x2r) : _,_	not declared	-	1	2	56	yes	0.241
+mi.lib	mi.nlCollisionClipped	_,_ : nlCollisionClipped(s, c, k, z, thres, x1r, x2r) : _,_	not declared	-	1	2	56	yes	31.1
+motion.lib	mo.shockTrigger	shockTrigger(hpHz, threshold, debounceMs, sig) : _	not declared	-	1	1	96	yes	1
+motion.lib	mo.inclinometer	inclinometer(lpHz, sig) : _	not declared	-	1	1	80	yes	0.841
+motion.lib	mo.inclineBalance	inclineBalance(lpHz, posSig, negSig) : _	not declared	-	1	1	88	yes	0.5
+motion.lib	mo.inclineSymmetric	inclineSymmetric(lpHz, posSig, negSig) : _	not declared	-	1	1	88	yes	1
+motion.lib	mo.projectedGravity	projectedGravity(lpHz, offset, sig) : _	not declared	-	1	1	80	yes	0.472
+motion.lib	mo.motionEnvelope	motionEnvelope(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	3	3	112	yes	1
+motion.lib	mo.motionEnvelopeRange	motionEnvelopeRange(lo, hi, envUpMs, envDownMs, sig) : _	MIT	-	1	1	80	yes	0.975
+motion.lib	mo.motionEnvelopeUD	motionEnvelopeUD(thr, gain, envUpMs, envDownMs, sig) : _	MIT	-	1	1	88	yes	0.818
+motion.lib	mo.envelopeAbs	envelopeAbs(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	48	yes	1
+motion.lib	mo.envelopePos	envelopePos(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	48	yes	1
+motion.lib	mo.envelopeNeg	envelopeNeg(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	48	yes	1
+motion.lib	mo.pita3	pita3(x, y, z) : _	not declared	-	1	1	40	yes	1.44
+motion.lib	mo.totalEnvelope	totalEnvelope(thr, gain, envUpMs, envDownMs, x, y, z) : _	not declared	-	1	1	64	yes	1
+motion.lib	mo.accelEnvelopeAbs	accelEnvelopeAbs(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	80	yes	0.999
+motion.lib	mo.accelEnvelopePos	accelEnvelopePos(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	72	yes	0.952
+motion.lib	mo.accelEnvelopeNeg	accelEnvelopeNeg(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	72	yes	0.952
+motion.lib	mo.totalAccel	totalAccel(thr, gain, envUpMs, envDownMs, ax, ay, az) : _	not declared	-	1	1	160	yes	0.382
+motion.lib	mo.totalAccelRange	totalAccelRange(lo, hi, envUpMs, envDownMs, ax, ay, az) : _	MIT	-	1	1	160	yes	0.896
+motion.lib	mo.totalAccelUD	totalAccelUD(thr, gain, envUpMs, envDownMs, ax, ay, az) : _	MIT	-	1	1	176	yes	0.341
+motion.lib	mo.gyroEnvelopeAbs	gyroEnvelopeAbs(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	80	yes	0.146
+motion.lib	mo.gyroEnvelopePos	gyroEnvelopePos(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	72	yes	0.557
+motion.lib	mo.gyroEnvelopeNeg	gyroEnvelopeNeg(thr, gain, envUpMs, envDownMs, sig) : _	not declared	-	1	1	72	yes	0.557
+motion.lib	mo.totalGyro	totalGyro(thr, gain, envUpMs, envDownMs, gx, gy, gz) : _	not declared	-	1	1	160	yes	0.306
+motion.lib	mo.orientationWeight	orientationWeight(targetX, targetY, targetZ, shape, xs, ys, zs, smoothMs) : _	not declared	-	1	1	32	yes	1
+motion.lib	mo.orientation6	orientation6(xs, ys, zs,	not declared	-	1	6	232	yes	0.706
+motion.lib	mo.scale	scale(ilow, ihigh, olow, ohigh) : _	not declared	-	2	2	56	yes	1
+misceffects.lib	ef.cubicnl	_ : cubicnl(drive,offset) : _	LicenseRef-STK-4.3	-	2	2	56	yes	0.806
+misceffects.lib	ef.cubicnl_nodc	_ : cubicnl_nodc(drive,offset) : _	LicenseRef-STK-4.3	-	2	2	56	yes	0.806
+misceffects.lib	ef.gate_mono	_ : gate_mono(thresh,att,hold,rel) : _	LicenseRef-STK-4.3	-	1	1	80	yes	1
+misceffects.lib	ef.gate_stereo	_,_ : gate_stereo(thresh,att,hold,rel) : _,_	LicenseRef-STK-4.3	-	1	2	88	yes	1
+misceffects.lib	ef.gate_gain_mono	_ : gate_gain_mono(thresh,att,hold,rel) : _	LicenseRef-STK-4.3	-	4	4	280	yes	1
+misceffects.lib	ef.fibonacci	_ : fibonacci(N) : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	2.15e+09
+misceffects.lib	ef.fibonacciGeneral	_ : fibonacciGeneral(wave) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	2.15e+09
+misceffects.lib	ef.fibonacciSeq	fibonacciSeq(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	5	16	yes	5
+misceffects.lib	ef.speakerbp	_ : speakerbp(f1,f2) : _	LicenseRef-STK-4.3	-	1	1	136	yes	1.03
+misceffects.lib	ef.piano_dispersion_filter	_ : piano_dispersion_filter(M,B,f0) : _,_	LicenseRef-STK-4.3	-	4	8	264	yes	119
+misceffects.lib	ef.stereo_width	_,_ : stereo_width(w) : _,_	LicenseRef-STK-4.3	-	2	4	48	yes	0.99
+misceffects.lib	ef.ms_enc	_,_ : ms_enc : _,_ // (l,r) to (m,s)	MIT	-	2	4	40	yes	1
+misceffects.lib	ef.ms_dec	_,_ : ms_dec : _,_ // (m,s) to (l,r)	MIT	-	2	4	40	yes	1
+misceffects.lib	ef.dither	_ : dither(nbits) : _	MIT	-	1	1	40	yes	0.00104
+misceffects.lib	ef.dither_shaped	_ : dither_shaped(K,nbits) : _	MIT	-	1	1	56	yes	0.0011
+misceffects.lib	ef.mesh_square	si.bus(4*N) : mesh_square(N) : si.bus(4*N)	LicenseRef-STK-4.3	-	1	4	16	yes	1.12
+misceffects.lib	ef.dryWetMixer	si.bus(inputs(FX)) : dryWetMixer(wetAmount, FX) : si.bus(inputs(FX))	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1.03
+misceffects.lib	ef.dryWetMixerConstantPower	si.bus(inputs(FX)) : dryWetMixerConstantPower(wetAmount, FX) : si.bus(inputs(FX))	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1.03
+misceffects.lib	ef.mixLinearClamp	si.bus(N*C) : mixLinearClamp(N, C, mix) : si.bus(C)	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.4
+misceffects.lib	ef.mixLinearLoop	si.bus(N*C) : mixLinearLoop(N, C, mix) : si.bus(C)	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.7
+misceffects.lib	ef.mixPowerClamp	si.bus(N*C) : mixPowerClamp(N, C, mix) : si.bus(C)	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	3
+misceffects.lib	ef.mixPowerLoop	si.bus(N*C) : mixPowerLoop(N, C, mix) : si.bus(C)	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.5
+misceffects.lib	ef.echo	_ : echo(maxDuration,duration,feedback) : _	LGPL-2.1-or-later with exception (header)	-	1	1	262184	yes	1.62
+misceffects.lib	ef.reverseEchoN	_ : reverseEchoN(N,delay) : si.bus(N)	LicenseRef-STK-4.3	-	1	2	184	yes	1
+misceffects.lib	ef.reverseDelayRamped	_ : reverseDelayRamped(delay,phase) : _	LicenseRef-STK-4.3	-	1	1	176	yes	0.996
+misceffects.lib	ef.uniformPanToStereo	si.bus(N) : uniformPanToStereo(N) : _,_	LicenseRef-STK-4.3	-	1	2	48	yes	1.49
+misceffects.lib	ef.xferDimensionExpander	_,_ : xferDimensionExpander(size, wet) : _,_	MIT	-	4	8	262496	yes	1.56
+misceffects.lib	ef.tapeStop	si.bus(C) : tapeStop(C, LAGRANGE_ORDER, MAX_TIME_SAMP,	LicenseRef-STK-4.3	-	2	4	524424	yes	1
+misceffects.lib	ef.transpose	_ : transpose(w, x, s) : _	LGPL-2.1-or-later with exception (header)	-	4	4	65656	yes	1
+misceffects.lib	ef.transpose_windowed	_ : transpose_windowed(P, w, s) : _	MIT	-	4	4	524400	yes	1
+misceffects.lib	ef.granular	_ : granular(P, dur, ratio, pos, jit) : _	MIT	-	3	3	524488	yes	1
+misceffects.lib	ef.doppler_shift	_ : doppler_shift(freq, ratio) : _	LGPL-2.1-or-later with exception (header)	-	3	3	41248	yes	1.31
+misceffects.lib	ef.softclipQuadratic	softclipQuadratic(x) : _	MIT	-	1	1	32	yes	1
+misceffects.lib	ef.wavefold	_ : wavefold(width) : _	LGPL-2.1-or-later with exception (header)	-	3	3	72	yes	1
+noises.lib	no.noise	noise : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	1
+noises.lib	no.multirandom	multirandom(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	24	yes	2.15e+09
+noises.lib	no.multinoise	multinoise(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	24	yes	1
+noises.lib	no.noises	noises(N,i) : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	1
+noises.lib	no.dnoise	dnoise(t,sx) : _	LGPL-2.1-or-later with exception (header)	-	1	1	72	yes	1
+noises.lib	no.randomseed	randomseed : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	2.91e+09
+noises.lib	no.rnoise	rnoise : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1
+noises.lib	no.rmultirandom	rmultirandom(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	2.15e+09
+noises.lib	no.rmultinoise	rmultinoise(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	1
+noises.lib	no.rnoises	rnoises(N,i) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1
+noises.lib	no.pink_noise	pink_noise : _	STK-4.3 (header)	-	2	2	40	yes	2.27
+noises.lib	no.pink_noise_m	pink_noise_m : _	STK-4.3 (header)	-	2	2	40	yes	2.27
+noises.lib	no.pink_filter	_ : pink_filter : _	STK-4.3 (header)	-	1	1	40	yes	0.181
+noises.lib	no.pink_noise_vm	pink_noise_vm(N) : _	STK-4.3 (header)	-	1	1	96	yes	4.54
+noises.lib	no.lfnoise	lfnoise0(rate) : _ // new random number every int(ma.SR/rate) samples or so	STK-4.3 (header)	-	3	3	152	yes	1.12
+noises.lib	no.lfnoise0	lfnoise0(rate) : _ // new random number every int(ma.SR/rate) samples or so	STK-4.3 (header)	-	3	3	152	yes	1.12
+noises.lib	no.lfnoiseN	lfnoiseN(N,rate) : _ // same as "lfnoise0(rate) : fi.lowpass(N,rate)" [see filters.lib]	STK-4.3 (header)	-	3	3	152	yes	1.12
+noises.lib	no.sparse_noise	sparse_noise(f0) : _	STK-4.3 (header)	-	2	2	152	yes	0.591
+noises.lib	no.velvet_noise	velvet_noise(amp, f0) : _	STK-4.3 (header)	-	2	2	152	yes	0.5
+noises.lib	no.gnoise	gnoise(N) : _	STK-4.3 (header)	-	2	2	24	yes	3.89
+noises.lib	no.gnoisem	gnoisem(N) : _	STK-4.3 (header)	-	2	2	24	yes	3.89
+noises.lib	no.colored_noise	colored_noise(N,alpha) : _	LicenseRef-STK-4.3	-	4	4	352	yes	1
+noises.lib	no.simplex2	simplex2(seed, x, y) : _	MIT	-	1	1	56	yes	0.89
+noises.lib	no.simplex1	simplex1(seed, x) : _	MIT	-	1	1	56	yes	0.927
+noises.lib	no.simplex1_lf	simplex1_lf(seed, rate) : _	MIT	-	3	3	168	yes	0.652
+noises.lib	no.sample_pmf	sample_pmf(u, values, weights) : _	MIT	-	3	3	56	yes	3
+noises.lib	no.markov_step	markov_step(P, u, state) : _	MIT	-	6	6	120	yes	2
+noises.lib	no.markov_chain	markov_chain(P, u, trig) : _	MIT	-	6	6	120	yes	2
+oscillators.lib	os.SAFE	SAFE : _	LGPL-2.1-or-later with exception (header)	-	1	2	56	yes	1
+oscillators.lib	os.sinwaveform	sinwaveform(tablesize) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1
+oscillators.lib	os.coswaveform	coswaveform(tablesize) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1
+oscillators.lib	os.phasor	phasor(tablesize,freq) : _	LGPL-2.1-or-later with exception (header)	-	3	3	120	yes	1.02e+03
+oscillators.lib	os.hs_phasor	hs_phasor(tablesize,freq,reset) : _	LGPL-2.1-or-later with exception (header)	-	1	1	64	yes	218
+oscillators.lib	os.hsp_phasor	hsp_phasor(tablesize,freq,reset,phase)	LGPL-2.1-or-later with exception (header)	-	1	1	64	yes	1.02e+03
+oscillators.lib	os.oscsin	oscsin(freq) : _	LGPL-2.1-or-later with exception (header)	-	3	3	120	yes	1
+oscillators.lib	os.hs_oscsin	hs_oscsin(freq,reset) : _	LGPL-2.1-or-later with exception (header)	-	1	1	64	yes	1
+oscillators.lib	os.osccos	osccos(freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1
+oscillators.lib	os.hs_osccos	hs_osccos(freq,reset) : _	LGPL-2.1-or-later with exception (header)	-	1	1	64	yes	1
+oscillators.lib	os.oscp	oscp(freq,phase) : _	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1
+oscillators.lib	os.osci	osci(freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1
+oscillators.lib	os.osc	osc(freq) : _	LGPL-2.1-or-later with exception (header)	-	3	3	120	yes	1
+oscillators.lib	os.m_oscsin	m_oscsin(freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1
+oscillators.lib	os.m_osccos	m_osccos(freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	56	yes	1
+oscillators.lib	os.tphase	tphase(N, p) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	2	2	32	yes	4.8e+05
+oscillators.lib	os.tosc	tosc(freq) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	5	5	96	yes	1
+oscillators.lib	os.lf_imptrain	lf_imptrain(freq) : _	STK-4.3 (header)	-	1	1	64	yes	1
+oscillators.lib	os.lf_pulsetrainpos	lf_pulsetrainpos(freq, duty) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.lf_pulsetrain	lf_pulsetrain(freq,duty) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.lf_squarewavepos	lf_squarewavepos(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.lf_squarewave	lf_squarewave(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.lf_trianglepos	lf_trianglepos(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.lf_triangle	lf_triangle(freq) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+oscillators.lib	os.lf_rawsaw	lf_rawsaw(periodsamps) : _	STK-4.3 (header)	-	1	1	24	yes	127
+oscillators.lib	os.lf_sawpos	lf_sawpos(freq) : _	LicenseRef-STK-4.3	-	4	4	152	yes	1
+oscillators.lib	os.lf_sawpos_phase	lf_sawpos_phase(freq, phase) : _	LicenseRef-STK-4.3	-	2	2	88	yes	1
+oscillators.lib	os.lf_sawpos_reset	lf_sawpos_reset(freq,reset) : _	LicenseRef-STK-4.3	-	1	1	64	yes	0.625
+oscillators.lib	os.lf_sawpos_phase_reset	lf_sawpos_phase_reset(freq,phase,reset) : _	LicenseRef-STK-4.3	-	1	1	64	yes	1
+oscillators.lib	os.lf_saw	lf_saw(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.saw1	saw1(freq) : _	LicenseRef-STK-4.3	-	1	1	56	yes	1
+oscillators.lib	os.sawN	sawN(N,freq) : _ // Nth-order aliasing-suppressed sawtooth using DPW method (see below)	LicenseRef-STK-4.3	-	3	3	184	yes	0.997
+oscillators.lib	os.MAX_SAW_ORDER	MAX_SAW_ORDER : _	STK-4.3 (header)	-	3	3	184	yes	0.997
+oscillators.lib	os.sawNp	sawNp(N,freq,phase) : _	LicenseRef-STK-4.3	-	3	3	67792	yes	1
+oscillators.lib	os.saw2	saw2(freq) : _	STK-4.3 (header)	-	1	1	64	yes	0.995
+oscillators.lib	os.saw3	saw3(freq) : _	STK-4.3 (header)	-	5	5	288	yes	44.9
+oscillators.lib	os.saw4	saw4(freq) : _	STK-4.3 (header)	-	5	5	392	yes	1.37e+04
+oscillators.lib	os.saw2ptr	saw2ptr(freq) : _	LicenseRef-STK-4.3	-	5	5	192	yes	1
+oscillators.lib	os.saw2dpw	saw2dpw(freq) : _	LicenseRef-STK-4.3	-	4	4	192	yes	0.999
+oscillators.lib	os.sawtooth	sawtooth(freq) : _	STK-4.3 (header)	-	1	1	64	yes	0.995
+oscillators.lib	os.saw2f2	saw2f2(freq) : _	LicenseRef-STK-4.3	-	1	1	96	yes	1.31
+oscillators.lib	os.saw2f4	saw2f4(freq) : _	LicenseRef-STK-4.3	-	1	1	104	yes	1.31
+oscillators.lib	os.impulse	impulse : _	STK-4.3 (header)	-	1	1	24	yes	1
+oscillators.lib	os.pulsetrainN	pulsetrainN(N,freq,duty) : _	STK-4.3 (header)	-	4	4	131368	yes	1.9
+oscillators.lib	os.pulsetrain	pulsetrain(freq,duty) : _	STK-4.3 (header)	-	1	1	4200	yes	1.5
+oscillators.lib	os.squareN	squareN(N,freq) : _	STK-4.3 (header)	-	2	2	4248	yes	1
+oscillators.lib	os.square	square(freq) : _	STK-4.3 (header)	-	1	1	2152	yes	1
+oscillators.lib	os.imptrainN	imptrainN(N,freq) : _	STK-4.3 (header)	-	2	2	152	yes	1
+oscillators.lib	os.imptrain	imptrain(freq) : _	STK-4.3 (header)	-	1	1	88	yes	1
+oscillators.lib	os.triangleN	triangleN(N,freq) : _	STK-4.3 (header)	-	2	2	18696	yes	1.08
+oscillators.lib	os.triangle	triangle(freq) : _	STK-4.3 (header)	-	1	1	2168	yes	1.06
+oscillators.lib	os.oscb	oscb(freq) : _	STK-4.3 (header)	-	1	1	48	yes	1
+oscillators.lib	os.oscrq	oscrq(freq) : _,_	STK-4.3 (header)	-	1	2	48	yes	1
+oscillators.lib	os.oscrs	oscrs(freq) : _	STK-4.3 (header)	-	2	2	88	yes	1
+oscillators.lib	os.oscrc	oscrc(freq) : _	STK-4.3 (header)	-	1	1	48	yes	1
+oscillators.lib	os.oscrp	oscrp(freq,phase) : _	STK-4.3 (header)	-	2	2	48	yes	1
+oscillators.lib	os.oscr	oscrp(freq,phase) : _	STK-4.3 (header)	-	2	2	48	yes	1
+oscillators.lib	os.oscs	oscs(freq) : _	STK-4.3 (header)	-	3	3	88	yes	1.77
+oscillators.lib	os.quadosc	quadosc(freq) : _,_	STK-4.3 (header)	-	3	6	112	yes	1
+oscillators.lib	os.sidebands	cos(x),sin(x) : sidebands(vs) : _,_	STK-4.3 (header)	-	1	2	48	yes	1.75
+oscillators.lib	os.sidebands_list	cos(x),sin(x) : sidebands_list(N) : si.bus(2*N)	STK-4.3 (header)	-	1	6	48	yes	1
+oscillators.lib	os.dsf	dsf.oscc(f0,df,a) : _	STK-4.3 (header)	-	11	11	320	yes	7.34
+oscillators.lib	os.twin_osc	twin_osc(freq, amt, detune, mode) : _	STK-4.3 (header)	-	5	5	35152	yes	2.06
+oscillators.lib	os.rpm	rpm.sawtooth(freq, beta) : _	STK-4.3 (header)	-	8	8	272	yes	1
+oscillators.lib	os.oscwc	oscwc(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.oscws	oscws(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.oscq	oscq(freq) : _,_	STK-4.3 (header)	-	1	2	56	yes	1
+oscillators.lib	os.oscw	oscw(freq) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.CZsaw	CZsaw(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZsawP	CZsawP(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZsquare	CZsquare(fund,index) : _	LicenseRef-STK-4.3	-	3	3	104	yes	1
+oscillators.lib	os.CZsquareP	CZsquareP(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZpulse	CZpulse(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZpulseP	CZpulseP(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZsinePulse	CZsinePulse(fund,index) : _	LicenseRef-STK-4.3	-	3	3	104	yes	1
+oscillators.lib	os.CZsinePulseP	CZsinePulseP(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZhalfSine	CZhalfSine(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZhalfSineP	CZhalfSineP(fund,index) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZresSaw	CZresSaw(fund,res) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.CZresTriangle	CZresTriangle(fund,res) : _	LicenseRef-STK-4.3	-	3	3	104	yes	1
+oscillators.lib	os.CZresTrap	CZresTrap(fund,res) : _	LicenseRef-STK-4.3	-	3	3	96	yes	1
+oscillators.lib	os.polyblep	polyblep(Q,phase) : _	STK-4.3 (header)	-	1	1	56	yes	1
+oscillators.lib	os.polyblep_saw	polyblep_saw(freq) : _	STK-4.3 (header)	-	3	3	144	yes	0.999
+oscillators.lib	os.polyblep_square	polyblep_square(freq) : _	STK-4.3 (header)	-	3	3	144	yes	1
+oscillators.lib	os.polyblep_triangle	polyblep_triangle(freq) : _	STK-4.3 (header)	-	4	4	248	yes	1.88
+phaflangers.lib	pf.flanger_mono	_ : flanger_mono(dmax,curdel,depth,fb,invert) : _	STK-4.3 (header)	-	5	5	24728	yes	1.6
+phaflangers.lib	pf.flanger_stereo	_,_ : flanger_stereo(dmax,curdel1,curdel2,depth,fb,invert) : _,_	STK-4.3 (header)	-	2	4	45144	yes	0.828
+phaflangers.lib	pf.vibrato2_mono	_ : vibrato2_mono(sections,phase01,fb,width,frqmin,fratio,frqmax,speed) : _	STK-4.3 (header)	-	8	8	928	yes	5.34
+phaflangers.lib	pf.phaser2_mono	_ : phaser2_mono(Notches,phase,width,frqmin,fratio,frqmax,speed,depth,fb,invert) : _	STK-4.3 (header)	-	3	3	560	yes	1.12
+phaflangers.lib	pf.phaser2_stereo	_,_ : phaser2_stereo(Notches,width,frqmin,fratio,frqmax,speed,depth,fb,invert) : _,_	STK-4.3 (header)	-	1	2	280	yes	1.12
+platform.lib	pl.SR	SR : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	4.8e+04
+platform.lib	pl.BS	BS : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	1
+platform.lib	pl.tablesize	tablesize : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	6.55e+04
+pinktrombone.lib	pt.ticksPerSample	ticksPerSample : _	MIT	GPL-3.0-only	1	1	18584	yes	0.277
+pinktrombone.lib	pt.noiseSeed	noiseSeed : _	MIT	-	1	1	472	yes	0.881
+pinktrombone.lib	pt.lfWaveform	lfWaveform(Rd0, t) : _	MIT	-	2	4	112	yes	1
+pinktrombone.lib	pt.glottis	glottis(freq, tenseness, voiced, wobble) : _, _, _, _	MIT	-	2	8	608	yes	1
+pinktrombone.lib	pt.tractDiameters	tractDiameters(tongueIndex, tongueDiameter, cIndex, cDiameter, cActive) : si.bus(44)	MIT	-	2	88	1040	yes	2.41
+pinktrombone.lib	pt.tractDiameters2	tractDiameters2(tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a) : si.bus(44)	MIT	-	1	44	648	yes	1.58
+pinktrombone.lib	pt.tract	tract(tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	6	6	58656	yes	0.245
+pinktrombone.lib	pt.tract2	tract2(tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	1	1	10160	yes	0.1
+pinktrombone.lib	pt.tractExt	tractExt(fricNoise, tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	1	1	10088	yes	0.375
+pinktrombone.lib	pt.tract2Ext	tract2Ext(fricNoise, tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal, glottalOutput, noiseModulator) : _	MIT	GPL-3.0-only	1	1	10136	yes	0.415
+pinktrombone.lib	pt.pinkTrombone	pinkTrombone(freq, tenseness, voiced, wobble, tongueIndex, tongueDiameter, cIndex, cDiameter, cActive, nasal) : _	MIT	GPL-3.0-only	1	1	10392	yes	0.172
+pinktrombone.lib	pt.pinkTrombone2	pinkTrombone2(freq, tenseness, voiced, wobble, tongueIndex, tongueDiameter, c1i, c1d, c1a, c2i, c2d, c2a, nasal) : _	MIT	GPL-3.0-only	1	1	10424	yes	0.16
+physmodels.lib	pm.speedOfSound	speedOfSound : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	340
+physmodels.lib	pm.maxLength	maxLength : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	3
+physmodels.lib	pm.f2l	f2l(freq) : distanceInMeters	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.773
+physmodels.lib	pm.l2f	l2f(length) : freq	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	453
+physmodels.lib	pm.l2s	l2s(l) : numberOfSamples	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	169
+physmodels.lib	pm.basicBlock	_,_,_ : basicBlock : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.25
+physmodels.lib	pm.chain	_,_,_ : chain(A : B) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.25
+physmodels.lib	pm.inLeftWave	_,_,_ : inLeftWave(x) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.25
+physmodels.lib	pm.inRightWave	_,_,_ : inRightWave(x) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.25
+physmodels.lib	pm.in	_,_,_ : in(x) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.25
+physmodels.lib	pm.outLeftWave	_,_,_ : outLeftWave : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.4
+physmodels.lib	pm.outRightWave	_,_,_ : outRightWave : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.5
+physmodels.lib	pm.out	_,_,_ : out : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.6
+physmodels.lib	pm.terminations	terminations(a,b,c)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	9.6e+03
+physmodels.lib	pm.lTermination	lTermination(a,b)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.396
+physmodels.lib	pm.rTermination	rTermination(b,c)	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.398
+physmodels.lib	pm.closeIns	closeIns : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	4	16	yes	0.25
+physmodels.lib	pm.closeOuts	_,_,_ : closeOuts : _	LGPL-2.1-or-later with exception (header)	-	1	2	16	yes	0.25
+physmodels.lib	pm.endChain	endChain(b) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.25
+physmodels.lib	pm.waveguideUd	_,_,_ : waveguideUd(nMax,n) : _,_,_	LGPL-2.1-or-later with exception (header)	-	4	12	536	yes	0.25
+physmodels.lib	pm.waveguideFd	_,_,_ : waveguideFd(nMax,n) : _,_,_	LGPL-2.1-or-later with exception (header)	-	4	12	536	yes	0.25
+physmodels.lib	pm.waveguideFd2	_,_,_ : waveguideFd2(nMax,n) : _,_,_	LGPL-2.1-or-later with exception (header)	-	4	12	536	yes	0.25
+physmodels.lib	pm.waveguideFd4	_,_,_ : waveguideFd4(nMax,n) : _,_,_	LGPL-2.1-or-later with exception (header)	-	4	12	536	yes	0.25
+physmodels.lib	pm.waveguide	_,_,_ : waveguide(nMax,n) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	536	yes	0.25
+physmodels.lib	pm.bridgeFilter	_ : bridgeFilter(brightness,absorption) : _	LGPL-2.1-or-later with exception (header)	-	1	1	40	yes	0.998
+physmodels.lib	pm.modeFilter	_ : modeFilter(freq,t60,gain) : _	LGPL-2.1-or-later with exception (header)	-	4	4	240	yes	51.9
+physmodels.lib	pm.stringSegment	_,_,_ : stringSegment(maxLength,length) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	2192	yes	0.313
+physmodels.lib	pm.openString	_,_,_ : openString(length,stiffness,pluckPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	2832	yes	1.14
+physmodels.lib	pm.nylonString	_,_,_ : nylonString(length,pluckPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	3344	yes	1.25
+physmodels.lib	pm.steelString	_,_,_ : steelString(length,pluckPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	3344	yes	1.25
+physmodels.lib	pm.openStringPick	_,_,_ : openStringPick(length,stiffness,pluckPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	3408	yes	1.32
+physmodels.lib	pm.openStringPickUp	_,_,_ : openStringPickUp(length,stiffness,pluckPosition,pickupPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	3056	yes	1.27
+physmodels.lib	pm.openStringPickDown	_,_,_ : openStringPickDown(length,stiffness,pluckPosition,pickupPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	3016	yes	1.24
+physmodels.lib	pm.ksReflexionFilter	_ : ksReflexionFilter : _	LGPL-2.1-or-later with exception (header)	-	1	1	40	yes	1
+physmodels.lib	pm.rStringRigidTermination	_,_,_ : rStringRigidTermination : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.398
+physmodels.lib	pm.lStringRigidTermination	_,_,_ : lStringRigidTermination : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.396
+physmodels.lib	pm.elecGuitarBridge	_,_,_ : elecGuitarBridge : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	0.39
+physmodels.lib	pm.elecGuitarNuts	_,_,_ : elecGuitarNuts : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	0.385
+physmodels.lib	pm.guitarBridge	_,_,_ : guitarBridge : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	0.38
+physmodels.lib	pm.guitarNuts	_,_,_ : guitarNuts : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	0.382
+physmodels.lib	pm.idealString	_,_,_ : idealString(length,pluckPosition,excitation) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	2856	yes	0
+physmodels.lib	pm.ks	ks(length,damping,excitation) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2200	yes	0
+physmodels.lib	pm.ks_ui_MIDI	ks_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	16520	yes	0
+physmodels.lib	pm.elecGuitarModel	elecGuitarModel(length,pluckPosition,mute,excitation) : _	LGPL-2.1-or-later with exception (header)	-	1	1	3464	yes	0
+physmodels.lib	pm.elecGuitar	elecGuitar(length,pluckPosition,mute,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	3536	yes	0.263
+physmodels.lib	pm.elecGuitar_ui_MIDI	elecGuitar_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	33040	yes	0
+physmodels.lib	pm.guitarBody	_,_,_ : guitarBody : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.25
+physmodels.lib	pm.guitarModel	guitarModel(length,pluckPosition,excitation) : _	LGPL-2.1-or-later with exception (header)	-	1	1	3448	yes	0
+physmodels.lib	pm.guitar	guitar(length,pluckPosition,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	3504	yes	0
+physmodels.lib	pm.guitar_ui_MIDI	guitar_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	33016	yes	0
+physmodels.lib	pm.nylonGuitarModel	nylonGuitarModel(length,pluckPosition,excitation) : _	LGPL-2.1-or-later with exception (header)	-	1	1	3448	yes	0
+physmodels.lib	pm.nylonGuitar	nylonGuitar(length,pluckPosition,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	3504	yes	0
+physmodels.lib	pm.nylonGuitar_ui_MIDI	nylonGuitar_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	33016	yes	0
+physmodels.lib	pm.modeInterpRes	_ : modeInterpRes(nModes,x,y) : _	LGPL-2.1-or-later with exception (header)	-	1	1	920	yes	1.62
+physmodels.lib	pm.modularInterpBody	_,_,_ : modularInterpBody(nModes,shape,scale) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	912	yes	0.71
+physmodels.lib	pm.modularInterpStringModel	modularInterpStringModel(stringLength,pluckPosition,shape,scale,bodyExcitation,stringExcitation) : _	LGPL-2.1-or-later with exception (header)	-	1	1	5232	yes	0
+physmodels.lib	pm.modularInterpInstr	modularInterpInstr(stringLength,pluckPosition,shape,scale,gain,tapBody,triggerString) : _	LGPL-2.1-or-later with exception (header)	-	1	1	5288	yes	0
+physmodels.lib	pm.modularInterpInstr_ui_MIDI	modularInterpInstr_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	33704	yes	0
+physmodels.lib	pm.bowTable	excitation : bowTable(offset,slope) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	1
+physmodels.lib	pm.violinBowTable	bowVelocity : violinBowTable(bowPressure) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.708
+physmodels.lib	pm.bowInteraction	_,_,_ : bowInteraction(bowTable) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	24	yes	0.375
+physmodels.lib	pm.violinBow	_,_,_ : violinBow(bowPressure,bowVelocity) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	24	yes	0.233
+physmodels.lib	pm.violinBowedString	_,_,_ : violinBowedString(stringLength,bowPressure,bowVelocity,bowPosition) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	2824	yes	0.325
+physmodels.lib	pm.violinNuts	_,_,_ : violinNuts : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	0.381
+physmodels.lib	pm.violinBridge	_,_,_ : violinBridge : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	40	yes	0.375
+physmodels.lib	pm.violinBody	_,_,_ : violinBody : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	48	yes	0.25
+physmodels.lib	pm.violinModel	violinModel(stringLength,bowPressure,bowVelocity,bowPosition) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2912	yes	0.192
+physmodels.lib	pm.violin_ui	violin_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	32984	yes	0.674
+physmodels.lib	pm.violin_ui_MIDI	violin_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	33040	yes	0
+physmodels.lib	pm.openTube	_,_,_ : openTube(maxLength,length) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	4240	yes	0.332
+physmodels.lib	pm.reedTable	excitation : reedTable(offset,slope) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	0.6
+physmodels.lib	pm.fluteJetTable	excitation : fluteJetTable : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	0.385
+physmodels.lib	pm.brassLipsTable	excitation : brassLipsTable(tubeLength,lipsTension) : _	LGPL-2.1-or-later with exception (header)	-	6	6	616	yes	1
+physmodels.lib	pm.clarinetReed	excitation : clarinetReed(stiffness) : _	LGPL-2.1-or-later with exception (header)	-	1	1	32	yes	0.984
+physmodels.lib	pm.clarinetMouthPiece	_,_,_ : clarinetMouthPiece(reedStiffness,pressure) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.65
+physmodels.lib	pm.brassLips	_,_,_ : brassLips(tubeLength,lipsTension,pressure) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	200	yes	0.368
+physmodels.lib	pm.fluteEmbouchure	_,_,_ : fluteEmbouchure(pressure) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	0.26
+physmodels.lib	pm.wBell	_,_,_ : wBell(opening) : _,_,_	LGPL-2.1-or-later with exception (header)	-	4	12	120	yes	0.389
+physmodels.lib	pm.fluteHead	_,_,_ : fluteHead : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	32	yes	0.387
+physmodels.lib	pm.fluteFoot	_,_,_ : fluteFoot : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	48	yes	0.339
+physmodels.lib	pm.clarinetModel	clarinetModel(tubeLength,pressure,reedStiffness,bellOpening) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16544	yes	0.351
+physmodels.lib	pm.clarinetModel_ui	clarinetModel_ui(pressure) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16504	yes	0.45
+physmodels.lib	pm.clarinet_ui	clarinet_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	16600	yes	0.454
+physmodels.lib	pm.clarinet_ui_MIDI	clarinet_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	16624	yes	0.000221
+physmodels.lib	pm.brassModel	brassModel(tubeLength,lipsTension,mute,pressure) : _	LGPL-2.1-or-later with exception (header)	-	1	1	33112	yes	0.231
+physmodels.lib	pm.brassModel_ui	brassModel_ui(pressure) : _	LGPL-2.1-or-later with exception (header)	-	1	1	33000	yes	0.12
+physmodels.lib	pm.brass_ui	brass_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	33096	yes	0.269
+physmodels.lib	pm.brass_ui_MIDI	brass_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	33080	yes	0
+physmodels.lib	pm.fluteModel	fluteModel(tubeLength,mouthPosition,pressure) : _	LGPL-2.1-or-later with exception (header)	-	1	1	6424	yes	1.02
+physmodels.lib	pm.fluteModel_ui	fluteModel_ui(pressure) : _	LGPL-2.1-or-later with exception (header)	-	1	1	65704	yes	0.518
+physmodels.lib	pm.flute_ui	flute_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	65784	yes	0.502
+physmodels.lib	pm.flute_ui_MIDI	flute_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	65816	yes	0.0123
+physmodels.lib	pm.impulseExcitation	impulseExcitation(gate) : _	LGPL-2.1-or-later with exception (header)	-	1	1	24	yes	0
+physmodels.lib	pm.strikeModel	strikeModel(HPcutoff,LPcutoff,sharpness,gain,gate) : _	LGPL-2.1-or-later with exception (header)	-	1	1	128	yes	0
+physmodels.lib	pm.strike	strike(exPos,sharpness,gain,gate) : _	LGPL-2.1-or-later with exception (header)	-	1	1	128	yes	0
+physmodels.lib	pm.pluckString	pluckString(stringLength,cutoff,maxFreq,sharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	88	yes	0
+physmodels.lib	pm.blower	blower(pressure,breathGain,breathCutoff,vibratoFreq,vibratoGain) : _	LGPL-2.1-or-later with exception (header)	-	1	1	104	yes	0.714
+physmodels.lib	pm.blower_ui	blower_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	112	yes	0.91
+physmodels.lib	pm.djembeModel	excitation : djembeModel(freq)	LGPL-2.1-or-later with exception (header)	-	1	1	912	yes	0.146
+physmodels.lib	pm.djembe	djembe(freq,strikePosition,strikeSharpness,gain,trigger)	LGPL-2.1-or-later with exception (header)	-	1	1	1016	yes	0
+physmodels.lib	pm.djembe_ui_MIDI	djembe_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	832	yes	0
+physmodels.lib	pm.marimbaBarModel	excitation : marimbaBarModel(freq,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.126
+physmodels.lib	pm.marimbaResTube	marimbaResTube(tubeLength,excitation)	LGPL-2.1-or-later with exception (header)	-	1	1	16592	yes	0.723
+physmodels.lib	pm.marimbaModel	excitation : marimbaModel(freq,exPos) : _	LGPL-2.1-or-later with exception (header)	-	1	1	18808	yes	0.121
+physmodels.lib	pm.marimba	marimba(freq,strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	18928	yes	0.382
+physmodels.lib	pm.marimba_ui_MIDI	marimba_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	18408	yes	0
+physmodels.lib	pm.churchBellModel	excitation : churchBellModel(nModes,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.695
+physmodels.lib	pm.churchBell	churchBell(strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2336	yes	0
+physmodels.lib	pm.churchBell_ui	churchBell_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	2136	yes	0
+physmodels.lib	pm.englishBellModel	excitation : englishBellModel(nModes,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.664
+physmodels.lib	pm.englishBell	englishBell(strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2336	yes	0
+physmodels.lib	pm.englishBell_ui	englishBell_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	2136	yes	0
+physmodels.lib	pm.frenchBellModel	excitation : frenchBellModel(nModes,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.914
+physmodels.lib	pm.frenchBell	frenchBell(strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2336	yes	0
+physmodels.lib	pm.frenchBell_ui	frenchBell_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	2136	yes	0
+physmodels.lib	pm.germanBellModel	excitation : germanBellModel(nModes,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.774
+physmodels.lib	pm.germanBell	germanBell(strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2336	yes	0
+physmodels.lib	pm.germanBell_ui	germanBell_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	2136	yes	0
+physmodels.lib	pm.russianBellModel	excitation : russianBellModel(nModes,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.772
+physmodels.lib	pm.russianBell	russianBell(strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2336	yes	0
+physmodels.lib	pm.russianBell_ui	russianBell_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	2136	yes	0
+physmodels.lib	pm.standardBellModel	excitation : standardBellModel(nModes,exPos,t60,t60DecayRatio,t60DecaySlope)	LGPL-2.1-or-later with exception (header)	-	1	1	2240	yes	0.755
+physmodels.lib	pm.standardBell	standardBell(strikePosition,strikeCutoff,strikeSharpness,gain,trigger) : _	LGPL-2.1-or-later with exception (header)	-	1	1	2336	yes	0
+physmodels.lib	pm.standardBell_ui	standardBell_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	2136	yes	0
+physmodels.lib	pm.formantValues	ba.take(voiceType*5 + vowel + 1, formantValues.f(i)) : _	LGPL-2.1-or-later with exception (header)	-	2	27	16	yes	800
+physmodels.lib	pm.bwMultMins	bwMultMins : si.bus(10)	LGPL-2.1-or-later with exception (header)	-	2	2	16	yes	2.5
+physmodels.lib	pm.bwMultMaxes	bwMultMaxes : si.bus(10)	LGPL-2.1-or-later with exception (header)	-	2	2	16	yes	2.5
+physmodels.lib	pm.minGenderFreq	minGenderFreq : _,_	LGPL-2.1-or-later with exception (header)	-	2	2	16	yes	1.05e+03
+physmodels.lib	pm.maxGenderFreq	maxGenderFreq : _,_	LGPL-2.1-or-later with exception (header)	-	2	2	16	yes	1.05e+03
+physmodels.lib	pm.voiceGender	voiceGender(voiceType) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	1
+physmodels.lib	pm.skirtWidthMultiplier	skirtWidthMultiplier(vowel,freq,gender) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	3.81
+physmodels.lib	pm.autobendFreq	_ : autobendFreq(n,freq,voiceType) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	440
+physmodels.lib	pm.vocalEffort	_ : vocalEffort(freq,gender) : _	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	2.85
+physmodels.lib	pm.fof	_ : fof(fc,bw,sw,g) : _	LGPL-2.1-or-later with exception (header)	-	1	1	112	yes	0.0017
+physmodels.lib	pm.fofSH	_ : fofSH(fc,bw,a,g) : _	LGPL-2.1-or-later with exception (header)	-	1	1	120	yes	0.0017
+physmodels.lib	pm.fofCycle	_ : fofCycle(fc,bw,a,g,n) : _	LGPL-2.1-or-later with exception (header)	-	1	1	248	yes	0.00141
+physmodels.lib	pm.fofSmooth	_ : fofSmooth(fc,bw,sw,g,tau) : _	LGPL-2.1-or-later with exception (header)	-	1	1	136	yes	0.00169
+physmodels.lib	pm.formantFilterFofCycle	_ : formantFilterFofCycle(voiceType,vowel,nFormants,i,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	264	yes	0.001
+physmodels.lib	pm.formantFilterFofSmooth	_ : formantFilterFofSmooth(voiceType,vowel,nFormants,i,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	144	yes	0.405
+physmodels.lib	pm.formantFilterBP	_ : formantFilterBP(voiceType,vowel,nFormants,i,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	64	yes	0.365
+physmodels.lib	pm.formantFilterbank	_ : formantFilterbank(voiceType,vowel,formantGen,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	176	yes	0.505
+physmodels.lib	pm.formantFilterbankFofCycle	_ : formantFilterbankFofCycle(voiceType,vowel,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	872	yes	0.001
+physmodels.lib	pm.formantFilterbankFofSmooth	_ : formantFilterbankFofSmooth(voiceType,vowel,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	480	yes	0.665
+physmodels.lib	pm.formantFilterbankBP	_ : formantFilterbankBP(voiceType,vowel,freq) : _	LGPL-2.1-or-later with exception (header)	-	1	1	176	yes	0.505
+physmodels.lib	pm.SFFormantModel	SFFormantModel(voiceType,vowel,exType,freq,gain,source,filterbank,isFof) : _	LGPL-2.1-or-later with exception (header)	-	1	1	936	yes	0.00478
+physmodels.lib	pm.SFFormantModelFofCycle	SFFormantModelFofCycle(voiceType,vowel,freq,gain) : _	LGPL-2.1-or-later with exception (header)	-	1	1	936	yes	0.00478
+physmodels.lib	pm.SFFormantModelFofSmooth	SFFormantModelFofSmooth(voiceType,vowel,freq,gain) : _	LGPL-2.1-or-later with exception (header)	-	2	2	856	yes	0.0273
+physmodels.lib	pm.SFFormantModelBP	SFFormantModelBP(voiceType,vowel,exType,freq,gain) : _	LGPL-2.1-or-later with exception (header)	-	4	4	544	yes	8.57
+physmodels.lib	pm.SFFormantModelFofCycle_ui	SFFormantModelFofCycle_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	880	yes	0.95
+physmodels.lib	pm.SFFormantModelFofSmooth_ui	SFFormantModelFofSmooth_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	448	yes	0.398
+physmodels.lib	pm.SFFormantModelBP_ui	SFFormantModelBP_ui : _	LGPL-2.1-or-later with exception (header)	-	1	1	216	yes	4.06
+physmodels.lib	pm.SFFormantModelFofCycle_ui_MIDI	SFFormantModelFofCycle_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	944	yes	0
+physmodels.lib	pm.SFFormantModelFofSmooth_ui_MIDI	SFFormantModelFofSmooth_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	512	yes	0
+physmodels.lib	pm.SFFormantModelBP_ui_MIDI	SFFormantModelBP_ui_MIDI : _	LGPL-2.1-or-later with exception (header)	-	1	1	280	yes	0
+physmodels.lib	pm.allpassNL	_,_,_ : allpassNL(nonlinearity) : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	88	yes	0.44
+physmodels.lib	pm.modalModel	_ : modalModel(n, freqs, t60s, gains) : _	LGPL-2.1-or-later with exception (header)	-	1	1	168	yes	3.29
+physmodels.lib	pm.rk_solve	rk_solve(ts,ks, ni,h, eq,iv) : si.bus(outputs(eq))	LGPL-2.1-or-later with exception (header)	-	5	5	88	yes	1
+physmodels.lib	pm.rk_solve_1	rk_solve_1(h, eq,iv) : si.bus(outputs(eq))	LGPL-2.1-or-later with exception (header)	-	5	5	88	yes	1
+physmodels.lib	pm.rk_solve_2	rk_solve_2(h, eq,iv) : si.bus(outputs(eq))	LGPL-2.1-or-later with exception (header)	-	5	5	88	yes	1
+physmodels.lib	pm.rk_solve_3	rk_solve_3(h, eq,iv) : si.bus(outputs(eq))	LGPL-2.1-or-later with exception (header)	-	5	5	88	yes	1
+physmodels.lib	pm.rk_solve_4	rk_solve_4(h, eq,iv) : si.bus(outputs(eq))	LGPL-2.1-or-later with exception (header)	-	5	5	88	yes	1
+quantizers.lib	qu.quantize	_ : quantize(rf,nl) : _	Unlicense (header)	-	1	1	16	yes	440
+quantizers.lib	qu.quantizeSmoothed	_ : quantizeSmoothed(rf,nl) : _	Unlicense (header)	-	2	2	40	yes	441
+quantizers.lib	qu.ionian	_ : quantize(rf,ionian) : _	Unlicense (header)	-	2	2	40	yes	415
+quantizers.lib	qu.dorian	_ : quantize(rf,dorian) : _	Unlicense (header)	-	2	2	40	yes	392
+quantizers.lib	qu.phrygian	_ : quantize(rf,phrygian) : _	Unlicense (header)	-	2	2	40	yes	392
+quantizers.lib	qu.lydian	_ : quantize(rf,lydian) : _	Unlicense (header)	-	2	2	40	yes	415
+quantizers.lib	qu.mixo	_ : quantize(rf,mixo) : _	Unlicense (header)	-	2	2	40	yes	392
+quantizers.lib	qu.eolian	_ : quantize(rf,eolian) : _	Unlicense (header)	-	2	2	40	yes	392
+quantizers.lib	qu.locrian	_ : quantize(rf,locrian) : _	Unlicense (header)	-	2	2	40	yes	392
+quantizers.lib	qu.pentanat	_ : quantize(rf,pentanat) : _	Unlicense (header)	-	2	2	40	yes	391
+quantizers.lib	qu.kumoi	_ : quantize(rf,kumoi) : _	Unlicense (header)	-	2	2	40	yes	352
+quantizers.lib	qu.natural	_ : quantize(rf,natural) : _	Unlicense (header)	-	2	2	40	yes	412
+quantizers.lib	qu.dodeca	_ : quantize(rf,dodeca) : _	Unlicense (header)	-	2	2	40	yes	415
+quantizers.lib	qu.dimin	_ : quantize(rf,dimin) : _	Unlicense (header)	-	2	2	40	yes	392
+quantizers.lib	qu.penta	_ : quantize(rf,penta) : _	Unlicense (header)	-	2	2	40	yes	392
+reducemaps.lib	rm.parReduce	_,...,_ : parReduce(op, N) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	10
+reducemaps.lib	rm.topReduce	_,...,_ : topReduce(op, N) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	10
+reducemaps.lib	rm.botReduce	_,...,_ : botReduce(op, N) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	16	yes	10
+reducemaps.lib	rm.reduce	_ : reduce(op, n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	56	yes	1
+reducemaps.lib	rm.reducemap	_ : reducemap(op, foo, n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	1	56	yes	0.998
+reducemaps.lib	rm.sumn	_ : sumn(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	5	5	112	yes	33.4
+reducemaps.lib	rm.maxn	_ : maxn(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	5	5	112	yes	33.4
+reducemaps.lib	rm.minn	_ : minn(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	5	5	112	yes	33.4
+reducemaps.lib	rm.mean	_ : mean(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	5	5	112	yes	33.4
+reducemaps.lib	rm.RMS	_ : RMS(n) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	5	5	112	yes	33.4
+reverbs.lib	re.jcrev	_ : jcrev : _,_,_,_	STK-4.3 (header)	-	1	4	52024	yes	0.302
+reverbs.lib	re.satrev	_ : satrev : _,_	STK-4.3 (header)	-	1	2	21352	yes	1.06
+reverbs.lib	re.fdnrev0	si.bus(N) : fdnrev0(MAXDELAY,delays,BBSO,freqs,durs,loopgainmax,nonl) : si.bus(N)	STK-4.3 (header)	-	7	28	45656	yes	4.14
+reverbs.lib	re.zita_rev_fdn	si.bus(8) : zita_rev_fdn(f1,f2,t60dc,t60m,fsmax) : si.bus(8)	STK-4.3 (header)	-	5	40	9586936	yes	8.42
+reverbs.lib	re.zita_in_delay	_,_ : zita_in_delay(rdel) : _,_	STK-4.3 (header)	-	2	4	393280	yes	0.3
+reverbs.lib	re.zita_distrib2	_,_ : zita_distrib2(N) : si.bus(N)	STK-4.3 (header)	-	1	8	40	yes	1
+reverbs.lib	re.zita_rev1_stereo	_,_ : zita_rev1_stereo(rdel,f1,f2,t60dc,t60m,fsmax) : _,_	STK-4.3 (header)	-	3	6	5949072	yes	0.983
+reverbs.lib	re.zita_rev1_ambi	_,_ : zita_rev1_ambi(rgxyz,rdel,f1,f2,t60dc,t60m,fsmax) : _,_,_,_	STK-4.3 (header)	-	2	8	3908888	yes	2.02
+reverbs.lib	re.vital_rev	_,_ : vital_rev(prelow, prehigh, lowcutoff, highcutoff, lowgain, highgain, chorus_amt, chorus_freq, predelay, time, size, mix) : _,_	GPL-3.0-only	-	9	18	29068352	yes	1.09
+reverbs.lib	re.mono_freeverb	_ : mono_freeverb(fb1, fb2, damp, spread) : _	LGPL-2.1-or-later with exception (header)	-	4	4	1196864	yes	8.64
+reverbs.lib	re.stereo_freeverb	_,_ : stereo_freeverb(fb1, fb2, damp, spread) : _,_	LGPL-2.1-or-later with exception (header)	-	1	2	598576	yes	9.91
+reverbs.lib	re.dattorro_rev	_,_ : dattorro_rev(pre_delay, bw, i_diff1, i_diff2, decay, d_diff1, d_diff2, damping) : _,_	LicenseRef-STK-4.3	-	4	8	510968	yes	1.12
+reverbs.lib	re.dattorro_rev_default	_,_ : dattorro_rev_default : _,_	LicenseRef-STK-4.3	-	1	2	128664	yes	1.14
+reverbs.lib	re.jpverb	_,_ : jpverb(t60, damp, size, early_diff, mod_depth, mod_freq, low, mid, high, low_cutoff, high_cutoff) : _,_	MIT	-	4	8	8689720	yes	2.27
+reverbs.lib	re.greyhole	_,_ : greyhole(dt, damp, size, early_diff, feedback, mod_depth, mod_freq) : _,_	MIT	-	4	8	8407776	yes	2.07
+reverbs.lib	re.kb_rom_rev1	_,_ : kb_rom_rev1(rt, damp) : _,_	GPL-3.0-only	-	2	4	2634216	yes	4.24
+reverbs.lib	re.valhallaSupermassive	_,_ : valhallaSupermassive(mode, mix, delay, warp, feedback, density, width,	MIT	-	20	40	331945336	yes	2.3
+reverbs.lib	re.springreverb	_ : springreverb(dwell, blend, tone, tension, springs) : _	LGPL-2.1-or-later with exception (header)	-	4	4	3032144	yes	1.24
+routes.lib	ro.cross	cross(N)	LGPL-2.1-or-later with exception (header)	-	1	3	48	yes	1
+routes.lib	ro.cross2	_,_,_,_ : cross2 : _,_,_,_	LGPL-2.1-or-later with exception (header)	-	1	4	16	yes	4
+routes.lib	ro.crossnn	(si.bus(2*N)) : crossnn(N) : (si.bus(2*N))	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	1
+routes.lib	ro.crossn1	(si.bus(N),_) : crossn1(N) : (_,si.bus(N))	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	1
+routes.lib	ro.cross1n	(_,si.bus(N)) : cross1n(N) : (si.bus(N),_)	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	1
+routes.lib	ro.crossNM	(si.bus(N),si.bus(M)) : crossNM(N,M) : (si.bus(M),si.bus(N))	LGPL-2.1-or-later with exception (header)	-	1	5	64	yes	1
+routes.lib	ro.interleave	si.bus(R*C) : interleave(R,C) : si.bus(R*C)	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	1
+routes.lib	ro.butterfly	si.bus(N) : butterfly(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	2
+routes.lib	ro.hadamard	si.bus(N) : hadamard(N) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	4	56	yes	3.56
+routes.lib	ro.recursivize	_,_ : recursivize(p,q) : _,_	LGPL-2.1-or-later with exception (header)	-	1	2	56	yes	0.588
+routes.lib	ro.bubbleSort	si.bus(N) : bubbleSort(N) : si.bus(N)	MIT	-	1	4	32	yes	0.8
+routes.lib	ro.bitonicSort	si.bus(N) : bitonicSort(N) : si.bus(N)	MIT	-	1	4	32	yes	0.8
+routes.lib	ro.bitonicSortIdx	si.bus(N) : bitonicSortIdx(N) : si.bus(N)	MIT	-	1	4	32	yes	3
+spats.lib	sp.panner	_ : panner(g) : _,_	LGPL-2.1-or-later with exception (header)	-	1	2	32	yes	0.7
+spats.lib	sp.constantPowerPan	_,_ : constantPowerPan(p) : _,_	LGPL-2.1-or-later with exception (header)	-	1	2	40	yes	0.572
+spats.lib	sp.spat	_ : spat(N,r,d) : si.bus(N)	LGPL-2.1-or-later with exception (header)	-	1	4	104	yes	0.744
+spats.lib	sp.spcap	_ : spcap(N, alpha, th, theta_s) : si.bus(N)	MIT	-	1	4	32	yes	0.697
+spats.lib	sp.spcap_ui	_ : spcap_ui(N) : si.bus(N)	MIT	-	1	4	56	yes	0.697
+spats.lib	sp.wfs	wfs(xref, yref, zref, speakersDist, nSources, nSpeakers, inProc, xs, ys, zs) : si.bus(nSpeakers)	LGPL-2.1-or-later with exception (header)	-	2	4	8264	yes	0.515
+spats.lib	sp.wfs_ui	wfs_ui(xref, yref, zref, speakersDist, nSources, nSpeakers) : si.bus(nSpeakers)	LGPL-2.1-or-later with exception (header)	-	1	2	8264	yes	0.201
+spats.lib	sp.binauralModel	_ : binauralModel(az) : _,_ // left, right	MIT	-	3	6	1192	yes	1.17
+spats.lib	sp.binauralFir	_ : binauralFir(hL, hR) : _,_ // left, right	MIT	-	1	2	40	yes	0.97
+spats.lib	sp.stereoize	_,_ : stereoize(p) : _,_	LGPL-2.1-or-later with exception (header)	-	1	2	40	yes	1.99
+signals.lib	si.bus	bus(N)	LGPL-2.1-or-later with exception (header)	-	1	3	24	yes	0.75
+signals.lib	si.block	bus(N) : block(N)	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.25
+signals.lib	si.interpolate	_,_ : interpolate(i) : _	LGPL-2.1-or-later with exception (header)	-	1	1	40	yes	0.88
+signals.lib	si.repeat	bus(inputs(FX)) : repeat(N, FX) : bus(outputs(FX))	LGPL-2.1-or-later with exception (header)	-	1	1	16	yes	0.438
+signals.lib	si.smoo	hslider(...) : smoo;	LGPL-2.1-or-later with exception (header)	-	1	1	64	yes	0.494
+signals.lib	si.polySmooth	hslider(...) : polySmooth(g,s,d) : _	LGPL-2.1-or-later with exception (header)	-	1	1	336	yes	0.5
+signals.lib	si.smoothAndH	hslider(...) : smoothAndH(g,s) : _	LGPL-2.1-or-later with exception (header)	-	1	1	80	yes	0.499
+signals.lib	si.bsmooth	hslider(...) : bsmooth : _	LGPL-2.1-or-later with exception (header)	-	1	1	32816	yes	0.5
+signals.lib	si.dot	bus(N), bus(N) : dot(N) : _	LGPL-2.1-or-later with exception (header)	-	1	1	72	yes	1.72
+signals.lib	si.smooth	_ : smooth(s) : _	STK-4.3 (header)	-	5	6	144	yes	0.7
+signals.lib	si.smoothq	_ : smoothq(time, q) : _;	LicenseRef-STK-4.3	-	5	5	432	yes	1
+signals.lib	si.cbus	cbus(N)	STK-4.3 (header)	-	1	4	56	yes	1
+signals.lib	si.cmul	(r1,i1) : cmul(r2,i2) : (_,_)	STK-4.3 (header)	-	1	2	56	yes	1.31
+signals.lib	si.cconj	(r1,i1) : cconj : (_,_)	STK-4.3 (header)	-	1	2	40	yes	1
+signals.lib	si.onePoleSwitching	_ : onePoleSwitching(att,rel) : _	LicenseRef-STK-4.3	-	4	4	120	yes	0.943
+signals.lib	si.lag_ud	_ : lag_ud(up,dn) : _	LicenseRef-STK-4.3	-	1	1	40	yes	0.5
+signals.lib	si.rev	_ : rev(n) : _	STK-4.3 (header)	-	1	1	296	yes	1
+signals.lib	si.vecOp	bus(inputs(vectorsList)) : vecOp(vectorsList, op) : bus(outputs(ba.take(1, vectorsList)))	MIT	-	1	2	32	yes	0.6
+signals.lib	si.bpar	bus(N * inputs(f)) : bpar(N, f) : bus(N * outputs(f))	MIT	-	1	3	48	yes	0.5
+signals.lib	si.bsum	bus(N * inputs(f)) : bsum(N, f) : _	MIT	-	1	1	48	yes	1.25
+signals.lib	si.bprod	bus(N * inputs(f)) : bprod(N, f) : _	MIT	-	1	1	24	yes	0.4
+signals.lib	si.cumsum	bus(N) : cumsum(N) : bus(N)	MIT	-	1	4	16	yes	1
+signals.lib	si.normalizeL1	bus(N) : normalizeL1(N) : bus(N)	MIT	-	2	6	16	yes	0.873
+signals.lib	si.normalizeL2	bus(N) : normalizeL2(N) : bus(N)	MIT	-	2	6	16	yes	0.873
+signals.lib	si.softmax	bus(N) : softmax(N, temp) : bus(N)	MIT	GPL-3.0-only	3	12	40	yes	1
+soundfiles.lib	so.loop	loop(sf, part) : si.bus(outputs(sf) - 2)	LGPL-2.1-or-later with exception (header)	-	1	-	-	C++	-
+soundfiles.lib	so.loop_speed	loop_speed(sf, part, speed) : si.bus(outputs(sf) - 2)	LGPL-2.1-or-later with exception (header)	-	1	-	-	C++	-
+soundfiles.lib	so.loop_speed_level	loop_speed_level(sf, part, speed, level) : si.bus(outputs(sf) - 2)	LGPL-2.1-or-later with exception (header)	-	1	-	-	C++	-
+soundfiles.lib	so.sound	sf = soundfile("[url:{'foo.wav'}]", 2);	LGPL-2.1-or-later with exception (header)	-	7	-	-	C++	-
+synths.lib	sy.popFilterDrum	popFilterDrum(freq,q,gate) : _	LGPL-2.1-or-later with exception (header)	-	2	2	128	yes	0
+synths.lib	sy.dubDub	dubDub(freq,ctFreq,q,gate) : _	LGPL-2.1-or-later with exception (header)	-	3	3	248	yes	0
+synths.lib	sy.sawTrombone	sawTrombone(freq,gain,gate) : _	LGPL-2.1-or-later with exception (header)	-	2	2	184	yes	0
+synths.lib	sy.combString	combString(freq,res,gate) : _	LGPL-2.1-or-later with exception (header)	-	4	4	155840	yes	0
+synths.lib	sy.additiveDrum	additiveDrum(freq,freqRatio,gain,harmDec,att,rel,gate) : _	LGPL-2.1-or-later with exception (header)	-	2	2	328	yes	0
+synths.lib	sy.fm	fm(freqs,indices) : _	LGPL-2.1-or-later with exception (header)	-	2	2	168	yes	1
+synths.lib	sy.logicEFM1	logicEFM1(modHarm, carHarm, modFine, carFine, fixedCar, fmInt, modWave,	MIT	-	4	8	2088	yes	0.533
+synths.lib	sy.kick	kick(pitch, click, attack, decay, drive, gate) : _	LGPL-2.1-or-later with exception (header)	-	2	2	160	yes	0
+synths.lib	sy.clap	clap(tone, attack, decay, gate) : _	LGPL-2.1-or-later with exception (header)	-	2	2	184	yes	0
+synths.lib	sy.hat	hat(pitch, tone, attack, decay, gate): _	LGPL-2.1-or-later with exception (header)	-	2	2	200	yes	0
+vaeffects.lib	ve.moog_vcf	_ : moog_vcf(res,fr) : _	LicenseRef-STK-4.3	-	5	5	272	yes	0.467
+vaeffects.lib	ve.moog_vcf_2b	_ : moog_vcf_2b(res,fr) : _	LicenseRef-STK-4.3	-	10	10	544	yes	1.07
+vaeffects.lib	ve.moog_vcf_2bn	_ : moog_vcf_2bn(res,fr) : _	LicenseRef-STK-4.3	-	10	10	544	yes	1.07
+vaeffects.lib	ve.moogLadder	_ : moogLadder(normFreq,Q) : _	LicenseRef-STK-4.3	-	5	5	280	yes	0.759
+vaeffects.lib	ve.lowpassLadder4	_ : lowpassLadder4(k, CF) : _	MIT	-	5	5	288	yes	2.06
+vaeffects.lib	ve.moogHalfLadder	_ : moogHalfLadder(normFreq,Q) : _	LicenseRef-STK-4.3	-	5	5	256	yes	1.35
+vaeffects.lib	ve.diodeLadder	_ : diodeLadder(normFreq,Q) : _	LicenseRef-STK-4.3	-	5	5	360	yes	0.178
+vaeffects.lib	ve.korg35LPF	_ : korg35LPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	5	5	248	yes	3.59
+vaeffects.lib	ve.korg35HPF	_ : korg35HPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	5	5	248	yes	5.48
+vaeffects.lib	ve.oberheim	_ : oberheim(normFreq,Q) : _,_,_,_	LicenseRef-STK-4.3	-	5	20	200	yes	2.11
+vaeffects.lib	ve.oberheimBSF	_ : oberheimBSF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	104	yes	0.771
+vaeffects.lib	ve.oberheimBPF	_ : oberheimBPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	96	yes	0.421
+vaeffects.lib	ve.oberheimHPF	_ : oberheimHPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	104	yes	0.747
+vaeffects.lib	ve.oberheimLPF	_ : oberheimLPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	96	yes	0.849
+vaeffects.lib	ve.sallenKeyOnePole	_ : sallenKeyOnePole(normFreq) : _,_	LicenseRef-STK-4.3	-	4	8	128	yes	1.37
+vaeffects.lib	ve.sallenKeyOnePoleLPF	_ : sallenKeyOnePoleLPF(normFreq) : _	LicenseRef-STK-4.3	-	2	2	72	yes	0.364
+vaeffects.lib	ve.sallenKeyOnePoleHPF	_ : sallenKeyOnePoleHPF(normFreq) : _	LicenseRef-STK-4.3	-	2	2	72	yes	1.05
+vaeffects.lib	ve.sallenKey2ndOrder	_ : sallenKey2ndOrder(normFreq,Q) : _,_,_	LicenseRef-STK-4.3	-	5	15	208	yes	4.19
+vaeffects.lib	ve.sallenKey2ndOrderLPF	_ : sallenKey2ndOrderLPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	96	yes	0.431
+vaeffects.lib	ve.sallenKey2ndOrderBPF	_ : sallenKey2ndOrderBPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	96	yes	0.818
+vaeffects.lib	ve.sallenKey2ndOrderHPF	_ : sallenKey2ndOrderHPF(normFreq,Q) : _	LicenseRef-STK-4.3	-	2	2	104	yes	1.09
+vaeffects.lib	ve.biquad	_ : biquad(b0, b1, b2, a1, a2) : _	MIT	-	1	1	56	yes	1.11
+vaeffects.lib	ve.lowpass2Matched	_ : lowpass2Matched(CF, Q) : _	MIT	-	4	4	576	yes	2.35
+vaeffects.lib	ve.highpass2Matched	_ : highpass2Matched(CF, Q) : _	MIT	-	4	4	312	yes	2.95
+vaeffects.lib	ve.bandpass2Matched	_ : bandpass2Matched(CF, Q) : _	MIT	-	4	4	496	yes	0.49
+vaeffects.lib	ve.peaking2Matched	_ : peaking2Matched(G, CF, Q) : _	MIT	-	4	4	584	yes	1.33
+vaeffects.lib	ve.lowshelf2Matched	_ : lowshelf2Matched(G, CF) : _	MIT	-	5	5	504	yes	1.83
+vaeffects.lib	ve.highshelf2Matched	_ : highshelf2Matched(G, CF) : _	MIT	-	5	5	504	yes	4.78
+vaeffects.lib	ve.wah4	_ : wah4(fr) : _	STK-4.3 (header)	-	3	3	216	yes	3.23
+vaeffects.lib	ve.autowah	_ : autowah(level) : _	STK-4.3 (header)	-	3	3	232	yes	6.35
+vaeffects.lib	ve.crybaby	_ : crybaby(wah) : _	STK-4.3 (header)	-	6	7	560	yes	1.63
+vaeffects.lib	ve.vocoder	vocoder(nBands,att,rel,BWRatio,source,excitation) : _	LGPL-2.1-or-later with exception (header)	-	2	2	800	yes	0.397
+vaeffects.lib	ve.mxrPhase90	_ : mxrPhase90(rate) : _	MIT	-	4	4	512	yes	0.906
+vaeffects.lib	ve.klonCentaur	_ : klonCentaur(gain, treble, level) : _	BSD-3-Clause	-	5	5	2456	yes	0.834
+vaeffects.lib	ve.fulltoneOCD	_ : fulltoneOCD(drive, tone, volume, hp) : _	MIT	-	6	6	2520	yes	2.67
+version.lib	vl.version	version : _,_,_	LGPL-2.1-or-later with exception (header)	-	1	3	16	yes	1
+webaudio.lib	wa.BiquadFilter	BiquadFilter(f0, dBgain, Q, aDetune).lowpass2 // or .highpass2, .bandpass2,	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	1	5	48	yes	1.87
+webaudio.lib	wa.lowpass2	_ : lowpass2(f0, Q, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	176	yes	46
+webaudio.lib	wa.highpass2	_ : highpass2(f0, Q, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	176	yes	33.4
+webaudio.lib	wa.bandpass2	_ : bandpass2(f0, Q, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	176	yes	24.5
+webaudio.lib	wa.notch2	_ : notch2(f0, Q, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	168	yes	24.3
+webaudio.lib	wa.allpass2	_ : allpass2(f0, Q, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	168	yes	48.8
+webaudio.lib	wa.peaking2	_ : peaking2(f0, gain, Q, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	184	yes	11
+webaudio.lib	wa.lowshelf2	_ : lowshelf2(f0, gain, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	192	yes	29.4
+webaudio.lib	wa.highshelf2	_ : highshelf2(f0, gain, dtune) : _	LicenseRef-LGPL-2.1-or-later-with-Faust-exception	-	4	4	192	yes	14.8
+wdmodels.lib	wd.resistor	r1(i) = resistor(i, R);	LicenseRef-STK-4.3	-	2	2	64	yes	0.903
+wdmodels.lib	wd.resistor_Vout	rout(i) = resistor_Vout(i, R);	LicenseRef-STK-4.3	-	1	1	32	yes	0.313
+wdmodels.lib	wd.resistor_Iout	rout(i) = resistor_Iout(i, R);	LicenseRef-STK-4.3	-	1	2	32	yes	0.6
+wdmodels.lib	wd.u_voltage	v1(i) = u_voltage(i, ein);	LicenseRef-STK-4.3	-	1	1	32	yes	0.647
+wdmodels.lib	wd.u_current	i1(i) = u_current(i, jin);	LicenseRef-STK-4.3	-	1	1	32	yes	446
+wdmodels.lib	wd.resVoltage	v1(i) = resVoltage(i, R, ein);	LicenseRef-STK-4.3	-	1	1	40	yes	0.964
+wdmodels.lib	wd.resVoltage_Vout	vout(i) = resVoltage_Vout(i, R, ein);	LicenseRef-STK-4.3	-	1	1	40	yes	0.584
+wdmodels.lib	wd.u_resVoltage	v1(i) = u_resVoltage(i, R, ein);	LicenseRef-STK-4.3	-	1	1	32	yes	0.4
+wdmodels.lib	wd.resCurrent	i1(i) = resCurrent(i, R, jin);	LicenseRef-STK-4.3	-	1	1	40	yes	1.03e+03
+wdmodels.lib	wd.u_resCurrent	i1(i) = u_resCurrent(i, R, jin);	LicenseRef-STK-4.3	-	1	1	32	yes	529
+wdmodels.lib	wd.u_switch	s1(i) = u_switch(i, lambda);	LicenseRef-STK-4.3	-	1	1	32	yes	0.001
+wdmodels.lib	wd.capacitor	c1(i) = capacitor(i, R);	LicenseRef-STK-4.3	-	3	3	120	yes	3.44
+wdmodels.lib	wd.capacitor_Vout	cout(i) = capacitor_Vout(i, R);	LicenseRef-STK-4.3	-	1	1	64	yes	0.864
+wdmodels.lib	wd.capacitor_Iout	cout(i) = capacitor_Iout(i, C);	LicenseRef-STK-4.3	-	1	1	64	yes	0.00101
+wdmodels.lib	wd.inductor	l1(i) = inductor(i, R);	LicenseRef-STK-4.3	-	2	2	104	yes	1.41
+wdmodels.lib	wd.inductor_Vout	lout(i) = inductor_Vout(i, R);	LicenseRef-STK-4.3	-	1	1	64	yes	0.0235
+wdmodels.lib	wd.inductor_Iout	lout(i) = inductor_Iout(i, L);	LicenseRef-STK-4.3	-	1	1	64	yes	0.000666
+wdmodels.lib	wd.u_idealDiode	diode(i) = u_idealDiode(i);	LicenseRef-STK-4.3	-	2	2	48	yes	0.474
+wdmodels.lib	wd.u_chua	chua1(i) = u_chua(i, G1, G2, V0);	LicenseRef-STK-4.3	-	1	1	32	yes	0.001
+wdmodels.lib	wd.lambert	lambert(n, itr) : _	LicenseRef-STK-4.3	-	2	3	32	yes	1
+wdmodels.lib	wd.u_diodePair	d1(i) = u_diodePair(i, Is, Vt);	LicenseRef-STK-4.3	-	5	8	48	yes	28.8
+wdmodels.lib	wd.u_diodeSingle	d1(i) = u_diodeSingle(i, Is, Vt);	LicenseRef-STK-4.3	-	4	6	48	yes	30
+wdmodels.lib	wd.u_diodeAntiparallel	d1(i) = u_diodeAntiparallel(i, Is, Vt);	LicenseRef-STK-4.3	-	3	4	48	yes	27.6
+wdmodels.lib	wd.omega	y = omega(x) : _;	LicenseRef-STK-4.3	-	1	1	16	yes	0.769
+wdmodels.lib	wd.u_diodeAntiparallel_omega	d1(i) = u_diodeAntiparallel_omega(i, Is, Vt);	LicenseRef-STK-4.3	-	1	1	32	yes	0.001
+wdmodels.lib	wd.u_parallel2Port	root(i) = u_parallel2Port(i);	LicenseRef-STK-4.3	-	1	1	40	yes	0.109
+wdmodels.lib	wd.parallel2Port	connector(i) = parallel2Port(i);	LicenseRef-STK-4.3	-	1	1	32	yes	1
+wdmodels.lib	wd.u_series2Port	root(i) = u_series2Port(i);	LicenseRef-STK-4.3	-	1	1	40	yes	0.15
+wdmodels.lib	wd.series2Port	connector(i) = series2Port(i);	LicenseRef-STK-4.3	-	1	1	32	yes	1
+wdmodels.lib	wd.parallelCurrent	i1(i) = parallelCurrent(i, jin);	LicenseRef-STK-4.3	-	1	1	32	yes	1
+wdmodels.lib	wd.seriesVoltage	v1(i) = seriesVoltage(i, vin)	LicenseRef-STK-4.3	-	1	1	32	yes	1.3
+wdmodels.lib	wd.u_transformer	t1(i) = u_transformer(i, tr);	LicenseRef-STK-4.3	-	1	2	40	yes	0.171
+wdmodels.lib	wd.transformer	t1(i) = transformer(i, tr);	LicenseRef-STK-4.3	-	1	1	32	yes	0.4
+wdmodels.lib	wd.u_transformerActive	t1(i) = u_transformerActive(i, gamma1, gamma2);	LicenseRef-STK-4.3	-	1	2	40	yes	0.114
+wdmodels.lib	wd.transformerActive	t1(i) = transformerActive(i, gamma1, gamma2);	LicenseRef-STK-4.3	-	1	1	32	yes	1.11
+wdmodels.lib	wd.parallel	junction(i) = parallel(i);	LicenseRef-STK-4.3	-	1	1	32	yes	1
+wdmodels.lib	wd.series	junction(i) = series(i);	LicenseRef-STK-4.3	-	1	1	32	yes	0.688
+wdmodels.lib	wd.u_sixportPassive	rtype(i) = u_sixportPassive(i);	LicenseRef-STK-4.3	-	1	2	32	yes	0.001
+wdmodels.lib	wd.genericNode	n1(i) = genericNode(i, scatter, upRes);	LicenseRef-STK-4.3	-	1	1	32	yes	0.5
+wdmodels.lib	wd.genericNode_Vout	n1(i) = genericNode_Vout(i, scatter, upRes);	LicenseRef-STK-4.3	-	1	1	32	yes	0.4
+wdmodels.lib	wd.genericNode_Iout	n1(i) = genericNode_Iout(i, scatter, upRes);	LicenseRef-STK-4.3	-	1	1	32	yes	0.3
+wdmodels.lib	wd.u_genericNode	n1(i) = u_genericNode(i, scatter);	LicenseRef-STK-4.3	-	1	1	32	yes	0.5
+wdmodels.lib	wd.builddown	builddown(tree) ~ buildup(tree) : buildout(tree) : _, ...	LicenseRef-STK-4.3	-	1	1	32	yes	0.6
+wdmodels.lib	wd.buildup	builddown(tree) ~ buildup(tree) : buildout(tree) : _, ...	LicenseRef-STK-4.3	-	1	1	32	yes	0.6
+wdmodels.lib	wd.getres	getres(subtree) : _	LicenseRef-STK-4.3	-	1	1	32	yes	0.000333
+wdmodels.lib	wd.parres	parres((subtree_left, subtree_right)) : _,_	LicenseRef-STK-4.3	-	1	1	16	yes	3e+03
+wdmodels.lib	wd.buildout	builddown(tree) ~ buildup(tree) : buildout(tree) : _, ...	LicenseRef-STK-4.3	-	1	1	32	yes	0.6
+wdmodels.lib	wd.buildtree	buildtree(tree) : _, ...	LicenseRef-STK-4.3	-	1	1	32	yes	0.6

@@ -28,9 +28,11 @@ import pathlib
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 
@@ -86,6 +88,53 @@ def sh(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
 
 
+# Faust fetches addresses while it compiles. Whatever is compiled with it here, or in the skill's project, starts like this.
+OFFLINE = ["sh", SKILLS / "faust-dsp" / "examples" / "cmake" / "offline.sh"]
+
+
+@contextlib.contextmanager
+def listener():
+    """A port of 127.0.0.1 that gives a harmless library to whoever comes, and a function: how many came since it was asked last.
+    It counts connections, also of somebody who then asks for nothing."""
+    came = []
+
+    def serve():
+        with contextlib.suppress(OSError):                    # the end: the port was closed
+            while True:
+                c, _ = server.accept()
+                came.append(1)
+                with c, contextlib.suppress(OSError):
+                    c.settimeout(5)
+                    c.recv(4096)
+                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 13\r\n\r\nsame(x) = x;\n")
+
+    def count():
+        with socket.create_connection(server.getsockname(), 20) as c:         # the last in the queue, so everybody else was counted
+            c.sendall(b"x")
+            c.recv(1)
+        n = len(came) - 1
+        came.clear()
+        return n
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=serve, daemon=True).start()
+        yield server.getsockname()[1], count
+
+
+def on_the_network(faust):
+    """Why this compiler, started with OFFLINE, is not known to be off the network, or nothing. A server that hears of it when it
+    is started alone must not hear of it then: for an import, and for an address instead of a file."""
+    with listener() as (port, came), tempfile.TemporaryDirectory(prefix="dsp-languages-") as d:
+        source, url = pathlib.Path(d) / "x.dsp", f"http://127.0.0.1:{port}/x.lib"
+        source.write_text(f'process = library("{url}").same;\n')
+        for asks in (source, url):
+            alone, p = sh([faust, asks]) and came(), sh([*OFFLINE, faust, asks])
+            n = came()
+            if n or not alone or "unable to access URL" not in p.stderr:
+                return f"{n} connections, {alone} without {OFFLINE[1].name}: {' '.join(p.stderr.split())[:160]}"
+    return ""
+
+
 def generate(cmd, *wanted):
     """Runs a DSP compiler whose exit status proves little: Vult 0.4.15 ends with 0 after an error and keeps the old
     files, and Faust leaves an empty one. What it must write goes first, and then has to be there and not be empty.
@@ -104,12 +153,16 @@ def generate(cmd, *wanted):
 def identify(tool, pin):
     """Why this is not what pins.toml names, or nothing."""
     tool = pathlib.Path(tool).resolve()
-    said = sh([tool, "-version"]).stdout.strip() if "says" in pin else None
+    said = next(iter(sh([tool, pin.get("ask", "-version")]).stdout.splitlines()), "nothing").strip() if "says" in pin else None
     if said != pin.get("says"):
         return f"says {said!r}, not {pin['says']!r}"
     for name, digest in pin["files"].items():
         f = tool / name if tool.is_dir() else tool
-        got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "no such file"
+        if "*" in name:                                        # a folder of them: one digest of every name and digest
+            parts = [p.name.encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest() for p in sorted(tool.glob(name))]
+            got = hashlib.sha256(b"".join(parts)).hexdigest()
+        else:
+            got = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "no such file"
         if got != digest:
             return f"{name}: {got[:12]}, not {digest[:12]}"
     return ""
@@ -417,10 +470,18 @@ class Builder:
         """One row per tool the language runs with: what it is, and whether it is the one the results are about."""
         use = {"vult-v1": [(self.vult1, PINS["compilers"]["vult_v1"])]} | dict.fromkeys(
             ("vult", "vult-fixed"), [(self.vultc, PINS["compilers"]["vult"]), (self.runtime, PINS["sources"]["vult_runtime"])])
+        if lang.startswith("faust"):
+            use[lang] = [(self.faust, PINS["compilers"]["faust"]),
+                         (self.faust and sh([*OFFLINE, self.faust, "-dspdir"]).stdout.strip(), PINS["sources"]["faustlibraries"])]
         for tool, pin in use.get(lang, []):
             why = identify(tool, pin) if tool else "not found"
             yield (lang, "-", f"pinned: {pin['commit'][:12]} {' '.join(pin['files'])}", "-", why or "sha256 as pinned",
                    "NOT EVALUATED" if not tool else "FAIL" if why else "pass")
+        if lang.startswith("faust") and self.faust:
+            why = on_the_network(self.faust)
+            yield (lang, "-", "the compiler is off the network", "-", why or "0 connections", "FAIL" if why else "pass")
+            if why:
+                self.faust = None                             # then it compiles nothing
 
     def vult(self, lang, kernel, out, flags):
         """skills/vult-dsp/examples/<kernel>.vult: process(inputs), prepare(rate), set_<parameter>(value), clear()."""
@@ -471,10 +532,10 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
         """skills/faust-dsp/examples/<kernel>.dsp: the label of each control is the parameter's name."""
         src = self.source(lang, kernel, "faust-dsp", "dsp")
         if not src.exists() or not self.faust:
-            return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
+            return self.skip(lang, f"no {src.name}" if not src.exists() else "no compiler to use")
         options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"]}[lang]
         gen = self.work / f"{out.name}.d"                     # new for every build: on an error faust leaves an empty file
-        generate([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
+        generate([*OFFLINE, self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
         self.compile([HERE / "driver.cpp", HERE / "faust_adapter.cpp"], out, ["-Wno-unused", f"-I{gen}", *flags])
         return out
 
@@ -565,17 +626,11 @@ def integration(b, lang, skill):
         if bad:
             print(lang, what, bad.stdout[-1500:], bad.stderr[-1500:], file=sys.stderr)
         out.append(row(what, not bad))
-    if lang == "vult":
-        out += [row(what, ok) for what, ok in vult_failures(b, copy, flags)]
+    out += [row(what, ok) for what, ok in {"vult": vult_failures, "faust": faust_failures}[lang](b, copy, flags)]
     module = next(p for p in (copy / "svf.vult", copy / "svf.dsp") if p.exists())
-    if lang == "faust":
-        good = module.read_text()
-        edit(module, good.replace("= x : fi", "= x : library(\"compressors.lib\").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1) : fi"))
-        p = sh(["cmake", "--build", copy / "build0"])
-        out.append(row("a GPL library function breaks the build", p.returncode != 0 and "GPL-3.0-only" in p.stdout + p.stderr))
-        edit(module, good)
+    good = sh(["cmake", "--build", copy / "build0"]).returncode == 0      # or it fails for another reason
     edit(module, module.read_text() + "\nthis is not a program\n")
-    out.append(row("a broken module breaks the build", sh(["cmake", "--build", copy / "build0"]).returncode != 0))
+    out.append(row("a broken module breaks the build", good and sh(["cmake", "--build", copy / "build0"]).returncode != 0))
     return out
 
 
@@ -620,6 +675,114 @@ def vult_failures(b, copy, flags):
     yield "and its return repairs it", build().returncode == 0
 
 
+def faust_failures(b, copy, flags):
+    """The same for Faust, then its licences, which only a release check settles, and its labels, which no compiler checks."""
+    d, gen, fake = copy / "build0", copy / "build0" / "generated", copy / "faust-fake"
+    module, main, record = copy / "svf.dsp", copy / "cmake" / "effect.dsp", copy / "cmake" / "licences" / "REVIEWED"
+    real = f'"{pathlib.Path(b.faust).resolve()}" "$@"'
+    setup = lambda *extra: sh(["cmake", "-S", copy / "cmake", "-B", d, *flags, *extra])
+    good, whole, unsigned = module.read_text(), main.read_text(), record.read_text()
+    use = lambda call: good.replace("= x : fi", f"= x : {call} : fi")
+
+    def build(*says):
+        """Whether it built, and whether what it printed has every one of these in it."""
+        p = sh(["cmake", "--build", d])
+        text = " ".join((p.stdout + p.stderr).split())
+        return p.returncode == 0, all(s in text for s in says)
+
+    def refused(*says):
+        return [build(*says), build(*says)] == [(False, True)] * 2 and not (gen / "effect_dsp.hpp").exists()
+
+    for what, spoil, says in [("writes nothing and ends with 0", "echo List of file dependencies", "wrote no"),
+                              ("writes an empty file", f'{real}; : > "$out"', "wrote no"),
+                              ("ends with 3 after writing everything", f"{real}; exit 3", "ended with 3"),
+                              ("does not say what it read", f"{real} > /dev/null", "no list of the files"),
+                              ("read what is no file here", f"{real}; echo http://example.invalid/x.lib", "http://example.invalid/x.lib', which is not a file"),
+                              ("says another version", "exit 0", "requalify")]:
+        version = "echo FAUST Version 2.95.6" if "version" in what else real
+        fake.write_text(f'#!/bin/sh\ncase "$# $*" in "1 --version") {version}; exit;; "1 "*) exec {real};; esac\nfor out; do :; done\n{spoil}\n')
+        fake.chmod(0o755)
+        yield f"a compiler that {what} breaks the build", setup(f"-DFAUST={fake}").returncode == 0 and refused(says)
+    setup(f"-DFAUST={b.faust}")
+    yield "the right compiler builds again after them", build("licences: REVIEW REQUIRED") == (True, True)
+
+    # Licences. The example itself is the case of a library that states none for the whole file.
+    top = lambda: (gen / "effect_dsp.hpp").read_text()[:300] if (gen / "effect_dsp.hpp").exists() else ""
+    yield "a development build says that it is not qualified", "REVIEW REQUIRED; a development build, not qualified for release" in top()
+    edit(module, use('library("compressors.lib").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1)'))
+    yield "licence: a GPL function breaks any build", refused("BLOCKED", "compressors.lib/limiter_lad_mono: GPL-3.0-only")
+    edit(module, use('library("basics.lib").slidingMin(64, 64)'))
+    yield "licence: so does one that another function uses", refused("basics.lib/parallelOp: GPL-3.0-only, not named in the project's sources")
+
+    # Faust fetches what has an address for a name. The server is in this process, and each case also shows that the same
+    # program, compiled without the boundary, does come to it.
+    near, boundary = copy / "cmake" / "near.lib", copy / "cmake" / "offline.sh"
+    with listener() as (port, came):
+        url = f"http://127.0.0.1:{port}/x.lib"
+        for what, text, beside in [
+                ("import", f'{good}import("{url}");\n', ""), ("library", use(f'library("{url}").same'), ""), ("component", use(f'component("{url}")'), ""),
+                ("after a comment", use(f'library(/* */ "{url}").same'), ""), ("within a longer name", use(f'library("any/{url}").same'), ""),
+                ("https", use(f'library("{url.replace("http", "https")}").same'), ""),
+                ("by the name of a host", use(f'library("{url.replace("127.0.0.1", "near.localhost")}").same'), ""),
+                ("in a library beside the program", use('library("near.lib").same'), f'import("{url}");\n')]:
+            near.write_text(beside)
+            edit(module, text)
+            alone = sh([b.faust, main]) and came()
+            yield f"network: {what}: refused, and nothing was sent", alone and refused("unable to access URL", "Code from the network is not taken") and not came()
+        keep = boundary.read_text()
+        for what, script, says in (("does not hold", 'exec "$@"\n', "Nothing is compiled"),
+                                   ("cannot be set up", keep.replace("(version 1)", "(version none)").replace("--net", "--none"), "requalify")):
+            edit(boundary, script)
+            yield f"network: with a boundary that {what}, nothing is compiled", refused(says) and not came()
+        edit(boundary, keep)
+    near.write_text("same(x) = x;\n")
+    edit(module, use('library("near.lib").same'))
+    yield "network: a library beside the program is still taken", build("licences: REVIEW REQUIRED") == (True, True)
+
+    edit(module, good)
+    setup("-DRELEASE_CHECK=ON")
+    yield "licence: an undeclared one stops a release", refused("REVIEW REQUIRED", "signals.lib: no licence declared for the file")
+    (copy / "cmake" / "vague.lib").write_text('declare name "vague.lib";\ndeclare license "free for most uses";\nsame(x) = x;\n')
+    edit(module, use('library("vague.lib").same'))
+    yield "licence: so does an unclear one", refused("REVIEW REQUIRED", "vague.lib: 'free for most uses' is not among")
+
+    def sign(reason):
+        build()
+        lines = re.findall(r"^    (\S+ [0-9a-f]{64} [0-9a-f]{64}) $", (gen / "effect_dsp.licences.txt").read_text(), re.M)
+        edit(record, unsigned + "".join(f"{x} {reason}\n" for x in lines))
+        return len(lines)
+
+    edit(module, good)
+    yield "licence: a review without a reason does not count", sign("") == 5 and refused("REVIEW REQUIRED")
+    signed = sign("a test, 2026-12-12: not a real review")
+    ok = signed == 5 and build("licences: NO BLOCKING DECLARATION FOUND") == (True, True)
+    notes = (gen / "effect_dsp.notices.txt").read_text() if ok else ""
+    yield "licence: accepted and reviewed ones pass", ok and "passed the release check" in top() and sh([d / "effect_test"]).returncode == 0
+    yield "licence: the notices come with the code", all(s in notes for s in (
+        "filters.lib/svf, copyright: Copyright (C) 2020 Oleg Nesterov", "Permission is hereby granted", "EXCEPTION TO THE LGPL LICENSE"))
+    edit(module, good + "// another program\n")
+    yield "licence: a review ends when the sources change", refused("REVIEW REQUIRED", "signals.lib")
+    edit(module, use('library("compressors.lib").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1)'))
+    yield "licence: no review lifts a GPL one", sign("a test") >= 5 and refused("BLOCKED", "limiter_lad_mono")
+    edit(record, unsigned)
+    edit(module, good)
+    setup("-DRELEASE_CHECK=OFF")
+
+    # Labels and channels. Exit status 1 and a sentence, not a signal.
+    for what, file, text, says in [
+        ("a renamed control", module, good.replace('"fc', '"cutoff'), "no control named fc"),
+        ("a removed control", module, re.sub(r'hslider\("q.*?\)', "0.7071", good), "no control named q"),
+        ("a missing input", main, whole.replace("process(l, r, octaves) = channel(l, octaves), channel(r, octaves)",
+                                                "process(l, r) = channel(l, 0), channel(r, 0)"), "3 inputs and 2 outputs expected, not 2 and 2")]:
+        keep = file.read_text()
+        before = build() == (True, True)                       # or the next build fails for another reason
+        edit(file, text)
+        built = before and text != keep and build() == (True, True)
+        p = sh([d / "effect_test"]) if built else None
+        yield f"{what} ends the program with a message", built and p.returncode == 1 and says in p.stdout
+        edit(file, keep)
+
+
 def snippets(b, lang, skill):
     """Every code block marked with the language must compile on its own, and so must the C++ made of it."""
     out, d = [], b.work / "snippets"
@@ -641,7 +804,7 @@ def snippets(b, lang, skill):
                         generate([tool, *options, source, "-o", d / "block"], d / "block.cpp", d / "block.h")
                         b.compile([d / "block.cpp"], d / "block.o", ["-c", "-w", f"-I{d}", *([f"-I{b.runtime}"] if name == "0.4.15" else [])])
                     else:
-                        generate([tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
+                        generate([*OFFLINE, tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
                         b.compile([HERE / "faust_adapter.cpp"], d / "block.o", ["-c", "-w", f"-I{d}"])
                 except RuntimeError as e:
                     bad.append(str(i))
@@ -745,6 +908,12 @@ def self_test():
                                   ("a source that is missing", tool.parent, {"files": {"gone": "0" * 64}}, False)):
             if (identify(at, pin) == "") != ok:
                 wrong.append(f"identify: {what}: {identify(at, pin) or 'accepted'}")
+        with listener() as (port, came):                      # a stand-in for Faust, which no CI job has
+            visit = [sys.executable, "-c", f"import os, socket, sys; print('began', *(sys.platform == 'linux' and os.listdir('/run') or [])); socket.create_connection(('127.0.0.1', {port}), 5)"]
+            alone, p = sh(visit) and came(), sh([*OFFLINE, *visit])
+            if alone != 1 or came() or p.returncode == 0 or p.stdout not in ("", "began\n"):
+                wrong.append(f"offline.sh does not keep a program off the network: {p.stdout}{p.stderr}")
+            boundary = "holds" if p.stdout else f"cannot be used here, so Faust would compile nothing: {' '.join(p.stderr.split())[:200]}"
         native = Builder(pathlib.Path(d)).native()
         for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
             if control(Runner(native, "gain"), Runner(native, "gain", [f"+defect:{name}"]), ["reference"]) != "pass":
@@ -761,7 +930,7 @@ def self_test():
             wrong.append(f"folders left by a run that passed and by two that failed: {left}")
         with contextlib.redirect_stdout(io.StringIO()):
             wrong += ownership(pathlib.Path(d), quick)
-    print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
+    print("\n".join(wrong) or f"self-test: every bad output refused, every escaped defect reported; the network boundary {boundary}")
     return 1 if wrong else 0
 
 

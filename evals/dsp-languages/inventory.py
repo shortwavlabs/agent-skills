@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+from run import OFFLINE
+
 CXX = os.environ.get("CXX", "c++")
 FAUST = os.environ.get("FAUST", "faust")
 TOPIC = [("filter", r"ladder|svf|biquad|filter|rescomb|dcblock|lpf|hpf"), ("oscillator", r"osc|saw|blit|blep|sine|tri|phase|phd|wave"),
@@ -43,7 +45,7 @@ struct UI { void openTabBox(const char*){} void openHorizontalBox(const char*){}
   template <class T> void addNumEntry(const char*, T*, double, double, double, double){}
   template <class T> void addHorizontalBargraph(const char*, T*, double, double){} template <class T> void addVerticalBargraph(const char*, T*, double, double){}
   template <class T> void declare(T, const char*, const char*){} void addSoundfile(const char*, const char*, Soundfile**){} };
-struct Meta { std::set<std::string> found; void declare(const char* k, const char* v) { if (strstr(k, "license") && strchr(k, '/')) found.insert(v); } };
+struct Meta { std::set<std::string> found; void declare(const char* k, const char* v) { if ((strstr(k, "license") || strstr(k, "licence")) && strchr(k, '/')) found.insert(v); } };
 struct dsp { virtual ~dsp() {} };
 #define FAUSTFLOAT float
 <<includeIntrinsic>>
@@ -110,9 +112,10 @@ def functions(libs: pathlib.Path):
             for name in re.findall(r"`(?:\(\w+\.\))?([A-Za-z_]\w*)[^`]*`", h[1]):
                 own = re.search(rf'^declare {name} licen[sc]e "([^"]+)"', text, re.M)
                 usage = next((l for l in fence(part.get("usage", "")).splitlines() if name in l), "") or fence(part.get("usage", "")).split("\n")[0]
-                before = text[:h.start()]
-                header = ("LGPL-2.1-or-later with exception (file)" if "EXCEPTION TO THE LGPL" in before else
-                          "Unlicense (file)" if "unlicense.org" in before else "not declared")
+                notes = {"EXCEPTION TO THE LGPL": "LGPL-2.1-or-later with exception (header)", "released under the\n(MIT-style) [STK-4.3]": "STK-4.3 (header)",
+                         "unlicense.org": "Unlicense (header)"}                      # the last header above the function speaks for it
+                at, header = max((text.rfind(k, 0, h.start()), v) for k, v in {**notes, "\0": "not declared"}.items())
+                header = header if at >= 0 else "not declared"
                 yield lib, prefix, name, " ".join(usage.split()), (own or whole or [0, header])[1], fence(part.get("test", ""))
 
 
@@ -125,7 +128,7 @@ def faust_one(f: tuple) -> str:
             p = pathlib.Path(d)
             (p / "h.cpp").write_text(HARNESS)
             (p / "t.dsp").write_text(test + "\nprocess = " + ", ".join(f'vgroup("{t}", {t})' for t in tests) + ";\n")
-            rc, log = run(FAUST, "-a", p / "h.cpp", p / "t.dsp", "-o", p / "t.cpp", cwd=d)
+            rc, log = run(*OFFLINE, FAUST, "-a", p / "h.cpp", p / "t.dsp", "-o", p / "t.cpp", cwd=d)
             if rc == 0:
                 rc, log = run(CXX, "-std=c++17", "-O1", "-w", p / "t.cpp", "-o", p / "t", cwd=d)
                 if rc == 0:
@@ -143,7 +146,7 @@ def faust_one(f: tuple) -> str:
 
 
 def faust() -> None:
-    libs = pathlib.Path(run(FAUST, "-dspdir")[1].strip())
+    libs = pathlib.Path(run(*OFFLINE, FAUST, "-dspdir")[1].strip())
     print("library\tfunction\tusage\tlicence\tcopyleft in its test\ttests\toutputs\tbytes\tfinite\tpeak")
     with cf.ThreadPoolExecutor(os.cpu_count()) as pool:
         for line in pool.map(faust_one, functions(libs)):
