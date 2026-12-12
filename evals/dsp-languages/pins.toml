@@ -1,0 +1,71 @@
+# Every upstream this work read or ran, on 2026-12-12. Nothing here is copied into the repository.
+# `sha256` is of the downloaded file; GitHub's generated archives may change bytes, so the commit is the identity.
+# `licence` is what the pinned revision says, not legal advice.
+
+[compilers.vult]
+role = "qualified: the published compiler"
+version = "0.4.15"
+source = "npm: vult@0.4.15 (command: vultc)"
+commit = "5e54822b534e2e29bce07ac8bb080733d3d07e81"
+integrity = "sha512-8GMt6VNZ1bC7wgPxO8t7/WSZkyiNXUBVil1w3He6XvhpBH7iqPU4ThMCofy2Qo9Yhzd7mXq7YI9X3M9gpSM04w=="
+licence = "MIT, graphic assets and the logo excluded"
+
+[compilers.vult_v1]
+role = "compared: the rewrite, published as a moving prerelease"
+version = "v1, tag v1-latest as of 2026-12-12 (command: vult)"
+source = "https://github.com/vult-dsp/vult/releases/tag/v1-latest"
+commit = "4299a2edfee17c1767a51a03abc2cb189815bd99"
+sha256 = { "vult-macos.zip" = "06f22fa788f142107407a4806d5d9fc55893d21f6ae3458aee2c00a80758bdfe", "source.tar.gz" = "88d819a3074cd198c6b5c2f3ceaa566fea0cbdc410522b941f5f371eaf6d3a53" }
+licence = "MIT"
+
+[compilers.faust]
+role = "qualified"
+version = "2.95.5 (LLVM 23.1.3 embedded in the release build)"
+source = "https://github.com/grame-cncm/faust/releases/tag/2.95.5"
+commit = "ba7873735a7168ae2a7492f3a75312c6cbccd917"
+sha256 = { "faust-2.95.5.tar.gz" = "0ae56172af8b44199b7cecf4ac96fc613a6ead69b8e244bd524464e5e4a1b98e", "Faust-2.95.5-arm64.dmg" = "218cc3882545bf702d84db1075ceb7e02e077884fb4f4b79da005a7a107e4afe" }
+licence = "LGPL-2.1-or-later (compiler)"
+
+[sources.vult_runtime]
+url = "https://github.com/vult-dsp/vult"
+commit = "cc56038e06ae4745b17bcd7e611e7b21d87ea51c"
+sha256 = "22eab5eff4c555b85ce94a71639e84304f2e8f1ca793c564d5037424afbaf5a7"
+read = "compiler sources, runtime/, examples/, tests, CMake functions"
+licence = "MIT; the fixed-point code says it is based on libfixmath (also MIT)"
+
+[sources.faustlibraries]
+url = "https://github.com/grame-cncm/faustlibraries"
+commit = "d02cd2479fa657bf25e0fe714efb01a26e33d811"
+read = "45 libraries; each file's git blob equals the copy in the Faust 2.95.5 archive"
+licence = "per function: STK-4.3, MIT, LGPL-2.1-or-later with the Faust exception, and some GPL-3.0-only and AGPL-3.0-only"
+
+[sources.vult_examples]
+url = "https://github.com/modlfo/vult-examples"
+commit = "aac3b8c7"
+sha256 = "b34617039bb748767ac13c0df92eee735eea03027c45a78587d0d19d42aff295"
+licence = "MIT"
+
+[sources.rack_playground]
+url = "https://github.com/vult-dsp/RackPlayground"
+commit = "28784f92"
+sha256 = "2672be7759d5b879d5a6b94c4d97b2288a2aec3b3c43477fc7dc462886e5885f"
+licence = "none stated: read only, nothing reused"
+
+[sources.vult_modules]
+url = "https://github.com/modlfo/VultModules"
+commit = "3cc9a46a"
+sha256 = "da5898159707b2a2d3192f238c8483c978dacc8e9719dec2cabfe8b7cb1ea931"
+read = "the default branch holds a README and an artwork licence, and no source"
+licence = "artwork licence only"
+
+[sources.teensy_vult_example]
+url = "https://github.com/modlfo/teensy-vult-example"
+commit = "dea7f93a"
+sha256 = "1d3801590a0f075dd3673f84d76b0617ac0c9e6583d84141cb40c94ade30a097"
+licence = "none stated: read only, nothing reused"
+
+[sources.vult_webaudio]
+url = "https://github.com/modlfo/vult-webaudio"
+commit = "2b766fa4"
+sha256 = "0d109371cadf7bd0b255a5371bdbe82bd7db03556d93685745e2d7ba287bc024"
+licence = "none stated: read only, nothing reused"
