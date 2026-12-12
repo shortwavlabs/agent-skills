@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -63,7 +64,7 @@ static double gain(const Audio& out, const Audio& in) {
   return 10 * std::log10(a / b);
 }
 
-int main() {
+int main() try {
   const Audio loud = input(48000, 220, 0.8f);
   Effect a, b, c;
   for (Effect* e : {&a, &b, &c}) {
@@ -104,9 +105,13 @@ int main() {
   run(a, flat, 64);
   a.set(Effect::bypass, 1);
   const Audio fade = run(a, flat, 64);
-  float jump = 0;
-  for (int i = 1; i < frames; i++) jump = std::max(jump, std::fabs(fade.l[i] - fade.l[i - 1]));
-  check(jump > 0 && jump < 0.005f, "bypass fades");
+  bool moves = false, smooth = true;                         // not std::max: it drops a NaN
+  for (int i = 1; i < frames; i++) {
+    const float step = std::fabs(fade.l[i] - fade.l[i - 1]);
+    moves |= step > 0;
+    smooth &= step < 0.005f;
+  }
+  check(moves && smooth, "bypass fades");
 
   b.set(Effect::fc, NAN);
   b.set(Effect::q, 1e9f);
@@ -124,6 +129,16 @@ int main() {
   float* to[] = {out.l.data(), out.r.data()};
   const long before = allocations;
   b.process(in, to, frames, loud.m.data());
-  check(allocations == before, "process does not allocate");
+  check(allocations == before, "process calls no operator new (malloc is not watched here)");
+
+  Effect early;
+  early.reset();
+  check(run(early, loud, 64) == Audio(), "silence, and no crash, before prepare");
+  bool refused = false;
+  try { early.prepare(0); } catch (const std::invalid_argument&) { refused = true; }
+  check(refused, "prepare refuses a sample rate of 0");
   return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+} catch (const std::exception& e) {                          // the .dsp and the host class do not fit together
+  std::printf("FAIL  %s\n", e.what());
+  return EXIT_FAILURE;
 }

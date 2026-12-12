@@ -120,21 +120,21 @@ Test any library reverb, phaser or physical model at two rates before promising 
 There is no licence of "the Faust libraries": each function can declare its own, and otherwise the header above it in
 the file speaks for it. The 1270 documented functions of 2.95.5:
 
-| Licence | Functions | For a closed-source product |
+| Licence, as declared | Functions | What it means here |
 |---|---|---|
-| STK-4.3 (MIT-style), MIT, ISC, BSD-3-Clause, Unlicense | 693 | Keep the notices |
-| LGPL 2.1 or later **with the Faust exception** | 479 | The exception lets you license the compiled result as you like |
-| No statement found | 47: in `motion`, `mi`, `aanl`, and one in `filters` | Ask upstream, or use another function |
-| **GPL-3.0-only**, GPL-2.0-or-later | 35 | Only in a compatible open-source program |
-| **AGPL-3.0-only** | `ba.processArray`, `ba.tabulateNd` | The same, more strictly |
-| LGPL without a word about the exception | 10: `hy.ja_*`, `it.frdtable`, `it.frwtable`, three demonstrations | Relinking conditions: take advice |
-| Apache-2.0 | 4, in `dx` | Keep the notices |
+| STK-4.3 (MIT-style), MIT, ISC, BSD-3-Clause, Unlicense | 693 | The notices must go with the product |
+| LGPL 2.1 or later **with the Faust exception** | 479 | The exception's own words let you choose the licence of the compiled result |
+| No statement found | 47: in `motion`, `mi`, `aanl`, and one in `filters` | Unknown. Ask upstream, or use another function |
+| **GPL-3.0-only**, GPL-2.0-or-later | 35 | Not for a closed-source product |
+| **AGPL-3.0-only** | `ba.processArray`, `ba.tabulateNd` | Not for a closed-source product |
+| LGPL without a word about the exception | 10: `hy.ja_*`, `it.frdtable`, `it.frwtable`, three demonstrations | Take advice |
+| Apache-2.0 | 4, in `dx` | The notices must go with the product |
 
 The GPL ones are easy to pick by accident: in `co` everything named `peak_*`, `RMS_*`, `*_N_chan` (compressors and
 expanders) and `limiter_lad_*`; in `ba` `parallelOp`, `parallelMax`, `parallelMin`, `parallelMean`, `parallelRMS`; in
 `re` `vital_rev`, `kb_rom_rev1`; and some demonstrations.
 
-**Fifteen more say STK-4.3 or MIT and use a GPL function inside:** `ba.slidingReduce`, `slidingMax`, `slidingMin`,
+**At least fifteen more say STK-4.3 or MIT and use a GPL function inside:** `ba.slidingReduce`, `slidingMax`, `slidingMin`,
 `slidingSump`, `slidingMeanp`, `slidingRMSp` (but not `slidingSum`, `slidingMean`, `slidingRMS`), `si.softmax`, and the
 vocal tract in `pt`. A look-ahead limiter is where this happens first. A moving minimum over a power of two needs no
 library:
@@ -145,12 +145,29 @@ least(n) = least(n/2) <: min(_, @(n/2));   // over n samples, n a power of two
 process = least(128);
 ```
 
-**Let the build check.** The generated code lists the licence of every library function in use, also those that another
+These fifteen are what showed up when upstream's own test of each function was compiled. Other arguments can reach other
+functions, so it is not a complete list of such cases.
+
+**Let the build check, and a person decide.** [faust.cmake](../examples/cmake/faust.cmake) asks Faust which files it read
+(`-flist`), and reads in the generated metadata what they declare for the functions in use, also for those that another
 function uses:
 
-```bash
-grep -E 'licen[sc]e", "' Lowpass.hpp
-```
+| Found | While developing | With `-DRELEASE_CHECK=ON` |
+|---|---|---|
+| GPL, AGPL, non-commercial | Stops | Stops; no review lifts it |
+| A licence that is unclear, or whose text is not in `licences/`, such as LGPL without the exception | Reports | Stops until reviewed |
+| A library file that declares none for the file as a whole. What its functions leave out is invisible | Reports | Stops until reviewed |
+| A licence whose text is in `licences/` | Accepts | Accepts |
 
-[faust.cmake](../examples/cmake/faust.cmake) stops the build on GPL and AGPL, and the repository's suite checks that it
-does. Functions that declare nothing themselves are not in that list: for those, read the header. This is a reading of the sources, not legal advice.
+- It writes a report (`*.licences.txt`, with the digest of every file used) and the notices for the product
+  (`*.notices.txt`). Ship the notices with what you build. The header says which of the two checks it passed.
+- A review is a line in `licences/REVIEWED`: which file, who, when and why. It holds for that version of the library and
+  those sources, and ends when either changes.
+- `stdfaust`, `basics`, `signals`, `routes`, `filters`, `noises`, `oscillators` and `platform` declare no licence for the
+  file, so almost every program needs a review once. All but `filters` have the LGPL text with the Faust exception in a
+  comment at the top. `filters` says there that each function has its own licence.
+- The example comes without reviews: a release check of it stops at five files. That decision is not the skill's.
+
+**This is not a clearance.** It repeats what upstream declares, right or wrong, for the code this program generates. That
+a program compiles says nothing about the right to distribute it, and neither does a check that found nothing. Before
+selling something, have somebody entitled to it decide.

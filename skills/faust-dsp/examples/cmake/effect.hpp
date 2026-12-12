@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 // The three types the generated class expects. Faust ships fuller ones in faust/dsp and faust/gui; this is enough here.
 #define FAUSTFLOAT float
@@ -13,7 +15,8 @@ struct Meta { void declare(const char*, const char*) {} };
 struct UI {                                                  // finds a control by its label
   const char* label;
   float* zone = nullptr;
-  void add(const char* l, float* z) { if (!std::strcmp(l, label)) zone = z; }
+  int found = 0;
+  void add(const char* l, float* z) { if (!std::strcmp(l, label)) zone = z, found++; }
   void openTabBox(const char*) {}
   void openHorizontalBox(const char*) {}
   void openVerticalBox(const char*) {}
@@ -37,12 +40,20 @@ class Effect {
   using State = std::array<float, params>;                   // what a session saves: parameters, never the object
   static constexpr int latency = 15;                         // frames: the half-band filters of drive.dsp
 
+  // Throws when effect.dsp is not what this class was written for. Labels are text: the C++ compiler cannot notice that
+  // one was renamed, removed or used twice, so it has to be found out here, before a control is written through a null
+  // pointer. Create the object where the exception can be reported, not inside a callback of the host.
   Effect() {
+    if (dsp->getNumInputs() != 3 || dsp->getNumOutputs() != 2)
+      throw std::runtime_error("effect.dsp: 3 inputs and 2 outputs expected, not " + std::to_string(dsp->getNumInputs()) +
+                               " and " + std::to_string(dsp->getNumOutputs()));
     constexpr const char* labels[] = {"fc", "q", "drive"};
     for (int p = 0; p < bypass; p++) {
       UI ui{labels[p]};
       dsp->buildUserInterface(&ui);
-      zones[p] = ui.zone;                                    // null if the .dsp renamed it: prepare() would crash at once
+      if (ui.found != 1)
+        throw std::runtime_error(std::string("effect.dsp: ") + (ui.found ? "several controls" : "no control") + " named " + labels[p]);
+      zones[p] = ui.zone;
     }
   }
 
@@ -58,13 +69,16 @@ class Effect {
   // Not while audio runs. Called again for a new sample rate; the parameters survive, although init() resets the
   // controls. init() also fills tables that all instances share: prepare instances one after another.
   void prepare(double rate) {
+    if (!(rate >= 1 && rate < 1e9)) throw std::invalid_argument("Effect: no sample rate: " + std::to_string(rate));
     dsp->init(int(rate));
+    ready = true;
     for (int p = 0; p < params; p++) apply(Param(p), seen[p] = wanted[p].load());
     reset();
   }
 
   // Audio thread, or while audio is stopped.
   void reset() {
+    if (!ready) return;
     dsp->instanceClear();
     for (auto& d : dry) d.fill(0.f);
     at = 0;
@@ -73,8 +87,13 @@ class Effect {
 
   // Audio thread: no allocation, no lock. `octaves` may be null. In place is fine here, because the generated code
   // writes to its own buffers: compute() itself wants outputs apart from inputs unless compiled with -inpl.
+  // Silence before the first prepare(): some hosts ask for audio too early.
   void process(const float* const* in, float* const* out, int n, const float* octaves = nullptr,
                const Event* events = nullptr, int count = 0) {
+    if (!ready) {
+      for (int c = 0; c < 2; c++) std::fill_n(out[c], n, 0.f);
+      return;
+    }
     for (int p = 0; p < params; p++) {                       // an event holds until the parameter itself moves
       const float v = wanted[p].load(std::memory_order_relaxed);
       if (v != seen[p]) apply(Param(p), seen[p] = v);
@@ -121,6 +140,6 @@ class Effect {
   std::array<float, chunk> still{};
   int at = 0;
   float wet = 1;
-  bool bypassed = false;
+  bool bypassed = false, ready = false;
   static_assert(std::atomic<float>::is_always_lock_free);
 };

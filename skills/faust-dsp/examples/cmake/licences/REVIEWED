@@ -1,0 +1,2 @@
+# Licence questions a person has decided, one to a line: subject, sha256 of the library file, sha256 of the project's
+# sources, then who, when and why. A failed release check prints the first three. Nothing here lifts a BLOCKED licence.

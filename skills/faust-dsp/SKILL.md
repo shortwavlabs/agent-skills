@@ -45,7 +45,8 @@ everything that depends on a signal, once per sample.
 | `select2` and `ba.if` compute both branches | Guard the arguments of `sqrt`, `log` and divisions inside the branch |
 | Delay lines sized by a slider in seconds | The buffer is for the highest rate, 192 kHz, and a power of two. See [memory](references/compilation.md#memory) |
 | `faust` fails and leaves an **empty output file** | Write to a temporary name, then rename ([faust.cmake](examples/cmake/faust.cmake)) |
-| Some library functions are GPL or AGPL | Most N-channel compressors, `co.limiter_lad_*`, `ba.parallelMax`. Let the build refuse them ([licences](references/libraries.md#licences)) |
+| Some library functions are GPL or AGPL | Most N-channel compressors, `co.limiter_lad_*`, `ba.parallelMax`. Others use one inside, and many declare nothing. Compiling is not permission to distribute ([licences](references/libraries.md#licences)) |
+| A control that was renamed still compiles | The host finds controls by text. Check every label when the object is made, and stop with a message ([effect.hpp](examples/cmake/effect.hpp)) |
 | `compute()` with the same buffer as input and output | Undefined unless compiled with `-inpl` |
 
 ## Workflow
@@ -68,7 +69,7 @@ Compiling proves little. Against a reference in double precision or a closed for
 - The same bits for any block length, after `instanceClear()`, after `init()` with another rate, beside a second instance.
 - Finite output at the extremes of every control, with full-scale noise; address and undefined-behaviour sanitizers.
 - No allocation while processing, and block time at the 99th percentile on the target.
-- The licences in the generated metadata.
+- Before distributing: the release check of the licences, and the notices in the product.
 - Break it on purpose once (two arguments exchanged, the loop one sample longer) and see the tests fail.
 
 The examples were tested this way with Faust 2.95.5, in scalar, vector and double-precision code; the figures are in
