@@ -1,4 +1,4 @@
-# repository: 1e74b9a4bb7e4e65312d104670d920437fff8376
+# repository: 75a6a36cc81b3e9239218cc8c01cdd8487e3a8cd
 # system: macOS-26.6.2-arm64-arm-64bit-Mach-O; allocations seen: C++ and C ones
 # C++: Apple clang version 21.0.0 (clang-2100.4.1.1); -std=c++17 -O2 -Wall; sanitizers: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 # node, which runs vultc: v24.22.1
@@ -290,6 +290,8 @@ faust	cmake	licence: a GPL function breaks any build	-	-	pass
 faust	cmake	licence: so does one that another function uses	-	-	pass
 faust	cmake	licence: an undeclared one stops a release	-	-	pass
 faust	cmake	licence: so does an unclear one	-	-	pass
+faust	cmake	an import over the network is refused before Faust runs	-	-	pass
+faust	cmake	one that only Faust recognizes breaks the build	-	-	pass
 faust	cmake	licence: a review without a reason does not count	-	-	pass
 faust	cmake	licence: accepted and reviewed ones pass	-	-	pass
 faust	cmake	licence: the notices come with the code	-	-	pass
