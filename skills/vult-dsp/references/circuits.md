@@ -70,11 +70,11 @@ the linear part would reach alone. Then:
 - One `e = exp(v / vd)` gives both hyperbolic functions, as `e - 1.0 / e` and `e + 1.0 / e`. 0.4.15 has no `min` or
   `max`: write them with `if`.
 - Check it loud: noise at 200 V.
-- A table (`@[table]`) of the solved curve is faster when nothing but `p` moves. Here `k` depends on the rate, so the table
-  would hold for one rate.
+- A table (`@[table]`) of the solved curve is possible when nothing but `p` moves. Here `k` depends on the rate, so a table
+  would hold for one rate. Not tried here.
 
-Cost per sample on one Apple-silicon core with 0.4.15: the RC 9 ns, the Sallen-Key 10, the clipper 84, nearly all of it
-five exponentials. At 192 kHz that clipper takes 1.6% of the core.
+Cost per sample on one Apple-silicon core with 0.4.15: the RC 9 ns, the Sallen-Key 10, the clipper 84 with
+five Newton steps. At 192 kHz that clipper takes 1.6% of the core.
 
 ## Rate
 
