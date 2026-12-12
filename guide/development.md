@@ -9,6 +9,7 @@ Clone the repository. There is nothing to install: the validator and the operati
 ```bash
 python3 scripts/validate_skills.py          # everything; takes minutes
 python3 -O scripts/validate_skills.py       # the same, optimized: asserts must not matter
+python3 scripts/security_check.py           # commands, downloads, credentials, hidden text...; takes seconds
 ```
 
 `--self-test` runs the validator's own fixtures only and `--help` says so; any other argument is an error, and none of these starts a validation. While working, these are faster:
@@ -21,7 +22,9 @@ python3 -O scripts/validate_skills.py       # the same, optimized: asserts must 
 | `python3 scripts/operational_records.py FILE...` | Records are valid |
 | `python3 scripts/validate_skills.py --self-test` | The validator's own rules |
 
-[GitHub Actions](../.github/workflows/validate-skills.yml) runs the validator on every pull request and on pushes to `main`, on Linux.
+[GitHub Actions](../.github/workflows/validate-skills.yml) runs the validator on every pull request and on pushes to `main`, on Linux, and the [security check](../.github/workflows/security.yml) beside it.
+
+Every change, also of one line of text, goes through the six steps of the [security qualification](security-qualification.md): skills are instructions that run with their user's rights.
 
 ## What the validator checks
 
@@ -65,5 +68,7 @@ The copies are reviewed with their source, in the same pull request. `core.md` a
 Implementation history does not go into the README. A statement about what works names what was tested, and where.
 
 ## Pull requests
+
+The [template](../.github/pull_request_template.md) asks for what changed, the evidence, and security. All three are answered, "none" included, before a review. A workflow names its actions by commit, has a time limit and only the rights it needs, and gets no secret when it runs on a pull request.
 
 Work on a branch; open a draft; the owner reviews and merges. Pull requests are squash-merged at the reviewed revision, and branches are kept. Evidence that a change relies on (validator runs, CI, mutation results) is in the pull request with the exact revision it belongs to.

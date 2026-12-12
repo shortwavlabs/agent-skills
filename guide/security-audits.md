@@ -8,6 +8,8 @@ handled in one of three ways:
 - **Guidance added:** the step that reads outside content now says how to read it.
 - **Intended capability:** the skill exists to do it, and the limits named here bound it.
 
+They look at what is already published. What happens before a change is merged is in [Security qualification](security-qualification.md).
+
 A pass or a warning only reflects the revision that was audited. Check a skill's page again after a change before
 quoting its result.
 

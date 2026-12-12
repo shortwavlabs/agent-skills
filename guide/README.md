@@ -15,6 +15,7 @@ Documentation for people who use, evaluate or work on this repository. It explai
 | [Configuration](configuration.md) | Which files and records exist, where, and who writes them? |
 | [Development](development.md) | How do I change a skill, a shared source or a document, and check it? |
 | [Qualification](qualification.md) | What has been tested, on what, and what has not? |
+| [Security qualification](security-qualification.md) | What is checked before a change is merged, how is a finding settled, and what can the checks not see? |
 | [Security audits](security-audits.md) | What did the public audits report, what was fixed, and which warnings describe intended capabilities, under which limits? |
 | [Roadmap](roadmap.md) | What is done, what comes next, and what is only proposed? |
 
