@@ -161,8 +161,8 @@ Findings that change how the libraries should be used:
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compiler and libraries |
 | Done | Entry file and three references rewritten, a language reference added; 14 examples; a CMake project without an audio framework, with a licence gate |
-| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 300 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
-| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 12 checks, has no data race, and fails in each of the 16 ways it should; 17 of 17 code blocks, and the C++ made of them, compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
+| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 302 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
+| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 12 checks, has no data race, and fails in each of the 18 ways it should; 17 of 17 code blocks, and the C++ made of them, compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
 | Tools | The binary and the 55 library files are, by SHA-256, those in the disk image of [pins.toml](pins.toml) |
 | Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
 | Cost | 0.15 to 4.3 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
@@ -181,10 +181,11 @@ everything else through:
 | A build was a build | A development build says in its first lines that it is not qualified for release | The header is read |
 | A renamed control left a null pointer, and the host crashed | An exception that names the control | A control renamed, a control removed, an input removed |
 | Faust's exit status was checked, its version only at configuration | Version, status and size at each generation | 5 compilers that fail in different ways |
+| Found by the security review: Faust fetches `import("http://...")` while it compiles. A library from there that declares nothing was in neither the list of files nor the report | Refused before Faust runs; an entry of the list that is no file here breaks the build | A server in the test itself: one import that is refused without a request, one written so that only Faust recognizes it. Both controls fail with the earlier script |
 
 The exact evidence for the 15 functions: their upstream test was compiled, and the generated metadata names a GPL
 function. It is an observation of those programs and not an analysis of everything the libraries can reach. 267 rows
-before, 300 now; the 263 that both runs have show the same values and verdicts.
+before, 302 now; the 263 that both runs have show the same values and verdicts.
 
 ## G6: circuits against SPICE
 
