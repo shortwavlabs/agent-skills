@@ -28,6 +28,10 @@ faust -cn Lowpass lowpass.dsp -o Lowpass.hpp      # a C++ class to include in yo
 faust -svg lowpass.dsp                            # the diagram: the quickest way to see a wiring mistake
 ```
 
+Compiling can open connections: Faust fetches every import whose name has `http://` or `https://` in it, also one inside
+a library. Put [offline.sh](examples/cmake/offline.sh) in front for a source you did not write, and in every build
+([why](references/compilation.md#off-the-network)).
+
 Everything that depends only on controls and constants, such as `p`, is computed once per call of `compute()`;
 everything that depends on a signal, once per sample.
 

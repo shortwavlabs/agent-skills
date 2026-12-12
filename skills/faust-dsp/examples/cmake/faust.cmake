@@ -14,12 +14,21 @@ macro(fail text)
   message(FATAL_ERROR "${text}")
 endmacro()
 
-execute_process(COMMAND ${FAUST} --version OUTPUT_VARIABLE version)
-if(NOT version MATCHES "FAUST Version ([0-9.]+)\n" OR NOT CMAKE_MATCH_1 STREQUAL VERSION)
-  fail("Faust ${VERSION} expected, found '${version}': requalify before changing the version")
-endif()
 # Faust takes import("http://...") and fetches it while it compiles: code that nobody pinned, and a request from the
-# build machine. Here it is refused before Faust runs; what is written in another way, the list of files shows below.
+# build machine. No option stops it, so it is started where it cannot open a connection, and only there.
+set(faust sh ${CMAKE_CURRENT_LIST_DIR}/offline.sh ${FAUST})
+execute_process(COMMAND ${faust} --version OUTPUT_VARIABLE version ERROR_VARIABLE log)
+if(NOT version MATCHES "FAUST Version ([0-9.]+)\n" OR NOT CMAKE_MATCH_1 STREQUAL VERSION)
+  fail("Faust ${VERSION} expected, found '${version}${log}': requalify before changing the version")
+endif()
+# That this holds here is tried out each time, on this machine's own port 9: the system must forbid it. "Connection
+# refused" would be the answer of a network that is there.
+file(WRITE ${OUT}.tmp "process = library(\"http://127.0.0.1:9/offline\").x;\n")
+execute_process(COMMAND ${faust} ${OUT}.tmp OUTPUT_QUIET ERROR_VARIABLE log)
+file(REMOVE ${OUT}.tmp)                                      # or it would pass for the output of a compiler that wrote none
+if(NOT log MATCHES "unable to access URL[^\n]*(Operation not permitted|Network is unreachable)")
+  fail("Nothing is compiled, because it is not certain that Faust has no network here:\n${log}")
+endif()
 set(own "")
 set(code "")
 foreach(f ${MAIN} ${MODULES})
@@ -32,13 +41,14 @@ foreach(f ${MAIN} ${MODULES})
   string(APPEND code "${text}\n")
 endforeach()
 string(SHA256 sources "${own}")                              # a review is of these sources, and ends when they change
-if(code MATCHES "(import|library|component)[ \t\r\n]*\\([ \t\r\n]*\"[A-Za-z]+://[^\"]*")
-  fail("${CMAKE_MATCH_0}: code from the network. Keep a copy in the project, with its version and licence")
-endif()
-execute_process(COMMAND ${FAUST} ${FLAGS} -flist ${MAIN} -o ${OUT}.tmp
+execute_process(COMMAND ${faust} ${FLAGS} -flist ${MAIN} -o ${OUT}.tmp
                 RESULT_VARIABLE status OUTPUT_VARIABLE list ERROR_VARIABLE log)
 if(NOT status EQUAL 0)
-  fail("faust ended with ${status} on ${MAIN}:\n${log}")
+  set(hint "")
+  if(log MATCHES "unable to access URL")
+    set(hint "Code from the network is not taken. Keep a copy in the project, with its version and licence.")
+  endif()
+  fail("faust ended with ${status} on ${MAIN}:\n${log}${hint}")
 endif()
 set(size 0)
 if(EXISTS ${OUT}.tmp)

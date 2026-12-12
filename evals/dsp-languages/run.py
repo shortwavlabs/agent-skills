@@ -20,7 +20,6 @@ import argparse
 import array
 import contextlib
 import hashlib
-import http.server
 import cmath
 import io
 import math
@@ -29,6 +28,7 @@ import pathlib
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -86,6 +86,53 @@ CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v i
 
 def sh(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+
+
+# Faust fetches addresses while it compiles. Whatever is compiled with it here, or in the skill's project, starts like this.
+OFFLINE = ["sh", SKILLS / "faust-dsp" / "examples" / "cmake" / "offline.sh"]
+
+
+@contextlib.contextmanager
+def listener():
+    """A port of 127.0.0.1 that gives a harmless library to whoever comes, and a function: how many came since it was asked last.
+    It counts connections, also of somebody who then asks for nothing."""
+    came = []
+
+    def serve():
+        with contextlib.suppress(OSError):                    # the end: the port was closed
+            while True:
+                c, _ = server.accept()
+                came.append(1)
+                with c, contextlib.suppress(OSError):
+                    c.settimeout(5)
+                    c.recv(4096)
+                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 13\r\n\r\nsame(x) = x;\n")
+
+    def count():
+        with socket.create_connection(server.getsockname(), 20) as c:         # the last in the queue, so everybody else was counted
+            c.sendall(b"x")
+            c.recv(1)
+        n = len(came) - 1
+        came.clear()
+        return n
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=serve, daemon=True).start()
+        yield server.getsockname()[1], count
+
+
+def on_the_network(faust):
+    """Why this compiler, started with OFFLINE, is not known to be off the network, or nothing. A server that hears of it when it
+    is started alone must not hear of it then: for an import, and for an address instead of a file."""
+    with listener() as (port, came), tempfile.TemporaryDirectory(prefix="dsp-languages-") as d:
+        source, url = pathlib.Path(d) / "x.dsp", f"http://127.0.0.1:{port}/x.lib"
+        source.write_text(f'process = library("{url}").same;\n')
+        for asks in (source, url):
+            alone, p = sh([faust, asks]) and came(), sh([*OFFLINE, faust, asks])
+            n = came()
+            if n or not alone or "unable to access URL" not in p.stderr:
+                return f"{n} connections, {alone} without {OFFLINE[1].name}: {' '.join(p.stderr.split())[:160]}"
+    return ""
 
 
 def generate(cmd, *wanted):
@@ -425,11 +472,16 @@ class Builder:
             ("vult", "vult-fixed"), [(self.vultc, PINS["compilers"]["vult"]), (self.runtime, PINS["sources"]["vult_runtime"])])
         if lang.startswith("faust"):
             use[lang] = [(self.faust, PINS["compilers"]["faust"]),
-                         (self.faust and sh([self.faust, "-dspdir"]).stdout.strip(), PINS["sources"]["faustlibraries"])]
+                         (self.faust and sh([*OFFLINE, self.faust, "-dspdir"]).stdout.strip(), PINS["sources"]["faustlibraries"])]
         for tool, pin in use.get(lang, []):
             why = identify(tool, pin) if tool else "not found"
             yield (lang, "-", f"pinned: {pin['commit'][:12]} {' '.join(pin['files'])}", "-", why or "sha256 as pinned",
                    "NOT EVALUATED" if not tool else "FAIL" if why else "pass")
+        if lang.startswith("faust") and self.faust:
+            why = on_the_network(self.faust)
+            yield (lang, "-", "the compiler is off the network", "-", why or "0 connections", "FAIL" if why else "pass")
+            if why:
+                self.faust = None                             # then it compiles nothing
 
     def vult(self, lang, kernel, out, flags):
         """skills/vult-dsp/examples/<kernel>.vult: process(inputs), prepare(rate), set_<parameter>(value), clear()."""
@@ -480,10 +532,10 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
         """skills/faust-dsp/examples/<kernel>.dsp: the label of each control is the parameter's name."""
         src = self.source(lang, kernel, "faust-dsp", "dsp")
         if not src.exists() or not self.faust:
-            return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
+            return self.skip(lang, f"no {src.name}" if not src.exists() else "no compiler to use")
         options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"]}[lang]
         gen = self.work / f"{out.name}.d"                     # new for every build: on an error faust leaves an empty file
-        generate([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
+        generate([*OFFLINE, self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
         self.compile([HERE / "driver.cpp", HERE / "faust_adapter.cpp"], out, ["-Wno-unused", f"-I{gen}", *flags])
         return out
 
@@ -645,50 +697,54 @@ def faust_failures(b, copy, flags):
                               ("writes an empty file", f'{real}; : > "$out"', "wrote no"),
                               ("ends with 3 after writing everything", f"{real}; exit 3", "ended with 3"),
                               ("does not say what it read", f"{real} > /dev/null", "no list of the files"),
+                              ("read what is no file here", f"{real}; echo http://example.invalid/x.lib", "http://example.invalid/x.lib', which is not a file"),
                               ("says another version", "exit 0", "requalify")]:
         version = "echo FAUST Version 2.95.6" if "version" in what else real
-        fake.write_text(f'#!/bin/sh\ncase "$*" in --version) {version}; exit;; esac\nfor out; do :; done\n{spoil}\n')
+        fake.write_text(f'#!/bin/sh\ncase "$# $*" in "1 --version") {version}; exit;; "1 "*) exec {real};; esac\nfor out; do :; done\n{spoil}\n')
         fake.chmod(0o755)
         yield f"a compiler that {what} breaks the build", setup(f"-DFAUST={fake}").returncode == 0 and refused(says)
     setup(f"-DFAUST={b.faust}")
     yield "the right compiler builds again after them", build("licences: REVIEW REQUIRED") == (True, True)
 
     # Licences. The example itself is the case of a library that states none for the whole file.
-    top = lambda: (gen / "effect_dsp.hpp").read_text()[:300]
+    top = lambda: (gen / "effect_dsp.hpp").read_text()[:300] if (gen / "effect_dsp.hpp").exists() else ""
     yield "a development build says that it is not qualified", "REVIEW REQUIRED; a development build, not qualified for release" in top()
     edit(module, use('library("compressors.lib").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1)'))
     yield "licence: a GPL function breaks any build", refused("BLOCKED", "compressors.lib/limiter_lad_mono: GPL-3.0-only")
     edit(module, use('library("basics.lib").slidingMin(64, 64)'))
     yield "licence: so does one that another function uses", refused("basics.lib/parallelOp: GPL-3.0-only, not named in the project's sources")
+
+    # Faust fetches what has an address for a name. The server is in this process, and each case also shows that the same
+    # program, compiled without the boundary, does come to it.
+    near, boundary = copy / "cmake" / "near.lib", copy / "cmake" / "offline.sh"
+    with listener() as (port, came):
+        url = f"http://127.0.0.1:{port}/x.lib"
+        for what, text, beside in [
+                ("import", f'{good}import("{url}");\n', ""), ("library", use(f'library("{url}").same'), ""), ("component", use(f'component("{url}")'), ""),
+                ("after a comment", use(f'library(/* */ "{url}").same'), ""), ("within a longer name", use(f'library("any/{url}").same'), ""),
+                ("https", use(f'library("{url.replace("http", "https")}").same'), ""),
+                ("by the name of a host", use(f'library("{url.replace("127.0.0.1", "near.localhost")}").same'), ""),
+                ("in a library beside the program", use('library("near.lib").same'), f'import("{url}");\n')]:
+            near.write_text(beside)
+            edit(module, text)
+            alone = sh([b.faust, main]) and came()
+            yield f"network: {what}: refused, and nothing was sent", alone and refused("unable to access URL", "Code from the network is not taken") and not came()
+        keep = boundary.read_text()
+        for what, script, says in (("does not hold", 'exec "$@"\n', "Nothing is compiled"),
+                                   ("cannot be set up", keep.replace("(version 1)", "(version none)").replace("--net", "--none"), "requalify")):
+            edit(boundary, script)
+            yield f"network: with a boundary that {what}, nothing is compiled", refused(says) and not came()
+        edit(boundary, keep)
+    near.write_text("same(x) = x;\n")
+    edit(module, use('library("near.lib").same'))
+    yield "network: a library beside the program is still taken", build("licences: REVIEW REQUIRED") == (True, True)
+
     edit(module, good)
     setup("-DRELEASE_CHECK=ON")
     yield "licence: an undeclared one stops a release", refused("REVIEW REQUIRED", "signals.lib: no licence declared for the file")
     (copy / "cmake" / "vague.lib").write_text('declare name "vague.lib";\ndeclare license "free for most uses";\nsame(x) = x;\n')
     edit(module, use('library("vague.lib").same'))
     yield "licence: so does an unclear one", refused("REVIEW REQUIRED", "vague.lib: 'free for most uses' is not among")
-
-    # Faust imports over HTTP. The server is this process, and what it serves is harmless: a library that declares nothing,
-    # which is the one that a list without it would hide.
-    asked = []
-
-    class Library(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            asked.append(self.path)
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'same(x) = x;\n')
-
-        def log_message(self, *a):
-            pass
-
-    with http.server.HTTPServer(("127.0.0.1", 0), Library) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{server.server_port}/same.lib"
-        edit(module, use(f'library("{url}").same'))
-        yield "an import over the network is refused before Faust runs", refused("code from the network") and not asked
-        edit(module, use(f'library(/* */ "{url}").same'))
-        yield "one that only Faust recognizes breaks the build", refused(f"faust read '{url}', which is not a file") and bool(asked)
-        server.shutdown()
 
     def sign(reason):
         build()
@@ -748,7 +804,7 @@ def snippets(b, lang, skill):
                         generate([tool, *options, source, "-o", d / "block"], d / "block.cpp", d / "block.h")
                         b.compile([d / "block.cpp"], d / "block.o", ["-c", "-w", f"-I{d}", *([f"-I{b.runtime}"] if name == "0.4.15" else [])])
                     else:
-                        generate([tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
+                        generate([*OFFLINE, tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
                         b.compile([HERE / "faust_adapter.cpp"], d / "block.o", ["-c", "-w", f"-I{d}"])
                 except RuntimeError as e:
                     bad.append(str(i))
@@ -852,6 +908,12 @@ def self_test():
                                   ("a source that is missing", tool.parent, {"files": {"gone": "0" * 64}}, False)):
             if (identify(at, pin) == "") != ok:
                 wrong.append(f"identify: {what}: {identify(at, pin) or 'accepted'}")
+        with listener() as (port, came):                      # a stand-in for Faust, which no CI job has
+            visit = [sys.executable, "-c", f"import os, socket, sys; print('began', *(sys.platform == 'linux' and os.listdir('/run') or [])); socket.create_connection(('127.0.0.1', {port}), 5)"]
+            alone, p = sh(visit) and came(), sh([*OFFLINE, *visit])
+            if alone != 1 or came() or p.returncode == 0 or p.stdout not in ("", "began\n"):
+                wrong.append(f"offline.sh does not keep a program off the network: {p.stdout}{p.stderr}")
+            boundary = "holds" if p.stdout else f"cannot be used here, so Faust would compile nothing: {' '.join(p.stderr.split())[:200]}"
         native = Builder(pathlib.Path(d)).native()
         for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
             if control(Runner(native, "gain"), Runner(native, "gain", [f"+defect:{name}"]), ["reference"]) != "pass":
@@ -868,7 +930,7 @@ def self_test():
             wrong.append(f"folders left by a run that passed and by two that failed: {left}")
         with contextlib.redirect_stdout(io.StringIO()):
             wrong += ownership(pathlib.Path(d), quick)
-    print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
+    print("\n".join(wrong) or f"self-test: every bad output refused, every escaped defect reported; the network boundary {boundary}")
     return 1 if wrong else 0
 
 
