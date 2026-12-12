@@ -34,6 +34,11 @@ FAUST=/path/to/faust VULTC=/path/to/vultc VULT1=/path/to/vult VULT_RUNTIME=/path
   python3 evals/dsp-languages/run.py --bench --out results.tsv
 ```
 
+Every run makes a folder of its own, `dsp-languages-run-…`, below `--work` or the system's temporary folder, and works
+nowhere else: what else lies there, whatever it is called, is not opened, changed or deleted. A run that passed
+removes its folder, unless `--keep` is given. One that failed or was interrupted leaves it, up to 100 MB, for whoever
+looks into it. Beside five of them the suite does not start: it lists them, and deletes none.
+
 | Kernel | Covers |
 |---|---|
 | `gain`, `width` | Parameter ramp, stereo routing |

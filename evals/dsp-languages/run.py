@@ -10,8 +10,9 @@
 
 Standard library only. Compilers come from PATH or from FAUST, VULTC and VULT1; the Vult 0.4.15 runtime folder from
 VULT_RUNTIME, because the npm package does not contain it. A missing compiler is reported as NOT EVALUATED, never as a
-pass. Generated code and binaries go to --work (a new or an empty folder, or one of an earlier run; default: a new
-temporary one) and never into the repository.
+pass. Generated code and binaries go to a new folder that each run makes for itself, below --work (default: the system's
+temporary folder), and never into the repository. A run that passed removes that folder again, unless there is --keep; the
+folder of any other run stays to be looked at. No run touches anything else there, and with 5 left it asks to be rid of them.
 Exit status: 0 every hard gate passed for what was evaluated, 1 a gate failed, 2 a language named in --lang could not
 be evaluated.
 """
@@ -35,6 +36,7 @@ SKILLS = HERE.parent.parent / "skills"
 CRIT = tomllib.loads((HERE / "criteria.toml").read_text())
 RATES, BLOCKS = CRIT["matrix"]["rates"], CRIT["matrix"]["blocks"]
 CXX = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-Wall"]
+RUN, LEFT = "dsp-languages-run-", 5                            # the folder of one run, and how many may lie about: up to 100 MB each
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
 # inputs, outputs, parameters in the order of the native kernel; the excitation compared with the reference;
@@ -377,8 +379,7 @@ class Builder:
         tool = self.vult1 if v1 else self.vultc
         if not src.exists() or not tool or (not v1 and not self.runtime):
             return self.skip(lang, f"no {src.name}" if not src.exists() else "VULT_RUNTIME is not set" if tool else "compiler not found")
-        gen = self.work / lang / kernel
-        shutil.rmtree(gen, ignore_errors=True)               # 0.4.15 exits 0 on an error and keeps the old file
+        gen = self.work / f"{out.name}.d"                     # new for every build: 0.4.15 exits 0 on an error and keeps the old file
         gen.mkdir(parents=True)
         name = kernel.capitalize()
         p = sh([tool, *(["-code", "cpp"] if v1 else ["-ccode"]), src, "-o", gen / f"gen_{kernel}"])   # string.vult would give a string.h
@@ -420,8 +421,7 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
         if not src.exists() or not self.faust:
             return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
         options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"]}[lang]
-        gen = self.work / lang / kernel
-        shutil.rmtree(gen, ignore_errors=True)               # on an error faust leaves an empty file
+        gen = self.work / f"{out.name}.d"                     # new for every build: on an error faust leaves an empty file
         gen.mkdir(parents=True)
         p = sh([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"])
         if p.returncode:
@@ -509,6 +509,38 @@ def control(run, ref, expected):
     return "pass" if got & set(expected) else "FAIL"
 
 
+def ownership(d, quick):
+    """What a run must leave alone below --work, whatever it is called there, and what it must refuse."""
+    root, away = d / "root", d / "away"
+    for f in (root / "native" / "keep.txt", root / f"{RUN}stale" / "native", root / "notes.txt", away / "keep.txt", away / "native"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("theirs")
+    (root / ".dsp-languages").touch()                         # what marked a folder as this suite's until 2026-12
+    (root / f"{RUN}link").symlink_to(away)
+    (root / "gain").symlink_to(away)
+    (d / "link").symlink_to(away)
+    look = lambda: {str(p.relative_to(d)): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "" for t in (root, away) for p in t.rglob("*")}
+    before, me = look(), [sys.executable, __file__, *quick]
+    if main([*quick, str(root)]) or look() != before:
+        yield "a run changed files, links or an older run's folder beside its own"
+    both = [subprocess.Popen([*me, str(root), "--keep"], stdout=subprocess.PIPE, text=True) for _ in range(2)]
+    said = [p.communicate()[0] for p in both]
+    own = {p for p in root.glob(f"{RUN}*") if str(p.relative_to(d)) not in before}
+    if [p.returncode for p in both] != [0, 0] or len(own) != 2 or any(sum(str(p.resolve()) in t for t in said) != 1 or not (p / "native").is_file() for p in own):
+        yield "two runs at the same time did not each work in a folder of their own"
+    after = look()
+    if {k: v for k, v in after.items() if k in before} != before:
+        yield "two runs at the same time changed somebody else's files"
+    (root / f"{RUN}fifth").mkdir()
+    after = look()
+    for what, where in (("a link was taken as the place to work in", d / "link"), (f"a run began beside {LEFT} folders of earlier ones", root)):
+        with contextlib.suppress(SystemExit):
+            main([*quick, str(where)])
+            yield what
+    if look() != after:
+        yield "a run that was refused changed something"
+
+
 def self_test():
     """What the comparison must refuse, and what the suite must report when a defect goes through."""
     global CONTROLS
@@ -524,7 +556,7 @@ def self_test():
             wrong.append(f"{what}: worst() returned {worst(a, b)}")
     if worst(ok, [[0.0, 1.5], [2.0, 2.0]]) != 1.0:
         wrong.append("worst() is not the largest difference")
-    keep = CONTROLS
+    keep, quick = CONTROLS, ["--lang", "native", "--only", "gain", "--work"]
     with tempfile.TemporaryDirectory(prefix="dsp-languages-") as d, contextlib.redirect_stderr(io.StringIO()):
         native = Builder(pathlib.Path(d)).native()
         for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
@@ -533,18 +565,15 @@ def self_test():
         for controls, status in ((keep, 0), ({"changes_nothing": ("gain", ["reference"])}, 1), ({"one_nan": ("gain", ["block"])}, 1)):
             CONTROLS = controls
             with contextlib.redirect_stdout(io.StringIO()) as said:
-                got = main(["--lang", "native", "--only", "gain", "--work", f"{d}/suite"])
+                got = main([*quick, f"{d}/suite{status}"])
             CONTROLS = keep
             if got != status or f" rows, {status} failed, 0 " not in said.getvalue():
                 wrong.append(f"{list(controls)}: the suite ended with {got}, not {status}")
-        theirs = pathlib.Path(d, "other", "native", "keep.txt")   # "native" is also a name the suite uses
-        theirs.parent.mkdir(parents=True)
-        theirs.write_text("")
-        with contextlib.suppress(SystemExit):
-            main(["--lang", "native", "--only", "gain", "--work", f"{d}/other"])
-            wrong.append("a folder with somebody else's files was taken as the work folder")
-        if not theirs.exists():
-            wrong.append("somebody else's file is gone")
+        left = [len(list(pathlib.Path(d).glob(f"suite{n}/*"))) for n in (0, 1)]
+        if left != [0, 2]:
+            wrong.append(f"folders left by a run that passed and by two that failed: {left}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            wrong += ownership(pathlib.Path(d), quick)
     print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
     return 1 if wrong else 0
 
@@ -554,6 +583,7 @@ def main(argv=None):
     ap.add_argument("--lang", default="")
     ap.add_argument("--only", default="")
     ap.add_argument("--work")
+    ap.add_argument("--keep", action="store_true")
     ap.add_argument("--out")
     ap.add_argument("--bench", action="store_true")
     ap.add_argument("--self-test", action="store_true")
@@ -561,16 +591,19 @@ def main(argv=None):
     if a.self_test:
         return self_test()
     langs = a.lang.split(",") if a.lang else LANGS
-    work = pathlib.Path(a.work or tempfile.mkdtemp(prefix="dsp-languages-")).resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    mark = work / ".dsp-languages"                            # folders in here are deleted and made again
-    if any(work.iterdir()) and not mark.exists():
-        ap.error(f"{work} holds files that are not this suite's: name a new or an empty folder")
-    mark.touch()
     kernels = a.only.split(",") if a.only else list(KERNELS)
     unknown = {*langs} - {*LANGS, "native"} | {*kernels} - {*KERNELS}
     if unknown:
         ap.error("unknown: " + ", ".join(sorted(unknown)))
+    root = pathlib.Path(a.work) if a.work else pathlib.Path(tempfile.gettempdir()).resolve()
+    if root.is_symlink():
+        ap.error(f"{root} is a link: name the folder itself")
+    root.mkdir(parents=True, exist_ok=True)
+    left = sorted(map(str, root.glob(f"{RUN}*")))
+    if len(left) >= LEFT:
+        ap.error(f"{len(left)} folders of earlier runs, or of runs going on. Look at them, and delete those nobody needs:\n" + "\n".join(left))
+    work = pathlib.Path(tempfile.mkdtemp(prefix=RUN, dir=root)).resolve()      # made here and now, for this user only: nobody else's
+    made = work.lstat()
     b = Builder(work)
     native = b.native()
     kinds = Runner(native, "gain").allocations(RATES[0], 64, "noise")[1]
@@ -611,9 +644,13 @@ def main(argv=None):
         bench(b, kernels, a.lang, a.out)
     failed += sum(r[5] == "FAIL" for r in rows)
     skipped = sum(r[5] == "NOT EVALUATED" for r in rows)
-    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Allocations seen here: {kinds}. Work folder: {work}")
+    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Allocations seen here: {kinds}.")
     if a.out:
         pathlib.Path(a.out).write_text("implementation\tkernel\tcheck\tworst\tlimit\tverdict\n" + "".join("\t".join(r) + "\n" for r in rows))
+    if failed or a.keep or not os.path.samestat(made, work.lstat()):
+        print("Work folder:", work)
+    else:
+        shutil.rmtree(work)
     return 1 if failed else 2 if a.lang and any(r[5] == "NOT EVALUATED" and r[0] in langs for r in rows) else 0
 
 
