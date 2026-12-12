@@ -1,0 +1,60 @@
+name: security-trial
+
+# Temporary, removed by the next commit: what the external scanners that need no account say about exact revisions.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [0d7cc598c6526e8da11da51293b6cda5a342f472, 81bdc891ebaaca5cb73f91035d9a13b10e7f7ab8, 62e8da8cd69732d65ef3e95cc230cc8c2d2ae4e4, b340f79741176b17fd1233a86d432c3f974b8ce0, 058e76a38ba9178d047fec8917125affbbd975e0, bb58110c8f7a5ec2cc63071be5def6c40cba333b]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          echo "zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151" > "$RUNNER_TEMP/zizmor.txt"
+          python3 -m pip install --quiet --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zizmor.txt"
+          python3 -m venv "$RUNNER_TEMP/cisco"
+          "$RUNNER_TEMP/cisco/bin/pip" install --quiet --only-binary :all: cisco-ai-skill-scanner==2.3.3
+          "$RUNNER_TEMP/cisco/bin/pip" freeze | wc -l
+      - name: zizmor
+        if: always()
+        run: |
+          git rev-parse HEAD
+          zizmor --version
+          zizmor --offline --no-progress .github/workflows
+      - name: Cisco skill-scanner, rules and data flow only
+        if: always()
+        env:
+          LITELLM_LOCAL_MODEL_COST_MAP: "True"
+        run: |
+          git rev-parse HEAD
+          S="$RUNNER_TEMP/cisco/bin/skill-scanner"
+          "$S" --version || true
+          "$S" scan-all --help
+          "$S" scan-all ./skills --recursive --use-behavioral --format json --output "$RUNNER_TEMP/r.json" || echo "exit $?"
+          python3 - "$RUNNER_TEMP/r.json" <<'P'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print("KEYS", list(d)[:20], {k: v for k, v in d.items() if not isinstance(v, (list, dict))})
+          rs = d.get("results") or d.get("skills") or [d]
+          for r in rs:
+              fs = r.get("findings", [])
+              print("SKILL", r.get("skill_name"), r.get("max_severity"), "safe" if r.get("is_safe") else "", r.get("analyzers_used") or r.get("analyzers"), len(fs))
+              for f in fs:
+                  print("F", "|".join(ascii(str(f.get(k)))[1:-1][:170] for k in ("severity", "rule_id", "analyzer", "file_path", "line_number", "title", "snippet")))
+          P
