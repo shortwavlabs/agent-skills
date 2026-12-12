@@ -49,6 +49,24 @@ native	string	string_t60	-0.05393	0 +- 0.15	pass
 native	reverb	reference	0	0.001	pass
 native	reverb	silence block reset rate instances allocations finite bound			pass
 native	reverb	reverb_t60	0.005625	0 +- 0.1	pass
+native	rc	reference	0	1e-05	pass
+native	rc	silence block reset rate instances allocations finite bound			pass
+native	rc	circuit_model	7.078e-07	0.0001	pass
+native	rc	circuit_48k	0.002914	reported	pass
+native	rc	circuit_96k	0.0007211	reported	pass
+native	rc	circuit_total	0.0001798	0.01	pass
+native	sallenkey	reference	0	1e-05	pass
+native	sallenkey	silence block reset rate instances allocations finite bound			pass
+native	sallenkey	circuit_model	2.888e-07	0.0001	pass
+native	sallenkey	circuit_48k	0.001047	reported	pass
+native	sallenkey	circuit_96k	0.0002629	reported	pass
+native	sallenkey	circuit_total	6.584e-05	0.01	pass
+native	clipper	reference	0	1e-05	pass
+native	clipper	silence block reset rate instances allocations finite bound			pass
+native	clipper	circuit_model	2.64e-05	0.0001	pass
+native	clipper	circuit_48k	0.07841	reported	pass
+native	clipper	circuit_96k	0.01312	reported	pass
+native	clipper	circuit_total	0.005312	0.01	pass
 defect	onepole	wrong_rate	-	onepole_fc_db	pass
 defect	onepole	shared_state	-	instances	pass
 defect	biquad	stale_coefficients	-	biquad_dc_db	pass
@@ -63,6 +81,9 @@ defect	echo	uninitialized	-	silence	pass
 defect	adsr	milliseconds	-	adsr_attack_samples	pass
 defect	gain	per_block	-	block	pass
 defect	width	allocation	-	allocations	pass
+defect	rc	voltage_state	-	circuit_total	pass
+defect	clipper	emission	-	circuit_total	pass
+defect	clipper	one_step	-	reference	pass
 vult	gain	reference	3.129e-06	0.0001	pass
 vult	gain	silence block reset rate instances allocations finite bound			pass
 vult	gain	gain_tau_error	1.243e-05	0 +- 0.01	pass
@@ -127,6 +148,24 @@ vult	reverb	reference	2.384e-07	0.001	pass
 vult	reverb	silence block reset rate instances allocations finite bound			pass
 vult	reverb	reverb_t60	0.005625	0 +- 0.1	pass
 vult	reverb	sanitizers			pass
+vult	rc	reference	1.788e-07	1e-05	pass
+vult	rc	silence block reset rate instances allocations finite bound			pass
+vult	rc	circuit_48k	0.002914	reported	pass
+vult	rc	circuit_96k	0.0007211	reported	pass
+vult	rc	circuit_total	0.0001798	0.01	pass
+vult	rc	sanitizers			pass
+vult	sallenkey	reference	2.98e-07	1e-05	pass
+vult	sallenkey	silence block reset rate instances allocations finite bound			pass
+vult	sallenkey	circuit_48k	0.001047	reported	pass
+vult	sallenkey	circuit_96k	0.000263	reported	pass
+vult	sallenkey	circuit_total	6.597e-05	0.01	pass
+vult	sallenkey	sanitizers			pass
+vult	clipper	reference	2.552e-06	1e-05	pass
+vult	clipper	silence block reset rate instances allocations finite bound			pass
+vult	clipper	circuit_48k	0.07841	reported	pass
+vult	clipper	circuit_96k	0.01312	reported	pass
+vult	clipper	circuit_total	0.005312	0.01	pass
+vult	clipper	sanitizers			pass
 vult-v1	gain	reference	3.129e-06	0.0001	pass
 vult-v1	gain	silence block reset rate instances allocations finite bound			pass
 vult-v1	gain	gain_tau_error	1.243e-05	0 +- 0.01	pass
@@ -191,6 +230,24 @@ vult-v1	reverb	reference	2.384e-07	0.001	pass
 vult-v1	reverb	silence block reset rate instances allocations finite bound			pass
 vult-v1	reverb	reverb_t60	0.005625	0 +- 0.1	pass
 vult-v1	reverb	sanitizers			pass
+vult-v1	rc	reference	2.384e-07	1e-05	pass
+vult-v1	rc	silence block reset rate instances allocations finite bound			pass
+vult-v1	rc	circuit_48k	0.002914	reported	pass
+vult-v1	rc	circuit_96k	0.0007211	reported	pass
+vult-v1	rc	circuit_total	0.0001798	0.01	pass
+vult-v1	rc	sanitizers			pass
+vult-v1	sallenkey	reference	3.502e-07	1e-05	pass
+vult-v1	sallenkey	silence block reset rate instances allocations finite bound			pass
+vult-v1	sallenkey	circuit_48k	0.001046	reported	pass
+vult-v1	sallenkey	circuit_96k	0.0002631	reported	pass
+vult-v1	sallenkey	circuit_total	6.582e-05	0.01	pass
+vult-v1	sallenkey	sanitizers			pass
+vult-v1	clipper	reference	2.548e-06	1e-05	pass
+vult-v1	clipper	silence block reset rate instances allocations finite bound			pass
+vult-v1	clipper	circuit_48k	0.07841	reported	pass
+vult-v1	clipper	circuit_96k	0.01312	reported	pass
+vult-v1	clipper	circuit_total	0.005312	0.01	pass
+vult-v1	clipper	sanitizers			pass
 vult-fixed	fixed_voice	block reset rate instances allocations finite bound			pass
 vult-fixed	fixed_voice	fixed_freq_cents	-2.318	-1.5 +- 1.5	pass
 vult-fixed	fixed_voice	fixed_lowpass_db	-2.992	-3.01 +- 0.3	pass
@@ -199,9 +256,11 @@ vult defect	onepole	coefficients not updated with the rate	-	rate	pass
 vult defect	echo	array left as 0.4.15 leaves it	-	silence	pass
 vult defect	saw	half the phase step: an octave low	-	saw_freq_cents	pass
 vult defect	drive	no interpolation filter	-	drive_alias_db	pass
+vult defect	clipper	one Newton step	-	reference	pass
 vult	cmake	builds and passes its own checks	-	-	pass
 vult	cmake	no data race	-	-	pass
 vult	cmake	a broken module breaks the build	-	-	pass
 vult	docs	SKILL.md: 1 blocks compile	-	-	pass
+vult	docs	circuits.md: 2 blocks compile	-	-	pass
 vult	docs	dsp-patterns.md: 4 blocks compile	-	-	pass
 vult	docs	language-reference.md: 6 blocks compile	-	-	pass

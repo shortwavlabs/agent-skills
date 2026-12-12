@@ -54,7 +54,12 @@ KERNELS = {
     "string": (0, 1, ["freq", "t60", "pluck"], "silence", ["freq=220", "t60=2", "pluck=0", "@50:pluck=1", "@500:pluck=0"],
                [["freq=27.5", "t60=20", "pluck=1"], ["freq=4000", "t60=20", "pluck=1"]]),
     "reverb": (2, 2, ["t60"], "noise", ["t60=1.5"], [["t60=0.1"], ["t60=20"]]),
+    "rc": (2, 1, ["r"], "noise", ["r=4700"], [["r=100"], ["r=1000000"]]),
+    "sallenkey": (2, 1, ["r"], "noise", ["r=10000"], [["r=500"], ["r=1000000"]]),
+    "clipper": (1, 1, ["gain"], "noise", ["gain=8"], [["gain=0"], ["gain=200"]]),
 }
+GOLDEN = [l.split("\t") for l in (HERE / "circuits/golden.tsv").read_text().splitlines()[1:]]
+GOLDEN = {k: [[float(v) for v in c]] for k, *c in zip(*GOLDEN)}
 # The same idea inside the languages: one edit of an example, and the checks that must then fail.
 EDITS = [
     ("vult", "onepole", "{ sr = rate; update(); }", "{ sr = rate; }", "rate", "coefficients not updated with the rate"),
@@ -65,7 +70,10 @@ EDITS = [
     ("faust", "adsr", "seconds*ma.SR", "0.001*seconds*ma.SR", "adsr_attack_samples", "seconds taken for milliseconds"),
     ("faust", "onepole", "si.smooth(exp", "+ ~ *(exp", "onepole_dc_db", "input not scaled by 1 - pole"),
     ("faust", "biquad", "(fc, q, 1)", "(q, fc, 1)", "biquad_dc_db", "arguments in another order"),
+    ("vult", "clipper", "while (i < 5)", "while (i < 1)", "reference", "one Newton step"),
+    ("faust", "rc", "2*v - z, v", "v, v", "circuit_total", "the capacitor's voltage kept as the state"),
 ]
+ONLY = {"vult-fixed": ["fixed_voice"], "faust-wdf": ["rc", "clipper"]}                   # languages that have a few kernels
 KERNELS["fixed_voice"] = (0, 1, ["freq", "fc"], "silence", ["freq=0.44", "fc=2"], [["freq=0.02", "fc=0.02"], ["freq=8", "fc=16"]])
 CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v in CRIT["negative_controls"].items()}
 
@@ -265,6 +273,14 @@ def contract(run, k, rate, C):
         y, n, w = run(rate, rate, "silence", ["freq=440", "t60=1", "pluck=1"])[0], rate // 5, 2 * math.pi * 440 / rate
         fall = db(dft(y[n : 2 * n], w)) - db(dft(y[3 * n : 4 * n], w))
         yield within("string_t60", 60 * 2 * n / rate / fall - 1 if fall > 0 else math.inf, C["string_t60"])
+    elif k in GOLDEN and rate == RATES[0]:                   # the rates of this check are its own
+        params, limit = KERNELS[k][4], CRIT["circuits"]
+        error = lambda over: worst([run(48000 * over, 960 * over, "circuit", params)[0][::over]], GOLDEN[k])
+        if isinstance(run, Runner) and run.binary.name == "native":
+            yield "circuit_model", error(64), limit["model"], error(64) <= limit["model"]
+        for over in (1, 2, 4):
+            e = error(over)
+            yield f"circuit_{48 * over}k" if over < 4 else "circuit_total", e, limit["total"] if over == 4 else "reported", over < 4 or e <= limit["total"]
     elif k == "fixed_voice":
         y = run(rate, rate, "silence", ["freq=0.44", "fc=16"])[0]
         yield within("fixed_freq_cents", cents(frequency(y, rate, 440.0), 440.0), C["fixed_freq_cents"])
@@ -378,10 +394,10 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
 
     def faust_(self, lang, kernel, out, flags):
         """skills/faust-dsp/examples/<kernel>.dsp: the label of each control is the parameter's name."""
-        src = self.source(lang, kernel, "faust-dsp", "dsp")
+        src = self.source(lang, f"{kernel}_wdf" if lang == "faust-wdf" else kernel, "faust-dsp", "dsp")
         if not src.exists() or not self.faust:
             return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
-        options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"]}[lang]
+        options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"], "faust-wdf": []}[lang]
         gen = self.work / lang / kernel
         shutil.rmtree(gen, ignore_errors=True)               # on an error faust leaves an empty file
         gen.mkdir(parents=True)
@@ -425,7 +441,7 @@ def bench(b, kernels, only, out):
     native = b.native_float()
     lines = ["kernel\timplementation\tns_per_frame\tp50_ns\tp99_ns\tmax_ns\tp99_load"]
     for k in kernels:
-        for lang in langs:
+        for lang in (x for x in langs if k in ONLY.get(x, kernels)):
             binary = native if lang == "native-float" else b.build(lang, k)
             if not binary:
                 continue
@@ -549,8 +565,8 @@ def main():
         if k in kernels:
             got = {r[2] for r in evaluate("defect", Runner(native, k, [f"+defect:{name}"]), Runner(native, k)) if r[5] == "FAIL"}
             rows.append(("defect", k, name, "-", " or ".join(expected), "pass" if got & set(expected) else "FAIL"))
-    for lang in a.lang.split(",") if a.lang else ["vult", "vult-v1", "vult-fixed", "faust", "faust-vec", "faust-double"]:
-        for k in ["fixed_voice"] if lang == "vult-fixed" else kernels:
+    for lang in a.lang.split(",") if a.lang else ["vult", "vult-v1", "vult-fixed", "faust", "faust-vec", "faust-double", "faust-wdf"]:
+        for k in ONLY.get(lang, kernels):
             try:
                 binary = b.build(lang, k)
             except RuntimeError as e:

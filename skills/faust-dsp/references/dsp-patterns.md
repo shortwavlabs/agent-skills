@@ -98,5 +98,5 @@ process = fm(220, 2, 1.5) : chorus;
 
 ## Not here
 
-Sample playback, spectral processing, ambisonics and chaotic oscillators were not written or tested. Circuit models have
-their own method; see the neighbour skills named in the entry file.
+Sample playback, spectral processing, ambisonics and chaotic oscillators were not written or tested. Circuit
+models are in [circuits](circuits.md).

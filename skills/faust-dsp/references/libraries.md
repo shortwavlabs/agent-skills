@@ -145,6 +145,9 @@ least(n) = least(n/2) <: min(_, @(n/2));   // over n samples, n a power of two
 process = least(128);
 ```
 
+Its history starts at 0, like every delay. For a limiter, take the largest gain **reduction** (0 means none) instead of
+the smallest gain: otherwise the output fades in after every start, for as long as the release lasts.
+
 **Let the build check.** The generated code lists the licence of every library function in use, also those that another
 function uses:
 

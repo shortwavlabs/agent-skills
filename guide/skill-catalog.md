@@ -73,6 +73,7 @@ Each area has one owner; the others link to it.
 | Guitar signal chain, drive and control feel, tone, neural models, product decisions | [`guitar-dsp`](../skills/guitar-dsp/SKILL.md) |
 | Measurement method: spectra, windows, coherent tones, error metrics | [`dsp-engineer`](../skills/dsp-engineer/SKILL.md) |
 | Filters and numerical building blocks | [`dsp`](../skills/dsp/SKILL.md) |
+| Writing the model in Vult or Faust instead of C++, and integrating what they generate | [`vult-dsp`](../skills/vult-dsp/SKILL.md), [`faust-dsp`](../skills/faust-dsp/SKILL.md) |
 | Parameters, lifecycle, formats, builds, host validation, and where a plug-in's CPU goes | [`juce-plugin`](../skills/juce-plugin/SKILL.md) |
 
 The end-to-end playbook, with owners, is in `circuit-to-dsp`.

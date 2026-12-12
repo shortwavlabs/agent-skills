@@ -138,3 +138,40 @@ Findings that change how the libraries should be used:
 | Repository | `scripts/validate_skills.py` passes on this tree |
 | Not evaluated | Every `faust2` script, device, plug-in host and browser; `soundfile`; backends other than C++ and LLVM |
 | Verdict | **PASS** for desktop C++; **NOT EVALUATED** for devices and hosts |
+
+## G6: circuits against SPICE
+
+| | |
+|---|---|
+| Objective | Circuit models in both languages that agree with an independent reference, and text that says how to get there and what it costs in accuracy |
+| Reference | ngspice 47 on three netlists ([circuits/](circuits)): RC with a resistor moving over two octaves, Sallen-Key with two, diode clipper at up to 8 V. Halving its time step moves no sample by more than 0.6 µV; a Runge-Kutta integration that shares no code with it agrees within 0.3 µV |
+| Done | The three circuits in Vult and Faust, two of them also as wave digital filters; a circuits reference in each skill; criteria and three defects added by amendment |
+| Run | `run.py --lang vult,vult-v1,vult-fixed --bench` ([results/vult.tsv](results/vult.tsv)) and `run.py --lang faust,faust-vec,faust-double,faust-wdf --bench` ([results/faust.tsv](results/faust.tsv)); both replace the files of G2 and G4 |
+| Result | The reference kernels at 3 MHz agree with ngspice within 27 µV. Every implementation agrees with its reference kernel within 3 µV, so what separates it from ngspice is the trapezoidal rule at the rate used: table below. Five circuit defects, three native and two in the languages' sources, are caught |
+| Not blind | The limit at 192 kHz was written after a probe of the Faust versions had shown the errors |
+| Not evaluated | Two or more nonlinear elements, op-amps that saturate, transistors, KiCad export, any measured hardware. The netlists hold a diode without series resistance or capacitance; what that omits was simulated (2 mV) and is in the text |
+| Verdict | **PASS** for the three circuits |
+
+Largest error against ngspice, the same in every implementation to two digits:
+
+| | 48 kHz | 96 kHz | 192 kHz |
+|---|---|---|---|
+| RC | 2.9 mV | 0.72 mV | 0.18 mV |
+| Sallen-Key | 1.0 mV | 0.26 mV | 0.066 mV |
+| Clipper | 78 mV | 13 mV | 5.3 mV |
+
+Found on the way: states kept in volts are two digits better in single precision than states in amperes; a voltage source in
+a leaf of a `wdmodels` tree arrives a sample late; `wd.u_sixportPassive` does not compile in a tree; forward Euler, the
+method of the Wolfram and Vult article, is 11 and 32 times worse on the linear circuits and overflows on the clipper.
+The article's symbolic elimination was not reproduced: no open-source algebra system is installed here.
+
+## G7: cross-skill integration
+
+| | |
+|---|---|
+| Objective | One owner per area, and no skill that assumes the model ends in JUCE or in hand-written C++ |
+| Found | `circuit-to-dsp` named C++ and JUCE as the only implementation and host, in its description and in steps 15, 17 and 18. Its method does not depend on either |
+| Changed | Those places; a paragraph saying that the gates qualify the generated code that ships, with its compiler and options; what to do when a named skill is missing; one row on wave digital filters. [Catalog](../../guide/skill-catalog.md) and [qualification](../../guide/qualification.md) pages of the guide |
+| Left alone | `spice-circuit-modeling`, `dsp`, `dsp-engineer`, `juce-plugin`, `vcv-rack-plugin`, `plugdata-patch`: nothing in them is wrong for this, and each would only gain a name |
+| Links | No relative link from one skill into another was added; siblings are named |
+| Verdict | **PASS** |

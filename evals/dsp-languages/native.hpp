@@ -347,6 +347,46 @@ struct Reverb : Base<2, 2> {
   }
 };
 
+// The circuits. Signals are volts. The trapezoidal rule turns a capacitor into a conductance 2 C sr in series with a
+// voltage z, which is the state: z = v + i / (2 C sr) after each step, so the next one is 2 v - z.
+struct Rc : Base<2, 1> {
+  double r = 4700, z = 0;
+  Rc() { params = {{"r", &r}}; }
+  void clear() override { z = 0; }
+  void tick(const double* x, double* y) override {
+    const double g = std::exp2(x[1]) / r, gc = 2 * 10e-9 * sr, v = (g * x[0] + gc * z) / (g + gc);
+    z = is("voltage_state") ? v : 2 * v - z;
+    y[0] = v;
+  }
+};
+
+struct SallenKey : Base<2, 1> {
+  double r = 10000, z1 = 0, z2 = 0;
+  SallenKey() { params = {{"r", &r}}; }
+  void clear() override { z1 = z2 = 0; }
+  void tick(const double* x, double* y) override {
+    const double g = std::exp2(x[1]) / r, g1 = 2 * 100e-9 * sr, g2 = 2 * 10e-9 * sr;
+    const double d = (g * (x[0] - z2) + g1 * z1) / (2 * g + g1 + g * g / g2), v = z2 + d * g / g2;
+    z1 = 2 * d - z1;
+    z2 = 2 * v - z2;
+    y[0] = v;
+  }
+};
+
+struct Clipper : Base<1, 1> {
+  double gain = 1, z = 0;
+  Clipper() { params = {{"gain", &gain}}; }
+  void clear() override { z = 0; }
+  void tick(const double* x, double* y) override {
+    const double vd = (is("emission") ? 1 : 1.752) * 1.38064852e-23 * 300.15 / 1.6021766208e-19, g = 1 / 2200.0;
+    const double gc = 2 * 10e-9 * sr, k = 2 * 2.52e-9 / (g + gc), p = (g * gain * x[0] + gc * z) / (g + gc), a = std::fabs(p);
+    double v = std::min(a, vd * std::asinh(a / k));
+    for (int i = 0; i < (is("one_step") ? 1 : 8); i++) v -= (v + k * std::sinh(v / vd) - a) / (1 + k / vd * std::cosh(v / vd));
+    y[0] = std::copysign(v, p);
+    z = 2 * y[0] - z;
+  }
+};
+
 inline Kernel* make(const std::string& n) {
   if (n == "gain") return new Gain;
   if (n == "width") return new Width;
@@ -362,6 +402,9 @@ inline Kernel* make(const std::string& n) {
   if (n == "drive") return new Drive;
   if (n == "string") return new String;
   if (n == "reverb") return new Reverb;
+  if (n == "rc") return new Rc;
+  if (n == "sallenkey") return new SallenKey;
+  if (n == "clipper") return new Clipper;
   return nullptr;
 }
 

@@ -1,0 +1,10 @@
+* Two antiparallel diodes after a series resistor, driven with up to 8 V
+Vlow in mid SIN(0 5.6 200)
+Vhigh mid 0 SIN(0 2.4 3000)
+R1 in out 2.2k
+C1 out 0 10n
+D1 out 0 plain
+D2 0 out plain
+* A generic silicon signal diode reduced to its static law. Not a qualified part.
+.model plain D(IS=2.52n N=1.752)
+.end
