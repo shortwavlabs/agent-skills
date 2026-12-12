@@ -77,7 +77,7 @@ Read on 2026-12-12 in each project's own documentation. "Unmerged" means: can it
 | Tool | What it reads | Unmerged | Machine-readable, CI | Account, cost | What leaves the machine | State |
 |---|---|---|---|---|---|---|
 | [zizmor](https://docs.zizmor.sh/) 1.33.1 | GitHub workflows | Yes | Yes, with an exit status | None | Nothing with `--offline` | In CI, pinned by digest |
-| [Cisco skill-scanner](https://github.com/cisco-ai-defense/skill-scanner) 2.3.3 | Skills: rules and data flow; models and services only when configured | Yes | JSON, SARIF, exit status | None for the rules | Nothing without the optional services | On trial |
+| [Cisco skill-scanner](https://github.com/cisco-ai-defense/skill-scanner) 2.3.3 | Skills: rules and data flow; models and services only when configured | Yes | JSON, SARIF, exit status | None for the rules | Nothing without the optional services | Tried on 2026-12-12 ([result](#the-trial-of-2026-12-12)). Not in CI; NOT EVALUATED for later changes unless somebody runs it |
 | [Snyk Agent Scan](https://github.com/snyk/agent-scan) 0.7.4; 0.5.17 is to be retired | Skills, MCP servers, agent configuration | Yes, given a path. **Without one it searches the whole machine**, and outside an interactive terminal it contacts the remote MCP servers it finds | JSON, exit status; "experimental and subject to change" | Snyk account, token and terms; a daily limit for free users | Skill content and agent configuration, to Snyk, after it has masked secrets | NOT EVALUATED: needs the owner's account, and the owner's consent to the terms and the upload |
 | [Snyk Skill Inspector](https://labs.snyk.io/experiments/skill-scan/) | One skill, in a web form | Only by pasting or naming it | No | None found | What is submitted | NOT EVALUATED |
 | [Socket](https://docs.socket.dev/) | Skills that skills.sh lists; dependencies through its command line | No documented way for a skill | Only for dependencies | Token for the command line | Manifests | NOT EVALUATED before the merge |
@@ -91,6 +91,19 @@ Rules for using them:
 - Before anything is sent: establish what, and that each file may be published. Never private projects, product code, local logs or `.agent-state/`. Masking secrets does not make private text fit to send.
 - No public branch, publication or installation to make a marketplace look at something.
 - A marketplace page says nothing about a pull request: it shows the published version, and does not say which commit.
+
+### The trial of 2026-12-12
+
+zizmor and Cisco's scanner ran on throwaway build machines, without secrets, on six exact revisions: `main` at `0d7cc59`, the heads of the four DSP pull requests, and this check.
+
+| | zizmor 1.33.1 | Cisco skill-scanner 2.3.3, rules and data flow |
+|---|---|---|
+| Found on `main` | 2 high, 1 low, all in `validate-skills.yml`: fixed | 9 critical, 5 high, 13 medium, 3 low; a missing license field in all 22 skills |
+| After reading the code | Correct | No confirmed problem. Self-tests, their made-up key, a sentence that says "never eval", and a file created under a fixed name |
+| What it gave | Stays in CI | One line that `security_check.py` had not seen. The rule is extended |
+| Why it is not in CI | - | One finding changed its file between two runs on the same content, so a result cannot be compared with the one before. It installs 103 packages, and only the first is pinned here. By its own figures, rules without a model rate 7.7% of malicious skills high, and 4.0% of harmless ones |
+
+Worth repeating for a new skill with scripts: the [trial workflow](https://github.com/shortwavlabs/agent-skills/blob/bfb948420693a00931bd66f7a5d6e09a21912df2/.github/workflows/security-trial.yml) goes on the branch in a commit of its own, and is removed before the merge.
 
 ## What this does not establish
 

@@ -135,6 +135,12 @@ def files(root: Path, rev: str | None):
         at = end + size + 2
 
 
+def composed(n) -> bool:
+    """Text put together from parts; a list with something added to it is not."""
+    return (isinstance(n, (ast.JoinedStr, ast.BinOp)) and not isinstance(getattr(n, "left", None), (ast.List, ast.Name))
+            or isinstance(n, ast.Call) and ast.unparse(n.func).endswith(".format"))
+
+
 def python(text: str):
     """(rule, line) for what Python code does. Reading it does not run it."""
     try:
@@ -161,8 +167,9 @@ def python(text: str):
             if name.endswith((".extractall", ".extract", ".unpack_archive")) and not any(k.arg == "filter" for k in n.keywords):
                 yield "python-archive", n.lineno
             first = n.args[0] if n.args else None             # a command put together as text: a file name can add to it
-            if re.match(r"subprocess\.|shlex\.split$", name) and (isinstance(first, (ast.JoinedStr, ast.BinOp)) and not isinstance(getattr(first, "left", None), (ast.List, ast.Name))
-                                                                  or isinstance(first, ast.Call) and ast.unparse(first.func).endswith(".format")):
+            parts = first.elts if isinstance(first, (ast.List, ast.Tuple)) else []           # [..., "-c", text] is one too
+            code = [b for a, b in zip(parts, parts[1:]) if isinstance(a, ast.Constant) and a.value in ("-c", "-lc", "-ec", "-e")]
+            if re.match(r"subprocess\.|shlex\.split$", name) and any(composed(x) for x in [first, *code]):
                 yield "python-command-string", n.lineno
 
 
@@ -323,6 +330,7 @@ CASES = [
     ("python-exec", "a.py", "import os\nos.system('true')", "import os\nos.getcwd()"),
     ("python-shell", "a.py", "run('true', shell=True)", "run(['true'], shell=False)"),
     ("python-deserialize", "a.py", "import pickle", "import json"),
+    ("python-command-string", "a.py", "subprocess.run(['sh', '-c', f'{command} &'])", "subprocess.run(['sh', '-c', 'sleep 1 &', name])"),
     ("python-archive", "a.py", "t.extractall(d)", "t.extractall(d, filter='data')"),
     ("python-network", "a.py", "from urllib import request", "from urllib import parse"),
     ("python-network", "a.py", "import socket\nsocket.create_connection(a)", "import socket\nsocket.gethostname()"),
