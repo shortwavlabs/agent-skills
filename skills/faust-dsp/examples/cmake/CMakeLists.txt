@@ -23,7 +23,7 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -DFAUST=${FAUST} -DMAIN=${main} "-DMODULES=${modules}" "-DFLAGS=${flags}" -DOUT=${generated}
           -DVERSION=2.95.5 -DLICENCES=${licences} -DRELEASE_CHECK=${RELEASE_CHECK}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/faust.cmake
-  DEPENDS ${main} ${modules} ${texts} ${settings} faust.cmake
+  DEPENDS ${main} ${modules} ${texts} ${settings} faust.cmake offline.sh
   VERBATIM)
 
 find_package(Threads REQUIRED)

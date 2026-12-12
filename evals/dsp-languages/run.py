@@ -10,8 +10,9 @@
 
 Standard library only. Compilers come from PATH or from FAUST, VULTC and VULT1; the Vult 0.4.15 runtime folder from
 VULT_RUNTIME, because the npm package does not contain it. A missing compiler is reported as NOT EVALUATED, never as a
-pass. Generated code and binaries go to --work (a new or an empty folder, or one of an earlier run; default: a new
-temporary one) and never into the repository.
+pass. Generated code and binaries go to a new folder that each run makes for itself, below --work (default: the system's
+temporary folder), and never into the repository. A run that passed removes that folder again, unless there is --keep; the
+folder of any other run stays to be looked at. No run touches anything else there, and with 5 left it asks to be rid of them.
 Exit status: 0 every hard gate passed for what was evaluated, 1 a gate failed, 2 a language named in --lang could not
 be evaluated.
 """
@@ -19,7 +20,6 @@ import argparse
 import array
 import contextlib
 import hashlib
-import http.server
 import cmath
 import io
 import math
@@ -28,6 +28,7 @@ import pathlib
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,7 @@ CRIT = tomllib.loads((HERE / "criteria.toml").read_text())
 PINS = tomllib.loads((HERE / "pins.toml").read_text())
 RATES, BLOCKS = CRIT["matrix"]["rates"], CRIT["matrix"]["blocks"]
 CXX = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-Wall"]
+RUN, LEFT = "dsp-languages-run-", 5                            # the folder of one run, and how many may lie about: up to 100 MB each
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
 
 # inputs, outputs, parameters in the order of the native kernel; the excitation compared with the reference;
@@ -90,6 +92,53 @@ CONTROLS = {k: (v.split(":")[0], v.rsplit("-> ", 1)[1].split(" or ")) for k, v i
 
 def sh(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+
+
+# Faust fetches addresses while it compiles. Whatever is compiled with it here, or in the skill's project, starts like this.
+OFFLINE = ["sh", SKILLS / "faust-dsp" / "examples" / "cmake" / "offline.sh"]
+
+
+@contextlib.contextmanager
+def listener():
+    """A port of 127.0.0.1 that gives a harmless library to whoever comes, and a function: how many came since it was asked last.
+    It counts connections, also of somebody who then asks for nothing."""
+    came = []
+
+    def serve():
+        with contextlib.suppress(OSError):                    # the end: the port was closed
+            while True:
+                c, _ = server.accept()
+                came.append(1)
+                with c, contextlib.suppress(OSError):
+                    c.settimeout(5)
+                    c.recv(4096)
+                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 13\r\n\r\nsame(x) = x;\n")
+
+    def count():
+        with socket.create_connection(server.getsockname(), 20) as c:         # the last in the queue, so everybody else was counted
+            c.sendall(b"x")
+            c.recv(1)
+        n = len(came) - 1
+        came.clear()
+        return n
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=serve, daemon=True).start()
+        yield server.getsockname()[1], count
+
+
+def on_the_network(faust):
+    """Why this compiler, started with OFFLINE, is not known to be off the network, or nothing. A server that hears of it when it
+    is started alone must not hear of it then: for an import, and for an address instead of a file."""
+    with listener() as (port, came), tempfile.TemporaryDirectory(prefix="dsp-languages-") as d:
+        source, url = pathlib.Path(d) / "x.dsp", f"http://127.0.0.1:{port}/x.lib"
+        source.write_text(f'process = library("{url}").same;\n')
+        for asks in (source, url):
+            alone, p = sh([faust, asks]) and came(), sh([*OFFLINE, faust, asks])
+            n = came()
+            if n or not alone or "unable to access URL" not in p.stderr:
+                return f"{n} connections, {alone} without {OFFLINE[1].name}: {' '.join(p.stderr.split())[:160]}"
+    return ""
 
 
 def generate(cmd, *wanted):
@@ -458,11 +507,16 @@ class Builder:
             ("vult", "vult-fixed"), [(self.vultc, PINS["compilers"]["vult"]), (self.runtime, PINS["sources"]["vult_runtime"])])
         if lang.startswith("faust"):
             use[lang] = [(self.faust, PINS["compilers"]["faust"]),
-                         (self.faust and sh([self.faust, "-dspdir"]).stdout.strip(), PINS["sources"]["faustlibraries"])]
+                         (self.faust and sh([*OFFLINE, self.faust, "-dspdir"]).stdout.strip(), PINS["sources"]["faustlibraries"])]
         for tool, pin in use.get(lang, []):
             why = identify(tool, pin) if tool else "not found"
             yield (lang, "-", f"pinned: {pin['commit'][:12]} {' '.join(pin['files'])}", "-", why or "sha256 as pinned",
                    "NOT EVALUATED" if not tool else "FAIL" if why else "pass")
+        if lang.startswith("faust") and self.faust:
+            why = on_the_network(self.faust)
+            yield (lang, "-", "the compiler is off the network", "-", why or "0 connections", "FAIL" if why else "pass")
+            if why:
+                self.faust = None                             # then it compiles nothing
 
     def vult(self, lang, kernel, out, flags):
         """skills/vult-dsp/examples/<kernel>.vult: process(inputs), prepare(rate), set_<parameter>(value), clear()."""
@@ -471,8 +525,7 @@ class Builder:
         tool = self.vult1 if v1 else self.vultc
         if not src.exists() or not tool or (not v1 and not self.runtime):
             return self.skip(lang, f"no {src.name}" if not src.exists() else "VULT_RUNTIME is not set" if tool else "compiler not found")
-        gen = self.work / lang / kernel
-        shutil.rmtree(gen, ignore_errors=True)
+        gen = self.work / f"{out.name}.d"                     # new for every build: 0.4.15 exits 0 on an error and keeps the old file
         name = kernel.capitalize()
         fixed = lang == "vult-fixed"
         stem = gen / f"gen_{kernel}"                          # string.vult would give a string.h
@@ -514,11 +567,10 @@ Kernel* make_kernel(const char*) {{ return new Adapter; }}
         """skills/faust-dsp/examples/<kernel>.dsp: the label of each control is the parameter's name."""
         src = self.source(lang, f"{kernel}_wdf" if lang == "faust-wdf" else kernel, "faust-dsp", "dsp")
         if not src.exists() or not self.faust:
-            return self.skip(lang, f"no {src.name}" if not src.exists() else "compiler not found")
+            return self.skip(lang, f"no {src.name}" if not src.exists() else "no compiler to use")
         options = {"faust": [], "faust-vec": ["-vec", "-vs", "32"], "faust-double": ["-double"], "faust-wdf": []}[lang]
-        gen = self.work / lang / kernel
-        shutil.rmtree(gen, ignore_errors=True)
-        generate([self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
+        gen = self.work / f"{out.name}.d"                     # new for every build: on an error faust leaves an empty file
+        generate([*OFFLINE, self.faust, "-lang", "cpp", "-cn", "Generated", *options, src, "-o", gen / "generated.hpp"], gen / "generated.hpp")
         self.compile([HERE / "driver.cpp", HERE / "faust_adapter.cpp"], out, ["-Wno-unused", f"-I{gen}", *flags])
         return out
 
@@ -599,7 +651,6 @@ def integration(b, lang, skill):
     if not (src / "cmake").exists() or not tools or not shutil.which("cmake"):
         return [row("no cmake, compiler or example", "NOT EVALUATED")]
     copy = b.work / f"integration-{lang}"
-    shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(src, copy)
     flags = [f"-DVULTC={b.vultc}", f"-DVULT_RUNTIME={b.runtime}"] if lang == "vult" else [f"-DFAUST={b.faust}"]
     out = []
@@ -681,50 +732,54 @@ def faust_failures(b, copy, flags):
                               ("writes an empty file", f'{real}; : > "$out"', "wrote no"),
                               ("ends with 3 after writing everything", f"{real}; exit 3", "ended with 3"),
                               ("does not say what it read", f"{real} > /dev/null", "no list of the files"),
+                              ("read what is no file here", f"{real}; echo http://example.invalid/x.lib", "http://example.invalid/x.lib', which is not a file"),
                               ("says another version", "exit 0", "requalify")]:
         version = "echo FAUST Version 2.95.6" if "version" in what else real
-        fake.write_text(f'#!/bin/sh\ncase "$*" in --version) {version}; exit;; esac\nfor out; do :; done\n{spoil}\n')
+        fake.write_text(f'#!/bin/sh\ncase "$# $*" in "1 --version") {version}; exit;; "1 "*) exec {real};; esac\nfor out; do :; done\n{spoil}\n')
         fake.chmod(0o755)
         yield f"a compiler that {what} breaks the build", setup(f"-DFAUST={fake}").returncode == 0 and refused(says)
     setup(f"-DFAUST={b.faust}")
     yield "the right compiler builds again after them", build("licences: REVIEW REQUIRED") == (True, True)
 
     # Licences. The example itself is the case of a library that states none for the whole file.
-    top = lambda: (gen / "effect_dsp.hpp").read_text()[:300]
+    top = lambda: (gen / "effect_dsp.hpp").read_text()[:300] if (gen / "effect_dsp.hpp").exists() else ""
     yield "a development build says that it is not qualified", "REVIEW REQUIRED; a development build, not qualified for release" in top()
     edit(module, use('library("compressors.lib").limiter_lad_mono(0.001, 1, 0.001, 0.001, 0.1)'))
     yield "licence: a GPL function breaks any build", refused("BLOCKED", "compressors.lib/limiter_lad_mono: GPL-3.0-only")
     edit(module, use('library("basics.lib").slidingMin(64, 64)'))
     yield "licence: so does one that another function uses", refused("basics.lib/parallelOp: GPL-3.0-only, not named in the project's sources")
+
+    # Faust fetches what has an address for a name. The server is in this process, and each case also shows that the same
+    # program, compiled without the boundary, does come to it.
+    near, boundary = copy / "cmake" / "near.lib", copy / "cmake" / "offline.sh"
+    with listener() as (port, came):
+        url = f"http://127.0.0.1:{port}/x.lib"
+        for what, text, beside in [
+                ("import", f'{good}import("{url}");\n', ""), ("library", use(f'library("{url}").same'), ""), ("component", use(f'component("{url}")'), ""),
+                ("after a comment", use(f'library(/* */ "{url}").same'), ""), ("within a longer name", use(f'library("any/{url}").same'), ""),
+                ("https", use(f'library("{url.replace("http", "https")}").same'), ""),
+                ("by the name of a host", use(f'library("{url.replace("127.0.0.1", "near.localhost")}").same'), ""),
+                ("in a library beside the program", use('library("near.lib").same'), f'import("{url}");\n')]:
+            near.write_text(beside)
+            edit(module, text)
+            alone = sh([b.faust, main]) and came()
+            yield f"network: {what}: refused, and nothing was sent", alone and refused("unable to access URL", "Code from the network is not taken") and not came()
+        keep = boundary.read_text()
+        for what, script, says in (("does not hold", 'exec "$@"\n', "Nothing is compiled"),
+                                   ("cannot be set up", keep.replace("(version 1)", "(version none)").replace("--net", "--none"), "requalify")):
+            edit(boundary, script)
+            yield f"network: with a boundary that {what}, nothing is compiled", refused(says) and not came()
+        edit(boundary, keep)
+    near.write_text("same(x) = x;\n")
+    edit(module, use('library("near.lib").same'))
+    yield "network: a library beside the program is still taken", build("licences: REVIEW REQUIRED") == (True, True)
+
     edit(module, good)
     setup("-DRELEASE_CHECK=ON")
     yield "licence: an undeclared one stops a release", refused("REVIEW REQUIRED", "signals.lib: no licence declared for the file")
     (copy / "cmake" / "vague.lib").write_text('declare name "vague.lib";\ndeclare license "free for most uses";\nsame(x) = x;\n')
     edit(module, use('library("vague.lib").same'))
     yield "licence: so does an unclear one", refused("REVIEW REQUIRED", "vague.lib: 'free for most uses' is not among")
-
-    # Faust imports over HTTP. The server is this process, and what it serves is harmless: a library that declares nothing,
-    # which is the one that a list without it would hide.
-    asked = []
-
-    class Library(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            asked.append(self.path)
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'same(x) = x;\n')
-
-        def log_message(self, *a):
-            pass
-
-    with http.server.HTTPServer(("127.0.0.1", 0), Library) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{server.server_port}/same.lib"
-        edit(module, use(f'library("{url}").same'))
-        yield "an import over the network is refused before Faust runs", refused("code from the network") and not asked
-        edit(module, use(f'library(/* */ "{url}").same'))
-        yield "one that only Faust recognizes breaks the build", refused(f"faust read '{url}', which is not a file") and bool(asked)
-        server.shutdown()
 
     def sign(reason):
         build()
@@ -784,7 +839,7 @@ def snippets(b, lang, skill):
                         generate([tool, *options, source, "-o", d / "block"], d / "block.cpp", d / "block.h")
                         b.compile([d / "block.cpp"], d / "block.o", ["-c", "-w", f"-I{d}", *([f"-I{b.runtime}"] if name == "0.4.15" else [])])
                     else:
-                        generate([tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
+                        generate([*OFFLINE, tool, *options, source, "-o", d / "generated.hpp"], d / "generated.hpp")
                         b.compile([HERE / "faust_adapter.cpp"], d / "block.o", ["-c", "-w", f"-I{d}"])
                 except RuntimeError as e:
                     bad.append(str(i))
@@ -822,6 +877,38 @@ def control(run, ref, expected):
     return "pass" if got & set(expected) else "FAIL"
 
 
+def ownership(d, quick):
+    """What a run must leave alone below --work, whatever it is called there, and what it must refuse."""
+    root, away = d / "root", d / "away"
+    for f in (root / "native" / "keep.txt", root / f"{RUN}stale" / "native", root / "notes.txt", away / "keep.txt", away / "native"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("theirs")
+    (root / ".dsp-languages").touch()                         # what marked a folder as this suite's until 2026-12
+    (root / f"{RUN}link").symlink_to(away)
+    (root / "gain").symlink_to(away)
+    (d / "link").symlink_to(away)
+    look = lambda: {str(p.relative_to(d)): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else "" for t in (root, away) for p in t.rglob("*")}
+    before, me = look(), [sys.executable, __file__, *quick]
+    if main([*quick, str(root)]) or look() != before:
+        yield "a run changed files, links or an older run's folder beside its own"
+    both = [subprocess.Popen([*me, str(root), "--keep"], stdout=subprocess.PIPE, text=True) for _ in range(2)]
+    said = [p.communicate()[0] for p in both]
+    own = {p for p in root.glob(f"{RUN}*") if str(p.relative_to(d)) not in before}
+    if [p.returncode for p in both] != [0, 0] or len(own) != 2 or any(sum(str(p.resolve()) in t for t in said) != 1 or not (p / "native").is_file() for p in own):
+        yield "two runs at the same time did not each work in a folder of their own"
+    after = look()
+    if {k: v for k, v in after.items() if k in before} != before:
+        yield "two runs at the same time changed somebody else's files"
+    (root / f"{RUN}fifth").mkdir()
+    after = look()
+    for what, where in (("a link was taken as the place to work in", d / "link"), (f"a run began beside {LEFT} folders of earlier ones", root)):
+        with contextlib.suppress(SystemExit):
+            main([*quick, str(where)])
+            yield what
+    if look() != after:
+        yield "a run that was refused changed something"
+
+
 def self_test():
     """What the comparison must refuse, and what the suite must report when a defect goes through."""
     global CONTROLS
@@ -837,7 +924,7 @@ def self_test():
             wrong.append(f"{what}: worst() returned {worst(a, b)}")
     if worst(ok, [[0.0, 1.5], [2.0, 2.0]]) != 1.0:
         wrong.append("worst() is not the largest difference")
-    keep = CONTROLS
+    keep, quick = CONTROLS, ["--lang", "native", "--only", "gain", "--work"]
     with tempfile.TemporaryDirectory(prefix="dsp-languages-") as d, contextlib.redirect_stderr(io.StringIO()):
         made, tool = pathlib.Path(d) / "made", pathlib.Path(d) / "tool"
         for what, script in (("nothing", "exit 0"), ("an empty file", f": > {made}"), ("a file, and exit status 3", f"echo x > {made}; exit 3")):
@@ -856,6 +943,12 @@ def self_test():
                                   ("a source that is missing", tool.parent, {"files": {"gone": "0" * 64}}, False)):
             if (identify(at, pin) == "") != ok:
                 wrong.append(f"identify: {what}: {identify(at, pin) or 'accepted'}")
+        with listener() as (port, came):                      # a stand-in for Faust, which no CI job has
+            visit = [sys.executable, "-c", f"import os, socket, sys; print('began', *(sys.platform == 'linux' and os.listdir('/run') or [])); socket.create_connection(('127.0.0.1', {port}), 5)"]
+            alone, p = sh(visit) and came(), sh([*OFFLINE, *visit])
+            if alone != 1 or came() or p.returncode == 0 or p.stdout not in ("", "began\n"):
+                wrong.append(f"offline.sh does not keep a program off the network: {p.stdout}{p.stderr}")
+            boundary = "holds" if p.stdout else f"cannot be used here, so Faust would compile nothing: {' '.join(p.stderr.split())[:200]}"
         native = Builder(pathlib.Path(d)).native()
         for name in ("one_nan", "one_infinity"):              # the reference is held to the same rules
             if control(Runner(native, "gain"), Runner(native, "gain", [f"+defect:{name}"]), ["reference"]) != "pass":
@@ -863,19 +956,16 @@ def self_test():
         for controls, status in ((keep, 0), ({"changes_nothing": ("gain", ["reference"])}, 1), ({"one_nan": ("gain", ["block"])}, 1)):
             CONTROLS = controls
             with contextlib.redirect_stdout(io.StringIO()) as said:
-                got = main(["--lang", "native", "--only", "gain", "--work", f"{d}/suite"])
+                got = main([*quick, f"{d}/suite{status}"])
             CONTROLS = keep
             if got != status or f" rows, {status} failed, 0 " not in said.getvalue():
                 wrong.append(f"{list(controls)}: the suite ended with {got}, not {status}")
-        theirs = pathlib.Path(d, "other", "native", "keep.txt")   # "native" is also a name the suite uses
-        theirs.parent.mkdir(parents=True)
-        theirs.write_text("")
-        with contextlib.suppress(SystemExit):
-            main(["--lang", "native", "--only", "gain", "--work", f"{d}/other"])
-            wrong.append("a folder with somebody else's files was taken as the work folder")
-        if not theirs.exists():
-            wrong.append("somebody else's file is gone")
-    print("\n".join(wrong) or "self-test: every bad output refused, every escaped defect reported")
+        left = [len(list(pathlib.Path(d).glob(f"suite{n}/*"))) for n in (0, 1)]
+        if left != [0, 2]:
+            wrong.append(f"folders left by a run that passed and by two that failed: {left}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            wrong += ownership(pathlib.Path(d), quick)
+    print("\n".join(wrong) or f"self-test: every bad output refused, every escaped defect reported; the network boundary {boundary}")
     return 1 if wrong else 0
 
 
@@ -884,6 +974,7 @@ def main(argv=None):
     ap.add_argument("--lang", default="")
     ap.add_argument("--only", default="")
     ap.add_argument("--work")
+    ap.add_argument("--keep", action="store_true")
     ap.add_argument("--out")
     ap.add_argument("--bench", action="store_true")
     ap.add_argument("--self-test", action="store_true")
@@ -891,16 +982,19 @@ def main(argv=None):
     if a.self_test:
         return self_test()
     langs = a.lang.split(",") if a.lang else LANGS
-    work = pathlib.Path(a.work or tempfile.mkdtemp(prefix="dsp-languages-")).resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    mark = work / ".dsp-languages"                            # folders in here are deleted and made again
-    if any(work.iterdir()) and not mark.exists():
-        ap.error(f"{work} holds files that are not this suite's: name a new or an empty folder")
-    mark.touch()
     kernels = a.only.split(",") if a.only else [k for k in KERNELS if k != "fixed_voice"]
     unknown = {*langs} - {*LANGS, "native"} | {*kernels} - {*KERNELS}
     if unknown:
         ap.error("unknown: " + ", ".join(sorted(unknown)))
+    root = pathlib.Path(a.work) if a.work else pathlib.Path(tempfile.gettempdir()).resolve()
+    if root.is_symlink():
+        ap.error(f"{root} is a link: name the folder itself")
+    root.mkdir(parents=True, exist_ok=True)
+    left = sorted(map(str, root.glob(f"{RUN}*")))
+    if len(left) >= LEFT:
+        ap.error(f"{len(left)} folders of earlier runs, or of runs going on. Look at them, and delete those nobody needs:\n" + "\n".join(left))
+    work = pathlib.Path(tempfile.mkdtemp(prefix=RUN, dir=root)).resolve()      # made here and now, for this user only: nobody else's
+    made = work.lstat()
     b = Builder(work)
     native = b.native()
     kinds = Runner(native, "gain").allocations(RATES[0], 64, "noise")[1]
@@ -948,9 +1042,13 @@ def main(argv=None):
         bench(b, kernels, a.lang, a.out)
     failed += sum(r[5] == "FAIL" for r in rows)
     skipped = sum(r[5] == "NOT EVALUATED" for r in rows)
-    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated. Work folder: {work}")
+    print(f"\n{len(rows) - skipped} rows, {failed} failed, {skipped} not evaluated.")
     if a.out:
         pathlib.Path(a.out).write_text("".join(f"# {x}\n" for x in head) + "implementation\tkernel\tcheck\tworst\tlimit\tverdict\n" + "".join("\t".join(r) + "\n" for r in rows))
+    if failed or a.keep or not os.path.samestat(made, work.lstat()):
+        print("Work folder:", work)
+    else:
+        shutil.rmtree(work)
     return 1 if failed else 2 if a.lang and any(r[5] == "NOT EVALUATED" and r[0] in langs for r in rows) else 0
 
 

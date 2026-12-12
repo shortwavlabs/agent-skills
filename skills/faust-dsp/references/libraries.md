@@ -163,8 +163,8 @@ function uses:
 | A library file that declares none for the file as a whole. What its functions leave out is invisible | Reports | Stops until reviewed |
 | A licence whose text is in `licences/` | Accepts | Accepts |
 
-- Code from the network stops both: Faust fetches `import("http://...")`, also `library` and `component`, while it
-  compiles, and nothing pins what comes. Keep a copy in the project instead, with its version and licence.
+- Code from the network stops both, before anything is fetched ([how](compilation.md#off-the-network)): nobody pinned it,
+  and it declares what it likes. Keep a copy in the project instead, with its version and licence.
 - It writes a report (`*.licences.txt`, with the digest of every file used) and the notices for the product
   (`*.notices.txt`). Ship the notices with what you build. The header says which of the two checks it passed.
 - A review is a line in `licences/REVIEWED`: which file, who, when and why. It holds for that version of the library and

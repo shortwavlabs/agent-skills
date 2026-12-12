@@ -5,6 +5,7 @@ Version 2.95.5. "Run" means run here, on macOS and Apple silicon.
 - [Options](#options)
 - [The generated class](#the-generated-class)
 - [Build rules](#build-rules)
+- [Off the network](#off-the-network)
 - [Around the kernel](#around-the-kernel)
 - [Memory](#memory)
 - [Measured cost](#measured-cost)
@@ -64,6 +65,7 @@ class Lowpass : public dsp {                       // dsp, UI and Meta: from fau
 a `.dsp` file changed, and the program checks what a host relies on.
 
 - Pin the version and stop on another one: libraries change with it.
+- Start the compiler [off the network](#off-the-network).
 - After an error Faust exits 1 and **leaves an empty output file**, newer than its sources. Write to another name and
   rename: [faust.cmake](../examples/cmake/faust.cmake).
 - Name every `.dsp` file that takes part as a dependency. `faust -flist x.dsp -o /dev/null` lists them, libraries
@@ -72,6 +74,27 @@ a `.dsp` file changed, and the program checks what a host relies on.
 - Refuse licences you do not accept while developing, and settle the open ones before a release ([how](libraries.md#licences)).
 - `make` does not run a command again because its options changed. Write them to a file it depends on.
 - If machines without Faust must build, commit the generated file and check in CI that it can be regenerated.
+
+## Off the network
+
+Faust fetches what has `http://` or `https://` anywhere in its name, while it compiles and with exit status 0:
+`import`, `library`, `component`, the program itself, and the same inside a library that the program imports. There is
+no option against it. Looking for such names first is not enough: `library(/* */ "http://...")` and `"any/http://..."`
+work too, and a build that fails afterwards has already sent its request.
+
+So the system has to forbid it. [offline.sh](../examples/cmake/offline.sh) starts a command where it cannot open a
+connection, or does not start it: `sh offline.sh faust -cn Lowpass lowpass.dsp -o Lowpass.hpp`.
+[faust.cmake](../examples/cmake/faust.cmake) uses it for every start of Faust, and before each compilation tries an
+import from a port of the same machine, which has to be forbidden. Otherwise it compiles nothing.
+
+| Build machine | By | Tested |
+|---|---|---|
+| macOS | `sandbox-exec`, which Apple calls deprecated and still ships | With Faust 2.95.5 and a server in the test that counts connections: 8 ways to write it, 0 connections |
+| Linux | `unshare` from util-linux: a user, a network and a mount namespace | With a stand-in program in CI, not with Faust |
+| Others, and where either is forbidden, as in some containers | Nothing | Nothing is compiled. Commit the generated file and compile that |
+
+It is about the network alone: the compiler still reads and writes files with your rights. It does not hold for a program
+that compiles with `libfaust`: that one has to be kept off the network itself.
 
 ## Around the kernel
 
@@ -189,7 +212,7 @@ d->init(48000);
 
 Run: the program compiled and played, and a wrong one returned a null pointer with its message. `FAUST_LIB_PATH` must
 point to the libraries. Treat programs from others as code: a foreign function can call anything, and an import of
-`http://...` makes the compiler, and so your program, fetch that address.
+`http://...` makes the compiler, and so your program, fetch that address ([off the network](#off-the-network)).
 
 ## Licences of the tools
 

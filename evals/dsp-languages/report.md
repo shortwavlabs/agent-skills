@@ -161,8 +161,8 @@ Findings that change how the libraries should be used:
 |---|---|
 | Objective | A skill whose statements and examples hold with the pinned compiler and libraries |
 | Done | Entry file and three references rewritten, a language reference added; 14 examples; a CMake project without an audio framework, with a licence gate |
-| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 302 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
-| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 12 checks, has no data race, and fails in each of the 18 ways it should; 17 of 17 code blocks, and the C++ made of them, compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
+| Run | `run.py --lang faust,faust-vec,faust-double --bench`: 315 rows. [results/faust.tsv](results/faust.tsv) now holds the later run of G6, which repeats them |
+| Result | All 14 kernels pass every hard check in scalar, vector and double-precision code; 4 of 4 defects inside Faust sources are caught; the CMake project passes its 12 checks, has no data race, and fails in each of the 27 ways it should; 17 of 17 code blocks, and the C++ made of them, compile. In the old text 44 of 68 did not. The 16 blocks were also rendered once and compared with what the text says of them |
 | Tools | The binary and the 55 library files are, by SHA-256, those in the disk image of [pins.toml](pins.toml) |
 | Also run once | Polyphony (four voices, six notes, no allocation) and compilation at run time with `libfaust` |
 | Cost | 0.15 to 4.3 times the same algorithm in single-precision C++ ([timing](results/faust-timing.tsv)); 99th percentile of block time at most 0.1% of the period |
@@ -181,11 +181,14 @@ everything else through:
 | A build was a build | A development build says in its first lines that it is not qualified for release | The header is read |
 | A renamed control left a null pointer, and the host crashed | An exception that names the control | A control renamed, a control removed, an input removed |
 | Faust's exit status was checked, its version only at configuration | Version, status and size at each generation | 5 compilers that fail in different ways |
-| Found by the security review: Faust fetches `import("http://...")` while it compiles. A library from there that declares nothing was in neither the list of files nor the report | Refused before Faust runs; an entry of the list that is no file here breaks the build | A server in the test itself: one import that is refused without a request, one written so that only Faust recognizes it. Both controls fail with the earlier script |
+| Faust fetches `import("http://...")` while it compiles. The security review had the sources searched for that first. A comment inside the expression got past the search: the build failed, after the request | The system forbids the compiler to open a connection, in this suite, the index of the libraries and the skill's project. Each compilation there tries that out first, and nothing is compiled where it does not hold | A server in the test counts connections. Eight ways to write the import, one of them in a library, reach it without the boundary and none with it. A boundary that does not hold, and one that cannot be set up, stop the build |
 
 The exact evidence for the 15 functions: their upstream test was compiled, and the generated metadata names a GPL
 function. It is an observation of those programs and not an analysis of everything the libraries can reach. 267 rows
-before, 302 now; the 263 that both runs have show the same values and verdicts.
+before the first review, 302 after it, 315 with the compiler off the network. The rows that two runs in a row both have
+show the same values and verdicts: 263, then 300.
+
+The boundary was tested with Faust on macOS only. On Linux CI starts a stand-in program with it, because it has no Faust.
 
 ## G6: circuits against SPICE
 

@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+from run import OFFLINE
+
 CXX = os.environ.get("CXX", "c++")
 FAUST = os.environ.get("FAUST", "faust")
 TOPIC = [("filter", r"ladder|svf|biquad|filter|rescomb|dcblock|lpf|hpf"), ("oscillator", r"osc|saw|blit|blep|sine|tri|phase|phd|wave"),
@@ -127,7 +129,7 @@ def faust_one(f: tuple) -> str:
             p = pathlib.Path(d)
             (p / "h.cpp").write_text(HARNESS)
             (p / "t.dsp").write_text(test + "\nprocess = " + ", ".join(f'vgroup("{t}", {t})' for t in tests) + ";\n")
-            rc, log = run(FAUST, "-a", p / "h.cpp", p / "t.dsp", "-o", p / "t.cpp", cwd=d)
+            rc, log = run(*OFFLINE, FAUST, "-a", p / "h.cpp", p / "t.dsp", "-o", p / "t.cpp", cwd=d)
             if rc == 0:
                 rc, log = run(CXX, "-std=c++17", "-O1", "-w", p / "t.cpp", "-o", p / "t", cwd=d)
                 if rc == 0:
@@ -145,7 +147,7 @@ def faust_one(f: tuple) -> str:
 
 
 def faust() -> None:
-    libs = pathlib.Path(run(FAUST, "-dspdir")[1].strip())
+    libs = pathlib.Path(run(*OFFLINE, FAUST, "-dspdir")[1].strip())
     print("library\tfunction\tusage\tlicence\tcopyleft in its test\ttests\toutputs\tbytes\tfinite\tpeak")
     with cf.ThreadPoolExecutor(os.cpu_count()) as pool:
         for line in pool.map(faust_one, functions(libs)):
