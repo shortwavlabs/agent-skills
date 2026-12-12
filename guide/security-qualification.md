@@ -63,7 +63,7 @@ A real credential that the check finds is revoked first and then removed, becaus
 
 Each match is fixed, or has an entry in [security-dispositions.json](../scripts/security-dispositions.json): rule, class, reason, and for each file the lines by digest, each as often as it is there. The digest covers every line that the match touches. When one of them changes, or the same comes once more, the question is open again. An entry holds for no other file and no other rule.
 
-The record is public too, and holds digests of lines that the check withholds. So such a line may get an entry only when what looks like a credential is none.
+The record is public too, and holds digests of lines that the check withholds. So such a line may get an entry only when what looks like a credential is none. Its digest then comes from the file on your own machine: the lines that the match touches, each without the space at its ends, joined by line breaks, and the first 32 digits of the SHA-256 of that.
 
 | Class | Means | Severity allowed |
 |---|---|---|

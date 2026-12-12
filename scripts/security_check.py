@@ -211,7 +211,7 @@ def matches(path: str, mode: str, data: bytes):
     found = set()
     for i, line in enumerate(lines, 1):
         if len(line) > 4000:                                  # nobody reviews it, and it makes the patterns slow
-            yield "long-line", i, line
+            yield "long-line", i, line.strip()
             return
     commands = unquoted(text)
     for name, (_, where, pattern) in PATTERNS.items():
@@ -260,7 +260,7 @@ def check(root: Path, rev: str | None, known: dict, fixed=()):
         gone.discard(path)
         for rule, i, text in matches(path, mode, data):
             key = (rule, path, digest(text))
-            kind, reason, _ = known[key] if left.get(key) else ("", "", 0)
+            kind, reason, _ = known[key] if left.get(key, 0) > 0 else ("", "", 0)
             left[key] = left.get(key, 0) - 1
             rows.append((rule, SEVERITY[rule], path, i, "withheld" if len(text) > 4000 or SENSITIVE.search(text) else key[2], kind, reason))
     if not count:
@@ -504,7 +504,7 @@ def self_test() -> int:
         known = dispositions({"dispositions": [{**line, "rule": "python-command-string", "files": {"b.py": [digest("subprocess.run(\n['sh', '-c', f'{a}'])")]}},
                                                {**line, "files": {"b.sh": [digest(both.strip())]}}]})
         for what, name, text, want in (("the same call", "b.py", call, ["intended"]), ("another argument on its next line", "b.py", call.replace("{a}", "{b}"), [""]),
-                                       ("the same call once more", "b.py", call * 2, ["intended", ""]), ("the same in another file", "c.py", call, [""]),
+                                       ("the same call twice more", "b.py", call * 3, ["intended", "", ""]), ("the same in another file, three times", "c.py", call * 3, [""] * 3),
                                        ("another rule for the same line", "b.sh", both, ["intended", ""])):
             (root / name).write_text(text)
             got = [r[5] for r in check(root, None, known)[0] if r[2] == name]
