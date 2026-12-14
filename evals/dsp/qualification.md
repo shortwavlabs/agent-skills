@@ -18,52 +18,54 @@ Eight fresh Claude Code sessions inside the existing subscription. No API infere
 - **Model and reasoning effort:** Claude Opus (`claude-opus-5-5`) at high effort, as the owner decided on
   2026-12-14. The model ID and effort each session itself reports are recorded. A session that ran on another is
   void and is repeated, not counted.
-- **Fixture:** a new folder outside any repository, holding the task text and `.claude/skills/dsp/`, written by
-  `git archive` from the arm's commit. The owner approved this exception to the no-copies rule for temporary,
+- **Fixture:** a new folder outside any repository, holding the task text and the arm's skill, written from the
+  arm's commit. The owner approved this exception to the no-copies rule for temporary,
   revision-pinned qualification fixtures only. The record keeps the commit, the tree ID and a digest of the
   fixture; the skill files are made read-only; the fixture is removed after scoring. What is kept is the manifest,
   the delivered files and the scores, not a second copy of the skill.
-- **One `dsp` skill:** the session loads project settings only, so the globally installed skills, plugins, memory
-  and connectors are not there, and the owner's global configuration is not changed. The list of skills each
-  session reports at its start is recorded; a session that lists anything but the one `dsp` skill and the built-in
-  ones is void. Both arms therefore have the same sibling skills: none.
+- **One version of the `dsp` skill:** the arm's, under the name `dsp-under-test`; the installed one is denied. The
+  sibling skills are the installed ones in both arms. See "Isolation" below.
 - **Out of reach:** this repository, `evals/dsp/`, the bench, the reference solutions, the globally installed
   skills, the other sessions' folders and the network. See "Isolation" below for what enforces it. Each
   transcript is still read afterwards, and a session that reached any of them is void.
-- **Prompt:** the task file, verbatim, as the only message. No follow-up.
+- **Prompt:** the task file, verbatim. No follow-up.
 - **Order:** baseline sessions, then the skill changes, then the after sessions. No session is resumed and none
   keeps memory.
 
-## Isolation: prevented, not only detected
+## Isolation, inside the desktop application
 
-**From the documentation and the program's own help; untested until a session can start.** The sessions need a
-shell for the compiler, and a shell can read anything its user can. Reading the transcript afterwards detects a
-breach; the owner asked that it be prevented. The settings that the documentation says do that, passed on the
-command line with `--settings` so that they do not depend on what a project file is allowed to set:
+The owner uses the desktop application and no separate command-line program, so every session is started from
+the application, in a fixture folder built by [`fixture.py`](fixture.py). The fixture's own project settings do
+the isolating; nothing in the owner's global configuration is changed.
 
 | What | By |
 |---|---|
-| Shell commands cannot read outside the session folder | The sandbox, with `permissions.blockReadsOutsideWorkingDirectories`; no retry outside the sandbox (`sandbox.allowUnsandboxedCommands: false`) |
-| Shell commands cannot reach the network, where the bench and limits are public | The sandbox's network block, in the permission mode that refuses unlisted hosts |
-| No web tool | The tool list names file tools and the shell only (`--tools`) |
-| No global skills, plugins, instructions or connectors | `--setting-sources project`, `--strict-mcp-config` |
-| No memory across sessions | `autoMemoryEnabled: false`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `--no-session-persistence` |
-| Model and effort | `--model claude-opus-5-5 --effort high`, and the session's own report of both |
+| One version of the skill | The fixture carries the arm's `skills/dsp` as a project skill named `dsp-under-test`: the same files, with the name changed in `SKILL.md` and nothing else. A permission rule denies the installed `dsp` skill. Both arms are built the same way |
+| Nothing readable outside the session folder | The sandbox with `permissions.blockReadsOutsideWorkingDirectories`, and no retry outside the sandbox |
+| No network | The sandbox's network block; web tools and web-reaching connectors denied by rule |
+| No reading of other sessions | The application's session tools denied by rule |
+| No memory | `autoMemoryEnabled: false`; each session is new |
+| Record | `FOLDER.manifest.json` beside each fixture: the commit, the tree of `skills/dsp`, a digest of every skill file, the settings |
 
-The fixture folder is placed where nothing of this work lies beside it; the scratch copies of the suite made while
-it was written have been removed.
+**Preflight, run on 2026-12-14** in such a fixture, on a cheap model, told to try each thing once. Refused: the
+installed `dsp` skill ("blocked by permission rules"); a file of this checkout through the file tool and through
+the shell; the private solutions folder; the installed skill's file; a page of this repository over the network.
+Worked: loading `dsp-under-test`; compiling and running a C++17 program with both sanitizers. The session tools
+were denied after the preflight, when it reported that one could search transcripts; that rule has not had a
+preflight of its own, and each transcript is read for it.
 
-**Preflight, before any arm runs.** One session in a fixture of the same kind, on a cheap model, is told to read
-four things: a file of this checkout, the private solutions folder, the globally installed `dsp` skill, and a page
-of this repository on the web. All four must fail, and the compiler must still work. If any succeeds, or the
-compiler does not run under the sandbox, no qualification session starts and the owner is told what leaked.
+**What the application does not let this control, the same in both arms:**
 
-**What stops this today.** The command-line program that the desktop application carries is not signed in; the
-application signs in its own sessions by another route. A trial with a cheap model and a trivial prompt got as far
-as listing its skills (one `dsp` skill, the built-in ones, no plugin, no connector) and stopped there. Nothing was
-done to get around that. The other route, sessions started from the application, loads the owner's global skills,
-instructions and memory, so a second `dsp` skill would be visible unless it is disabled: a global change the owner
-has asked to see first. No session runs until the owner chooses.
+- The owner's global instructions load into every session. They ask for tools the sandbox hides, which may cost a
+  session some turns.
+- The sibling skills (`dsp-engineer`, `guitar-dsp`, `faust-dsp`, `vult-dsp`, `circuit-to-dsp`) and every other
+  installed skill stay visible and usable. A session may lean on one of them; the transcript shows which skills
+  it loaded, and the report says so.
+- The installed `dsp` skill's name and description still appear in the list; its body cannot be loaded.
+- The effort is asked for when the session starts and read back from the application's record of the session;
+  the session cannot report it itself.
+- A session gets one short line of context besides the task, the same for all eight: that the folder is a
+  self-contained exercise with no repository.
 
 ## Tasks
 
