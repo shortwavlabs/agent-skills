@@ -121,17 +121,21 @@ and `--check` verifies them against the archive.
   e-mail address only. Names are recorded as the entry gives them. Addresses are not copied: the entry's page has
   them. One block (`utilities.fast-atan.1`) matches code in a comment on an entry, so its author is not the
   contributor that entry credits.
+- **Separately credited.** Where an entry names a person or a work apart from its contributor, the column
+  `separately_credited` says so in the entry's terms: 23 blocks. For the others the entries were searched by
+  pattern and not read in full, so "none noticed" is not "none".
 - **Licence and copyright.** The archive states no licence overall. Of the entries behind the skill, two place
   their work in the public domain in their own words, and one carries copyright notices in a comment that gives
-  another author's translation. The others state nothing. That absence is recorded as an absence. No conclusion
+  another author's translation. The others state nothing, and neither does the Cookbook file. That absence is recorded as an absence. No conclusion
   about what may or may not be done with any of this is drawn here: that is for the owner, with advice if wanted.
-- **Original or conversion.** Every matched block is an adaptation: renamed, wrapped in a class, often abridged,
-  and in several cases translated from Pascal, MATLAB, assembly or a description in words. 74 blocks were tied to
+- **Original or conversion.** No block is a copy of its entry. Those that were compared are adaptations: renamed,
+  wrapped in a class, often abridged, and in several cases translated from Pascal, MATLAB, assembly or a
+  description in words. 74 blocks were tied to
   an entry or file by title or constants. Those with a finding were read against their entry where the defect
   lies; the others were not compared line by line, so how far each departs from its entry is not established.
-- **Where the defects come from.** Of the 36 blocks with a finding: in 20 the defect was introduced in the
-  conversion (the entry has the term, the loop, the initial value or the caveat that the block lost); in 11 it is
-  already in the entry (the same formula, cast or platform limit); in one, both; in two it is not established;
+- **Where the defects come from.** Of the 36 blocks with a finding: in 19 the defect was introduced in the
+  conversion (the entry has the term, the loop, the initial value or the caveat that the block lost); in 12 it is
+  already in the entry (the same formula, cast, wording or platform limit); in one, both; in two it is not established;
   one was not compared; one is the skill's own text. 35 blocks rest on entries with at least one comment that
   mentions an error or a fix; those comments were counted by pattern and read only where a defect was being traced.
 
