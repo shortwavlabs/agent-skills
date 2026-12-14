@@ -122,7 +122,7 @@ and `--check` verifies them against the archive.
   them. One block (`utilities.fast-atan.1`) matches code in a comment on an entry, so its author is not the
   contributor that entry credits.
 - **Separately credited.** Where an entry names a person or a work apart from its contributor, the column
-  `separately_credited` says so in the entry's terms: 23 blocks. For the others the entries were searched by
+  `separately_credited` says so in the entry's terms: 22 blocks. For the others the entries were searched by
   pattern and not read in full, so "none noticed" is not "none".
 - **Licence and copyright.** The archive states no licence overall. Of the entries behind the skill, two place
   their work in the public domain in their own words, and one carries copyright notices in a comment that gives

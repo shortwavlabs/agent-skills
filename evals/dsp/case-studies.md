@@ -223,7 +223,7 @@ frequency response; the figures are from the simulated loop. First figure at 36.
 
 1. The linear read made the fundamental die 4.7 and 2.4 times faster than the loop gain asks, so two notes 19
    cents apart decayed at rates a factor of two apart. The decay was set by the fraction, not by the gain.
-2. The four-point reads kept the fundamental within 2% of the designed decay and took the upper partials away: the
+2. The four-point reads kept the fundamental within 2.1% of the designed decay and took the upper partials away: the
    fifth died 13 times faster than designed half-way between samples, and 5 times (Lagrange) or 2.6 times
    (Hermite) faster at 36.1.
 3. The all-pass kept every measured partial within 0.3% of the designed decay and the pitch within 0.05 cent. Its

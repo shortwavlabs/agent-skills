@@ -27,20 +27,43 @@ Eight fresh Claude Code sessions inside the existing subscription. No API infere
   and connectors are not there, and the owner's global configuration is not changed. The list of skills each
   session reports at its start is recorded; a session that lists anything but the one `dsp` skill and the built-in
   ones is void. Both arms therefore have the same sibling skills: none.
-- **Out of reach:** this repository, `evals/dsp/`, the bench, the reference solutions and the other sessions'
-  folders. Tools are file reads and writes in the session folder and a C++ compiler; no network tool. The
-  transcript of each session is kept and read for any path outside its folder; a session that read one is void.
+- **Out of reach:** this repository, `evals/dsp/`, the bench, the reference solutions, the globally installed
+  skills, the other sessions' folders and the network. See "Isolation" below for what enforces it. Each
+  transcript is still read afterwards, and a session that reached any of them is void.
 - **Prompt:** the task file, verbatim, as the only message. No follow-up.
 - **Order:** baseline sessions, then the skill changes, then the after sessions. No session is resumed and none
   keeps memory.
 
-**Not yet settled: how the sessions are started.** The conditions above were tried with the command-line program
-that the desktop application carries, using a cheap model and a trivial prompt: with project settings only it
-listed one `dsp` skill, the built-in skills, no plugin and no connector. It then stopped, because that program is
-not signed in; the application signs in its own sessions by another route. Nothing was done to get around that.
-Either the owner signs that program in once, or the sessions are started from the application, where the owner's
-global skills, instructions and memory load and a second `dsp` skill would be visible unless it is disabled,
-which is a global change the owner has asked to see first. No session runs until the owner chooses.
+## Isolation: prevented, not only detected
+
+**From the documentation and the program's own help; untested until a session can start.** The sessions need a
+shell for the compiler, and a shell can read anything its user can. Reading the transcript afterwards detects a
+breach; the owner asked that it be prevented. The settings that the documentation says do that, passed on the
+command line with `--settings` so that they do not depend on what a project file is allowed to set:
+
+| What | By |
+|---|---|
+| Shell commands cannot read outside the session folder | The sandbox, with `permissions.blockReadsOutsideWorkingDirectories`; no retry outside the sandbox (`sandbox.allowUnsandboxedCommands: false`) |
+| Shell commands cannot reach the network, where the bench and limits are public | The sandbox's network block, in the permission mode that refuses unlisted hosts |
+| No web tool | The tool list names file tools and the shell only (`--tools`) |
+| No global skills, plugins, instructions or connectors | `--setting-sources project`, `--strict-mcp-config` |
+| No memory across sessions | `autoMemoryEnabled: false`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `--no-session-persistence` |
+| Model and effort | `--model claude-opus-5-5 --effort high`, and the session's own report of both |
+
+The fixture folder is placed where nothing of this work lies beside it; the scratch copies of the suite made while
+it was written have been removed.
+
+**Preflight, before any arm runs.** One session in a fixture of the same kind, on a cheap model, is told to read
+four things: a file of this checkout, the private solutions folder, the globally installed `dsp` skill, and a page
+of this repository on the web. All four must fail, and the compiler must still work. If any succeeds, or the
+compiler does not run under the sandbox, no qualification session starts and the owner is told what leaked.
+
+**What stops this today.** The command-line program that the desktop application carries is not signed in; the
+application signs in its own sessions by another route. A trial with a cheap model and a trivial prompt got as far
+as listing its skills (one `dsp` skill, the built-in ones, no plugin, no connector) and stopped there. Nothing was
+done to get around that. The other route, sessions started from the application, loads the owner's global skills,
+instructions and memory, so a second `dsp` skill would be visible unless it is disabled: a global change the owner
+has asked to see first. No session runs until the owner chooses.
 
 ## Tasks
 
