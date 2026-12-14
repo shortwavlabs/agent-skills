@@ -15,7 +15,7 @@ ART_SGE-MACH-II_ROM_v1.20.zip,41.26,ART,medium,sgemachii,1.20,effects processor,
 ART_SGE-MACH-II_ROM_v1.22.zip,41.31,ART,medium,sgemachii,1.22,effects processor,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 ART_SGE-MACH-II_ROM_v1.24_ICU94.zip,41.99,ART,medium,sgemachii,1.24,effects processor,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 ART_alpha2_se_EPROM_Firmware_v103_27c1001.zip,43.55,ART,medium,alpha2se,103,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Access Virus B (am29f040b_4v9).zip,194.77,Access,medium,virusb,unknown,instrument or other,unknown,Rasputin,09/05/2020,1,no,unknown,"SAB 80C535-N, 12 MHz","DSP56311, clock not legible to the source","128 kwords external SRAM shared by the DSP's P, X and Y buses; 128 KB battery SRAM for the 8051","one flash image: banks 0-2 control code and data, banks 3-6 DSP code and data uploaded at start, banks 8-14 presets",S3,medium,file name; hardware columns from devices.tsv
+Access Virus B (am29f040b_4v9).zip,194.77,Access,medium,virusb,unknown,instrument or other,unknown,Rasputin,09/05/2020,1,no,unknown,"SAB 80C535-N, 12 MHz","DSP56311, clock not legible to the source","three SRAM chips, ""probably 128 kbyte each"", 128 kwords in all, shared by the DSP's P, X and Y buses; another 128 KB of battery SRAM for the 8051. The source does not say which model this note describes","one flash image: banks 0-2 control code and data, banks 3-6 DSP code and data uploaded at start, banks 8-14 presets",S3,medium,file name; hardware columns from devices.tsv
 Access Virus C (am29f040b_5v5).zip,191.2,Access,medium,virusc,unknown,instrument or other,unknown,Frank M.,04/23/2026,2,no,unknown,"SAF 80C515-L24N, 24 MHz","DSP56362, 120 MHz","as Virus B, by the same note",as Virus B,S3,medium,file name; hardware columns from devices.tsv
 Access Virus C (am29f040b_6v6).zip,202.92,Access,medium,virusc,unknown,instrument or other,unknown,Rasputin,09/05/2020,2,no,unknown,"SAF 80C515-L24N, 24 MHz","DSP56362, 120 MHz","as Virus B, by the same note",as Virus B,S3,medium,file name; hardware columns from devices.tsv
 Akai - CD3000XL - OSv2.00 [27c040].zip,134.82,Akai,medium,cd3000xl,2.00,sampler,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -136,13 +136,13 @@ Behringer BCF2000.zip,76.6,Behringer,medium,bcf2000,unknown,sequencer or MIDI ut
 Behringer DCX2496 v1.16.zip,704.82,Behringer,medium,dcx2496,1.16,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Behringer DCX2496_1-17_update.zip,142.49,Behringer,medium,dcx2496117,unknown,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Behringer FCB1010.zip,16.29,Behringer,medium,fcb1010,unknown,sequencer or MIDI utility,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Behringer REV2496 V-Verb Pro v1.2.zip,616.46,Behringer,medium,vverbpro,2496,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Behringer REV2496 Version 1.1.zip,304.27,Behringer,medium,unknown,2496,effects processor,unknown,unknown,unknown,2,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Behringer REV2496 V-Verb Pro v1.2.zip,616.46,Behringer,medium,vverbpro,1.2,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Behringer REV2496 Version 1.1.zip,304.27,Behringer,medium,unknown,1.1,effects processor,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Behringer V-Amp 2 & Bass V-Amp.zip,105.12,Behringer,medium,vamp2bassvamp,unknown,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Behringer_BCR2000_ROM_v1.10_IC6.zip,77.47,Behringer,medium,bcr2000,1.10,sequencer or MIDI utility,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Behringer_DSP1124_V14.zip,37.39,Behringer,medium,dsp1124,14,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Behringer_FCB1010_Firmware_V2_4_1B.zip,20.92,Behringer,medium,fcb1010,2.4.1b,sequencer or MIDI utility,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Behringer rev2496.zip,300.95,Behringer,medium,unknown,2496,effects processor,unknown,unknown,unknown,2,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Behringer rev2496.zip,300.95,Behringer,medium,unknown,2496,effects processor,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Bel_Digital_Delay_BDE-3200.1_FW_NEC_D2764D.zip,4.2,bel,first word,digitaldelaybde32001fw,unknown,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Boehm_Dynamic_12-24.zip,30.86,Böhm,medium,dynamic1224,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Bohm DD16.zip,858.37,Böhm,medium,dd16,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -271,9 +271,9 @@ Emu SP12 Turbo EPROM Firmware (v2.6).zip,578.93,E-mu,low,sp12turboepromfirmware,
 Emu SP12 debug EPROM.zip,3.91,E-mu,low,sp12debugeprom,unknown,drum machine,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Emu_esi32_Firwmare3.0.zip,226.91,E-mu,low,esi32firwmare30,unknown,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Emulator 2+ not signed IC28 2764.zip,9.27,E-mu,medium,2notsigned,unknown,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Ensoniq ASR-10 (v1.5b) Firmware [verified checksums].zip,130.81,Ensoniq,medium,asr10,1.5b,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Ensoniq ASR-X (v2.67) Firmware ROMs [bin and hex].zip,924.31,Ensoniq,medium,asrx,2.67,sampler,unknown,unknown,unknown,2,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
-Ensoniq ASR-X 1.12.zip,439.41,Ensoniq,medium,asrx,1.12,sampler,unknown,unknown,unknown,2,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq ASR-10 (v1.5b) Firmware [verified checksums].zip,130.81,Ensoniq,medium,asr10,1.5b,sampler,unknown,unknown,unknown,1,no,unknown,68302,ES5506 sound chip; ES5510 effects processor,unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq ASR-X (v2.67) Firmware ROMs [bin and hex].zip,924.31,Ensoniq,medium,asrx,2.67,sampler,unknown,unknown,unknown,2,no,unknown,68340,"ES5506 sound chip; effects ""ES5511"", which the memory map marks ""ESP2 5511?""",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq ASR-X 1.12.zip,439.41,Ensoniq,medium,asrx,1.12,sampler,unknown,unknown,unknown,2,no,unknown,68340,"ES5506 sound chip; effects ""ES5511"", which the memory map marks ""ESP2 5511?""",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
 Ensoniq AWP-5000 Piano EPROM Firmware (Upper _ Lower).zip,38.95,Ensoniq,medium,awp5000piano,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Ensoniq DP2 EPROM Firmware (v1.00).zip,102.92,Ensoniq,medium,dp2,1.00,effects processor,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Ensoniq DP2 v1.02 (latest OS version).rar,92.74,Ensoniq,medium,dp2,1.02,effects processor,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -302,9 +302,9 @@ Ensoniq KMX8 v2.00.zip,2.74,Ensoniq,medium,kmx8,2.00,instrument or other,unknown
 Ensoniq KS-32 (v3.00) [bin and hex].zip,273.19,Ensoniq,medium,ks32,3.00,instrument or other,unknown,unknown,unknown,2,no,1989-1992,68000,"ES5505 wavetable chip and ES5510 ""ESP"" effects processor",unknown,unknown: whether the ESP's programs are in the listed OS ROMs is not established,S4,medium,file name; hardware columns from devices.tsv
 Ensoniq KS-32 (v3.01) [bin and hex].zip,273.47,Ensoniq,medium,ks32,3.01,instrument or other,unknown,unknown,unknown,2,no,1989-1992,68000,"ES5505 wavetable chip and ES5510 ""ESP"" effects processor",unknown,unknown: whether the ESP's programs are in the listed OS ROMs is not established,S4,medium,file name; hardware columns from devices.tsv
 Ensoniq KT76 (OS _ extra ROMs).zip,5283.84,Ensoniq,medium,kt76,unknown,instrument or other,unknown,unknown,unknown,1,no,1993-1996,unknown,ES5510 is included by the driver,unknown,unknown,S4,low,file name; hardware columns from devices.tsv
-Ensoniq MR61 (v2.10) Firmware _ extra ROM.zip,396.43,Ensoniq,medium,mr61,2.10,instrument or other,unknown,unknown,unknown,1,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
-Ensoniq MR61-MR76 v2.11.zip,219.85,Ensoniq,medium,mr61mr76,2.11,instrument or other,unknown,unknown,unknown,1,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
-Ensoniq MR Rack (v1.50) Firmware _ extra ROMs.zip,11735.04,Ensoniq,medium,mrrack,1.50,instrument or other,unknown,unknown,unknown,2,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq MR61 (v2.10) Firmware _ extra ROM.zip,396.43,Ensoniq,medium,mr61,2.10,instrument or other,unknown,unknown,unknown,1,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips, from one board description",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq MR61-MR76 v2.11.zip,219.85,Ensoniq,medium,mr61mr76,2.11,instrument or other,unknown,unknown,unknown,1,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips, from one board description",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq MR Rack (v1.50) Firmware _ extra ROMs.zip,11735.04,Ensoniq,medium,mrrack,1.50,instrument or other,unknown,unknown,unknown,2,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips, from one board description",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
 Ensoniq Mirage EPROM Firmware.zip,18.78,Ensoniq,medium,mirage,unknown,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Ensoniq SD1_32v-v410 (Upper _ Lower).zip,97.27,Ensoniq,medium,sd132v,410,instrument or other,unknown,unknown,unknown,1,no,1989-1992,68000,"ES5505 wavetable chip and ES5510 ""ESP"" effects processor",unknown,unknown: whether the ESP's programs are in the listed OS ROMs is not established,S4,medium,file name; hardware columns from devices.tsv
 Ensoniq SQ1 - v1.01.zip,87.3,Ensoniq,medium,sq1,1.01,instrument or other,unknown,unknown,unknown,2,no,1989-1992,68000,"ES5505 wavetable chip and ES5510 ""ESP"" effects processor",unknown,unknown: whether the ESP's programs are in the listed OS ROMs is not established,S4,medium,file name; hardware columns from devices.tsv
@@ -326,7 +326,7 @@ Ensoniq VFX SD (v2.00) OS ROMs and KPC (v2.33) ROM [verified checksums].zip,83.0
 EnsoniqZRv300.zip,227.41,Ensoniq,low,zrv300,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Ensoniq_ESQ1_OS_2.3.zip,36.82,Ensoniq,medium,esq1,2.3,instrument or other,unknown,Hazardous Voltage,04/23/2026,5,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Ensoniq_ESQ1_OS_ver2.00.zip,33.76,Ensoniq,medium,esq1,2.00,instrument or other,unknown,unknown,unknown,5,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Ensoniq_MR_RACK_1.53.zip,398.51,Ensoniq,medium,mrrack,1.53,instrument or other,unknown,unknown,unknown,2,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
+Ensoniq_MR_RACK_1.53.zip,398.51,Ensoniq,medium,mrrack,1.53,instrument or other,unknown,unknown,unknown,2,no,unknown,MC68340,"ESP2 and ""OTTOR2"" sound chips, from one board description",unknown,unknown,S4,low,file name; hardware columns from devices.tsv
 Ensoniq_SQ-2.zip,101.74,Ensoniq,medium,sq2,unknown,instrument or other,unknown,unknown,unknown,1,no,1989-1992,68000,"ES5505 wavetable chip and ES5510 ""ESP"" effects processor",unknown,unknown: whether the ESP's programs are in the listed OS ROMs is not established,S4,medium,file name; hardware columns from devices.tsv
 Ensoniq_SQ1_Plus_v1.10.zip,85.01,Ensoniq,medium,sq1plus,1.10,instrument or other,unknown,Rob Wassell,04/23/2026,1,no,1989-1992,68000,"ES5505 wavetable chip and ES5510 ""ESP"" effects processor",unknown,unknown: whether the ESP's programs are in the listed OS ROMs is not established,S4,medium,file name; hardware columns from devices.tsv
 Ensoniq_SQ80_1.5.0.zip,43.59,Ensoniq,medium,sq80150,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -360,8 +360,8 @@ Hohner KS49midi.zip,19.01,hohner,first word,ks49midi,unknown,instrument or other
 Hohner PK250.zip,60.13,hohner,first word,pk250,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 IBM Music Feature Card Firmware.zip,18.53,ibm,first word,musicfeature,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Inpulse One ROMs.zip,89.32,inpulse,first word,one,unknown,instrument or other,unknown,Volter,04/23/2026,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-JLCooper-MSB-Plus-Rev2-v2.01-_2732A_.zip,2.91,jlcooper,first word,msbplus,2,sequencer or MIDI utility,unknown,unknown,unknown,2,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-JLCooper MSB Plus Rev2 v2.02 (recommended version).rar,5.99,jlcooper,first word,msbplus,2,sequencer or MIDI utility,unknown,unknown,unknown,2,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+JLCooper-MSB-Plus-Rev2-v2.01-_2732A_.zip,2.91,jlcooper,first word,msbplus,2.01,sequencer or MIDI utility,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+JLCooper MSB Plus Rev2 v2.02 (recommended version).rar,5.99,jlcooper,first word,msbplus,2.02,sequencer or MIDI utility,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Jen Synx 508 - Version 1.zip,3.64,jen,first word,synx508,1,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 JoMoX_AirBase99.zip,61.84,jomox,first word,airbase99,unknown,drum machine,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Jomox XBase09 Firmware v2.09.zip,148.89,jomox,first word,xbase09,2.09,drum machine,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -572,7 +572,7 @@ MotU MTP AV USB EPROMS v2.01.zip,64.93,MOTU,medium,mtpavusb,2.01,sequencer or MI
 Moto Midi Timepiece AV USB 1.32.zip,1.63,MOTU,medium,timepieceavusb,1.32,sequencer or MIDI utility,unknown,Garry Hughes,06/04/2021,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Mulogix Slave32 v3.3 0xA3EB.zip,18.98,mulogix,first word,slave320xa3eb,3.3,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 NORD-MODULAR-RACK-VER-3.03.BIN.zip,158.28,Clavia,medium,modularrack,3.03,instrument or other,unknown,Elijah,04/23/2026,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Nord Lead 1 (27c4001 or 27c040 EPROM) (2.70 is final version_ 2002-11-05).zip,184.21,Clavia,medium,lead1,2.70,instrument or other,unknown,Rasputin,09/05/2020,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Nord Lead 1 (27c4001 or 27c040 EPROM) (2.70 is final version_ 2002-11-05).zip,184.21,Clavia,medium,lead1,2002.11.05,instrument or other,unknown,Rasputin,09/05/2020,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Nord Lead 3 OS v1.08 (via MIDI).zip,121.45,Clavia,medium,lead3,1.08,instrument or other,vendor update bundle,Rasputin,09/05/2020,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Nord Lead 3 OS v1.20 (via MIDI).zip,346.65,Clavia,medium,lead3,1.20,instrument or other,vendor update bundle,Rasputin,09/05/2020,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Novation - Bass Station Rack - V1.5.zip,45.66,Novation,medium,bassstationrack,1.5,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -630,7 +630,7 @@ Oberheim OB-SX.zip,4.53,Oberheim,medium,obsx,unknown,instrument or other,unknown
 Oberheim OB-X (IB).zip,361.18,Oberheim,medium,obx,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Oberheim OB-Xk v1r4g (mitsubishi-M5L-27128-2-u16-8415).zip,6.76,Oberheim,medium,obxkv1r4g,unknown,instrument or other,unknown,Rasputin,09/05/2020,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Oberheim OB8 Version C2 - 27256.zip,18.38,Oberheim,medium,ob8c2,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Oberheim OBXa ROMs RevC (v5).zip,10.24,Oberheim,medium,obxa,c,instrument or other,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Oberheim OBXa ROMs RevC (v5).zip,10.24,Oberheim,medium,obxa,5,instrument or other,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Oberheim Xpander v1.4 Voice & v1.2 Main (corrected!).zip,32.21,Oberheim,medium,xpander,1.4,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Oberheim_Cyclone_v1.2.zip,3317.76,Oberheim,medium,cyclone,1.2,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Oberheim_DMX_OS_ROM_v1.00(for basic unit).zip,5.85,Oberheim,medium,dmx,1.00,drum machine,unknown,unknown,unknown,7,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -672,15 +672,15 @@ PAiA FatMan (1.9).zip,1.21,paia,first word,fatman,1.9,instrument or other,unknow
 PAiA MIDI2CV8 (2.01).zip,1.38,paia,first word,midi2cv8,2.01,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 PG-1000 OS 1.01.zip,5.39,Roland,medium,unknown,1.01,sequencer or MIDI utility,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 PG-1000 OS 3.0.zip,448.98,Roland,medium,unknown,3.0,sequencer or MIDI utility,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG - Wave 2.0 - OS v1.2.zip,19.2,PPG,medium,wave,2.0,instrument or other,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG 2.3 OS V6.zip,46.36,PPG,medium,unknown,2.3,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG - Wave 2.0 - OS v1.2.zip,19.2,PPG,medium,wave,1.2,instrument or other,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG 2.3 OS V6.zip,46.36,PPG,medium,unknown,6,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 PPG EVU 2.2.zip,38.25,PPG,medium,evu,2.2,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 PPG EVU version 1.0.zip,39.58,PPG,medium,evu,1.0,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG Wave 2.2 Version 1.0.zip,15.54,PPG,medium,wave,2.2,instrument or other,unknown,unknown,unknown,6,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG Wave 2.2 Version V8.zip,28.61,PPG,medium,wave,2.2,instrument or other,unknown,unknown,unknown,6,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG Wave 2.2 Version v3.zip,57.44,PPG,medium,wave,2.2,instrument or other,unknown,unknown,unknown,6,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG Wave 2.2 Version v5.zip,17.16,PPG,medium,wave,2.2,instrument or other,unknown,unknown,unknown,6,yes,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-PPG Wave 2.3 version 6.zip,45.78,PPG,medium,wave,2.3,instrument or other,unknown,Alison Cassidy,04/02/2021,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG Wave 2.2 Version 1.0.zip,15.54,PPG,medium,wave,1.0,instrument or other,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG Wave 2.2 Version V8.zip,28.61,PPG,medium,wave,8,instrument or other,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG Wave 2.2 Version v3.zip,57.44,PPG,medium,wave,3,instrument or other,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG Wave 2.2 Version v5.zip,17.16,PPG,medium,wave,5,instrument or other,unknown,unknown,unknown,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+PPG Wave 2.3 version 6.zip,45.78,PPG,medium,wave,6,instrument or other,unknown,Alison Cassidy,04/02/2021,6,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 PPG Waveterm A.zip,3.16,PPG,medium,waveterma,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 PPG Waveterm B.zip,5.61,PPG,medium,wavetermb,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Palm_Product_PPG_Wave23_V4.2.zip,24.26,PPG,medium,ppgwave23,4.2,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -892,8 +892,8 @@ Sequential Circuits DRUMTRAKS OS v0.4.zip,5.89,Sequential,medium,circuitsdrumtra
 Sequential Circuits DRUMTRAKS OS v0.5.zip,6.14,Sequential,medium,circuitsdrumtraks,0.5,drum machine,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Sequential Circuits MAX (5).zip,11.23,Sequential,medium,circuitsmax,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Sequential Circuits Multi-Trak (2.2).zip,11.52,Sequential,medium,circuitsmultitrak,2.2,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Sequential Circuits Prophet-5 3.0 V8.1.zip,60.74,Sequential,medium,circuitsprophet5,3.0,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Sequential Circuits Prophet 5 Rev 2.0 v7.0c.zip,2.46,Sequential,medium,circuitsprophet5,2.0,instrument or other,unknown,Frank McGing,04/23/2026,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Sequential Circuits Prophet-5 3.0 V8.1.zip,60.74,Sequential,medium,circuitsprophet5,8.1,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Sequential Circuits Prophet 5 Rev 2.0 v7.0c.zip,2.46,Sequential,medium,circuitsprophet5,7.0c,instrument or other,unknown,Frank McGing,04/23/2026,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Sequential Circuits Six-Trak (9).zip,10.79,Sequential,medium,circuitssixtrak,unknown,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Sequential Circuits Six-Trak v1.1.zip,21.68,Sequential,medium,circuitssixtrak,1.1,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Sequential Circuits Studio 440 v150.zip,3.56,Sequential,medium,circuitsstudio440,150,instrument or other,unknown,Anthony Lauzon,04/02/2021,4,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -938,7 +938,7 @@ Standard DMX Cymbals Sound EPROM.zip,64.42,Oberheim,medium,cymbals,unknown,drum 
 Stock DMX Sounds EPROM.zip,49.07,Oberheim,medium,unknown,unknown,drum machine,sample ROM,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Studiologic_2001_version_2.1.zip,20.04,studiologic,first word,2001,2.1,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Super Bass Station V1.9.zip,31.62,Novation,medium,unknown,1.9,instrument or other,unknown,Zack Nelson,07/21/2020,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Synthex Rev.1 Version 4 firmware.zip,9.53,Elka,medium,unknown,1,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Synthex Rev.1 Version 4 firmware.zip,9.53,Elka,medium,unknown,4,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Tascam_AQ-65 EPROM DATA_marked 8401_M5L2764_DIP28.zip,3.51,tascam,first word,aq65datamarked8401m5l276,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Technics SX-K700 PCM-SVIG10K700A.zip,26.85,technics,first word,sxk700svig10k700a,unknown,instrument or other,sample ROM,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Technics sx-WSA1(R) v2 firmware.rar,501.75,technics,first word,sxwsa1,2,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -964,7 +964,7 @@ YAHAMA PCV-87A XM456C0 27C256.zip,11.95,Yamaha,medium,pcv87axm456c0,unknown,inst
 YAMAHA AN1x 1.04.zip,366.07,Yamaha,medium,an1x,1.04,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 YAMAHA MU-50 (ver.1.04).zip,1011.36,Yamaha,medium,mu50,1.04,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 YAMAHA PCV87A XM453C0 27C240.zip,189.67,Yamaha,medium,pcv87axm453c0,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-YAMAHA_REV5_V1_0.zip,29.08,Yamaha,medium,unknown,5,effects processor,unknown,unknown,unknown,4,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+YAMAHA_REV5_V1_0.zip,29.08,Yamaha,medium,unknown,1.0,effects processor,unknown,unknown,unknown,4,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Yamaha - A4000 - OSv1.5.zip,974.84,Yamaha,medium,a4000,1.5,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Yamaha - A4000_A5000 - OSv1.07.zip,1638.4,Yamaha,medium,a4000a5000,1.07,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Yamaha - A5000 - OSv1.5.zip,1259.52,Yamaha,medium,a5000,1.5,sampler,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
@@ -1072,7 +1072,7 @@ Yamaha_TX802_ROM_v1.3.zip,151.19,Yamaha,medium,tx802,1.3,instrument or other,unk
 Yamaha_TX802_ROM_v1.4.zip,38.81,Yamaha,medium,tx802,1.4,instrument or other,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Yamaha_TX802_ROM_v1.5.zip,22.2,Yamaha,medium,tx802,1.5,instrument or other,unknown,unknown,unknown,3,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Yamaha_dx7iid_eprom_v1.9.zip,41.69,Yamaha,medium,dx7iid,1.9,instrument or other,unknown,unknown,unknown,2,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
-Yamaha rev7 V1.0 TC57256D-20.zip,12.69,Yamaha,medium,tc57256d20,7,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
+Yamaha rev7 V1.0 TC57256D-20.zip,12.69,Yamaha,medium,tc57256d20,1.0,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Yamaha spx90ii tmm24256ap.zip,20.63,Yamaha,medium,spx90iitmm24256ap,unknown,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 ZR76_3_03_27c4096.zip,221.75,Ensoniq,medium,303,unknown,instrument or other,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only
 Zoom - Valve DSP 9150 - OS - 039-0000.bin.zip,47.38,Zoom,medium,valvedsp91500390000,unknown,effects processor,unknown,unknown,unknown,1,no,unknown,unknown,unknown,unknown,unknown,none,low,file name only

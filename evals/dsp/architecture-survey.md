@@ -10,7 +10,7 @@ sources at one commit ([sources.tsv](sources.tsv), S2 to S6); no service manual 
 ## What the firmware in an archive entry is
 
 The question that decides whether an entry can teach anything about signal processing. Four different answers were
-found in the fourteen device rows, all documented (secondary):
+found in the sixteen device rows, all documented (secondary):
 
 | Relation | Device | What the source says | Consequence |
 |---|---|---|---|
@@ -20,7 +20,7 @@ found in the fourteen device rows, all documented (secondary):
 | Unknown | Sony DPS-D7 and DPS-V55, Boss SE-70 and SX-700, Alesis QS7 (S6); Ensoniq families (S4) | Skeleton drivers: the control processor is identified, the audio processor is a commented-out line or absent. For the Ensoniq machines a 68000 or 68340 sits beside ES5505/ES5510 or "ESP2" chips; where the effect programs live was not read | No conclusion until a service manual or a fuller source is read |
 
 So an EPROM image is control firmware by default, and holds signal processing only where a source shows it. Of the
-1,238 entries, 45 have a sourced hardware row so far ([devices.tsv](devices.tsv)); for the rest every hardware column of
+1,238 entries, 46 have a sourced hardware row so far ([devices.tsv](devices.tsv)); for the rest every hardware column of
 the inventory says `unknown`.
 
 ## Processor families

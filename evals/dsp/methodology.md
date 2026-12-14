@@ -70,7 +70,7 @@ reported from a desktop, no archive fetched "in case".
 | | Figure | Basis |
 |---|---|---|
 | The whole archive, as listed | 858.9 MB in 1,238 files; largest single entries 126 MB and 54 MB | Sizes on the index page |
-| Used so far, outside Git | About 0.9 MB in the session's temporary folder: the index page and nine emulator source files | Measured |
+| Used so far, outside Git | About 0.9 MB: the index page and twelve emulator source files, kept in the checkout's private, ignored state folder so that the inventory can be re-checked | Measured |
 | Used so far, in Git | About 0.3 MB, this folder | Measured |
 | The project's storage budget | 10 GB by the default profile, 1.92 GB in use | `storage_guard.py preflight`, 2026-12-14 |
 

@@ -122,10 +122,13 @@ def manufacturer(name: str):
 
 
 def version(name: str) -> str:
-    m = VERSION.search(clean(name))
-    if not m:
-        return "unknown"
-    return next(g for g in m.groups() if g).replace(" ", ".")
+    found = [None, None, None]                      # an explicit v wins over "rev", and that over a bare number
+    for m in VERSION.finditer(clean(name)):
+        for i, g in enumerate(m.groups()):
+            if g and found[i] is None:
+                found[i] = g
+    best = next((g for g in found if g), None)
+    return best.replace(" ", ".") if best else "unknown"
 
 
 def device_key(rest: str) -> str:
@@ -270,6 +273,7 @@ def self_test() -> int:
     expect("version v", version("Alesis MIDIVerb 4 v103 EPROM Firmware.zip"), "103")
     expect("version dotted", version("ADA MP-1 2.01.zip"), "2.01")
     expect("version underscores", (version("Lexicon_PCM70_V2_0.zip"), device_key("pcm70 v2 0")), ("2.0", "pcm70"))
+    expect("v before rev", version("JLCooper-MSB-Plus-Rev2-v2.01-_2732A_.zip"), "2.01")
     expect("version none", version("Yamaha SPX90.zip"), "unknown")
     expect("same device", device_key("midiverb 4 v103 eprom firmware"), device_key("midiverb 4 (1.04) [27c256]"))
     expect("different device", device_key("pcm70 v2 0") == device_key("pcm80 v1.00"), False)

@@ -29,20 +29,21 @@ no scripts, no tests and no evaluation record. Nothing under `evals/` exercised 
 
 ## Coverage against the research areas
 
-"Elsewhere" names a sibling skill that already covers the point for its own purpose; the research must refer to it,
+The "Elsewhere" column rests on the headings of the sibling skills' references and on a search of `skills/` for
+the terms of each row, not on a full reading of them. It names a sibling skill that already covers the point for its own purpose; the research must refer to it,
 not repeat it. A sibling's coverage does not help an agent that has only `dsp` loaded.
 
 | Area | In `dsp` today | Elsewhere in the repository | Gap |
 |---|---|---|---|
 | Q formats, accumulator headroom, guard bits | Nothing. "Fixed-point" appears twice, as a label on float code and on one noise generator | `vult-dsp` fixed-point reference: Q16.16 as that compiler emits it, with measured function errors | **Open** |
 | Rounding, truncation bias, saturation against wraparound | Nothing | One line in `vult-dsp` (products round down; sums wrap) | **Open** |
-| Limit cycles, coefficient quantization, filter structure under quantization | Nothing. Direct form I only, no discussion of forms | None | **Open** |
+| Limit cycles, coefficient quantization, filter structure under quantization | Nothing. Direct form I only, no discussion of forms | Two case studies (`circuit-to-dsp`, `bbd-modeling`) report tiny limit cycles of floating-point models; nothing on fixed point or on filter forms | **Open** |
 | Dither and noise shaping | One TPDF dither with second-order shaping, no explanation of when or why | None | Partial |
 | Circular buffers, multi-tap, delay-memory budgeting | A static delay and one feedback delay, `%` indexing | `faust-dsp`, `vult-dsp` examples (echo, vibrato) | Partial |
-| Fractional delay: linear, cubic, Lagrange, allpass | Four polynomial interpolators as formulas; no allpass or Lagrange, no comparison of response or cost | Coherent-tone error measurement in `dsp-engineer` | **Open** as a decision |
+| Fractional delay: linear, cubic, Lagrange, allpass | Four polynomial interpolators as formulas; no allpass or Lagrange, no comparison of response or cost | Coherent-tone error measurement in `dsp-engineer`; `faust-dsp` tabulates its library's Lagrange delays against linear | **Open** as a decision |
 | Modulated delay, Doppler, chorus, flanger | No chorus or flanger. The feedback delay claims no pitch artifacts under a changing delay time | Variable-clock rendering in `bbd-modeling`, for that device | **Open** |
-| Reverb: comb and allpass networks, feedback delay networks, matrices, decay control, modulation, memory | A six-row table of approaches and one delay-time helper. No implementation, no stability condition | One reverb kernel each in `vult-dsp` and `faust-dsp` as examples | **Open** |
-| Pitch shifting in the time domain | Nothing. One offline granular stretch | None | **Open** |
+| Reverb: comb and allpass networks, feedback delay networks, matrices, decay control, modulation, memory | A six-row table of approaches and one delay-time helper. No implementation, no stability condition | One four-line feedback delay network with a Hadamard matrix each in `vult-dsp` and `faust-dsp`, as tested examples | **Open** |
+| Pitch shifting in the time domain | Nothing. One offline granular stretch | Named as ready-made objects in `plugdata-patch`; no method | **Open** |
 | Phaser, LFOs, phase accumulators, table oscillators | Present | Present | Covered; fixed-point phase accumulators are not |
 | Envelope detection, compression, limiting | Present; the "RMS" compressor detects peaks | Compander of one device family in `bbd-modeling` | Partial; companding as a technique is open |
 | Clipping, gain staging, headroom in a chain | Waveshapers only | Aliasing and oversampling in `guitar-dsp` | Partial |

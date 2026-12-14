@@ -29,20 +29,25 @@ From the index page as saved on 2026-12-14 (the page gives its last update as 04
 | | |
 |---|---|
 | Listed entries | 1,238 archives (1,201 zip, 35 rar, 2 7z, by the page's links), 858.9 MB by the listed sizes |
-| Distinct devices | **About 970 at most**: 969 distinct pairs of manufacturer and normalized model name. See the limits below |
+| Distinct devices | **Not established.** 969 distinct pairs of manufacturer and normalized model name; the true number may be lower or higher. See the limits below |
 | Manufacturer names | 129, of which 45 are in the alias table and 84 are the first word of a name |
 | By kind of device, from the name | Instrument or other 748; effects processor 198; drum machine 116; sampler 102; sequencer or MIDI utility 56; documentation 18 |
 | What an entry holds, from the name | Not stated by the name 1,133; sample ROM 42; third-party firmware 21; documentation 19; preset or parameter ROM 11; programmable logic 4; vendor update bundle 4; bootloader 2; disk image 1; source code 1 |
-| Same device and version listed more than once | 52 entries |
+| Same device and version listed more than once | 44 entries |
 | With a contributor credit | 181, from the dated update tables of 2020, 2021 and 2026; the page credits nobody for the rest |
-| With a sourced hardware row | 45 entries, 14 device rows |
+| With a sourced hardware row | 46 entries, 16 device rows |
 
 **Limits of the counting.** The page is a flat list of file names and sizes; its author says that names, credits
 and classification are incomplete. Manufacturer, model, version, kind and contents are read from the name by rules
 in [inventory.py](inventory.py), and every row says so. The device count is too high where one device is spelled two
 ways or a name carries a chip label or checksum ("MIDIverb 3" and "MIDIverb III" count twice), and too low where two
-models share a file. Nobody opened an archive, so a row says nothing about what its file contains. "Same device and
+models share a file or a name yields no model at all. Nobody opened an archive, so a row says nothing about what its file contains. "Same device and
 version" marks names, not bytes: no digests were compared.
+
+Fields the assignment listed and the inventory does not have, because nothing was established for them per entry:
+licensing or redistribution status (the page states none; see S1), research relevance (see [targets.md](targets.md)),
+availability of service, processor and technical literature, and outstanding questions. The page dates only its
+update tables, so `listed_in_update` is the only date.
 
 The inventory holds file names, not download addresses. They follow from the index page for anyone who needs them;
 whether this repository should list them is an open question below.
@@ -53,8 +58,8 @@ whether this repository should list them is an open question below.
 |---|---|
 | Repository and skill reconnaissance | Done |
 | Baseline and gap analysis | Done by reading. Candidate defects not yet confirmed by compiling |
-| Archive inventory | Done from metadata. Hardware columns filled for 45 entries |
-| Architecture survey | Preliminary: 14 device rows from one secondary source. Processor manuals not yet read |
+| Archive inventory | Done from metadata. Hardware columns filled for 46 entries |
+| Architecture survey | Preliminary: 16 device rows from one secondary source. Processor manuals not yet read |
 | Target register | First ranking; first group proposed |
 | Method and provenance policy | Proposed; storage limits await the owner |
 | Bibliography | 6 sources read, 11 remembered and not yet retrieved |
@@ -70,6 +75,7 @@ For the owner:
    archive also lists third-party modified firmware, one entry named as unreleased source code and vendor update
    bundles, which this research would not touch in any case.
 2. **Should the inventory carry direct download addresses?** It does not now.
+   It does carry the personal names of about 180 contributors, as the page credits them: say if those should go.
 3. **The storage limits** in [methodology.md](methodology.md#storage): 250 MB outside Git, 2 MB inside.
 4. **Where the deliverables live.** They are here, under `evals/dsp/`, beside the existing `evals/dsp-languages`,
    because the repository's `docs/` is ignored by Git and `evals/` is checked by the validator.
