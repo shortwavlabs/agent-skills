@@ -155,9 +155,10 @@ gain_db_at_cutoff = [-7, -5, "numerical error"]
 gain_db_at_twice_cutoff = [-1000, -60, "numerical error"]
 asymmetry = [0, 1e-6, "implementation defect"]
 
+# Corrected after the first run: the block defines its times as 100% to 1%, and the first limits measured 63%.
 ["analysis.one-pole-envelope-detector-with-attack-release.1"]   # 10 ms and 100 ms
-attack_time_to_63_percent_ms = [9, 11, "numerical error"]
-release_time_to_37_percent_ms = [90, 110, "numerical error"]
+attack_time_to_99_percent_ms = [9, 11, "numerical error"]
+release_time_to_1_percent_ms = [90, 110, "numerical error"]
 
 ["analysis.rms-envelope-detector.1"]
 reading_for_unit_sine = [0.69, 0.72, "numerical error"]
