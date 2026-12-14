@@ -9,7 +9,12 @@ No firmware was read for any of this. Every experiment is this study's own code,
 All timings are from one desktop computer (Apple silicon, macOS). **Nothing was measured on embedded hardware.**
 
 47 predictions were made; 45 held. The two that did not are reported where they belong, and one measurement error
-of the first run is described in study 2.
+of the first run is described in study 2. A follow-up to study 4, which the owner asked for, added 42 predictions
+(`d340e75`, before its first run); all 42 held.
+
+**How far these go.** Each principle below is a finding about the structures, word lengths, signals and measures
+that were tested, and says which. None is a universal rule. Every criterion is numerical: a better number is not
+shown to be a better sound.
 
 ## 1. Fractional fixed-point arithmetic
 
@@ -45,11 +50,15 @@ would hide it; the memory still holds it, and a larger network recirculates it.
 **Transferable principles** (inferred from the above; each has its experiment):
 
 1. Sum in a register wider than the product, or let the sum wrap; saturate once, at the end. Saturating each step is
-   the one choice that is wrong even when the answer fits.
+   the one choice that is wrong even when the answer fits. Wrapping means arithmetic in which it is defined: an
+   unsigned integer, or a processor's accumulator. In portable C++ the overflow of a signed integer is undefined,
+   and this is not permission to rely on it.
 2. A recursive average with a shift has a dead band of one step divided by the coefficient, on one side only. Keep
    the discarded bits, or widen the state by the shift.
 3. Rounding is the more accurate quantizer and leaves limit cycles in recirculating structures. Truncation toward
-   zero ends them and costs a few decibels of error. Choose by whether silence must be silent.
+   zero ends them and costs a few decibels of error. Choose by whether silence must be silent. Measured in one
+   all-pass section and one shifting loop with 16-bit stored values; other topologies, word lengths and rounding
+   points were not tried, and what a limit cycle does there may differ.
 4. In direct form the quantity that places a low cutoff, `1 + a1 + a2`, shrinks with the square of the cutoff:
    two more coefficient bits for every halving (arithmetic, not swept here). Measured at two points only: 14
    fraction bits place 1 kHz and cannot place 20 Hz. For low cutoffs use more bits or another form.
@@ -135,6 +144,10 @@ Also measured: the matrix network without loss keeps its energy to 2e-16 over 10
    0.07).
 3. All-pass sections inside the loop store energy for a time that depends on frequency, so the simple gain rule is
    13% off for the ring: there the decay must be measured, not computed.
+
+   All of this holds for the structures, delay lengths and memory budgets tried, and for one measure of density
+   (how Gaussian short windows of the response are). It does not rank reverberators in general, and the measure is
+   not a judgement of how one sounds.
 4. An orthogonal feedback matrix is a property that can be tested: without loss, energy is kept.
 
 **For the skill.** A reverberation section that starts from the budget (words, operations) and the two jobs, with
@@ -173,18 +186,63 @@ output's pitch rises by 0.0313 at the steepest point of the swing, where the slo
 1. A moving read position is a pitch shifter: the pitch ratio is one minus the slope of the delay, whatever the
    interpolator. Interpolation decides how clean the shifted signal is, not whether it shifts.
 2. Each step up the table buys about 14 to 22 dB at 5 kHz. Linear is one multiply and loses 3 dB at a quarter of
-   the sample rate, varying with the fraction, which is heard as a moving dullness.
+   the sample rate, varying with the fraction. How that sounds was not tested.
 3. The all-pass keeps the level flat and beats linear in motion at this depth (half a semitone), with the right
    coefficient. With the simpler coefficient its delay is wrong and it is worse than linear at 1 kHz.
-4. For a delay that is swept, a four-point polynomial; nearest-sample is 14 dB worse than linear in motion.
-   *Inferred, not tested:* for a fixed or slowly tuned delay inside a feedback loop, the all-pass, because a level
-   loss that depends on the fraction is multiplied at every pass. No interpolator was run inside a loop here.
+4. For the sweep tested here, the four-point polynomials left the least error. That does not make them the best
+   read for every modulated delay: depth, rate, the cost of four reads and the sound wanted all bear on it, and
+   only one sweep was measured. Nearest-sample was 14 dB worse than linear in motion; where a stepped or degraded
+   sound is the aim, that is the effect and not a defect.
+5. Inside a feedback loop a level loss that depends on the fraction is multiplied at every pass. This was an
+   inference when the study was written; the follow-up below measures it for one loop.
 
 **For the skill.** The table above as a decision table, the pitch rule in place of the false claim, and tested
 interpolators. **Contemporary relevance, not demonstrated:** the reads and multiplies per sample are countable for
 any platform; their cost on a given microcontroller was not measured.
 
+## 4b. Follow-up: the same interpolators inside a feedback loop
+
+**Asked for by the owner** after the second checkpoint. Study 4 measured each interpolator once through; here each
+reads its own output again and again.
+
+**Experiment** ([loop_interpolation.cpp](experiments/loop_interpolation.cpp)), measured. A comb loop,
+`y[n] = x[n] + 0.999 y[n - D]`, at 48 kHz, in double precision, with nothing else in the loop. One impulse in. Two
+loop lengths 19 cents apart: 36.5 samples, where the read falls half-way between samples, and 36.1. The gain alone
+would make every partial decay at 11.4 and 11.6 dB a second. The predictions came from each interpolator's
+frequency response; the figures are from the simulated loop. First figure at 36.5, second at 36.1.
+
+| Read | Pitch error, cents | Fundamental (1.3 kHz) decays at, dB/s | Fifth partial (6.6 kHz) decays at, dB/s | Fifth partial against five times the fundamental, cents |
+|---|---|---|---|---|
+| Nearest sample | -23.6, +4.8 | 11.3, 11.6 | 11.3, 11.6 | 0.0, 0.0 |
+| Linear | 0.00, +0.02 | 53.8, 27.3 | 1104, 394 | -0.03, +0.42 |
+| Four-point Lagrange | 0.00, 0.00 | 11.7, 11.6 | 150, 58 | 0.00, +0.06 |
+| Four-point Hermite | 0.00, +0.02 | 11.7, 11.6 | 150, 30 | 0.00, +0.42 |
+| All-pass, coefficient (1 - f) / (1 + f) | -0.04, -0.01 | 11.4, 11.6 | 11.4, 11.5 | -1.10, -0.31 |
+
+**What this loop showed.**
+
+1. The linear read made the fundamental die 4.7 and 2.4 times faster than the loop gain asks, so two notes 19
+   cents apart decayed at rates a factor of two apart. The decay was set by the fraction, not by the gain.
+2. The four-point reads kept the fundamental within 2% of the designed decay and took the upper partials away: the
+   fifth died 13 times faster than designed half-way between samples, and 5 times (Lagrange) or 2.6 times
+   (Hermite) faster at 36.1.
+3. The all-pass kept every measured partial within 0.3% of the designed decay and the pitch within 0.05 cent. Its
+   price is delay that varies with frequency: the fifth partial sat 1.1 cents flat at worst.
+4. The nearest sample kept the decay and lost the pitch: 23.6 cents flat at 36.5.
+
+**How far it goes.** One loop gain, two lengths near 1.3 kHz, a fixed length, floating point, no other filter in
+the loop. Not measured: a loop whose length changes while it sounds, where the all-pass carries state and Dattorro
+reports transient distortion; fixed-point arithmetic; low notes, where every read loses less because the partials
+sit lower against the sample rate; a loop that already holds a lowpass, where the read's loss may be small beside
+it. Whether a faster or darker decay is a fault depends on the instrument: the finding is that with a polynomial
+read it varies with the note, not that it must be avoided.
+
+**For the skill.** In a tuned loop the choice of read sets the decay and the tuning, and the table says by how
+much in this case. The guidance names the trade and the case it was measured in.
+
 ## What was not done
+
+- The interpolators in a loop whose length moves, or in fixed point, were not studied.
 
 - No manufacturer manual of a processor family was read, only an application note.
 - Schroeder, Moorer, Jot, Laakso, Lipshitz, Jackson and Smith (L2 to L7, L11) remain unread; nothing is cited to them.

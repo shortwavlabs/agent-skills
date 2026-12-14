@@ -171,7 +171,7 @@ results. They need a C++17 compiler and nothing else.
 | Method and provenance policy | Storage limits approved by the owner on 2026-12-14: 250 MB outside Git, 2 MB inside, 25 MB per download |
 | Bibliography | 11 sources read in whole or part, 9 not retrieved |
 | Baseline evaluation of agents with the present skill | Scoring frozen and self-tested ([qualification.md](qualification.md)). Sessions not started: how to start them isolated is with the owner |
-| Case studies and experiments | Four done. 45 of 47 predictions held; the two misses are reported |
+| Case studies and experiments | Four done, and a follow-up on interpolators inside a feedback loop. 87 of 89 predictions held; the two misses are reported |
 | Skill changes | Approved by the owner on 2026-12-14, in the order of [proposal.md](proposal.md). None made: the baseline sessions come first |
 | Provenance of the skill's code | Each block traced to its archive entry where one matches; 7 unmatched; licence and attribution statements recorded per entry |
 | Measurements on an embedded board | Not evaluated. No board was used |
