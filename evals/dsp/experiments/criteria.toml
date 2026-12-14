@@ -51,6 +51,11 @@ parallel_delays_and_allpasses_decay_time_over_target = [0.95, 1.05]
 matrix_network_decay_time_over_target = [0.95, 1.05]
 # Four parallel delays give about 67 echoes a second for ever; a mixing matrix multiplies them at each pass.
 matrix_network_mixes_no_later_than_parallel_delays = [1, 1]
+# Follow-up, written after the first run showed the matrix network mixing only at 2.3 s and before this one was run:
+# four all-pass sections ahead of the network smear every echo, so it mixes in at most half the time, and the decay
+# time, set in the loop, does not move.
+diffused_mixing_time_over_plain_matrix_network = [0, 0.5]
+diffused_matrix_network_decay_time_over_target = [0.95, 1.05]
 # An orthogonal matrix and no loss: the energy in the delays stays what it was.
 matrix_network_without_loss_energy_change_after_10_s = [0, 1e-9]
 

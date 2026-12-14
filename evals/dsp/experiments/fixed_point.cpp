@@ -57,7 +57,7 @@ static int32_t quantize(double v, int mode) {
 static void recirculating() {
     const int M = 113; const double g = 0.7;
     const char* name[3] = {"rounding", "magnitude_truncation", "truncation_downward"};
-    double noise[3];
+    double noise[3], stored[3];
     for (int mode = 0; mode < 3; mode++) {
         std::vector<int32_t> d(M, 0); std::vector<double> e(M, 0.0); int p = 0; double worst = 0, err = 0;
         for (int n = 0; n < 480000 + 48000; n++) {
@@ -68,9 +68,11 @@ static void recirculating() {
             if (n >= 24000 && n < 48000) err += (y - ye) * (y - ye);
             if (n >= 480000) worst = std::max(worst, std::fabs(y));
         }
+        stored[mode] = 0; for (int32_t v : d) stored[mode] = std::max(stored[mode], (double)std::abs(v));
         noise[mode] = err;
         char key[80]; std::snprintf(key, sizeof key, "%s_residue_10_s_after_input_stops", name[mode]); emit(key, worst);
     }
+    emit("rounding_stored_values_10_s_after_input_stops", stored[0]);        // added after the first run: where the cycle lives
     emit("magnitude_truncation_noise_over_rounding_db", 10 * std::log10(noise[1] / noise[0]));
 }
 

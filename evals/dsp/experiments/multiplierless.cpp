@@ -22,13 +22,14 @@ static void decay() {
 // 2. The same loop in 16-bit integers. A shift halves by rounding down, so -1 halves to -1.
 static void residue() {
     auto run = [](int impulse, int k, bool toward_zero) {
-        const int D = 1000; std::vector<int32_t> d(D, 0); int p = 0; int32_t y = 0;
+        const int D = 1000; std::vector<int32_t> d(D, 0); int p = 0; int32_t y = 0, left = 0;
         for (int n = 0; n < 640000; n++) {
             int32_t fb = 0, h = d[p];
             for (int i = 0; i < k; i++) { h = toward_zero ? (h + (h < 0)) >> 1 : h >> 1; fb += h; }
             y = (n == 0 ? impulse : 0) + fb; d[p] = y; p = (p + 1) % D;
+            if (n >= 640000 - D && std::abs(y) > std::abs(left)) left = y;     // the first run read only the last sample, which is another slot of the loop
         }
-        return y;
+        return left;
     };
     emit("shift_loop_gain_half_residue_after_negative_impulse", run(-1000, 1, false));
     emit("shift_loop_gain_half_residue_after_positive_impulse", run(1000, 1, false));

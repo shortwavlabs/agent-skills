@@ -27,6 +27,10 @@ struct Ring {                                              // two all-pass-and-d
     Allpass a1{907, 0.6}, a2{941, 0.6}; Delay d1{2903}, d2{3301}; double g1 = gain_for(907 + 2903), g2 = gain_for(941 + 3301);
     double run(double x) { double u = d1.read(), v = d2.read(); d1.write(a1.run(x + g2 * v)); d2.write(a2.run(x + g1 * u)); return 0.5 * (u + v); }
 };
+struct Diffused {                                          // follow-up: four all-pass sections in series before the matrix network
+    Allpass a[4] = {Allpass(151, 0.75), Allpass(113, 0.75), Allpass(397, 0.625), Allpass(281, 0.625)}; Network n;
+    double run(double x) { for (auto& s : a) x = s.run(x); return n.run(x); }
+};
 template <class R> std::vector<double> impulse(R& r, int n) { std::vector<double> h(n); for (int i = 0; i < n; i++) h[i] = r.run(i == 0 ? 1.0 : 0.0); return h; }
 // Decay time from the backward-integrated energy, by a line through -5 and -35 dB.
 static double decay_time(const std::vector<double>& h) {
@@ -58,6 +62,10 @@ int main() {
     emit("matrix_network_mixing_time_ms", mixing_time_ms(hn));
     emit("allpass_ring_mixing_time_ms", mixing_time_ms(hr));
     emit("matrix_network_mixes_no_later_than_parallel_delays", mixing_time_ms(hn) <= mixing_time_ms(hp));
+    Diffused dif; auto hd = impulse(dif, N);                                   // 942 more words of memory
+    emit("diffused_matrix_network_decay_time_over_target", decay_time(hd) / T60);
+    emit("diffused_matrix_network_mixing_time_ms", mixing_time_ms(hd));
+    emit("diffused_mixing_time_over_plain_matrix_network", mixing_time_ms(hd) / mixing_time_ms(hn));
     Network loop(true); loop.run(1.0); double e0 = loop.energy(); for (int i = 0; i < 320000; i++) loop.run(0.0);
     emit("matrix_network_without_loss_energy_change_after_10_s", std::fabs(loop.energy() / e0 - 1));
     Combs t1(true); Network t2; Ring t3;

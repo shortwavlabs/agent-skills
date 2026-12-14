@@ -5,8 +5,9 @@
   experiments.py --check   the same, and exit 1 if a verdict differs from the committed table (timings are not compared)
 
 Each experiment is one C++17 file that prints "name value" lines. Standard library and a C++ compiler (CXX, default
-c++). Binaries go to a temporary folder that is removed. Exit status: 0 every limit met, 1 a limit missed or --check
-found a difference, 2 an experiment could not be built or run.
+c++). Binaries go to a temporary folder that is removed. Exit status: 0 every limit met (with --check: the
+verdicts are the committed ones, a recorded miss included), 1 a limit missed (with --check: a difference), 2 an
+experiment could not be built or run.
 """
 import os
 import pathlib
@@ -56,7 +57,7 @@ def main():
             return [(c[0], c[1], c[5]) for c in (l.split("\t") for l in t.splitlines())]
         same = verdicts(RESULTS.read_text()) == verdicts(text)
         print("verdicts are those of experiment-results.tsv" if same else "verdicts DIFFER from experiment-results.tsv")
-        return 0 if same and not missed else 1
+        return 0 if same else 1
     RESULTS.write_text(text)
     return 1 if missed else 0
 
