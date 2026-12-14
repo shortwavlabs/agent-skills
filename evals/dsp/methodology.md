@@ -57,7 +57,11 @@ digest and origin; format and size against the documented memory map; classifica
 revisions. Tools are judged before use against a processor's documented encoding; no tool is installed without
 authorization.
 
-For the first group as proposed, no firmware analysis is required: studies 1, 3 and 4 rest on manuals and papers, and
+**Owner's decision, 2026-12-14: no firmware is downloaded or examined at this stage.** A later proposal is decided
+case by case and must name: the engineering question; why existing documentation is not enough; the image's
+provenance and restrictions; the expected value; the tools and storage needed.
+
+For the first group, no firmware analysis was required: studies 1, 3 and 4 rest on manuals and papers, and
 study 2 can rest on the emulator's description.
 
 ## What is not done
@@ -70,11 +74,11 @@ reported from a desktop, no archive fetched "in case".
 | | Figure | Basis |
 |---|---|---|
 | The whole archive, as listed | 858.9 MB in 1,238 files; largest single entries 126 MB and 54 MB | Sizes on the index page |
-| Used so far, outside Git | About 0.9 MB: the index page and twelve emulator source files, kept in the checkout's private, ignored state folder so that the inventory can be re-checked | Measured |
-| Used so far, in Git | About 0.3 MB, this folder | Measured |
+| Used so far, outside Git | About 9.3 MB of the 250 MB: the index page, twelve emulator source files, the code archive's source and three papers and datasheets, kept in the checkout's private, ignored state folder | Measured, 2026-12-14 |
+| Used so far, in Git | About 0.8 MB of the 2 MB, this folder | Measured, 2026-12-14 |
 | The project's storage budget | 10 GB by the default profile, 1.92 GB in use | `storage_guard.py preflight`, 2026-12-14 |
 
-**Proposed limits, for the owner:**
+**Limits, approved by the owner on 2026-12-14 as initial budgets, not targets:**
 
 - Research material outside Git: **250 MB** in total, in one registered scratch folder: manuals and papers, and
   firmware only as allowed above. No single download above 25 MB without asking; that excludes the two largest

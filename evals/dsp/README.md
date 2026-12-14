@@ -8,8 +8,9 @@ It starts from a public [archive of firmware dumps](sources.tsv) (S1). That firm
 openly licensed**. None of it is in this repository, none has been downloaded, and the goal is knowledge that
 transfers, not a recreation of any device.
 
-**State on 2026-12-14: first checkpoint.** Catalogue, baseline, preliminary survey and plan. No case study, no
-experiment, no change to the skill.
+**State on 2026-12-14: second checkpoint.** The skill's code blocks are audited, four case studies are done with
+their experiments, the qualification is prepared and the changes to the skill are proposed. **No change to the
+skill, no agent session run, no firmware downloaded or examined.**
 
 | File | What it is |
 |---|---|
@@ -20,6 +21,12 @@ experiment, no change to the skill.
 | [architecture-survey.md](architecture-survey.md) | What the firmware is, processor families, and what is only remembered |
 | [targets.md](targets.md) | Ranked research questions and the proposed first group of case studies |
 | [methodology.md](methodology.md) | Method, evidence classes, the five kinds of material, storage limits |
+| [snippet-register.tsv](snippet-register.tsv) | The audit: one row per code block of the skill, with origin, finding, class and disposition |
+| [snippets.py](snippets.py), [checks/](checks) | Extracts the blocks from the skill at run time, compiles and runs a check for each; results in [snippet-results.tsv](snippet-results.tsv) |
+| [case-studies.md](case-studies.md) | Four studies: sources, experiments, results, principles, implications |
+| [experiments.py](experiments.py), [experiments/](experiments) | The studies' own programs and the predictions committed before they ran; results in [experiment-results.tsv](experiment-results.tsv) |
+| [qualification.md](qualification.md) | How the changed skill will be compared with the present one. Prepared, not run |
+| [proposal.md](proposal.md) | The changes proposed for the skill, and the decisions asked of the owner |
 | [sources.tsv](sources.tsv) | Every source: locator, revision, date, licence, and whether it was read |
 
 ## The archive in numbers
@@ -39,7 +46,7 @@ From the index page as saved on 2026-12-14 (the page gives its last update as 04
 
 **Limits of the counting.** The page is a flat list of file names and sizes; its author says that names, credits
 and classification are incomplete. Manufacturer, model, version, kind and contents are read from the name by rules
-in [inventory.py](inventory.py), and every row says so. The device count is too high where one device is spelled two
+in [inventory.py](inventory.py), and every row says so. The number of keys is too high where one device is spelled two
 ways or a name carries a chip label or checksum ("MIDIverb 3" and "MIDIverb III" count twice), and too low where two
 models share a file or a name yields no model at all. Nobody opened an archive, so a row says nothing about what its file contains. "Same device and
 version" marks names, not bytes: no digests were compared.
@@ -52,41 +59,67 @@ update tables, so `listed_in_update` is the only date.
 The inventory holds file names, not download addresses. They follow from the index page for anyone who needs them;
 whether this repository should list them is an open question below.
 
+## The audit in numbers
+
+The skill has **97** C++ blocks: 3 in `SKILL.md` and 94 in the references. 79 compile alone. 81 have a check; the
+other 16 are fragments or were not evaluated, and say so in the register.
+
+| Result | Blocks |
+|---|---|
+| Every limit met | 51 |
+| A value outside its limit | 27 |
+| The check cannot be built against the block | 3 |
+| No check | 16 |
+
+| Class of finding | Blocks |
+|---|---|
+| None found | 45 |
+| Implementation defect | 17 |
+| Not evaluated | 9 |
+| Fragment | 7 |
+| Missing qualification | 7 |
+| Numerical error | 5 |
+| Misleading terminology | 4 |
+| Compilation failure | 3 |
+
+Of the 19 defects suspected by reading at the first checkpoint, 17 reproduced by compiling or running; two were not
+run as worded. Testing found others, listed in the register. "None found" means the check found nothing, not that
+the block is proved correct.
+
+**Origin.** The source archive (S7) states no licence overall; 17 of its 256 entries mention one. 67 blocks match
+an archive entry by title or shared constants, some uncertainly; 7 are formulas of a public equalizer cookbook; for
+23 no origin was found. The register records entry paths, not authors: many archive entries credit people by
+e-mail address.
+
+`python3 evals/dsp/snippets.py --check` and `python3 evals/dsp/experiments.py --check` repeat both tables of
+results. They need a C++17 compiler and nothing else.
+
 ## Tracker
 
 | Item | State |
 |---|---|
 | Repository and skill reconnaissance | Done |
-| Baseline and gap analysis | Done by reading. Candidate defects not yet confirmed by compiling |
+| Baseline and gap analysis | Done. Defects confirmed by compiling and running: see the audit |
 | Archive inventory | Done from metadata. Hardware columns filled for 46 entries |
 | Architecture survey | Preliminary: 16 device rows from one secondary source. Processor manuals not yet read |
 | Target register | First ranking; first group proposed |
-| Method and provenance policy | Proposed; storage limits await the owner |
-| Bibliography | 6 sources read, 11 remembered and not yet retrieved |
-| Baseline evaluation of agents with the present skill | Not started. To be designed before the skill changes |
-| Case studies, experiments, harness, skill changes, qualification | Not started |
+| Method and provenance policy | Storage limits approved by the owner on 2026-12-14: 250 MB outside Git, 2 MB inside, 25 MB per download |
+| Bibliography | 11 sources read in whole or part, 9 not retrieved |
+| Baseline evaluation of agents with the present skill | Designed ([qualification.md](qualification.md)). Scoring program and sessions not started |
+| Case studies and experiments | Four done. 45 of 47 predictions held; the two misses are reported |
+| Skill changes | Proposed ([proposal.md](proposal.md)); none made |
 | Measurements on an embedded board | Not evaluated. No board was used |
 
 ### Open questions
 
-For the owner:
-
-1. **May any firmware be downloaded and examined privately at all?** The first group as proposed needs none. The
-   archive also lists third-party modified firmware, one entry named as unreleased source code and vendor update
-   bundles, which this research would not touch in any case.
-2. **Should the inventory carry direct download addresses?** It does not now.
-   It does carry the personal names of about 180 contributors, as the page credits them: say if those should go.
-3. **The storage limits** in [methodology.md](methodology.md#storage): 250 MB outside Git, 2 MB inside.
-4. **Where the deliverables live.** They are here, under `evals/dsp/`, beside the existing `evals/dsp-languages`,
-   because the repository's `docs/` is ignored by Git and `evals/` is checked by the validator.
-5. **The skill's own origin.** It is derived from a community snippet archive and records no licence per snippet.
-6. **Agent evaluations** for the before-and-after comparison start separate agent sessions and spend inference;
-   they need a budget and an explicit go-ahead.
+For the owner: the four in [proposal.md](proposal.md#5-decisions-asked-of-the-owner). Answered on 2026-12-14: no
+firmware at this stage; contributor names stay, as credited, for attribution only; no direct download addresses;
+storage limits approved; `evals/dsp/` for research and qualification only; four and four sessions.
 
 For the research:
 
-7. Primary documents for the MIDIverb family and for Lexicon and Eventide hardware: do any exist publicly?
-8. Where the effect programs of the Ensoniq machines live, and what the DP/2 and DP/4 contain.
+1. Primary documents for the MIDIverb family: one search found none. Lexicon and Eventide hardware: not searched.
+2. Where the effect programs of the Ensoniq machines live, and what the DP/2 and DP/4 contain.
 
 ### Abandoned or set aside
 
