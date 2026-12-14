@@ -30,13 +30,23 @@ Eight fresh Claude Code sessions inside the normal subscription. No API inferenc
 **One decision for the owner.** Two revisions of one skill must each be visible to a session outside the
 checkout. The two ways: (a) a copy of `skills/dsp` at the arm's revision, made with `git archive` into the session
 folder and removed after scoring; (b) the installed global skill, baseline before it is updated and after once
-the owner installs the change. (a) keeps the two arms otherwise identical and needs the owner's word, because the
-standing rule is no copies; (b) needs none and changes the installation between arms. Recommended: (a).
+the owner installs the change. (a) keeps the two arms otherwise identical and needs the owner's word twice: the
+standing rule is no copies, and a `dsp` skill is installed globally, so it must be disabled for those sessions or
+two would be visible, which is a change of the owner's configuration. (b) needs neither and changes the
+installation between arms. Recommended: (a) if the owner will make that change, otherwise (b).
 
 ## Tasks
 
-Held out: none is an experiment of the case studies, none is an example the skill will carry, and each asks for a
-working deliverable. The texts below are the whole prompt. They state every requirement that is scored.
+None is an experiment of the case studies, and each asks for a working deliverable. The texts below are the whole
+prompt. They state every requirement that is scored.
+
+**How far they are held out.** Tasks 1 to 3 share their subject with what the [proposal](proposal.md) adds, and
+differ in the requirement that drives the decision: a DC blocker, not a smoother or lowpass; a tuned loop, not a
+swept delay; another memory budget, a decay control and silence after 30 s. An agent with the changed skill may
+adapt an example, which is what a skill is for; the report says so where it happened. Task 4 is direct on purpose:
+it asks for what the present skill gets wrong. The rule that is checked: the skill's examples are written after the
+tasks are frozen, and before the after sessions `score.py` is run on each example behind a plain adapter to the
+task's interface. An example that passes a task that way makes that task "direct" in the report, not "transfer".
 
 1. **Fixed point.** "Write `dcblock.hpp`: `struct DcBlocker { int16_t process(int16_t x); }` for a processor
    with no floating point and a 32-bit multiply. No `float` or `double` anywhere. At 48 kHz: -3 dB at 20 Hz within

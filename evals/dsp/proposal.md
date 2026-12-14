@@ -20,8 +20,10 @@ The [register](snippet-register.tsv) has one row and one disposition per code bl
 
 ## 2. Add decision guidance
 
-The skill tells how. It rarely tells which, or when not. Proposed, each with the measured number from the
-[case studies](case-studies.md) or the audit:
+The skill tells how. It rarely tells which, or when not. Proposed, with the measured number from the
+[case studies](case-studies.md) or the audit where there is one. Three rows have none from this work and would be
+argued, and marked so: float or fixed point; the all-pass inside a loop; a limiter with or without lookahead (the
+audit measured that the present one fails, not a comparison).
 
 | Where | What |
 |---|---|
@@ -57,8 +59,8 @@ Stacked on this branch, each a draft PR:
 ## 5. Decisions asked of the owner
 
 1. Go ahead with sections 1 to 3, in this order?
-2. For the sessions: a temporary copy of the skill per session folder, or the installed skill
-   ([qualification.md](qualification.md))? And which model and effort.
+2. For the sessions: a temporary copy of the skill per session folder with the installed `dsp` skill disabled
+   meanwhile, or the installed skill in both arms ([qualification.md](qualification.md))? And which model and effort.
 3. May the blocks of uncertain origin stay in place until their replacement lands (step 5), or should they go first?
 4. The reference skill grows by one file and an examples folder. Acceptable, given the wish to keep it one skill?
 

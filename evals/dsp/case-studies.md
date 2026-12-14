@@ -1,8 +1,8 @@
 # Four case studies
 
 Each study asks one engineering question that the `dsp` skill does not answer today, reads what a primary source says,
-predicts numbers, and runs an experiment written for this study. The predictions were committed before the programs
-ran (`c5e33e4`); the results are in [experiment-results.tsv](experiment-results.tsv) and repeat with
+predicts numbers, and runs an experiment written for this study. 45 predictions were committed before the programs
+ran (`c5e33e4`) and 2 more after the first run and before the second (`d195305`); the results are in [experiment-results.tsv](experiment-results.tsv) and repeat with
 `python3 evals/dsp/experiments.py --check`. Classes of evidence are those of [methodology.md](methodology.md).
 
 No firmware was read for any of this. Every experiment is this study's own code, in [experiments/](experiments).
@@ -62,7 +62,7 @@ in its converters and in any 16- or 32-bit integer path; that is reasoning, not 
 
 **Problem.** What can be built when the only arithmetic is adding and halving, and what does it teach about cost?
 
-**Historical anchor, documented from a secondary source only.** An emulator's source (S2, read) describes an early
+**Historical anchor, documented from a secondary source only.** An emulator's source (S2; the figures below re-read in the saved file) describes an early
 low-cost reverberator whose sample processor is built from discrete logic: each instruction is a 2-bit operation and
 a 14-bit memory offset, 128 instructions run per sample at 23,437.5 Hz, the accumulator is 16 bits, and a value read
 from memory enters the sum halved. One search found no manufacturer document for that unit; nothing here is a
@@ -90,7 +90,8 @@ not changed.
 
 1. The cost of a coefficient is the number of add-and-shift terms it needs, and decay time follows from loop length
    and that gain: a long decay costs either memory (a longer loop) or operations (more terms).
-2. One half is enough for all-pass diffusion.
+2. An all-pass section needs no multiplier: with a coefficient of one half it is still all-pass. Whether one half
+   diffuses well enough was **not** tested; the section is all-pass for any coefficient.
 3. An arithmetic shift rounds toward minus infinity. In a recirculating loop that leaves a constant negative value
    for ever: a DC offset, and the reason "the tail never ends" in integer code. Halve toward zero in feedback paths.
 
@@ -128,9 +129,9 @@ Also measured: the matrix network without loss keeps its energy to 2e-16 over 10
 
 1. Decay and density are separate jobs. Loop gains `10^(-3 D / (T60 fs))` set the decay to within 3% in every
    structure where each loop decays alone or through an orthogonal matrix. Density comes from somewhere else.
-2. With a quarter-second of memory, no four-line structure is dense in time to matter: the matrix network mixed
-   after its tail had decayed. Four all-pass sections ahead of it cut the mixing time fourteen-fold for 12% more
-   memory. That was a follow-up prediction, written after the first run and before its own (at most half; it gave
+2. With these lengths and this measure, none of the four-line structures was dense in time to matter: the matrix
+   network mixed after its tail had decayed. Four all-pass sections ahead of it cut the mixing time fourteen-fold
+   for 12% more memory. Not varied: the number of lines, other lengths, the same memory in more and shorter lines. That was a follow-up prediction, written after the first run and before its own (at most half; it gave
    0.07).
 3. All-pass sections inside the loop store energy for a time that depends on frequency, so the simple gain rule is
    13% off for the ring: there the decay must be measured, not computed.
@@ -175,8 +176,9 @@ output's pitch rises by 0.0313 at the steepest point of the swing, where the slo
    the sample rate, varying with the fraction, which is heard as a moving dullness.
 3. The all-pass keeps the level flat and beats linear in motion at this depth (half a semitone), with the right
    coefficient. With the simpler coefficient its delay is wrong and it is worse than linear at 1 kHz.
-4. For a fixed or slowly tuned delay inside a feedback loop, flat level matters most: all-pass. For a delay that is
-   swept, a four-point polynomial. Nearest-sample is never acceptable in motion.
+4. For a delay that is swept, a four-point polynomial; nearest-sample is 14 dB worse than linear in motion.
+   *Inferred, not tested:* for a fixed or slowly tuned delay inside a feedback loop, the all-pass, because a level
+   loss that depends on the fraction is multiplied at every pass. No interpolator was run inside a loop here.
 
 **For the skill.** The table above as a decision table, the pitch rule in place of the false claim, and tested
 interpolators. **Contemporary relevance, not demonstrated:** the reads and multiplies per sample are countable for
