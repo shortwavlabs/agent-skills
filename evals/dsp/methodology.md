@@ -34,6 +34,14 @@ Order of preference among sources: manufacturer's processor and service document
 patents, as descriptions of intent; openly licensed implementations; emulator sources; forum and video material only
 where it can be checked independently.
 
+**One plain-http address.** Source L10, a manufacturer's datasheet, is cited at an `http` address. The same host
+answers `https` with a certificate that has expired (checked on 2026-12-14, twice: the transfer is refused), and no
+other address of the manufacturer for that file was found, so there is no verified `https` address to cite. The
+security check's disposition covers that one line of [sources.tsv](sources.tsv) by its digest and nothing else:
+any other plain address in the file, or a change to that line, is reported again. The file is
+identified by its SHA-256 in the same row, is a document that was read and not run, and is kept outside Git. When
+the host's certificate is renewed, the address changes to `https` and the disposition goes.
+
 ## Five kinds of material, kept apart
 
 | Kind | Where it lives | In Git? |
