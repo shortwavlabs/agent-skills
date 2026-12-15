@@ -12,7 +12,7 @@ transfers, not a recreation of any device.
 each is traced to its entry in the archive it was adapted from, four case studies are done with their experiments,
 and the qualification's tasks, limits and scoring program are fixed. **The four baseline sessions have run; the skill is corrected and extended on the branch
 `feat/dsp-skill-corrections`, for review ([what was done](#corrections-made)); the four sessions with the changed
-skill have not run; no firmware downloaded or examined.**
+skill have run (40 of 40 checks, as before: no regression); no firmware downloaded or examined.**
 
 | File | What it is |
 |---|---|
@@ -192,6 +192,11 @@ among the twelve with no check, and failed the check written for them. A check t
 changed keeps its old form in `checks/baseline/`, with its old limits, and that is what the replay uses; no verdict
 of the first audit changed in the replay.
 
+**Qualification, both arms.** 40 of 40 frozen checks before and 40 of 40 after, on candidate `207390b` (skill
+tree `b758f5d`): no regression, and no claim of improvement from the counts. Three of the four after sessions
+loaded the skill and opened the new references and examples for their task; one built on an example. See
+[qualification.md](qualification.md#after-results).
+
 **Two kinds of verification, kept apart.**
 
 | | Command | What it answers | Where it runs |
@@ -271,7 +276,7 @@ results. They need a C++17 compiler and nothing else.
 | Bibliography | 11 sources read in whole or part, 9 not retrieved |
 | Baseline evaluation of agents with the present skill | Run inside the desktop application on 2026-12-14: every check passed on all four tasks ([qualification.md](qualification.md), [results](qualification-results/)) |
 | Case studies and experiments | Four done, and a follow-up on interpolators inside a feedback loop. 87 of 89 predictions held; the two misses are reported |
-| Skill changes | Made on `feat/dsp-skill-corrections`, for review: see [Corrections made](#corrections-made). The four sessions with the changed skill have not run |
+| Skill changes | Made on `feat/dsp-skill-corrections`, for review: see [Corrections made](#corrections-made). The four sessions with the changed skill ran on candidate `207390b`: 40 of 40, as the baseline. Not merged, not installed |
 | Provenance of the skill's code | Each block traced to its archive entry where one matches; 7 unmatched; licence and attribution statements recorded per entry |
 | Measurements on an embedded board | Not evaluated. No board was used |
 

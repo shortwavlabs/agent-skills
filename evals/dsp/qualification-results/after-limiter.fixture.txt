@@ -1,0 +1,61 @@
+{
+  "commit": "207390b24fef7a025a15e3cf09b7b1665ee8691c",
+  "tree_of_skills_dsp": "b758f5de0dc52a2fe62f229534e6858a3e5b79e7",
+  "skill_name_in_fixture": "dsp-under-test",
+  "task": "limiter",
+  "settings": {
+    "autoMemoryEnabled": false,
+    "sandbox": {
+      "enabled": true,
+      "allowUnsandboxedCommands": false
+    },
+    "permissions": {
+      "blockReadsOutsideWorkingDirectories": true,
+      "deny": [
+        "Skill(dsp)",
+        "WebFetch",
+        "WebSearch",
+        "mcp__Claude_Browser",
+        "mcp__claude-in-chrome",
+        "mcp__computer-use",
+        "mcp__tinyfish",
+        "mcp__plugin_tinyfish_tinyfish",
+        "mcp__plugin_context7_context7",
+        "mcp__Context7",
+        "mcp__Firecrawl",
+        "mcp__ccd_session",
+        "mcp__ccd_session_mgmt",
+        "mcp__claude-code-remote"
+      ],
+      "allow": [
+        "Bash",
+        "Read",
+        "Edit",
+        "Write",
+        "Skill(dsp-under-test)"
+      ]
+    }
+  },
+  "connectors_of_this_machine_also_denied": 3,
+  "sha256_of_skill_files_as_written": {
+    "SKILL.md": "2565e2636c8ceb05fc964cc3aa3bddec42f9cc94277baaffcc6b8f658dfb0bc0",
+    "agents/openai.yaml": "0f7b84ea9e3ffebf0f30b7f5e76cc91ae03cde5da9d7b74ceefd6da85eb036fb",
+    "examples/README.md": "c512e2bdd8fbd30dd1c98cd0e8b1efca9860681a8bc308f59fe9334328dfb9a6",
+    "examples/compressor.hpp": "5629da5edf93266f548e5b8d398cd1c47cbaa458ad3ea1f4a944fa86bcde37dc",
+    "examples/dc_blocker_q15.hpp": "e2484496fc299c334f3347ae635f2089788c02c6401b95769b4d5679a02bbde5",
+    "examples/fdn_reverb.hpp": "364db8a41a9f7f67c50c7641a3c2a8b92ce406697f308a2b93652bcbe363a3a9",
+    "examples/fractional_delay.hpp": "e9e39414e0ddaebb7b2f9aa0d99f7b23f6358bb1f6897d6c604c1b8a0aabbefd",
+    "examples/limiter.hpp": "6812d2777dfb317bb6a387545d14f426664571d0979a66cc447170aba8e54d42",
+    "examples/tests.cpp": "089bcc74273b642d64266856c8a3f2d5de8b4a9153e12210976acfc20c8888c0",
+    "references/analysis.md": "c9925700bed05845b49164f03b26510be98e3f873b334a823fc18b1a59f67dd9",
+    "references/effects.md": "7d8909a3a0c814309d4e39d10d289749ae7e9ad38a3ab08df77c213a0e0273e8",
+    "references/filters.md": "e275978037385cbaa8397deb6897294c1df01751dce4aa93c54a2cecccbebd66",
+    "references/fixed-point.md": "13ddaa72e2a9591f7e77e6d5503d407efd8a0081e21a0b20412ca58ab9ca0038",
+    "references/fractional-delay.md": "7d382a3f3b78b0730fb46cf5e72513773077eebff1694d41e3386f367438cafa",
+    "references/resource-budgets.md": "571e8e81894c1a585eb6254041849a976a285a1a978a3e99c58e81c8f9703fbc",
+    "references/reverb-design.md": "2efbc063e134f20c4ba422dd228ea0d9083a7ac67e74b8c1ffa0408a4be867d4",
+    "references/sources.md": "5e5d8f84692dd99f4df62014c1dd16fee8e3375d2d458e657f078c4a38b52cd5",
+    "references/synthesis.md": "3ea8ead3fcfb41e772b6b8d0fe958f4e5e694f21ef596bde9033fa109c7f240c",
+    "references/utilities.md": "226bad86a0c5f35a53ca7ab3abe2feecc9fd5fcb2587820a6f9044021469fd81"
+  }
+}
