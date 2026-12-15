@@ -4,19 +4,22 @@ A proposal for the owner. Nothing under `skills/dsp/` has been changed.
 
 ## 1. Correct what the audit found
 
-The [register](snippet-register.tsv) has one row and one disposition per code block: rewrite 66, remove 16, keep
-11, fix 2, correct 2. In order of harm:
+**Revised on 2026-12-14** after the owner's decision that the archive's lack of an overall licence is no reason,
+by itself, to rewrite a correct and useful block. The earlier version of this section proposed to rewrite 66
+blocks on that ground; that is withdrawn.
 
-1. **The 30 blocks that fail their own check or cannot be built** are rewritten or removed first. Examples: the
-   limiter that leaves a signal 12 dB over its ceiling, the ladder filter that is unbounded at every setting, the
-   smoothers that are 6.3 times faster than their argument says, the delay whose comment denies its pitch change,
-   two functions that read outside an array on a 64-bit target.
-2. **Blocks whose origin is an archive entry with no stated licence** (67 by title, some uncertain) are replaced
-   by code written from the idea, citing the idea's published source where there is one. The archive as a whole
-   states no licence; whether the present text may stay meanwhile is the owner's call, not a finding of mine.
-3. **Seven formula blocks** from a public cookbook of equalizer formulas are kept, with one heading corrected.
-4. Where a rewrite changes what a block does, the change and its reason are written in the commit and beside the
-   block. Nothing is deleted before the owner has seen this register.
+The [register](snippet-register.tsv) has one row and one disposition per code block: keep 45, correct 25,
+unresolved 12, remove 9, modernize 4, rewrite 2. In order of harm:
+
+1. **The 30 blocks that fail their own check or cannot be built** come first. Twenty-one are corrected, most by
+   restoring what their archive entry has: the ladder filter that never uses its tuning coefficient, the envelope
+   whose second difference is a quarter of the entry's, the beat detector whose two tests were flattened. Two are
+   rewritten (the compressor and the limiter that leaves a signal 12 dB over its ceiling). Seven are removed.
+2. **Blocks that pass** are kept, with their entry cited beside them, or modernized where they lean on `rand()`,
+   static state or a pointer cast.
+3. **Twelve blocks have no check.** Each gets one, or goes, before the final candidate.
+4. Where a correction changes what a block does, the change and its reason are written in the commit and beside the
+   block. Attribution to the entry stays with every kept or corrected block.
 
 ## 2. Add decision guidance
 
@@ -53,10 +56,13 @@ Stacked on this branch, each a draft PR:
 2. Corrections of defects (section 1, item 1), with examples and tests.
 3. Fixed-point reference.
 4. Reverberation and fractional delay, and the "choose first" section.
-5. Replacement of the remaining blocks of uncertain origin.
+5. The remaining provenance questions and the twelve unresolved dispositions.
 6. The four after sessions and the report.
 
 ## 5. Decisions asked of the owner
+
+Answered on 2026-12-14: yes to 1; a temporary revision-pinned fixture, Claude Opus at high effort, to 2; the blocks
+may stay meanwhile, to 3; yes to 4. The questions are kept as they were asked.
 
 1. Go ahead with sections 1 to 3, in this order?
 2. For the sessions: a temporary copy of the skill per session folder with the installed `dsp` skill disabled
@@ -68,4 +74,5 @@ Stacked on this branch, each a draft PR:
 
 - That the proposed text makes agents better: that is what the qualification is for, and it has not run.
 - Anything about embedded platforms beyond arithmetic that holds on any machine. No board was used.
-- That the provenance matching is complete: it was by title and shared constants, not line by line.
+- That the provenance matching is complete: 15 blocks were compared with their entry side by side, the others
+  tied by title or constants.

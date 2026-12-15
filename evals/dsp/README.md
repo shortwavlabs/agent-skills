@@ -8,9 +8,10 @@ It starts from a public [archive of firmware dumps](sources.tsv) (S1). That firm
 openly licensed**. None of it is in this repository, none has been downloaded, and the goal is knowledge that
 transfers, not a recreation of any device.
 
-**State on 2026-12-14: second checkpoint.** The skill's code blocks are audited, four case studies are done with
-their experiments, the qualification is prepared and the changes to the skill are proposed. **No change to the
-skill, no agent session run, no firmware downloaded or examined.**
+**State on 2026-12-14: overhaul approved by the owner; scoring frozen.** The skill's code blocks are audited and
+each is traced to its entry in the archive it was adapted from, four case studies are done with their experiments,
+and the qualification's tasks, limits and scoring program are fixed. **No change to the skill yet, no agent session
+run, no firmware downloaded or examined.**
 
 | File | What it is |
 |---|---|
@@ -21,11 +22,12 @@ skill, no agent session run, no firmware downloaded or examined.**
 | [architecture-survey.md](architecture-survey.md) | What the firmware is, processor families, and what is only remembered |
 | [targets.md](targets.md) | Ranked research questions and the proposed first group of case studies |
 | [methodology.md](methodology.md) | Method, evidence classes, the five kinds of material, storage limits |
-| [snippet-register.tsv](snippet-register.tsv) | The audit: one row per code block of the skill, with origin, finding, class and disposition |
+| [snippet-register.tsv](snippet-register.tsv) | The audit: one row per code block of the skill, with its archive entry, what the entry credits and states, the finding, where the defect comes from, and the disposition |
+| [provenance.py](provenance.py) | Fills and checks the register's columns that come from the archive's entries |
 | [snippets.py](snippets.py), [checks/](checks) | Extracts the blocks from the skill at run time, compiles and runs a check for each; results in [snippet-results.tsv](snippet-results.tsv) |
 | [case-studies.md](case-studies.md) | Four studies: sources, experiments, results, principles, implications |
 | [experiments.py](experiments.py), [experiments/](experiments) | The studies' own programs and the predictions committed before they ran; results in [experiment-results.tsv](experiment-results.tsv) |
-| [qualification.md](qualification.md) | How the changed skill will be compared with the present one. Prepared, not run |
+| [qualification.md](qualification.md), [qualification/](qualification/) | How the changed skill will be compared with the present one: tasks, bench, limits and scoring program, frozen. No session run |
 | [proposal.md](proposal.md) | The changes proposed for the skill, and the decisions asked of the owner |
 | [sources.tsv](sources.tsv) | Every source: locator, revision, date, licence, and whether it was read |
 
@@ -86,10 +88,73 @@ Of the 19 defects suspected by reading at the first checkpoint, 17 reproduced by
 run as worded. Testing found others, listed in the register. "None found" means the check found nothing, not that
 the block is proved correct.
 
-**Origin.** The source archive (S7) states no licence overall; 17 of its 256 entries mention one. 67 blocks match
-an archive entry by title or shared constants, some uncertainly; 7 are formulas of a public equalizer cookbook; for
-23 no origin was found. The register records entry paths, not authors: many archive entries credit people by
-e-mail address.
+## Where the skill's code comes from
+
+The owner states that the skill's snippets began as conversions and adaptations of code from
+[musicdsp.org](https://www.musicdsp.org/en/latest/), whose source is S7 in [sources.tsv](sources.tsv), read here at
+revision `d7c8525c9b3aa007b34caa682624f4e7a28c7264`. The skill says the same of itself in its first paragraph. That
+is the provenance of the collection. It is not, by itself, the provenance of any one block, so the register
+records per block what was found, and leaves the rest open.
+
+| How the block was tied to an entry | Blocks |
+|---|---|
+| Compared side by side with the entry: the same expressions, names or constants | 15 |
+| Probable: the same recurrence, which is also the textbook one | 1 |
+| By title and shared constants | 7 |
+| By title | 51 |
+| By title or one constant, uncertain | 9 |
+| Formulas of the Audio EQ Cookbook, a copy of which is among the archive's files | 7 |
+| No entry matched individually | 7 |
+
+The 16 in the first two rows are among the 23 that had no origin at the second checkpoint. The 7 left are a
+definition, the standard biquad difference equation, a Fourier series, two standard-library calls, and three
+short denormal remedies whose technique is in several entries with other constants. They stay unmatched: nothing
+was matched because the collection's origin is known. Two paths recorded earlier had the wrong folder and are
+corrected.
+
+**What the register records for each matched block**, from the entry itself: its address on the site, the language
+of its code, whom it credits, the sources it names, any licence or copyright statement in the entry or in a
+comment on it, the number of comments and how many mention an error or a fix. `provenance.py` writes those columns
+and `--check` verifies them against the archive.
+
+- **Credit.** 59 blocks rest on an entry or file that credits a person by name; 31 on entries that credit an
+  e-mail address only. Names are recorded as the entry gives them. Addresses are not copied: the entry's page has
+  them. One block (`utilities.fast-atan.1`) matches code in a comment on an entry, so its author is not the
+  contributor that entry credits.
+- **Separately credited.** Where an entry names a person or a work apart from its contributor, the column
+  `separately_credited` says so in the entry's terms: 23 blocks. For the others the entries were searched by
+  pattern and not read in full, so "none noticed" is not "none".
+- **Licence and copyright.** The archive states no licence overall. Of the entries behind the skill, two place
+  their work in the public domain in their own words, and one carries copyright notices in a comment that gives
+  another author's translation. The others state nothing, and neither does the Cookbook file. That absence is recorded as an absence. No conclusion
+  about what may or may not be done with any of this is drawn here: that is for the owner, with advice if wanted.
+- **Original or conversion.** No block is a copy of its entry. Those that were compared are adaptations: renamed,
+  wrapped in a class, often abridged, and in several cases translated from Pascal, MATLAB, assembly or a
+  description in words. 74 blocks were tied to
+  an entry or file by title or constants. Those with a finding were read against their entry where the defect
+  lies; the others were not compared line by line, so how far each departs from its entry is not established.
+- **Where the defects come from.** Of the 36 blocks with a finding: in 19 the defect was introduced in the
+  conversion (the entry has the term, the loop, the initial value or the caveat that the block lost); in 12 it is
+  already in the entry (the same formula, cast, wording or platform limit); in one, both; in two it is not established;
+  one was not compared; one is the skill's own text. 35 blocks rest on entries with at least one comment that
+  mentions an error or a fix; those comments were counted by pattern and read only where a defect was being traced.
+
+## Dispositions
+
+One for each of the 97 blocks, on correctness, numerical behaviour, real-time safety, portability and usefulness.
+The absence of a licence statement is not a reason to rewrite, and no block is rewritten for it.
+
+| Disposition | Blocks | Meaning here |
+|---|---|---|
+| Keep | 45 | Passes its check, nothing found against it. Kept with its entry cited beside it |
+| Correct | 25 | A sound algorithm with a targeted correction, most often restoring what the entry has |
+| Modernize | 4 | Sound, but uses `rand()`, hidden static state or a pointer cast |
+| Rewrite | 2 | Unreliable as it stands: the compressor and the limiter. New implementations, citing their technical sources and the entry for the idea |
+| Remove | 9 | Obsolete beside the standard library, x86 only, incomplete, or redundant |
+| Unresolved | 12 | No check yet, so it cannot be called verified. Each needs a check before the final candidate, or goes |
+
+A kept or corrected block stays an adaptation of its entry and says so. A rewritten one says it is independent
+and cites what it was written from. The dispositions are proposals until each change is reviewed.
 
 `python3 evals/dsp/snippets.py --check` and `python3 evals/dsp/experiments.py --check` repeat both tables of
 results. They need a C++17 compiler and nothing else.
@@ -105,9 +170,10 @@ results. They need a C++17 compiler and nothing else.
 | Target register | First ranking; first group proposed |
 | Method and provenance policy | Storage limits approved by the owner on 2026-12-14: 250 MB outside Git, 2 MB inside, 25 MB per download |
 | Bibliography | 11 sources read in whole or part, 9 not retrieved |
-| Baseline evaluation of agents with the present skill | Designed ([qualification.md](qualification.md)). Scoring program and sessions not started |
+| Baseline evaluation of agents with the present skill | Scoring frozen and self-tested ([qualification.md](qualification.md)). Sessions not started: how to start them isolated is with the owner |
 | Case studies and experiments | Four done. 45 of 47 predictions held; the two misses are reported |
-| Skill changes | Proposed ([proposal.md](proposal.md)); none made |
+| Skill changes | Approved by the owner on 2026-12-14, in the order of [proposal.md](proposal.md). None made: the baseline sessions come first |
+| Provenance of the skill's code | Each block traced to its archive entry where one matches; 7 unmatched; licence and attribution statements recorded per entry |
 | Measurements on an embedded board | Not evaluated. No board was used |
 
 ### Open questions
