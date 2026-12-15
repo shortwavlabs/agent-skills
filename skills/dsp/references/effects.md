@@ -154,6 +154,8 @@ Choices, and what each trades:
 | Soft knee | The onset of compression should not be audible as a corner | A wider stretch of levels is touched |
 | Feedback topology (detector after the gain) | Emulating older hardware | The ratio is limited and the times depend on the ratio; not in the example |
 
+The table is design reasoning of the usual kind, not a set of measurements made for this skill.
+
 To check one: hold a steady level and read the reduction against `(1 - 1/ratio) * (level - threshold)`; step the
 level and time the reduction to 63%; run silence for a long time and confirm the state ends at zero and the output is
 finite; feed levels below the threshold and confirm the gain is exactly one. The example's tests do each.

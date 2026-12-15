@@ -76,22 +76,24 @@ The timings are from one desktop computer and say only that these are small. The
 | A particular real room | Convolution with a measured response ([effects.md](effects.md)) | It is that room | Memory and arithmetic in proportion to the length of the response; no decay knob |
 | A character: plate, spring, early digital | A published or studied network of that kind | The character is the structure | Outside what was measured here |
 
-Four parallel combs with all-pass sections after them (the classic arrangement) reached the right decay and never
-became dense at this size. It is the arrangement most often copied and, on these numbers, the one to grow out of.
+Four parallel combs with all-pass sections after them (the classic arrangement) reached the right decay and, at
+this size and by this measure, never became dense. Whether more combs, other lengths or more all-pass sections
+change that was not measured.
 
 More lines (8, 16) are the usual way to make a matrix network denser and smoother. That was not measured here; the
 same memory in more and shorter lines is a trade to test, not to assume.
 
 ## Tone, stereo and silence
 
-- **Delay lengths should share no common factor**, or echoes from different lines land on the same samples.
+- **Delay lengths that share no common factor** keep echoes from different lines off the same samples. This is
+  the usual design convention and what the example does; its effect was not measured here.
 - **Two outputs** are two different mixes of the lines. The example takes orthogonal mixes that each sum to zero, so
   what the lines share cancels; its outputs correlate near zero.
 - **The tail must end.** In floating point a decaying loop passes through subnormal values (slow on many
   processors) unless they are flushed: the example sets small values to zero where they are written. In fixed
   point a tail can stick at a constant or cycle for ever: see rules 3 and 4 of [fixed-point.md](fixed-point.md).
-- **Internal nodes clip before the output does**, in all-pass sections especially. Scale the input, or give the
-  stores headroom.
+- **Internal nodes can clip before the output does.** Dattorro reports it of all-pass lattices; it was not measured
+  here. Scale the input, or give the stores headroom, and test with a full-scale input.
 - **Changing a delay length while sound is in it** is a pitch shift ([fractional-delay.md](fractional-delay.md)).
   Slow modulation of line lengths is a standard way to blur modes; it also detunes, and it was not measured here.
 

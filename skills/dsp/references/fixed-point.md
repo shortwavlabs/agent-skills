@@ -23,6 +23,9 @@ same one size up. The one product that does not fit is -1 times -1.
 
 ## Five rules
 
+Each is a finding in the structure named under [How far these go](#how-far-these-go), stated as a default worth
+testing in yours. None was shown to hold for every structure, word length or signal.
+
 1. **Sum wide, saturate once.** A sum of products whose partial sums pass full scale but whose total fits comes out
    exact if the accumulator has spare bits above the product (guard bits), and also if it simply wraps around.
    Saturating every partial sum is the one choice that is wrong even when the answer fits: by 0.92 of full scale in
@@ -36,10 +39,11 @@ same one size up. The one product that does not fit is -1 times -1.
    the discarded fraction in its accumulator, and without it stops 381 steps from zero.
 3. **Rounding or truncation: choose by whether silence must be silent.** Rounding to nearest is the more accurate
    quantizer, by 3.9 dB of error in the case measured, and in a recirculating structure it can leave a limit cycle:
-   stored values that go on changing by one step for ever after the input stops. Truncating toward zero ends them.
+   stored values that go on changing by one step for ever after the input stops. Truncating toward zero ended them
+   in the two structures tried. Whether a given filter has limit cycles, and how large, depends on its structure.
 4. **`>>` is not division.** An arithmetic right shift rounds toward minus infinity. In a feedback path that leaves
    a negative value that maps to itself: -1 with one halving, -5 with a gain made of two shifted terms. That is a DC
-   offset, and the reason "the tail never ends" in integer code. Halve toward zero (`v / 2`) in feedback paths, or
+   offset, and one reason a tail never ends in integer code. Halve toward zero (`v / 2`) in feedback paths, or
    keep the fraction as in rule 2.
 5. **Low cutoffs need more coefficient bits in direct form.** The quantity that places a low cutoff in a
    second-order direct form, `1 + a1 + a2`, shrinks with the square of the cutoff: two more bits for every halving.
@@ -51,6 +55,10 @@ same one size up. The one product that does not fit is -1 times -1.
 
 ```cpp
 // #include <cstdint>
+// The shifts below are of signed values that may be negative. C++20 defines that as an arithmetic shift; C++17
+// leaves it to the compiler. This line refuses a compiler that does otherwise.
+static_assert((-1 >> 1) == -1, "an arithmetic right shift is required");
+
 inline int16_t saturate16(int64_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
 
 // Q15 times Q15, rounded to nearest. -1 times -1 saturates.
@@ -78,7 +86,9 @@ struct SmootherQ15 {
 };
 ```
 
-Right shifts of negative values here are arithmetic shifts: what every current compiler does, and what C++20 defines.
+Right shifts of negative values here must be arithmetic shifts. C++20 defines them so; before it the result is
+implementation-defined, and the `static_assert` checks it at compile time (GCC and clang, on x86-64 and arm64, pass).
+Where a portable form is needed, `floor` division can be written without a shift: `(v - ((v % n + n) % n)) / n`.
 Left shifts of negative values are avoided (multiply instead): they were undefined before C++20.
 
 ## Choosing a word length

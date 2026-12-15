@@ -12,8 +12,31 @@ named in each file are for the method. Use them as they are, or as the pattern f
 | [limiter.hpp](limiter.hpp) | A look-ahead peak limiter | No sample above the ceiling for any input tried; a steady overdriven sine stays a sine (third harmonic under -80 dB); a signal under the ceiling is delayed and otherwise bit-identical; not-a-number in does not poison it |
 | [fdn_reverb.hpp](fdn_reverb.hpp) | Four delay lines through an orthogonal matrix, with diffusion and damping | The decay asked for is the decay measured, within 5%, at 44.1, 48 and 96 kHz; delay lengths share no factor; the tail ends at exactly zero with no subnormal value; finite at the longest decay |
 
-Every example is also tested for allocation: none while processing. `prepare` allocates and belongs outside the
-audio callback.
+Every example is also tested for allocation through C++ `operator new`: none while processing. `prepare`
+allocates and belongs outside the audio callback.
+
+**What that does and does not show.** The count sees `new` and the standard containers. It does not see a direct
+`malloc`, and it says nothing about locks, system calls, page faults on memory touched for the first time, or how
+long a call can take. Those are argued from the source: no example takes a lock, calls the system, or waits; the
+limiter's work per sample is bounded by its look-ahead and usually small. Real-time safety on a given system is
+established on that system.
+
+## Contracts
+
+Each header begins with its contract: what must be called before use, which calls are safe during audio, the
+range of each parameter and what happens outside it, what happens to samples that are not finite, the sample
+rates it was tested at, and what it leaves out. In short:
+
+- **Prepare first, outside the audio callback.** Used before that, each example is safe and does little.
+- **Parameters outside their range are held to it**; a parameter that is not a number takes a stated fallback.
+  Each case is tested.
+- **One thread at a time.** No setter is synchronized: handing a new value to the audio thread is the caller's job.
+- **Signed right shifts** in the fixed-point example must be arithmetic. C++17 leaves that to the compiler; a
+  `static_assert` in the file refuses one that does otherwise.
+
+These are **reference implementations to read, test against and adapt**. None is a finished processor: there is no
+parameter smoothing, no channel handling beyond what each file states, no host integration, and no measurement on
+the hardware it would run on.
 
 ## Running the tests
 

@@ -428,3 +428,8 @@ w0_over_a_quarter_turn = [0.99999, 1.00001, "implementation defect"]
 alpha_at_q_one_half = [0.99999, 1.00001, "implementation defect"]
 alpha_at_1_khz_q_2 = [0.99999, 1.00001, "implementation defect"]
 
+# x = 2^e (1 + m): the block returns e + m for e + log2(1 + m). The difference log2(1 + m) - m is largest at
+# m = 1 / ln 2 - 1, where it is 0.08607. That is the method's error, and the limit says the block has no other.
+["utilities.fast-log2.1"]
+largest_absolute_error_0p01_to_1000 = [0, 0.0862, "numerical error"]
+

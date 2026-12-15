@@ -19,7 +19,7 @@ the cleanness of what comes out, and inside a feedback loop it sets the decay. T
   sample), whatever the interpolator: measured 0.0313 against a slope of 0.0314. Interpolation decides how clean the
   shifted signal is, not whether it shifts. To change a delay time without a pitch sweep, crossfade between two fixed
   reads.
-- **Every read that is not all-pass is a lowpass whose cutoff depends on the fraction.** At a whole delay it passes
+- **Each polynomial read below is a lowpass whose cutoff depends on the fraction.** At a whole delay it passes
   everything; half-way between samples it loses the most. A level that moves with the fraction is amplitude
   modulation when the delay moves, and a different decay for every note when the delay is in a loop.
 
@@ -48,7 +48,7 @@ other one.
 | Modulated: chorus, flanger, vibrato | Linear for a first version; a four-point read when the modulation is audible as roughness or as level wobble | Each step up the table bought 14 to 22 dB at 5 kHz in the sweep measured | Four reads and more arithmetic per voice; deep or fast sweeps of bright material show the remaining error |
 | In a tuned feedback loop: a string, a comb, a flanger near self-oscillation | The all-pass for the fraction, a plain delay for the rest | It kept level, decay and tuning where the polynomial reads did not (next section) | It carries state: a jump of the delay is a transient, so it suits delays that stay put or glide slowly. Its delay varies a little with frequency |
 | Meant to sound stepped, coarse or degraded | Nearest sample | That is the effect, not a defect | 14 dB worse than linear in motion, and a pitch error in a loop |
-| Swept far or fast, or required to be clean to the top of the band | Something beyond this table: a longer windowed-sinc read, or oversampling the delay line | Four points are not enough near half the sample rate | Cost, and latency of a symmetric read. Not measured here |
+| Swept far or fast, or required to be clean to the top of the band | Something beyond this table: a longer windowed-sinc read, or oversampling the delay line | The four-point reads measured are 7 dB down at 19.2 kHz at the worst fraction | Cost, and latency of a symmetric read. Neither alternative was measured here |
 
 No row is "the best interpolator". The four-point reads left the least error in the one sweep measured; that does not
 make them right for a delay that never moves, or for one that must keep its level in a loop.

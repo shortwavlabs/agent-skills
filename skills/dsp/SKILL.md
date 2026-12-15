@@ -30,7 +30,8 @@ utility:
 2. **Choose by the trade.** Where a choice has consequences the references say when each alternative fits and what
    it costs, with the measurements behind it and how far they go. Read that before picking; a finding about one
    structure is not a rule for all.
-3. **Start from tested code** where there is some: `examples/` first, then a reference block.
+3. **Start from tested code** where there is some: `examples/` first (written for this skill, each with a stated
+   contract and tests), then a reference block.
 4. **Verify what was built**, not what was intended. Each decision reference ends with how. At the least: silence
    and DC in; the extremes of every parameter; more than one sample rate; a long run; a sanitizer build
    (`-fsanitize=address,undefined`); no allocation or lock in the audio path.
@@ -66,7 +67,9 @@ reverberator.
 
 The reference blocks are fragments: each is checked on its own, but none is a finished processor. Most are adapted
 from the musicdsp.org archive; `references/sources.md` says which entry each came from, who the entry credits, and
-what was changed. The examples were written for this skill.
+what was changed. That file records where code came from; it does not say what licence applies to it, and for
+most entries the archive states none. The examples were written for this skill and are the preferred starting
+point for new implementations.
 
 ## Implementation Principles
 

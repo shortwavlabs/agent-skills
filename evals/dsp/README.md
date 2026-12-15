@@ -192,6 +192,27 @@ among the twelve with no check, and failed the check written for them. A check t
 changed keeps its old form in `checks/baseline/`, with its old limits, and that is what the replay uses; no verdict
 of the first audit changed in the replay.
 
+**Two kinds of verification, kept apart.**
+
+| | Command | What it answers | Where it runs |
+|---|---|---|---|
+| The historical audit | `snippets.py --rev baseline --check` | Does the skill as audited still fail where it was found to fail? Known failures are expected | Locally: its table was recorded on one machine (macOS, arm64, clang) |
+| The recorded state of the skill now | `snippets.py --check` | Has any verdict, or any sanitizer result, changed since the table was written? | Locally, same machine |
+| Qualifying the skill now | `snippets.py --strict` | Is every block acceptable? Refuses a block with no check, a check that does not build or run, a sanitizer report, a value outside its limit, or no value with a limit at all. Compares with nothing recorded | The workflow `dsp-examples`, with clang and GCC on Linux x86-64; and locally |
+
+`--check` used to ignore the sanitizer column; it now compares whether each block was clean. A defect planted in
+one block that only the sanitizer sees (an overflow of a signed integer that changes no value) fails `--strict`
+with the sanitizer's message and fails `--check`. Running `--strict` with GCC found one real fault: a block used
+`std::memcpy` and the harness did not give it the header its comment names.
+
+Platform notes for the suite. One block is processor-specific (the flush-to-zero mode: separate code for x86-64
+and arm64, each checked on the machine that runs it; continuous integration covers x86-64, the local run arm64).
+One check times code (the block timer): it asks only that ten times the work take 4 to 25 times as long, best of
+200 runs. No limit differs between platforms. Fifteen blocks (with clang) are fragments that do not compile alone by nature
+and are compiled inside their check; `--strict` judges the check, not the fragment alone. Still required
+locally before a change to the skill is accepted: `--check`, the baseline replay, and `provenance.py --check`,
+which needs the archive.
+
 **Found while correcting, not in the first audit:**
 
 - Linkwitz-Riley: two coefficients carry `2 sqrt(2)` where the entry has `4 sqrt(2)`. The filter was unstable.
@@ -207,15 +228,30 @@ of the first audit changed in the replay.
   recorded, and the derivation is beside the limit.
 
 **New material.** `skills/dsp/examples/`: five implementations written for the skill with one test program
-(59 checks; sanitizers; allocation counted), run by the workflow `dsp-examples` with clang and GCC. Seven changes that
+(80 checks; sanitizers; allocation counted; each header states its contract, and the edges of each contract are tested), run by the workflow `dsp-examples` with clang and GCC. Seven changes that
 break an example on purpose were each caught; an eighth (a 32-bit accumulator in the DC blocker) was not, because
 32 bits do hold that result, and the example's comment now says so. References added: `fixed-point.md`,
 `fractional-delay.md`, `reverb-design.md`, `resource-budgets.md` (method only: no embedded measurement exists) and
 `sources.md`. They carry the case studies' findings with the scope of each.
 
+**Provenance concerns that remain** (for the owner; none is resolved by anything done here):
+
+1. The archive states no licence overall, and 79 of the 97 audited blocks rest on entries that state none of their own. Blocks
+   that were kept, corrected or modernized are still adaptations of those entries.
+2. 17 blocks could not be tied to an entry with confidence: 9 by title or one constant with doubt, 1 probable,
+   7 with no entry (a definition, standard formulas, short standard remedies).
+3. One entry carries copyright notices in a comment (the phaser); two state a public-domain dedication.
+4. 31 blocks rest on entries that credit an e-mail address only; the addresses are not copied, so the skill's
+   credit for those is a link to the entry.
+5. How far each kept block departs from its entry was established only where a defect was traced; the others
+   were tied by title or constants and not compared line by line.
+
+Identification, attribution, correction and modernization are improvements of the record and of the code. None of
+them is evidence of permission. The examples are independent of all of this and are the recommended start for new
+work.
+
 **Not done.** The corrected blocks are fragments, as before: each passes its check, none is a finished processor.
-Nothing was judged by ear. Nothing ran on embedded hardware. The audit of every block (`snippets.py --check`) ran on
-one machine (macOS, arm64) and is not in continuous integration. Two papers cited for further reading in the new
+Nothing was judged by ear. Nothing ran on embedded hardware. Two papers cited for further reading in the new
 prose (on compressor design, and the loudness recommendation for true peak) were not read, and the text says so.
 
 `python3 evals/dsp/snippets.py --check` and `python3 evals/dsp/experiments.py --check` repeat both tables of

@@ -1,16 +1,20 @@
 name: dsp-examples
 
 # The tested implementations of the dsp skill (skills/dsp/examples): built with warnings as errors and run under
-# the address and undefined-behaviour sanitizers. Also: the attribution table is what the register gives, and the
-# audit harness reads blocks and limits as it should. The audit of every reference block against its check
-# (evals/dsp/snippets.py --check) is a local procedure: its verdicts were recorded on one machine.
+# the address and undefined-behaviour sanitizers. Then every code block of the skill's references against its
+# check (evals/dsp/snippets.py --strict): each must have a check that builds and runs, stay clean under the
+# sanitizers and meet every limit, with clang and with GCC, on x86-64. The limits are the ones used on the machine
+# the audit was written on (arm64): none is relaxed for this runner. Also: the attribution table is what the
+# register gives, and the harness reads blocks and limits as it should.
+# Still local (evals/dsp/README.md): the comparison with the recorded table, the replay of the skill as audited,
+# and any run on arm64.
 
 on:
   pull_request:
-    paths: [skills/dsp/**, evals/dsp/attribution.py, evals/dsp/snippets.py, evals/dsp/snippet-register.tsv, .github/workflows/dsp-examples.yml]
+    paths: [skills/dsp/**, evals/dsp/attribution.py, evals/dsp/snippets.py, evals/dsp/checks/**, evals/dsp/snippet-register.tsv, .github/workflows/dsp-examples.yml]
   push:
     branches: [main]
-    paths: [skills/dsp/**, evals/dsp/attribution.py, evals/dsp/snippets.py, evals/dsp/snippet-register.tsv, .github/workflows/dsp-examples.yml]
+    paths: [skills/dsp/**, evals/dsp/attribution.py, evals/dsp/snippets.py, evals/dsp/checks/**, evals/dsp/snippet-register.tsv, .github/workflows/dsp-examples.yml]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +23,7 @@ permissions:
 jobs:
   examples:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +37,10 @@ jobs:
       - name: Examples, with sanitizers (gcc)
         working-directory: skills/dsp/examples
         run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests.cpp -o "$RUNNER_TEMP/tests-gcc" && "$RUNNER_TEMP/tests-gcc"
+      - name: Every reference block against its check, strict (clang)
+        run: CXX=clang++ python3 evals/dsp/snippets.py --strict
+      - name: Every reference block against its check, strict (gcc)
+        run: CXX=g++ python3 evals/dsp/snippets.py --strict
       - name: The attribution table is what the register gives
         run: python3 evals/dsp/attribution.py --check
       - name: The audit harness reads blocks and limits as it should

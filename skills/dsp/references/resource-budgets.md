@@ -24,28 +24,39 @@ computer and is labelled so. A desktop figure does not transfer to a microcontro
 | Word length | Bits | The processor's native multiply, and whether it has a floating-point unit |
 
 The time budget per sample is `clock rate / sample rate` cycles: a 168 MHz core at 48 kHz has 3500, before anything
-else is subtracted. Decide what share the DSP may take (half is a common starting point, so that the rest of the
-system and the worst case both fit) and call that the budget.
+else is subtracted. Decide what share the DSP may take and call that the budget. The share is a project decision: half is a
+convention some start from, so that the rest of the system and the worst case both fit; it is not a finding.
 
 ## Count before measuring
 
 Counting is exact, costs nothing and works before the hardware exists.
 
 - **Per sample**: memory reads, memory writes, multiplies, adds, divisions, calls to `exp`, `log`, `sin`, `sqrt`,
-  and branches that depend on the signal. A division or a library call can cost as much as dozens of multiplies;
-  on a processor without a floating-point unit every floating-point operation is a library call.
+  and branches that depend on the signal. Operations are not equal: a division or a library call usually costs
+  several multiplies or many, by an amount to look up or measure for the processor; without a floating-point
+  unit every floating-point operation is a library call.
 - **Per block or per parameter change**: coefficient calculations. Move transcendental functions here.
 - **Memory**: every delay length, table and state variable, summed.
 
-The examples of this skill, counted at 48 kHz:
+The examples of this skill, as an illustration of the bookkeeping. Five kinds of figure, kept apart:
 
-| Example | Memory | Per sample |
-|---|---|---|
-| `fractional_delay.hpp`, cubic read | Delay length rounded up to a power of two, plus 4 | 1 write, 4 reads, about 10 multiplies |
-| `dc_blocker_q15.hpp` | 16 bytes | 1 multiply (32 x 32 into 64 bits), 4 adds, 1 shift, 1 saturation |
-| `compressor.hpp` | 7 words | 1 `log10`, 1 `pow`, a few multiplies; plus a square root with the mean-square detector |
-| `limiter.hpp`, look-ahead `L` | `L` words of audio, `2 L` of gain, `L` 64-bit times | 1 division when over the ceiling, about 3 comparisons on average and at most `L` |
-| `fdn_reverb.hpp` | 7277 words of delay and 1454 of diffusion (about 35 kB as `float`) | 8 reads, 8 writes, about 16 multiplies, 12 comparisons |
+- **State**: the members the algorithm needs, summed by hand from the declarations.
+- **Object size**: `sizeof`, which adds alignment padding and, for a class holding `std::vector`s, the containers'
+  own pointers (24 bytes each here). Read on one desktop build (clang, arm64, 64-bit); it differs with the
+  compiler, the word size and the standard library.
+- **Allocated buffers**: bytes requested from the heap by `prepare`, counted by replacing `operator new`. The
+  allocator's own overhead per block is not included.
+- **Operations per sample**: an estimate, counted by reading the source. Not a measurement of anything.
+- **Measured on a target**: nothing. No figure below comes from embedded hardware.
+
+| Example | State | Object size (desktop build) | Allocated buffers | Operations per sample (estimated) |
+|---|---|---|---|---|
+| `DcBlockerQ15` | 20 bytes: one 64-bit and three 32-bit integers | 24 bytes (4 of padding) | none | 1 multiply (32 x 32 into 64 bits), 4 adds, 1 shift, 1 saturation |
+| `AllpassFraction` | 12 bytes: three floats | 12 bytes | none | 1 multiply, 2 adds |
+| `FractionalDelay`, cubic read, prepared for 4800 samples | The buffer and two indices | 40 bytes | 32,768 bytes: 8192 floats, the length rounded up to a power of two | 1 write, 4 reads, about 10 multiplies |
+| `Compressor` | 36 bytes: nine floats | 36 bytes | none | 1 `log10`, 1 `pow`, a few multiplies; 1 square root more with the mean-square detector |
+| `LookaheadLimiter`, look-ahead `L` = 64 | Three arrays of `L` floats, one of `L` 64-bit times, and its scalars | 160 bytes | 1,280 bytes: `20 L` | 1 division when over the ceiling; about 3 comparisons on average and at most `L`; 3 index wraps by `%` |
+| `FdnReverb` at 48 kHz | 8731 floats of delay (7277 in the four lines, 1454 in the diffusers) and its scalars | 296 bytes | 34,924 bytes, in 8 blocks | 8 reads, 8 writes, about 16 multiplies, 12 comparisons |
 
 The compressor's two library calls are its cost. Computing the gain once per block of 16 or 32 samples and ramping
 it between blocks is the standard answer; it changes the attack by up to a block.
@@ -75,7 +86,7 @@ Audio has a deadline every block. An algorithm that is fast on average and slow 
 | Source of a worst case | Example | What to do |
 |---|---|---|
 | Work that depends on the signal | The limiter's sliding minimum: about three comparisons usually, up to the whole window after a long ramp | Budget for the bound, or use a structure whose bound is small |
-| Subnormal numbers | A decaying filter or reverberator tail: each operation can cost tens of times more on processors that handle them in microcode or software | Flush them ([utilities.md](utilities.md#denormal-prevention)); test with silence after signal |
+| Subnormal numbers | A decaying filter or reverberator tail. On processors that handle them in microcode or software each operation is commonly reported to cost many times more; how much on a given processor was not measured here | Flush them ([utilities.md](utilities.md#denormal-prevention)); test with silence after signal |
 | Parameter changes | Recomputing coefficients with `tan` or `exp` in the same block as audio | Spread them, or compute them outside the audio path |
 | Cache and memory speed | Long delay lines read at scattered positions | Measure with the real lengths |
 | Voices | A polyphonic instrument at full polyphony | Measure at the maximum, with all voices in their costliest state |

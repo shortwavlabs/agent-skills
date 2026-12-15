@@ -4,6 +4,9 @@
   snippets.py              every block: alone, then with its check in checks/, then under sanitizers; writes snippet-results.tsv
   snippets.py --check      the same, and exit 1 if a verdict differs from the committed snippet-results.tsv
   snippets.py --only NAME  blocks whose name contains NAME; writes nothing
+  snippets.py --strict     qualifies the skill as it is now, against nothing recorded: exit 1 if any block has no check,
+                           a check that does not build or run, a sanitizer report, a value outside its limit, or no
+                           value with a limit at all. This is the mode continuous integration runs.
   snippets.py --rev REV    the blocks as they were at a git revision, against snippet-results-baseline.tsv: the skill
                            before it was corrected (--rev baseline is the audited revision). With --check as above
   snippets.py --self-test  the extraction and the comparison, on input they must get right
@@ -39,7 +42,7 @@ BASELINE_RESULTS = HERE / "snippet-results-baseline.tsv"
 BASELINE = "cd65819169fcccf70edd83dd347a9e07beb64923"
 CXX = [os.environ.get("CXX", "c++"), "-std=c++17"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-PRELUDE = "#include <algorithm>\n#include <atomic>\n#include <cmath>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <vector>\n#ifndef M_PI\n#define M_PI 3.14159265358979323846\n#endif\n"
+PRELUDE = "#include <algorithm>\n#include <atomic>\n#include <cmath>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <vector>\n#ifndef M_PI\n#define M_PI 3.14159265358979323846\n#endif\n"
 COLUMNS = ["block", "file", "line", "alone", "alone_x86_64", "check", "sanitizers", "key", "value", "least", "most", "verdict", "kind"]
 
 
@@ -156,6 +159,24 @@ def table(only=None, rev=None):
         shutil.rmtree(work)
 
 
+def problems(rows):
+    """What --strict refuses, a line each. Compared with nothing recorded, so it means the same on any machine."""
+    out = []
+    for name in dict.fromkeys(r["block"] for r in rows):
+        mine = [r for r in rows if r["block"] == name]
+        if mine[0]["check"] == "none":
+            out.append(f"{name}: no check")
+        elif mine[0]["check"] != "ran":
+            out.append(f"{name}: {mine[0]['check']}")
+        else:
+            if mine[0]["sanitizers"] != "clean":
+                out.append(f"{name}: sanitizers: {mine[0]['sanitizers']}")
+            out += [f"{name}: {r['key']} = {r['value']}, outside {r['least']} to {r['most']}" for r in mine if r["verdict"] == "fail"]
+            if not any(r["verdict"] == "pass" for r in mine):
+                out.append(f"{name}: no value with a limit")
+    return out
+
+
 def text(rows):
     return "\t".join(COLUMNS) + "\n" + "".join("\t".join(str(r[c]) for c in COLUMNS) + "\n" for r in rows)
 
@@ -171,6 +192,14 @@ def self_test():
     expect("not a number", verdict(float("nan"), [0, 9, "x"]), "fail")
     expect("no limit", verdict(5.0, None), "informative")
     expect("first error", first_error("a.cpp:1:1: warning: w\na.cpp:2:1: error: boom\n"), "a.cpp:2:1: error: boom")
+    row = lambda block, **kw: dict({"block": block, "check": "ran", "sanitizers": "clean", "key": "k", "value": "1", "least": 0, "most": 2, "verdict": "pass"}, **kw)
+    expect("strict accepts", problems([row("a")]), [])
+    expect("strict: no check", problems([row("a", check="none")]), ["a: no check"])
+    expect("strict: does not compile", problems([row("a", check="does not compile, in the block: x", verdict="fail")]), ["a: does not compile, in the block: x"])
+    expect("strict: sanitizer", problems([row("a", sanitizers="report: overflow")]), ["a: sanitizers: report: overflow"])
+    expect("strict: sanitizer not built", problems([row("a", sanitizers="not built")]), ["a: sanitizers: not built"])
+    expect("strict: outside", problems([row("a", verdict="fail", value="3")]), ["a: k = 3, outside 0 to 2", "a: no value with a limit"])
+    expect("strict: informative only", problems([row("a", verdict="informative")]), ["a: no value with a limit"])
     print("self-test: passed")
 
 
@@ -180,6 +209,7 @@ def main():
     ap.add_argument("--only")
     ap.add_argument("--rev")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--strict", action="store_true")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -193,12 +223,20 @@ def main():
     fails = sorted({r["block"] for r in rows if r["verdict"] == "fail"})
     print(f"{n} blocks; {sum(1 for r in rows if r['key'] == '' and r['alone'] == 'compiles') + len({r['block'] for r in rows if r['key'] and r['alone'] == 'compiles'})} compile alone; "
           f"{len({r['block'] for r in rows if r['check'] != 'none'})} have a check; {len(fails)} with a value outside its limit or a check that could not run")
+    if a.strict:
+        bad = problems(rows)
+        for b in bad:
+            print("NOT ACCEPTED  " + b)
+        print(f"strict: {n} blocks, {len(bad)} not accepted")
+        return 1 if bad or rev else 0           # the skill as audited is not what --strict is for
     if a.only:
         sys.stdout.write(text(rows))
         return 0
     if a.check:
         def status(t):
-            return [[c for i, c in enumerate(l.split("\t")) if COLUMNS[i] not in ("value", "sanitizers", "alone", "alone_x86_64", "check", "line")] for l in t.splitlines()]
+            # Values and messages differ between machines and are left out. Whether the sanitizers were clean is kept.
+            keep = lambda i, c: ("clean" if c in ("clean", "sanitizers") else "not clean" if c else "") if COLUMNS[i] == "sanitizers" else c
+            return [[keep(i, c) for i, c in enumerate(l.split("\t")) if COLUMNS[i] not in ("value", "alone", "alone_x86_64", "check", "line")] for l in t.splitlines()]
         same = status(results.read_text()) == status(text(rows))
         print(f"verdicts are those of {results.name}" if same else f"verdicts DIFFER from {results.name}")
         return 0 if same else 1

@@ -11,14 +11,20 @@ register of this repository (`evals/dsp/snippet-register.tsv`); do not edit by h
   Robert Bristow-Johnson's Audio EQ Cookbook, which the archive carries as a file.
 - **Credit** is given below as each entry gives it. Where an entry credits its contributor by e-mail address only,
   the table says so; the entry's page has the address.
+- **Two different questions.** *Where a block came from* is answered below with the confidence the register has:
+  an entry identified, or unresolved. *What may be done with it* is a separate question that this table does not
+  answer. Identifying the entry, crediting its contributor, correcting the code or rewriting it in current C++
+  does not settle it.
 - **Licence.** The archive states no licence overall. Two of the entries below place their work in the public
   domain in their own words; one carries copyright notices in a comment. The others state nothing. That absence is
-  recorded as an absence: no conclusion about rights is drawn here.
+  recorded as an absence: no conclusion about rights is drawn here, and none should be read into a disposition.
 - **Unresolved provenance.** For 17 of the 97 audited blocks no entry could be tied to the block with
   confidence (marked below). They stay where they were; none was used as the basis of anything new.
 - **Independent code.** Everything in `examples/`, and the blocks marked "independent" below, were written for this
   skill from the method, not adapted from the archive. The technical sources for the methods are named in each
   example file and in the decision references, which also say which sources were read and which are only named.
+- **Where to start new work.** From `examples/` where one fits: independently written, tested, with a stated
+  contract. The reference blocks are for understanding a method and for the cases the examples do not cover.
 
 Dispositions: **keep** (unchanged, passes its check), **correct** (a defect repaired, original attribution kept),
 **modernize** (same method, in current C++), **rewrite** (replaced by independent code), **remove** (taken out; the

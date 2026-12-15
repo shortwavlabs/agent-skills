@@ -12,6 +12,19 @@
 //
 // Cost: the sliding minimum is a monotonic queue: about three comparisons a sample on average, and at most
 // `lookahead` in one sample. Memory: four arrays of `lookahead`.
+//
+// Contract
+//   Prepare:   prepare(lookaheadSamples, releaseMs, sampleRate) before use, outside the audio callback: it
+//              allocates four arrays of that length. Before prepare it is a limiter with one sample of look-ahead.
+//   In audio:  process, setCeiling, latency. clear() writes every array: its cost grows with the look-ahead.
+//   Ranges:    look-ahead 0 is 1; the longest is 2^20 samples (more is held to that). A release time or sample
+//              rate that is zero, negative or not a number makes the release instant. A ceiling below 1e-6, or
+//              not a number, is 1e-6.
+//   Samples:   a non-finite input sample is treated as zero.
+//   Rate:      any positive rate; tested at 48 kHz. The look-ahead is in samples: scale it with the rate.
+//   Threads:   one thread at a time.
+//   Not here:  true-peak detection, linked channels, a release that adapts to the material. A reference for
+//              the mechanism and its guarantee, not a mastering limiter.
 #pragma once
 #include <cmath>
 #include <cstddef>
@@ -19,8 +32,8 @@
 #include <vector>
 
 class LookaheadLimiter {
-    std::vector<float> delay, held, qValue;
-    std::vector<uint64_t> qTime;
+    std::vector<float> delay{0.0f}, held{1.0f}, qValue{1.0f};
+    std::vector<uint64_t> qTime{0};
     size_t window = 1, pos = 0, qHead = 0, qCount = 0;
     uint64_t now = 0;
     double sum = 0.0;
@@ -29,12 +42,13 @@ class LookaheadLimiter {
 public:
     // Allocates: call it before audio starts. The latency is `lookaheadSamples`.
     void prepare(size_t lookaheadSamples, float releaseMs, float sampleRate) {
-        window = lookaheadSamples ? lookaheadSamples : 1;
+        window = lookaheadSamples < 1 ? 1 : lookaheadSamples > ((size_t)1 << 20) ? (size_t)1 << 20 : lookaheadSamples;
         delay.assign(window, 0.0f);
         held.assign(window, 1.0f);
         qValue.assign(window, 1.0f);
         qTime.assign(window, 0);
-        releaseCoef = releaseMs > 0.0f ? std::exp(-1.0f / (releaseMs * 0.001f * sampleRate)) : 0.0f;
+        float n = releaseMs * 0.001f * sampleRate;
+        releaseCoef = n > 0.0f ? std::exp(-1.0f / n) : 0.0f;
         clear();
     }
     void clear() {

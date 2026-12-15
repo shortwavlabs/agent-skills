@@ -144,6 +144,20 @@ static void fractionalDelay() {
         sum += d.readNearest(bad) + d.readLinear(bad) + d.readCubic(bad);
     check(std::isfinite(sum), "delay: reads with delays outside the range are finite", sum);
     check(allocations == before, "delay: no allocation while processing", (double)(allocations - before));
+
+    // The contract's edges. Before prepare: a short line that is safe to use.
+    FractionalDelay fresh;
+    fresh.write(1.0f);
+    check(std::isfinite(fresh.readNearest(100) + fresh.readLinear(100) + fresh.readCubic(100)) && fresh.maxDelay() == 4, "delay: usable before prepare", fresh.maxDelay());
+    // An all-pass delay that would be unstable, divide by zero, or is not a number is held to 0.05 .. 2 samples.
+    // For |input| <= 1 the output of (a + z^-1) / (1 + a z^-1) is at most 1 + 2|a|: 2.81 at the lowest delay.
+    for (float bad : {-1.0f, -5.0f, 0.0f, 100.0f, INFINITY, -INFINITY, NAN}) {
+        AllpassFraction p;
+        p.setDelay(bad);
+        double peak = 0;
+        for (int n = 0; n < 20000; n++) peak = std::max(peak, (double)std::fabs(p.process(noise())));
+        within(peak, 0, 2.81, "delay: all-pass stays bounded for a delay outside its range");
+    }
     check(d.maxDelay() >= 1000, "delay: the delay asked for fits", d.maxDelay());
 }
 
@@ -184,6 +198,21 @@ static void dcBlocker() {
     int lowest = 32767;
     for (int n = 0; n < 200; n++) lowest = std::min(lowest, (int)b.process(32767));
     check(lowest == 32767, "dc blocker: a full-scale step holds at the top and does not wrap", lowest);
+
+    // The contract's edges: a cutoff or sample rate that is not usable gives the lowest or the highest step,
+    // and the filter still runs. The highest is 8192 steps of 48000 / (2 pi 32768) = 1909.9 Hz.
+    within(b.setCutoff(1e9, 48000), 1909, 1911, "dc blocker: a cutoff above the range is held at the top");
+    within(b.setCutoff(-5, 48000), 0.2, 0.25, "dc blocker: a cutoff below the range is held at the bottom");
+    long allocBefore = allocations;
+    int extreme = 0;
+    for (double hz : {(double)NAN, 20.0, 20.0, 1e300}) for (double rate : {48000.0, 0.0, (double)NAN, -1.0}) {
+        b.clear();
+        b.setCutoff(hz, rate);
+        for (int n = 0; n < 2000; n++) extreme |= b.process((int16_t)(n % 2 ? 32767 : -32768)) == 0;      // runs: the sanitizer is the judge
+    }
+    check(allocations == allocBefore, "dc blocker: no allocation while processing", (double)(allocations - allocBefore));
+    (void)extreme;
+    b.setCutoff(set, 48000);
 
     // Against the same filter in double precision. The fraction discarded at each step is under one step of the
     // accumulator and passes through a gain of 32768 / oneMinusPole, which makes under 1 output step; taking the
@@ -226,6 +255,26 @@ static void compressor() {
     check(finite, "compressor: finite in silence", 0);
     check(c.gainReductionDb() == 0.0f, "compressor: the release ends at exactly zero", c.gainReductionDb());
     check(c.gainFor(0.05f) == 1.0f, "compressor: unity gain below the threshold", 0);
+
+    // The contract's edges: parameters that are not usable fall back as the file says, and a sample that is not
+    // a number does not poison the state.
+    c.setCurve(-20, NAN, NAN);
+    c.setTimes(NAN, -3, 0);
+    c.clear();
+    check(c.gainFor(1.0f) == 1.0f, "compressor: a ratio that is not a number is no compression", c.gainFor(1.0f));
+    c.setCurve(-20, 4, 0);
+    c.setRmsTime(5, sr);
+    c.clear();
+    long allocBefore = allocations;
+    c.process(NAN);
+    c.process(INFINITY);
+    bool recovered = true;
+    for (int n = 0; n < 4800; n++) recovered = recovered && std::isfinite(c.process(0.5f));
+    check(recovered, "compressor: finite again after samples that are not finite", 0);
+    check(allocations == allocBefore, "compressor: no allocation while processing", (double)(allocations - allocBefore));
+    c.setRmsTime(0, sr);
+    c.setTimes(10, 100, sr);
+    c.clear();
 
     // The mean-square detector reads a full-scale sine at -3.01 dB: reduction (1 - 1/4) * 16.99 = 12.74 dB. The
     // detector's ripple over 100 ms at 1 kHz is under 0.01 dB; the slow release holds the reduction steady.
@@ -301,6 +350,16 @@ static void limiter() {
     check(worst == 0, "limiter: a signal under the ceiling is delayed and not changed", worst);
     check(l.latency() == 64, "limiter: latency", (double)l.latency());
 
+    // The contract's edges: usable before prepare, and after a prepare with nothing usable in it.
+    for (int prepared = 0; prepared < 2; prepared++) {
+        LookaheadLimiter e;
+        if (prepared) e.prepare(0, NAN, -1);
+        e.setCeiling(NAN);
+        double top = 0;
+        for (int n = 0; n < 5000; n++) top = std::max(top, (double)std::fabs(e.process(4.0f * noise())));
+        within(top, 0, 1e-6, "limiter: holds its ceiling unprepared or with unusable parameters");
+    }
+
     // Not-a-number and infinity in: the output and everything after it stay finite.
     bool finite = true;
     for (float bad : {NAN, INFINITY, -INFINITY}) finite = finite && std::isfinite(l.process(bad));
@@ -344,8 +403,21 @@ static void reverb() {
     }
 
     FdnReverb r;
+    float a = 1, b = 1;
+    r.process(1.0f, a, b);
+    check(a == 0 && b == 0, "reverb: silence before prepare", a);
+    // The contract's edges: every parameter given something unusable, then driven. Each falls back to a value
+    // inside its range, so the network is the stable one tested above: finite, and bounded.
+    for (float rate : {NAN, -1.0f, 0.0f, 1e9f}) {
+        r.prepare(rate);
+        r.setDecay(NAN);
+        r.setDamping(NAN);
+        r.setDamping(-100);
+        double top = 0;
+        for (int n = 0; n < 48000; n++) { r.process(noise(), a, b); top = std::max({top, (double)std::fabs(a), (double)std::fabs(b)}); }
+        check(std::isfinite(top) && top < 100, "reverb: finite and bounded with unusable parameters", top);
+    }
     r.prepare(48000);
-    float a, b;
 
     // Damping: with a 2 kHz lowpass in each line, the top of the spectrum is gone from the late tail. The
     // measure is the energy of the difference of successive samples, half a second to one second in.

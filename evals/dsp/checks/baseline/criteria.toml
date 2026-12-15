@@ -79,3 +79,7 @@ fastRandomFloat_max = [0.99, 1, "numerical error"]
 fastRandomFloat_mean = [-0.01, 0.01, "numerical error"]
 fastRandom01_min = [0, 0.01, "numerical error"]
 fastRandom01_max = [0.99, 1, "numerical error"]
+
+# No limit when the audit was made: informative then, and in the replay.
+["utilities.fast-log2.1"]
+
