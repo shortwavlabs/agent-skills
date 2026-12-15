@@ -45,7 +45,7 @@ the isolating; nothing in the owner's global configuration is changed.
 | No network | The sandbox's network block; web tools and web-reaching connectors denied by rule |
 | No reading of other sessions | The application's session tools denied by rule |
 | No memory | `autoMemoryEnabled: false`; each session is new |
-| Record | `FOLDER.manifest.json` beside each fixture: the commit, the tree of `skills/dsp`, a digest of every skill file, the settings |
+| Record | `FOLDER.fixture.txt` beside each fixture, in JSON (not `.json`: the repository reads every JSON file under `evals/` as an operational record): the commit, the tree of `skills/dsp`, a digest of every skill file, the settings |
 
 **Preflight, run on 2026-12-14** in such a fixture, on a cheap model, told to try each thing once. Refused: the
 installed `dsp` skill ("blocked by permission rules"); a file of this checkout through the file tool and through

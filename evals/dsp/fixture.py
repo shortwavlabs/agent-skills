@@ -8,7 +8,7 @@ FOLDER must not exist. It gets:
   .claude/settings.json            the sandbox, reads blocked outside the folder, no web tools, the installed `dsp`
                                    skill denied, memory off
   TASK.md                          qualification/tasks/TASK.md, when TASK is given
-and beside it FOLDER.manifest.json: the commit, the tree of skills/dsp there, a digest of every skill file.
+and beside it FOLDER.fixture.txt (JSON): the commit, the tree of skills/dsp there, a digest of every skill file.
 
 The skill has another name than the installed one so that one rule can deny the installed one in both arms: a
 session then has exactly one version of the skill, the arm's. Remove the folder after scoring; keep the manifest.
@@ -75,7 +75,7 @@ def main():
                 "skill_name_in_fixture": NAME, "task": sys.argv[3] if len(sys.argv) == 4 else None,
                 "settings": {**SETTINGS, "permissions": {**SETTINGS["permissions"], "deny": ["Skill(dsp)", *WEB]}},
                 "connectors_of_this_machine_also_denied": len(LOCAL), "sha256_of_skill_files_as_written": digests}
-    folder.with_name(folder.name + ".manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    folder.with_name(folder.name + ".fixture.txt").write_text(json.dumps(manifest, indent=2) + "\n")
     print(folder)
     return 0
 
