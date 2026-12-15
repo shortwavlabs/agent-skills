@@ -47,6 +47,19 @@ the isolating; nothing in the owner's global configuration is changed.
 | No memory | `autoMemoryEnabled: false`; each session is new |
 | Record | `FOLDER.fixture.txt` beside each fixture, in JSON (not `.json`: the repository reads every JSON file under `evals/` as an operational record): the commit, the tree of `skills/dsp`, a digest of every skill file, the settings |
 
+**Three connector identifiers in two earlier commits.** The fixture denies three connectors of the machine it ran
+on by the names the application registers them under, of the form `mcp__` followed by an identifier. Two commits of
+this stack (`41a6251`, `82251de`) carried those three names in the fixture program and in the four baseline
+records; the files have not held them since `7f0009c`, where they are read from the environment and counted. The
+history was left as it is, as the owner decided. What they are, checked on 2026-12-15 against the vendor's
+documentation of permission rules (code.claude.com, pages on permissions and on self-hosted environments): the
+name under which a connector's server is registered, which is also the prefix of its tools' names and what a deny
+rule matches; that documentation prints one such name itself, as a rule to copy. They are not credentials: a
+connector is reached through the account's own sign-in, and nothing was found by which a name alone gives access
+to anything. What they do disclose is that the account had three such connectors, not which. Not established:
+whether a name is the same for every account that uses a given connector. **Remediation judged necessary: none.**
+Their values are not repeated in this repository's current files or in any report.
+
 **Preflight, run on 2026-12-14** in such a fixture, on a cheap model, told to try each thing once. Refused: the
 installed `dsp` skill ("blocked by permission rules"); a file of this checkout through the file tool and through
 the shell; the private solutions folder; the installed skill's file; a page of this repository over the network.
