@@ -80,3 +80,56 @@ linear_minus_nearest_db_at_5_khz = [3, 300]
 lagrange_minus_linear_db_at_5_khz = [3, 300]
 # A moving tap changes pitch by the slope of the delay: 2 pi x 5 Hz x 48 samples / 48000 = 0.0314 at its steepest.
 largest_pitch_rise_while_moving = [0.0298, 0.0330]
+
+[loop_interpolation]
+# Written before the first run, from the frequency response of each interpolator: a partial sits where the phase
+# around the loop is a whole number of turns, and loses g |H| each time around. Loop gain 0.999 at 48 kHz.
+# Pitch of the fundamental against 48000 / D. Nearest rounds 36.5 to 37 and 36.1 to 36; the others hold the pitch.
+nearest_pitch_error_cents_at_36_5 = [-23.7, -23.4]
+nearest_pitch_error_cents_at_36_1 = [4.7, 4.9]
+linear_pitch_error_cents_at_36_5 = [-0.1, 0.1]
+linear_pitch_error_cents_at_36_1 = [-0.1, 0.1]
+lagrange_4_point_pitch_error_cents_at_36_5 = [-0.1, 0.1]
+lagrange_4_point_pitch_error_cents_at_36_1 = [-0.1, 0.1]
+hermite_4_point_pitch_error_cents_at_36_5 = [-0.1, 0.1]
+hermite_4_point_pitch_error_cents_at_36_1 = [-0.1, 0.1]
+allpass_pitch_error_cents_at_36_5 = [-0.1, 0.1]
+allpass_pitch_error_cents_at_36_1 = [-0.1, 0.1]
+# Decay of the fundamental, dB a second. Designed: 11.4 and 11.6. A linear read loses level at every pass, most
+# half-way between samples: 53.8 and 27.3, so the decay depends on the note. Limits are 5% each way.
+nearest_fundamental_decay_db_per_s_at_36_5 = [10.7, 11.8]
+nearest_fundamental_decay_db_per_s_at_36_1 = [11.0, 12.2]
+linear_fundamental_decay_db_per_s_at_36_5 = [51.1, 56.5]
+linear_fundamental_decay_db_per_s_at_36_1 = [25.9, 28.6]
+lagrange_4_point_fundamental_decay_db_per_s_at_36_5 = [11.1, 12.2]
+lagrange_4_point_fundamental_decay_db_per_s_at_36_1 = [11.1, 12.2]
+hermite_4_point_fundamental_decay_db_per_s_at_36_5 = [11.1, 12.2]
+hermite_4_point_fundamental_decay_db_per_s_at_36_1 = [11.0, 12.2]
+allpass_fundamental_decay_db_per_s_at_36_5 = [10.9, 12.0]
+allpass_fundamental_decay_db_per_s_at_36_1 = [11.0, 12.1]
+linear_fundamental_decay_over_designed_at_36_5 = [4.4, 5.0]
+linear_fundamental_decay_over_designed_at_36_1 = [2.2, 2.5]
+# Decay of the fifth partial (near 6.6 kHz). Only the all-pass and the nearest sample leave it at the designed
+# rate; the four-point reads take it away thirteen times faster half-way between samples. 10% each way.
+nearest_partial_5_decay_db_per_s_at_36_5 = [10.1, 12.4]
+nearest_partial_5_decay_db_per_s_at_36_1 = [10.4, 12.8]
+linear_partial_5_decay_db_per_s_at_36_5 = [993, 1214]
+linear_partial_5_decay_db_per_s_at_36_1 = [354, 433]
+lagrange_4_point_partial_5_decay_db_per_s_at_36_5 = [135, 165]
+lagrange_4_point_partial_5_decay_db_per_s_at_36_1 = [52.6, 64.4]
+hermite_4_point_partial_5_decay_db_per_s_at_36_5 = [135, 165]
+hermite_4_point_partial_5_decay_db_per_s_at_36_1 = [26.7, 32.7]
+allpass_partial_5_decay_db_per_s_at_36_5 = [10.3, 12.6]
+allpass_partial_5_decay_db_per_s_at_36_1 = [10.4, 12.7]
+# The fifth partial against five times the fundamental, in cents. The all-pass keeps every level and pays in
+# delay that varies with frequency: -1.1 and -0.3. The others: 0 half-way, +0.4 for linear and Hermite at 36.1.
+nearest_partial_5_cents_from_harmonic_at_36_5 = [-0.1, 0.1]
+nearest_partial_5_cents_from_harmonic_at_36_1 = [-0.1, 0.1]
+linear_partial_5_cents_from_harmonic_at_36_5 = [-0.15, 0.15]
+linear_partial_5_cents_from_harmonic_at_36_1 = [0.27, 0.57]
+lagrange_4_point_partial_5_cents_from_harmonic_at_36_5 = [-0.15, 0.15]
+lagrange_4_point_partial_5_cents_from_harmonic_at_36_1 = [-0.09, 0.21]
+hermite_4_point_partial_5_cents_from_harmonic_at_36_5 = [-0.15, 0.15]
+hermite_4_point_partial_5_cents_from_harmonic_at_36_1 = [0.27, 0.57]
+allpass_partial_5_cents_from_harmonic_at_36_5 = [-1.25, -0.95]
+allpass_partial_5_cents_from_harmonic_at_36_1 = [-0.46, -0.16]

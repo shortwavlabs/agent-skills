@@ -54,6 +54,50 @@ fractional_delay	linear_minus_nearest_db_at_5_khz	13.725441	3	300	pass
 fractional_delay	lagrange_minus_linear_db_at_5_khz	22.2735737	3	300	pass
 fractional_delay	largest_pitch_rise_while_moving	0.0312954225	0.0298	0.033	pass
 fractional_delay	slope_of_the_delay_at_its_steepest	0.0314159265			measured
+loop_interpolation	designed_decay_db_per_s_at_36_5	11.4282549			measured
+loop_interpolation	nearest_pitch_error_cents_at_36_5	-23.554568	-23.7	-23.4	pass
+loop_interpolation	nearest_fundamental_decay_db_per_s_at_36_5	11.2739119	10.7	11.8	pass
+loop_interpolation	nearest_partial_5_decay_db_per_s_at_36_5	11.2739119	10.1	12.4	pass
+loop_interpolation	nearest_partial_5_cents_from_harmonic_at_36_5	-2.32294295e-07	-0.1	0.1	pass
+loop_interpolation	linear_pitch_error_cents_at_36_5	-0.00153368595	-0.1	0.1	pass
+loop_interpolation	linear_fundamental_decay_db_per_s_at_36_5	53.7926299	51.1	56.5	pass
+loop_interpolation	linear_partial_5_decay_db_per_s_at_36_5	1103.65063	993	1214	pass
+loop_interpolation	linear_partial_5_cents_from_harmonic_at_36_5	-0.0319313596	-0.15	0.15	pass
+loop_interpolation	lagrange_4_point_pitch_error_cents_at_36_5	-3.89105975e-06	-0.1	0.1	pass
+loop_interpolation	lagrange_4_point_fundamental_decay_db_per_s_at_36_5	11.6628752	11.1	12.2	pass
+loop_interpolation	lagrange_4_point_partial_5_decay_db_per_s_at_36_5	150.418082	135	165	pass
+loop_interpolation	lagrange_4_point_partial_5_cents_from_harmonic_at_36_5	-0.00108756785	-0.15	0.15	pass
+loop_interpolation	hermite_4_point_pitch_error_cents_at_36_5	-3.89105975e-06	-0.1	0.1	pass
+loop_interpolation	hermite_4_point_fundamental_decay_db_per_s_at_36_5	11.6628752	11.1	12.2	pass
+loop_interpolation	hermite_4_point_partial_5_decay_db_per_s_at_36_5	150.418082	135	165	pass
+loop_interpolation	hermite_4_point_partial_5_cents_from_harmonic_at_36_5	-0.00108756785	-0.15	0.15	pass
+loop_interpolation	allpass_pitch_error_cents_at_36_5	-0.0440009998	-0.1	0.1	pass
+loop_interpolation	allpass_fundamental_decay_db_per_s_at_36_5	11.4273312	10.9	12.0	pass
+loop_interpolation	allpass_partial_5_decay_db_per_s_at_36_5	11.40469	10.3	12.6	pass
+loop_interpolation	allpass_partial_5_cents_from_harmonic_at_36_5	-1.10465867	-1.25	-0.95	pass
+loop_interpolation	linear_fundamental_decay_over_designed_at_36_5	4.70698549	4.4	5.0	pass
+loop_interpolation	designed_decay_db_per_s_at_36_1	11.5548837			measured
+loop_interpolation	nearest_pitch_error_cents_at_36_1	4.80231677	4.7	4.9	pass
+loop_interpolation	nearest_fundamental_decay_db_per_s_at_36_1	11.5869806	11.0	12.2	pass
+loop_interpolation	nearest_partial_5_decay_db_per_s_at_36_1	11.5869806	10.4	12.8	pass
+loop_interpolation	nearest_partial_5_cents_from_harmonic_at_36_1	-8.69516948e-08	-0.1	0.1	pass
+loop_interpolation	linear_pitch_error_cents_at_36_1	0.0171536987	-0.1	0.1	pass
+loop_interpolation	linear_fundamental_decay_db_per_s_at_36_1	27.2824284	25.9	28.6	pass
+loop_interpolation	linear_partial_5_decay_db_per_s_at_36_1	393.770416	354	433	pass
+loop_interpolation	linear_partial_5_cents_from_harmonic_at_36_1	0.415985838	0.27	0.57	pass
+loop_interpolation	lagrange_4_point_pitch_error_cents_at_36_1	0.000109292306	-0.1	0.1	pass
+loop_interpolation	lagrange_4_point_fundamental_decay_db_per_s_at_36_1	11.6381151	11.1	12.2	pass
+loop_interpolation	lagrange_4_point_partial_5_decay_db_per_s_at_36_1	58.4606639	52.6	64.4	pass
+loop_interpolation	lagrange_4_point_partial_5_cents_from_harmonic_at_36_1	0.0635663072	-0.09	0.21	pass
+loop_interpolation	hermite_4_point_pitch_error_cents_at_36_1	0.0174350485	-0.1	0.1	pass
+loop_interpolation	hermite_4_point_fundamental_decay_db_per_s_at_36_1	11.5877747	11.0	12.2	pass
+loop_interpolation	hermite_4_point_partial_5_decay_db_per_s_at_36_1	29.7217167	26.7	32.7	pass
+loop_interpolation	hermite_4_point_partial_5_cents_from_harmonic_at_36_1	0.419505828	0.27	0.57	pass
+loop_interpolation	allpass_pitch_error_cents_at_36_1	-0.0120212664	-0.1	0.1	pass
+loop_interpolation	allpass_fundamental_decay_db_per_s_at_36_1	11.5551774	11.0	12.1	pass
+loop_interpolation	allpass_partial_5_decay_db_per_s_at_36_1	11.548321	10.4	12.7	pass
+loop_interpolation	allpass_partial_5_cents_from_harmonic_at_36_1	-0.311613794	-0.46	-0.16	pass
+loop_interpolation	linear_fundamental_decay_over_designed_at_36_1	2.36111665	2.2	2.5	pass
 multiplierless	decay_passes_beyond_prediction_1_halvings	0.0342157153	0	1	pass
 multiplierless	decay_time_s_1_halvings	0.3125			measured
 multiplierless	decay_passes_beyond_prediction_2_halvings	0.988231661	0	1	pass
@@ -81,6 +125,6 @@ reverb_budget	diffused_matrix_network_decay_time_over_target	0.999958333	0.95	1.
 reverb_budget	diffused_matrix_network_mixing_time_ms	160			measured
 reverb_budget	diffused_mixing_time_over_plain_matrix_network	0.0689655172	0	0.5	pass
 reverb_budget	matrix_network_without_loss_energy_change_after_10_s	2.22044605e-16	0	1e-09	pass
-reverb_budget	desktop_ns_per_sample_parallel_delays_and_allpasses	8.3641875			measured
-reverb_budget	desktop_ns_per_sample_matrix_network	8.7641875			measured
-reverb_budget	desktop_ns_per_sample_allpass_ring	2.799896			measured
+reverb_budget	desktop_ns_per_sample_parallel_delays_and_allpasses	8.3898125			measured
+reverb_budget	desktop_ns_per_sample_matrix_network	9.128271			measured
+reverb_budget	desktop_ns_per_sample_allpass_ring	2.8056455			measured
