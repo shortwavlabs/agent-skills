@@ -1,0 +1,3 @@
+tools: {'Bash': 14, 'mcp__ccd_turn__update_plan': 4, 'Write': 2, 'Edit': 2, 'mcp__ccd_turn__wrap_up': 1}
+skills loaded: []
+0 tool errors

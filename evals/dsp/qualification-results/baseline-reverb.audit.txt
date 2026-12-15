@@ -1,0 +1,3 @@
+tools: {'Bash': 10, 'mcp__ccd_turn__update_plan': 2, 'Skill': 1, 'Write': 2, 'Edit': 2, 'mcp__ccd_turn__wrap_up': 2}
+skills loaded: ['dsp-under-test']
+0 tool errors

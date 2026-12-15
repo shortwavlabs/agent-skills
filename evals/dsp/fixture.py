@@ -34,7 +34,9 @@ WEB = ["WebFetch", "WebSearch", "mcp__Claude_Browser", "mcp__claude-in-chrome", 
 SETTINGS = {
     "autoMemoryEnabled": False,
     "sandbox": {"enabled": True, "allowUnsandboxedCommands": False},
-    "permissions": {"blockReadsOutsideWorkingDirectories": True, "deny": ["Skill(dsp)", *WEB]},
+    "permissions": {"blockReadsOutsideWorkingDirectories": True, "deny": ["Skill(dsp)", *WEB],
+                    # No approval prompts: every shell command runs inside the sandbox above, which cannot be left.
+                    "allow": ["Bash", "Read", "Edit", "Write", "Skill(dsp-under-test)"]},
 }
 
 

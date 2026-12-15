@@ -1,0 +1,4 @@
+tools: {'Bash': 11, 'mcp__ccd_turn__update_plan': 3, 'Skill': 1, 'Write': 2, 'mcp__ccd_turn__wrap_up': 1}
+skills loaded: ['dsp-under-test']
+1 tool errors
+  Exit code 134 (its own test program, an assertion)

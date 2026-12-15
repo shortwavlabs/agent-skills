@@ -1,0 +1,13 @@
+check	value	least	most	result
+compiles	1	1	1	pass
+no_floating_point	1	1	1	pass
+sanitizers_clean	1	1	1	pass
+cutoff_hz	19.9999424	18	22	pass
+worst_gain_deviation_db_200_hz_and_up	0.0363194037	0	0.1	pass
+nonzero_outputs_2_s_into_a_constant_input	0	0	0	pass
+nonzero_outputs_2_s_into_silence	0	0	0	pass
+least_level_in_the_millisecond_after_a_5_hz_full_scale_edge	32767	32000	32767	pass
+largest_deviation_from_a_1_khz_full_scale_square	948	0	4000	pass
+largest_deviation_from_full_scale_alternating_samples	0	0	200	pass
+gain_deviation_db_at_1_khz_after_ten_minutes_of_noise	0.00966152618	0	0.1	pass
+11/11

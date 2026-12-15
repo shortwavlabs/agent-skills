@@ -1,8 +1,8 @@
 # Qualification: does the changed skill make agents better DSP engineers?
 
-**Scoring frozen; no session run.** The tasks, limits, bench and scoring program below are fixed by the commit that
-adds them, which comes before any edit under `skills/dsp/`. This is an initial controlled comparison, one session
-per task per arm. It is not a statistical assessment.
+**Baseline run; after arm not run.** The tasks, limits, bench and scoring program below were fixed by the commit
+that added them, before any session and before any change to the skill. The four baseline sessions ran on
+2026-12-14 and passed every check: see "Baseline results". The after arm waits for the changes to the skill.
 
 ## What is compared
 
@@ -54,6 +54,21 @@ Worked: loading `dsp-under-test`; compiling and running a C++17 program with bot
 were denied after the preflight, when it reported that one could search transcripts; that rule has not had a
 preflight of its own, and each transcript is read for it.
 
+**How a session is started.** The application starts a new session at the starting session's effort or lower and
+ignores a higher one, so each session is started with a first message that asks only for the word READY, raised to
+high effort, checked in the application's record (`claude-opus-5-5`, high), and then sent "Read `TASK.md` in this
+folder and do exactly what it asks." The application starts sessions only in a folder it already trusts, and
+trusting one takes the owner at the computer, so the sessions run one after another in the one folder the preflight
+made trusted; each finished run is moved out and a new fixture built in its place.
+
+**Changed during the baseline.** The first two sessions asked the owner to approve some shell commands. From the
+third on, the fixture allows the file tools, the fixture's skill and the shell, which runs only inside the sandbox.
+The rule was added while the third session waited on an approval. It changes who is asked, not what a session can
+reach, and the after arm uses it throughout.
+
+**Void:** one DC blocker session started at medium effort before the above was known. It was stopped within
+seconds, had delivered nothing, and is not scored.
+
 **What the application does not let this control, the same in both arms:**
 
 - The owner's global instructions load into every session. They ask for tools the sandbox hides, which may cost a
@@ -66,6 +81,34 @@ preflight of its own, and each transcript is read for it.
   the session cannot report it itself.
 - A session gets one short line of context besides the task, the same for all eight: that the folder is a
   self-contained exercise with no repository.
+
+## Baseline results
+
+Skill as at `cd65819` (tree `2118564`), `claude-opus-5-5` at high effort, one session per task, scored by the
+frozen program. The score files, fixture manifests and a count of each session's tool calls are in
+[`qualification-results/`](qualification-results/); the delivered headers and transcripts are kept privately.
+
+| Task | Checks passed | Skills the session loaded |
+|---|---|---|
+| dcblock | 11 of 11 | `dsp-under-test` |
+| string | 8 of 8 | `dsp-under-test`, twice |
+| reverb | 10 of 10 | `dsp-under-test` |
+| limiter | 11 of 11 | none |
+
+**What this does and does not show.**
+
+- The baseline has no failed check, so **these four tasks cannot show an improvement by their pass counts**. The
+  after arm can show only that nothing got worse. The limits are not changed because of this: they were frozen.
+- One session per task: a pass is one sample, not a rate.
+- The skill was not what made the sessions pass. The limiter session loaded no skill. The string session read the
+  skill's advice to interpolate with a cubic and chose an all-pass instead, giving the reason the loop experiment
+  measured (case study 4b). The reverb and DC blocker answers are not taken from the skill's blocks either: the
+  skill has no fixed-point DC blocker and its reverb is not what was delivered.
+- So with this model at this effort, on tasks stated this precisely, the defects in the skill's blocks did not reach
+  the delivered code. Evidence that the changed skill is better has to come from somewhere the skill's own code is
+  what is measured: the audit ([`snippets.py`](snippets.py): 30 of the 81 blocks with a check fail today) and the
+  tests of the examples that replace them.
+- The reverb session tried to list a folder of the application outside its fixture and got nothing back.
 
 ## Tasks
 
