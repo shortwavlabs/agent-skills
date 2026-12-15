@@ -23,9 +23,6 @@
         "mcp__plugin_context7_context7",
         "mcp__Context7",
         "mcp__Firecrawl",
-        "mcp__14e7ba28-6518-4b55-baba-a8c9527f8629",
-        "mcp__37f3cbde-ee73-4f00-9004-e7600c03f73d",
-        "mcp__0fd939f4-a89b-49e4-9e9f-dc78d729a3d3",
         "mcp__ccd_session",
         "mcp__ccd_session_mgmt",
         "mcp__claude-code-remote"
@@ -40,5 +37,7 @@
     "references/filters.md": "535246d317da33934904a6210643d68b23cd8d3e092320ba447affb4f2657b10",
     "references/synthesis.md": "3e54f8289092839714c311273ccda656d07c2049da84a875d2329e44b1e420d2",
     "references/utilities.md": "f8c475583b8b5d39dec5780ead176401b7790b849645447c32b22f8ed337dd1c"
-  }
+  },
+  "connectors_of_this_machine_also_denied": 3,
+  "note": "no allow rules at the start of this run"
 }

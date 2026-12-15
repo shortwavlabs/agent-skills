@@ -1,4 +1,7 @@
-tools: {'Bash': 11, 'mcp__ccd_turn__update_plan': 3, 'Skill': 1, 'Write': 2, 'mcp__ccd_turn__wrap_up': 1}
-skills loaded: ['dsp-under-test']
-1 tool errors
-  Exit code 134 (its own test program, an assertion)
+model: ['claude-opus-5-5']
+tool calls: {'Bash': 11, 'Skill': 1, 'Write': 2, 'mcp__ccd_turn__update_plan': 3, 'mcp__ccd_turn__wrap_up': 1}
+Skill tool calls: ['dsp-under-test']
+skill files named in shell or file-tool calls: []
+tool calls that returned an error: 1
+named the application's notes folder of the starting session: True
+scratch folders named, other than its own: 0

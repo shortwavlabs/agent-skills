@@ -85,30 +85,39 @@ seconds, had delivered nothing, and is not scored.
 ## Baseline results
 
 Skill as at `cd65819` (tree `2118564`), `claude-opus-5-5` at high effort, one session per task, scored by the
-frozen program. The score files, fixture manifests and a count of each session's tool calls are in
+frozen program. The score files, fixture manifests and a summary of each transcript are in
 [`qualification-results/`](qualification-results/); the delivered headers and transcripts are kept privately.
 
-| Task | Checks passed | Skills the session loaded |
-|---|---|---|
-| dcblock | 11 of 11 | `dsp-under-test` |
-| string | 8 of 8 | `dsp-under-test`, twice |
-| reverb | 10 of 10 | `dsp-under-test` |
-| limiter | 11 of 11 | none |
+| Task | Checks passed | Skill tool calls | Skill files named in its shell or file-tool calls |
+|---|---|---|---|
+| dcblock | 11 of 11 | `dsp-under-test` | none (it had `SKILL.md` from the call) |
+| string | 8 of 8 | `dsp-under-test`, twice | `references/effects.md`, `references/utilities.md` |
+| reverb | 10 of 10 | `dsp-under-test` | `references/effects.md` |
+| limiter | 11 of 11 | none | none |
+
+The application's record gives `claude-opus-5-5` and high effort for each of the four, and every transcript names
+that model only.
 
 **What this does and does not show.**
 
 - The baseline has no failed check, so **these four tasks cannot show an improvement by their pass counts**. The
   after arm can show only that nothing got worse. The limits are not changed because of this: they were frozen.
 - One session per task: a pass is one sample, not a rate.
-- The skill was not what made the sessions pass. The limiter session loaded no skill. The string session read the
-  skill's advice to interpolate with a cubic and chose an all-pass instead, giving the reason the loop experiment
-  measured (case study 4b). The reverb and DC blocker answers are not taken from the skill's blocks either: the
-  skill has no fixed-point DC blocker and its reverb is not what was delivered.
+- The skill does not look like what made the sessions pass. Measured: the limiter session opened no skill file,
+  and the string session read the skill's advice to interpolate with a cubic and chose an all-pass instead, for
+  the reason the loop experiment measured (case study 4b). Inferred, not compared line by line: the DC blocker and
+  reverb answers are not the skill's blocks, since the skill has no fixed-point DC blocker and the delivered reverb
+  is a sixteen-line feedback network with all-pass diffusion.
 - So with this model at this effort, on tasks stated this precisely, the defects in the skill's blocks did not reach
   the delivered code. Evidence that the changed skill is better has to come from somewhere the skill's own code is
   what is measured: the audit ([`snippets.py`](snippets.py): 30 of the 81 blocks with a check fail today) and the
   tests of the examples that replace them.
-- The reverb session tried to list a folder of the application outside its fixture and got nothing back.
+- Outside its fixture each session used a scratch folder of its own, which the application gives it, and no
+  other's. Three of the four also listed a notes folder the application keeps for the starting session; it is
+  readable from inside the sandbox and was empty (the DC blocker session's listing shows no entries). No session
+  named the checkout, the private records, the installed skill or another session's scratch folder. Whether a
+  session could have read another's scratch folder was not tested; a second preflight before the after arm tries
+  it, and tries a session-search tool.
 
 ## Tasks
 

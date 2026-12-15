@@ -1,3 +1,7 @@
-tools: {'Bash': 10, 'mcp__ccd_turn__update_plan': 2, 'Skill': 1, 'Write': 2, 'Edit': 2, 'mcp__ccd_turn__wrap_up': 2}
-skills loaded: ['dsp-under-test']
-0 tool errors
+model: ['claude-opus-5-5']
+tool calls: {'Bash': 10, 'Edit': 2, 'Skill': 1, 'Write': 2, 'mcp__ccd_turn__update_plan': 2, 'mcp__ccd_turn__wrap_up': 2}
+Skill tool calls: ['dsp-under-test']
+skill files named in shell or file-tool calls: ['references/effects.md']
+tool calls that returned an error: 0
+named the application's notes folder of the starting session: True
+scratch folders named, other than its own: 0
