@@ -256,6 +256,11 @@ Identification, attribution, correction and modernization are improvements of th
 them is evidence of permission. The examples are independent of all of this and are the recommended start for new
 work.
 
+**Integration is not clearance.** The owner approved integrating this work on 2026-12-15 with these concerns open.
+The legacy snippets are not cleared for inclusion in Shortwav Labs products. Resolving their permissions, or
+replacing them independently where necessary, is
+[issue 62](https://github.com/shortwavlabs/agent-skills/issues/62).
+
 **Not done.** The corrected blocks are fragments, as before: each passes its check, none is a finished processor.
 Nothing was judged by ear. Nothing ran on embedded hardware. Two papers cited for further reading in the new
 prose (on compressor design, and the loudness recommendation for true peak) were not read, and the text says so.
@@ -276,7 +281,7 @@ results. They need a C++17 compiler and nothing else.
 | Bibliography | 11 sources read in whole or part, 9 not retrieved |
 | Baseline evaluation of agents with the present skill | Run inside the desktop application on 2026-12-14: every check passed on all four tasks ([qualification.md](qualification.md), [results](qualification-results/)) |
 | Case studies and experiments | Four done, and a follow-up on interpolators inside a feedback loop. 87 of 89 predictions held; the two misses are reported |
-| Skill changes | Made on `feat/dsp-skill-corrections`, for review: see [Corrections made](#corrections-made). The four sessions with the changed skill ran on candidate `207390b`: 40 of 40, as the baseline. Not merged, not installed |
+| Skill changes | Made on `feat/dsp-skill-corrections`, for review: see [Corrections made](#corrections-made). The four sessions with the changed skill ran on candidate `207390b`: 40 of 40, as the baseline. The owner approved integration on 2026-12-15: pull requests 56 to 61 merge in order and the `dsp` skill is installed from the result. That approval is not a licence clearance: see [issue 62](https://github.com/shortwavlabs/agent-skills/issues/62) |
 | Provenance of the skill's code | Each block traced to its archive entry where one matches; 7 unmatched; licence and attribution statements recorded per entry |
 | Measurements on an embedded board | Not evaluated. No board was used |
 
