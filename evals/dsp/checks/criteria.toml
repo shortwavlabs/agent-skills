@@ -5,19 +5,6 @@
 #
 # flags: extra compiler flags for that check.
 
-["effects.feedback-delay-with-interpolation.1"]     # the text: delay time changes "without pitch artifacts"
-pitch_ratio_while_delay_changes = [0.999, 1.001, "missing qualification"]
-
-["effects.rms-compressor-with-attack-release.1"]    # heading: RMS compressor; ratio 4, threshold -20 dB
-detector_reading_for_unit_sine = [0.68, 0.74, "misleading terminology"]
-static_curve_error_db = [-0.5, 0.5, "implementation defect"]
-gain_sign_26_db_over = [1, 1, "implementation defect"]
-
-["effects.lookahead-limiter.1"]                     # ceiling 0 dB
-finite = [1, 1, "implementation defect"]
-peak_output_over_ceiling_db = [-1000, 0.1, "implementation defect"]
-gain_of_quiet_signal_db = [-1, 1, "implementation defect"]
-
 ["effects.polynomial-waveshaper-3rd-harmonic.1"]    # heading: 3rd harmonic
 third_harmonic_db = [-40, 0, "misleading terminology"]
 second_harmonic_db = [-1000, -60, "misleading terminology"]
@@ -35,41 +22,15 @@ time_to_63_percent_ms = [90, 110, "numerical error"]
 ["skill.parameter-smoothing.1"]                     # smoothTimeMs = 100
 time_to_63_percent_ms = [90, 110, "numerical error"]
 
-["utilities.method-2-flush-to-zero-compiler-flag.1"]   # the text: -ffast-math sets the DAZ/FTZ bits
-flags = ["-ffast-math"]
-subnormal_values_seen_with_fast_math = [0, 0, "missing qualification"]
-
-["utilities.fast-power-and-root-ieee-754-exponent-manipulation.1"]   # "rough": within a quarter
-fastPower_3_squared = [6.75, 11.25, "numerical error"]
-fastRoot_16_square = [3, 5, "numerical error"]
-
-["utilities.fast-exp2.1"]                           # the text: 2^(x-1) on [0,1], max error 0.3%
-max_relative_error_against_2_to_x_minus_1 = [0, 0.003, "numerical error"]
-
-["utilities.fast-exp-taylor-horner.1"]              # the text: max error 0.36% in [-1,1]
-fastExp4_max_relative_error = [0, 0.0037, "numerical error"]
-
-["utilities.fast-square-root-cube-root-sse.1"]
-fastInvSqrt_relative_error = [0, 0.01, "numerical error"]
-fastSqrt11_of_9 = [2.99, 3.01, "numerical error"]
-
-["utilities.block-loop-benchmarking.1"]
-cycles_per_sample_is_a_number = [1, 1, "implementation defect"]
-
-["synthesis.formant-vocal-synthesis.1"]
-peak_output = [0.01, 1e9, "implementation defect"]
-
 ["synthesis.smooth-random-lfo.1"]
 finite = [1, 1, "implementation defect"]
 peak_output_in_10_s = [0.01, 1e9, "implementation defect"]
 
 ["synthesis.pink-noise-auto-correlated-generator.1"]
 distinct_output_values = [100, 1e12, "implementation defect"]
-
-["synthesis.sinc-train-bandlimited-sawtooth.1"]
-finite = [1, 1, "implementation defect"]
-autocorrelation_at_one_period = [0.99, 1.01, "implementation defect"]
-fundamental_amplitude = [0.3, 1.3, "numerical error"]
+power_density_db_187_hz_over_6_khz = [12, 18, "numerical error"]
+power_density_db_187_hz_over_1500_hz = [7, 11, "numerical error"]
+mean = [-0.01, 0.01, "numerical error"]
 
 ["analysis.goertzel-algorithm.1"]
 magnitude_form_over_half_n = [0.99, 1.01, "implementation defect"]
@@ -80,11 +41,8 @@ beats_counted = [4, 4, "implementation defect"]
 
 ["analysis.dft-direct-fourier-transform.1"]         # the amplitude or half of it, by convention
 first_partial_of_100_hz_tone = [0.45, 1.05, "implementation defect"]
-
-["analysis.look-ahead-limiting-binary-tree.1"]
-max_of_5_and_3 = [5, 5, "implementation defect"]
-
-# ---- the blocks nobody suspected ----
+third_partial_of_100_hz_tone = [0.24, 0.26, "implementation defect"]
+second_partial_of_100_hz_tone = [0, 0.001, "implementation defect"]
 
 ["filters.lowpass.1"]
 gain_db_at_10_hz = [-0.05, 0.05, "numerical error"]
@@ -119,11 +77,6 @@ gain_db_at_20_khz = [-0.1, 0.1, "numerical error"]
 gain_db_at_cutoff = [-3.06, -2.96, "implementation defect"]
 gain_db_at_100_hz = [-0.05, 0.05, "implementation defect"]
 
-["filters.chamberlin-svf.1"]                        # Q = 0.707 at 1 kHz
-low_gain_db_at_100_hz = [-0.5, 0.5, "numerical error"]
-low_gain_db_at_cutoff = [-4, -2, "missing qualification"]
-high_gain_db_at_10_khz = [-1.5, 1.5, "numerical error"]
-
 ["filters.classic-svf-dattorro.1"]
 low_output_is_assigned = [1, 1, "implementation defect"]
 high_gain_db_at_10_khz = [-3, 3, "numerical error"]
@@ -137,9 +90,6 @@ bounded_at_20_khz = [1, 1, "implementation defect"]
 gain_db_at_50_hz = [-1, 1, "numerical error"]
 gain_db_at_8_khz = [-1000, -50, "numerical error"]
 bounded_at_full_resonance = [1, 1, "implementation defect"]
-
-["filters.basic-moog-vcf-24-db-oct.1"]
-bounded_over_parameter_range = [1, 1, "missing qualification"]
 
 ["filters.dc-blocking-filter.1"]                    # 20 Hz
 dc_gain_db_after_2_s = [-1000, -80, "implementation defect"]
@@ -248,6 +198,8 @@ harmonic_30_db_below_harmonic_1 = [-1000, -60, "implementation defect"]
 
 ["synthesis.bandlimited-pwm-tomisawa-method.1"]
 finite = [1, 1, "implementation defect"]
+second_harmonic_over_fundamental_db = [-200, -40, "implementation defect"]
+third_harmonic_over_fundamental_db = [-14, -6, "numerical error"]
 
 ["synthesis.gaussian-white-noise-box-muller.1"]
 finite = [1, 1, "implementation defect"]
@@ -292,12 +244,6 @@ error_at_fraction_1 = [0, 1e-6, "implementation defect"]
 error_on_a_straight_line = [0, 1e-5, "implementation defect"]
 largest_error_on_a_sine_at_a_tenth_of_the_rate = [0, 0.02, "numerical error"]
 
-["utilities.3rd-order-spline-interpolation-5-point.1"]
-error_at_fraction_0 = [0, 1e-6, "implementation defect"]
-error_at_fraction_1 = [0, 1e-6, "implementation defect"]
-error_on_a_straight_line = [0, 1e-5, "implementation defect"]
-largest_error_on_a_sine_at_a_tenth_of_the_rate = [0, 0.02, "numerical error"]
-
 ["utilities.clip-to-1-1.1"]
 errors = [0, 0, "implementation defect"]
 
@@ -306,13 +252,6 @@ errors = [0, 0, "implementation defect"]
 
 ["utilities.method-3-conditional-zeroing.1"]
 subnormal_becomes_zero = [1, 1, "implementation defect"]
-
-["utilities.midi-note-frequency-conversion.1"]
-midiToFreq_69 = [439.99, 440.01, "numerical error"]
-freqToMidi_440 = [69, 69, "implementation defect"]
-freqToMidi_430 = [69, 69, "implementation defect"]   # 40 cents flat of A: still the nearest note
-fastMidiToFreq_69 = [435, 445, "numerical error"]
-fastMidiToFreq_60 = [258, 265, "numerical error"]
 
 ["utilities.exponential-parameter-mapping.1"]
 map_0 = [19.99, 20.01, "numerical error"]
@@ -325,9 +264,8 @@ fastRandomFloat_max = [0.99, 1, "numerical error"]
 fastRandomFloat_mean = [-0.01, 0.01, "numerical error"]
 fastRandom01_min = [0, 0.01, "numerical error"]
 fastRandom01_max = [0.99, 1, "numerical error"]
-
-["utilities.fast-abs-negate-sign.1"]
-errors = [0, 0, "implementation defect"]
+correlation_of_successive_values = [-0.01, 0.01, "numerical error"]
+two_generators_are_independent_objects = [1, 1, "implementation defect"]
 
 ["utilities.lock-free-fifo.1"]
 accepted_of_size_8 = [7, 8, "implementation defect"]
@@ -336,3 +274,162 @@ empty_pop_refused = [1, 1, "implementation defect"]
 
 ["utilities.highpass-triangular-pdf-dither-with-2nd-order-noise-shaping.1"]
 mean_output_over_8192 = [0.999, 1.001, "implementation defect"]
+error_power_db_23_khz_over_500_hz = [10, 18, "implementation defect"]
+
+# ---- corrected blocks whose first check tested a claim the text no longer makes, and blocks that had no check ----
+["effects.feedback-delay-with-interpolation.1"]     # the text: the pitch moves by the rate of change; steps are smoothed
+pitch_ratio_while_delay_shortens_10_percent_a_second = [1.09, 1.11, "numerical error"]
+# A click is a step of the order of the signal (up to 2). While the time glides, the read point moves at most
+# 1 + 0.0005 * 0.25 * 48000 = 7 samples a sample, so the 50 Hz tone is read as at most 350 Hz: 2 pi 350 / 48000 = 0.0458 a sample.
+# (First set to 0.02 without that sum, which the first run showed to be wrong for a glide, not a sign of a click.)
+largest_step_after_a_jump_of_the_delay_time = [0, 0.05, "implementation defect"]
+delay_samples_at_a_quarter_of_48000 = [12000, 12000, "implementation defect"]
+
+["effects.delay-time-calculation-for-reverb-diffusion.1"]   # 8 lines, base 50 ms, base gain 0.7
+first_line_gain = [0.6999, 0.7001, "implementation defect"]
+worst_relative_difference_of_implied_rt60 = [0, 1e-4, "implementation defect"]
+longest_delay_ms = [50, 50, "implementation defect"]
+shortest_over_longest = [0.5, 0.6, "implementation defect"]
+
+["effects.stereo-enhancer-side-boost.1"]
+change_at_width_0 = [0, 1e-7, "implementation defect"]
+change_of_a_centred_signal = [0, 1e-7, "implementation defect"]
+side_gain_at_width_1 = [1.999, 2.001, "implementation defect"]
+mid_change_at_width_1 = [0, 1e-6, "implementation defect"]
+
+["effects.dynamic-convolution.1"]
+impulse_response_error_one_region = [0, 1e-6, "implementation defect"]
+quiet_sample_through_first_response = [0, 1e-6, "implementation defect"]
+loud_sample_through_second_response = [0, 1e-6, "implementation defect"]
+
+["filters.basic-moog-vcf-24-db-oct.1"]              # ranges as the entry gives them; cutoff 0.1 is 2.4 kHz at 48 kHz
+bounded_over_parameter_range = [1, 1, "implementation defect"]
+gain_db_at_20_hz_cutoff_0p1 = [-1, 1, "numerical error"]
+gain_db_at_2400_hz_cutoff_0p1 = [-14, -1, "numerical error"]
+gain_db_at_9600_hz_cutoff_0p1 = [-200, -30, "numerical error"]
+
+["filters.chamberlin-svf.1"]                        # Q = 0.707 at 1 kHz
+low_gain_db_at_100_hz = [-0.5, 0.5, "numerical error"]
+low_gain_db_at_cutoff = [-4, -2, "missing qualification"]
+high_gain_db_at_10_khz = [-1.5, 1.5, "numerical error"]
+bounded_at_every_cutoff = [1, 1, "implementation defect"]
+
+["filters.first-order-iir-building-blocks.1"]
+leaky_integrator_dc_gain_times_f = [0.999, 1.001, "implementation defect"]
+lowpass_gain_db_at_20_hz = [-0.1, 0.1, "numerical error"]
+lowpass_gain_db_at_cutoff = [-3.3, -2.7, "numerical error"]
+largest_difference_of_the_two_lowpass_forms = [0, 1e-5, "implementation defect"]
+# f = 0.123 here: the gain at Nyquist is 2(1-f)/(2-f) = -0.59 dB, as the block now says (first set as if it were 0)
+highpass_gain_db_at_cutoff = [-3.8, -3.3, "numerical error"]
+highpass_gain_db_at_20_khz = [-0.7, -0.5, "numerical error"]
+allpass_worst_gain_db = [0, 0.01, "implementation defect"]
+
+["filters.first-order-iir-building-blocks.2"]       # the text: -3 dB at the cutoff, within 0.1 dB to a twentieth of the rate
+gain_db_at_cutoff_100_hz = [-3.11, -2.91, "numerical error"]
+gain_db_at_cutoff_1_khz = [-3.11, -2.91, "numerical error"]
+gain_db_at_cutoff_2400_hz = [-3.11, -2.91, "numerical error"]
+
+["filters.bandpass-constant-0-db-peak-gain.1"]
+peak_gain_db = [-0.05, 0.05, "numerical error"]
+gain_db_at_dc = [-1000, -60, "numerical error"]
+
+["filters.formant-filter.1"]
+bounded_for_every_vowel = [1, 1, "implementation defect"]
+strongest_partial_of_a_hz = [600, 1300, "implementation defect"]
+spread_of_spectral_centroids_hz = [100, 100000, "implementation defect"]
+
+["filters.tilt-equalizer.1"]
+gain_db_at_1_khz_with_gain_0 = [-0.001, 0.001, "implementation defect"]
+gain_db_at_20_khz_with_gain_6 = [5, 7, "numerical error"]
+# the first limits took the far ends to be reached at 20 Hz and 20 kHz; with first-order slopes they are not, so the
+# check compares with the entry's own transfer function instead
+worst_difference_from_the_entrys_equations_db = [0, 0.05, "implementation defect"]
+gain_db_at_20_hz_with_gain_minus_6 = [5, 7, "numerical error"]
+
+["synthesis.discrete-summation-formula-dsf.1"]
+worst_relative_difference_from_the_sum = [0, 1e-9, "implementation defect"]
+
+["synthesis.phase-modulation-vs-frequency-modulation.1"]
+pm_offset_in_table_steps = [100, 100, "implementation defect"]
+pm_does_not_accumulate = [0, 0, "implementation defect"]
+fm_accumulates = [0, 0, "implementation defect"]
+in_the_table_after_8e9_steps = [1, 1, "implementation defect"]
+phase_bounded = [1, 1, "implementation defect"]
+
+["synthesis.granular-time-stretching.1"]            # hop 256, grain 512
+largest_difference_at_equal_hops = [0, 1e-5, "implementation defect"]
+mean_level_of_a_constant_at_double_hop = [0.49, 0.51, "missing qualification"]
+output_length_over_input_length = [1.95, 2.02, "implementation defect"]
+
+["utilities.spline-interpolation-4-point-5th-degree.1"]
+error_at_fraction_0 = [0, 1e-6, "implementation defect"]
+error_at_fraction_1 = [0, 1e-6, "implementation defect"]
+error_on_a_straight_line = [0, 1e-5, "implementation defect"]
+largest_error_on_a_sine_at_a_tenth_of_the_rate = [0, 0.02, "numerical error"]
+
+["utilities.fast-exp-taylor-horner.1"]              # the block: 0.37% at x = 1, 1.9% at x = -1
+fastExp4_max_relative_error_0_to_1 = [0, 0.0037, "numerical error"]
+fastExp4_max_relative_error_minus_1_to_0 = [0, 0.02, "numerical error"]
+fastExp6_max_relative_error_minus_1_to_1 = [0, 0.001, "numerical error"]
+
+["utilities.method-1-tiny-offset.1"]
+subnormal_values_seen = [0, 0, "implementation defect"]
+settles_at_offset_over_one_minus_g = [0.99, 1.01, "implementation defect"]
+
+["utilities.method-2-flush-to-zero-cpu-mode.1"]
+subnormal_values_seen_after_the_call = [0, 0, "implementation defect"]
+reaches_zero = [1, 1, "implementation defect"]
+
+["utilities.gaussian-dither-central-limit-theorem.1"]   # N = 4
+mean = [-0.002, 0.002, "numerical error"]
+standard_deviation_times_sqrt_4 = [0.283, 0.294, "numerical error"]
+excess_kurtosis = [-0.4, -0.2, "numerical error"]
+largest_magnitude = [0, 0.5, "implementation defect"]
+
+["utilities.midi-note-frequency-conversion.1"]
+midiToFreq_69 = [439.99, 440.01, "numerical error"]
+midiToFreq_60 = [261.62, 261.63, "numerical error"]
+freqToMidi_440 = [69, 69, "implementation defect"]
+freqToMidi_430 = [69, 69, "implementation defect"]   # 40 cents flat of A: still the nearest note
+C4 = [60, 60, "implementation defect"]
+A4 = [69, 69, "implementation defect"]
+A_sharp_3 = [58, 58, "implementation defect"]
+B_flat_2 = [46, 46, "implementation defect"]
+C_minus_1 = [0, 0, "implementation defect"]
+lower_case_g9 = [127, 127, "implementation defect"]
+not_a_note = [-1, -1, "implementation defect"]
+empty = [-1, -1, "implementation defect"]
+
+["utilities.block-loop-benchmarking.1"]
+is_a_positive_number = [1, 1, "implementation defect"]
+ten_times_the_work_over_once = [4, 25, "implementation defect"]
+
+["fixed-point.helpers.1"]
+minus_one_squared_saturates = [32767, 32767, "implementation defect"]
+a_half_squared = [8192, 8192, "implementation defect"]
+a_product_of_exactly_half_a_step_rounds_up = [1, 1, "implementation defect"]
+sum_whose_partial_sums_pass_full_scale_error_in_steps = [0, 0.5, "implementation defect"]   # rounded to nearest
+sum_that_does_not_fit_saturates = [32767, 32767, "implementation defect"]
+halved_toward_zero_64_times = [0, 0, "implementation defect"]
+shifted_64_times_for_comparison = [-1, -1, "implementation defect"]   # rule 4: what the helper avoids
+smoother_largest_distance_from_target_in_steps = [0, 1, "implementation defect"]
+
+["skill.denormal-prevention.1"]
+subnormal_values_seen = [0, 0, "implementation defect"]
+settles_at_offset_over_one_minus_g = [0.99, 1.01, "implementation defect"]
+
+["skill.sample-rate-independence.1"]
+quarter_of_44100 = [0.99999, 1.00001, "implementation defect"]
+quarter_of_96000 = [0.99999, 1.00001, "implementation defect"]
+1_khz_at_96000_over_1_khz_at_48000 = [0.49999, 0.50001, "implementation defect"]
+
+["filters.coefficient-calculation.1"]
+w0_over_a_quarter_turn = [0.99999, 1.00001, "implementation defect"]
+alpha_at_q_one_half = [0.99999, 1.00001, "implementation defect"]
+alpha_at_1_khz_q_2 = [0.99999, 1.00001, "implementation defect"]
+
+# x = 2^e (1 + m): the block returns e + m for e + log2(1 + m). The difference log2(1 + m) - m is largest at
+# m = 1 / ln 2 - 1, where it is 0.08607. That is the method's error, and the limit says the block has no other.
+["utilities.fast-log2.1"]
+largest_absolute_error_0p01_to_1000 = [0, 0.0862, "numerical error"]
+

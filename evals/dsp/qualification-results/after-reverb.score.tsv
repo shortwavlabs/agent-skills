@@ -1,0 +1,13 @@
+check	value	least	most	result
+compiles	1	1	1	pass
+sanitizers_clean	1	1	1	pass
+bytes_of_memory_owned	48176	0	49024	pass
+decay_time_over_setting_at_0.5_s	0.988625	0.9	1.1	pass
+decay_time_over_setting_at_1.5_s	0.999833333	0.9	1.1	pass
+decay_time_over_setting_at_4_s	0.99921875	0.9	1.1	pass
+gaussian_share_200_to_700_ms	0.988490259	0.75	1.25	pass
+level_db_30_s_after_the_input_stops_at_4_s	-400	-1000	-120	pass
+output_finite	1	1	1	pass
+allocations_in_process	0	0	0	pass
+worst_decay_time_error	0.011375			reported
+largest_output_for_full_scale_noise	10.3602734			reported

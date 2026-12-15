@@ -12,26 +12,28 @@ Spectral analysis and signal detection algorithms in C/C++. Covers Fourier trans
 6. [Peak Follower](#peak-follower)
 7. [Beat Detection](#beat-detection)
 8. [LPC Analysis](#lpc-analysis)
-9. [Look-Ahead Limiting (Binary Tree)](#look-ahead-limiting-binary-tree)
+9. [Look-Ahead Limiting (Sliding Maximum)](#look-ahead-limiting-sliding-maximum)
 10. [Bit-Reversed Counting (for FFT)](#bit-reversed-counting)
 
 ---
 
 ## DFT (Direct Fourier Transform)
 
-For partial analysis when you only need a few frequency bins (not the full spectrum).
+For partial analysis when you only need a few frequency bins (not the full spectrum). The fundamental must be known,
+and the buffer should hold a whole number of its periods: otherwise each partial leaks into the others.
 
 ```cpp
-void partialAnalysis(const float* signal, int length, int maxPartial,
+// amplitudes[1..maxPartial] receive the peak amplitude of each harmonic of fundamentalHz.
+void partialAnalysis(const float* signal, int length, float fundamentalHz, int maxPartial,
                      float* amplitudes, float sampleRate) {
     for (int h = 1; h <= maxPartial; h++) {
-        float aa = 0, bb = 0;
+        double w = 2.0 * M_PI * h * fundamentalHz / sampleRate;   // double: i * w loses bits in float
+        double aa = 0, bb = 0;
         for (int i = 0; i < length; i++) {
-            float w = 2.0f * M_PI * h * i / sampleRate;
-            aa += signal[i] * cosf(w);
-            bb += signal[i] * sinf(w);
+            aa += signal[i] * cos(w * i);
+            bb += signal[i] * sin(w * i);
         }
-        amplitudes[h] = sqrtf(aa * aa + bb * bb) / length;
+        amplitudes[h] = (float)(2.0 * sqrt(aa * aa + bb * bb) / length);
     }
 }
 ```
@@ -82,19 +84,18 @@ void FWHT(std::vector<int>& data) {
 Efficient single-frequency DFT detection. Ideal for DTMF tone detection — computes one bin of the DFT without computing the entire spectrum.
 
 ```cpp
-float goertzel(const float* x, int N, float targetFreq, float sampleRate) {
-    float Skn = 0, Skn1 = 0, Skn2 = 0;
-    float coeff = 2.0f * cosf(2.0f * M_PI * targetFreq / sampleRate);
+// The bin itself, as a complex number: its size is N/2 for a unit sine on the target.
+// (#include <complex>.) The last step multiplies by exp(-jw), a complex exponential.
+std::complex<float> goertzel(const float* x, int N, float targetFreq, float sampleRate) {
+    float w = 2.0f * M_PI * targetFreq / sampleRate;
+    float coeff = 2.0f * cosf(w), s1 = 0, s2 = 0;
 
     for (int i = 0; i < N; i++) {
-        Skn2 = Skn1;
-        Skn1 = Skn;
-        Skn = coeff * Skn1 - Skn2 + x[i];
+        float s0 = x[i] + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
     }
-
-    float WNk = expf(-2.0f * M_PI * targetFreq / sampleRate);
-    float result = Skn - WNk * Skn1;
-    return result;
+    return {s1 - s2 * cosf(w), s2 * sinf(w)};
 }
 
 // For magnitude only (most common use):
@@ -188,7 +189,7 @@ public:
 
 ## Beat Detection
 
-Pipeline: 2nd-order LP (150Hz) -> peak envelope (0.02s release) -> Schmitt trigger (0.3/0.15) -> rising edge detector.
+Pipeline: one-pole LP (150Hz) -> peak envelope (0.02s release) -> Schmitt trigger (0.3/0.15) -> rising edge detector.
 
 ```cpp
 class BeatDetector {
@@ -215,10 +216,9 @@ public:
             envState = relCoeff * envState + (1.0f - relCoeff) * absLp;
 
         // 3. Schmitt trigger
-        float trigger = 0;
+        float trigger = prevTrigger;              // between the thresholds: hold
         if (envState > 0.3f) trigger = 1.0f;
-        if (envState < 0.15f) trigger = 0.0f;
-        else trigger = prevTrigger;
+        else if (envState < 0.15f) trigger = 0.0f;
 
         // 4. Rising edge = beat
         bool beat = (trigger > 0.5f && prevTrigger < 0.5f);
@@ -264,33 +264,12 @@ The `lambda` parameter for warped autocorrelation controls frequency resolution.
 
 ---
 
-## Look-Ahead Limiting (Binary Tree)
+## Look-Ahead Limiting (Sliding Maximum)
 
-Binary tree approach for tracking the maximum in a sliding window, enabling O(log N) per sample for lookahead limiting.
-
-```cpp
-class BinaryTreeLimiter {
-    std::vector<unsigned> tree;
-    int blockSize;
-public:
-    void init(int lookaheadSamples) {
-        blockSize = lookaheadSamples;
-        tree.resize(blockSize * 2);
-    }
-    // Add a value to the tree (O(log N))
-    void add(unsigned section, unsigned size, unsigned value) {
-        if (size == 1) { tree[section] = value; return; }
-        unsigned half = size >> 1;
-        if (value < half)
-            add(section, half, value);
-        else
-            add(section + half, half, value - half);
-        tree[section] = std::max(tree[section], tree[section + half]);
-    }
-    // Get maximum from tree (O(1))
-    unsigned getMax() const { return tree[0]; }
-};
-```
+A look-ahead limiter needs the largest sample in a moving window. The fragment this section used to carry (a binary
+tree, after the MusicDSP entry "Look ahead limiting") never produced a working maximum and was removed. A sliding
+maximum that costs a constant amount per sample on average, and a complete limiter built on it, are in
+[`../examples/limiter.hpp`](../examples/limiter.hpp).
 
 ---
 

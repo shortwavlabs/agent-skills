@@ -1,0 +1,85 @@
+# Limits for the checks in this folder whose values are named differently from those of the corrected block.
+["analysis.dft-direct-fourier-transform.1"]         # the amplitude or half of it, by convention
+first_partial_of_100_hz_tone = [0.45, 1.05, "implementation defect"]
+
+["effects.feedback-delay-with-interpolation.1"]     # the text: delay time changes "without pitch artifacts"
+pitch_ratio_while_delay_changes = [0.999, 1.001, "missing qualification"]
+
+["effects.rms-compressor-with-attack-release.1"]    # heading: RMS compressor; ratio 4, threshold -20 dB
+detector_reading_for_unit_sine = [0.68, 0.74, "misleading terminology"]
+static_curve_error_db = [-0.5, 0.5, "implementation defect"]
+gain_sign_26_db_over = [1, 1, "implementation defect"]
+
+["effects.lookahead-limiter.1"]                     # ceiling 0 dB
+finite = [1, 1, "implementation defect"]
+peak_output_over_ceiling_db = [-1000, 0.1, "implementation defect"]
+gain_of_quiet_signal_db = [-1, 1, "implementation defect"]
+
+["analysis.look-ahead-limiting-binary-tree.1"]
+max_of_5_and_3 = [5, 5, "implementation defect"]
+
+# ---- the blocks nobody suspected ----
+
+["filters.basic-moog-vcf-24-db-oct.1"]
+bounded_over_parameter_range = [1, 1, "missing qualification"]
+
+["filters.chamberlin-svf.1"]                        # Q = 0.707 at 1 kHz
+low_gain_db_at_100_hz = [-0.5, 0.5, "numerical error"]
+low_gain_db_at_cutoff = [-4, -2, "missing qualification"]
+high_gain_db_at_10_khz = [-1.5, 1.5, "numerical error"]
+
+["synthesis.sinc-train-bandlimited-sawtooth.1"]
+finite = [1, 1, "implementation defect"]
+autocorrelation_at_one_period = [0.99, 1.01, "implementation defect"]
+fundamental_amplitude = [0.3, 1.3, "numerical error"]
+
+["synthesis.formant-vocal-synthesis.1"]
+peak_output = [0.01, 1e9, "implementation defect"]
+
+["utilities.fast-exp2.1"]                           # the text: 2^(x-1) on [0,1], max error 0.3%
+max_relative_error_against_2_to_x_minus_1 = [0, 0.003, "numerical error"]
+
+["utilities.fast-power-and-root-ieee-754-exponent-manipulation.1"]   # "rough": within a quarter
+fastPower_3_squared = [6.75, 11.25, "numerical error"]
+fastRoot_16_square = [3, 5, "numerical error"]
+
+["utilities.fast-square-root-cube-root-sse.1"]
+fastInvSqrt_relative_error = [0, 0.01, "numerical error"]
+fastSqrt11_of_9 = [2.99, 3.01, "numerical error"]
+
+["utilities.fast-abs-negate-sign.1"]
+errors = [0, 0, "implementation defect"]
+
+["utilities.block-loop-benchmarking.1"]
+cycles_per_sample_is_a_number = [1, 1, "implementation defect"]
+
+["utilities.method-2-flush-to-zero-compiler-flag.1"]   # the text: -ffast-math sets the DAZ/FTZ bits
+flags = ["-ffast-math"]
+subnormal_values_seen_with_fast_math = [0, 0, "missing qualification"]
+
+["utilities.fast-exp-taylor-horner.1"]              # the text: max error 0.36% in [-1,1]
+fastExp4_max_relative_error = [0, 0.0037, "numerical error"]
+
+["utilities.midi-note-frequency-conversion.1"]
+midiToFreq_69 = [439.99, 440.01, "numerical error"]
+freqToMidi_440 = [69, 69, "implementation defect"]
+freqToMidi_430 = [69, 69, "implementation defect"]   # 40 cents flat of A: still the nearest note
+fastMidiToFreq_69 = [435, 445, "numerical error"]
+fastMidiToFreq_60 = [258, 265, "numerical error"]
+
+["utilities.3rd-order-spline-interpolation-5-point.1"]
+error_at_fraction_0 = [0, 1e-6, "implementation defect"]
+error_at_fraction_1 = [0, 1e-6, "implementation defect"]
+error_on_a_straight_line = [0, 1e-5, "implementation defect"]
+largest_error_on_a_sine_at_a_tenth_of_the_rate = [0, 0.02, "numerical error"]
+
+["utilities.fast-float-random-numbers.1"]
+fastRandomFloat_min = [-1, -0.99, "numerical error"]
+fastRandomFloat_max = [0.99, 1, "numerical error"]
+fastRandomFloat_mean = [-0.01, 0.01, "numerical error"]
+fastRandom01_min = [0, 0.01, "numerical error"]
+fastRandom01_max = [0.99, 1, "numerical error"]
+
+# No limit when the audit was made: informative then, and in the replay.
+["utilities.fast-log2.1"]
+

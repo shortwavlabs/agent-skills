@@ -1,119 +1,152 @@
 block	file	line	alone	alone_x86_64	check	sanitizers	key	value	least	most	verdict	kind
-skill.sample-rate-independence.1	SKILL.md	40	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	none							
-skill.denormal-prevention.1	SKILL.md	48	does not compile: unknown type name 'state'	does not compile	none							
-skill.parameter-smoothing.1	SKILL.md	59	does not compile: use of undeclared identifier 'smoothTimeMs'	does not compile	ran	clean	time_to_63_percent_ms	15.8958333	90	110	fail	numerical error
-analysis.dft-direct-fourier-transform.1	references/analysis.md	24	compiles		ran	clean	first_partial_of_100_hz_tone	1.94105354e-09	0.45	1.05	fail	implementation defect
-analysis.dft-direct-fourier-transform.1	references/analysis.md	24	compiles		ran	clean	first_partial_of_1_hz_tone	0.500000536			informative	
-analysis.walsh-hadamard-transform.1	references/analysis.md	59	compiles		ran	clean	error_of_transform_applied_twice	0	0	0	pass	
-analysis.goertzel-algorithm.1	references/analysis.md	84	compiles		ran	clean	magnitude_form_over_half_n	1.00000844	0.99	1.01	pass	
-analysis.goertzel-algorithm.1	references/analysis.md	84	compiles		ran	clean	first_form_over_half_n	0.198284505	0.99	1.01	fail	implementation defect
-analysis.one-pole-envelope-detector-with-attack-release.1	references/analysis.md	120	compiles		ran	clean	attack_time_to_99_percent_ms	9.97916667	9	11	pass	
-analysis.one-pole-envelope-detector-with-attack-release.1	references/analysis.md	120	compiles		ran	clean	release_time_to_1_percent_ms	99.9791667	90	110	pass	
-analysis.rms-envelope-detector.1	references/analysis.md	143	compiles		ran	clean	reading_for_unit_sine	0.707093954	0.69	0.72	pass	
-analysis.peak-follower.1	references/analysis.md	167	compiles		ran	clean	value_one_half_life_after_a_peak	0.499935478	0.475	0.525	pass	
-analysis.peak-follower.1	references/analysis.md	167	compiles		ran	clean	follows_a_negative_peak	2	1.9	2.1	pass	
-analysis.beat-detection.1	references/analysis.md	193	compiles		ran	clean	beats_counted	0	4	4	fail	implementation defect
+skill.sample-rate-independence.1	SKILL.md	81	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	ran	clean	quarter_of_44100	1.00000003	0.99999	1.00001	pass	
+skill.sample-rate-independence.1	SKILL.md	81	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	ran	clean	quarter_of_96000	1.00000003	0.99999	1.00001	pass	
+skill.sample-rate-independence.1	SKILL.md	81	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	ran	clean	1_khz_at_96000_over_1_khz_at_48000	0.5	0.49999	0.50001	pass	
+skill.denormal-prevention.1	SKILL.md	89	does not compile: unknown type name 'state'	does not compile	ran	clean	subnormal_values_seen	0	0	0	pass	
+skill.denormal-prevention.1	SKILL.md	89	does not compile: unknown type name 'state'	does not compile	ran	clean	settles_at_offset_over_one_minus_g	1.00000039	0.99	1.01	pass	
+skill.parameter-smoothing.1	SKILL.md	100	does not compile: use of undeclared identifier 'smoothTimeMs'	does not compile	ran	clean	time_to_63_percent_ms	99.9791667	90	110	pass	
+analysis.dft-direct-fourier-transform.1	references/analysis.md	25	compiles		ran	clean	first_partial_of_100_hz_tone	1	0.45	1.05	pass	
+analysis.dft-direct-fourier-transform.1	references/analysis.md	25	compiles		ran	clean	third_partial_of_100_hz_tone	0.25	0.24	0.26	pass	
+analysis.dft-direct-fourier-transform.1	references/analysis.md	25	compiles		ran	clean	second_partial_of_100_hz_tone	4.24202372e-17	0	0.001	pass	
+analysis.walsh-hadamard-transform.1	references/analysis.md	61	compiles		ran	clean	error_of_transform_applied_twice	0	0	0	pass	
+analysis.goertzel-algorithm.1	references/analysis.md	86	does not compile: implicit instantiation of undefined template 'std::complex<float>'	does not compile	ran	clean	magnitude_form_over_half_n	1.00000844	0.99	1.01	pass	
+analysis.goertzel-algorithm.1	references/analysis.md	86	does not compile: implicit instantiation of undefined template 'std::complex<float>'	does not compile	ran	clean	first_form_over_half_n	1.00001007	0.99	1.01	pass	
+analysis.one-pole-envelope-detector-with-attack-release.1	references/analysis.md	121	compiles		ran	clean	attack_time_to_99_percent_ms	9.97916667	9	11	pass	
+analysis.one-pole-envelope-detector-with-attack-release.1	references/analysis.md	121	compiles		ran	clean	release_time_to_1_percent_ms	99.9791667	90	110	pass	
+analysis.rms-envelope-detector.1	references/analysis.md	144	compiles		ran	clean	reading_for_unit_sine	0.707093954	0.69	0.72	pass	
+analysis.peak-follower.1	references/analysis.md	168	compiles		ran	clean	value_one_half_life_after_a_peak	0.499935478	0.475	0.525	pass	
+analysis.peak-follower.1	references/analysis.md	168	compiles		ran	clean	follows_a_negative_peak	2	1.9	2.1	pass	
+analysis.beat-detection.1	references/analysis.md	194	compiles		ran	clean	beats_counted	4	4	4	pass	
 analysis.lpc-analysis.1	references/analysis.md	239	compiles		ran	clean	size_of_first_predictor_coefficient	0.899999976	0.89	0.91	pass	
 analysis.lpc-analysis.1	references/analysis.md	239	compiles		ran	clean	size_of_second_reflection_coefficient	0	0	0.01	pass	
-analysis.look-ahead-limiting-binary-tree.1	references/analysis.md	271	compiles		ran	clean	max_of_5_and_3	0	5	5	fail	implementation defect
-analysis.bit-reversed-counting.1	references/analysis.md	301	compiles		ran	clean	reversed_twice_is_the_same	1	1	1	pass	
-analysis.bit-reversed-counting.1	references/analysis.md	301	compiles		ran	clean	reverse_of_1	2.14748365e+09			informative	
+analysis.bit-reversed-counting.1	references/analysis.md	280	compiles		ran	clean	reversed_twice_is_the_same	1	1	1	pass	
+analysis.bit-reversed-counting.1	references/analysis.md	280	compiles		ran	clean	reverse_of_1	2.14748365e+09			informative	
 effects.simple-static-delay.1	references/effects.md	25	compiles		ran	clean	delay_in_samples	100	100	100	pass	
-effects.feedback-delay-with-interpolation.1	references/effects.md	44	compiles		ran	clean	pitch_ratio_while_delay_changes	1.10000003	0.999	1.001	fail	missing qualification
-effects.delay-time-calculation-for-reverb-diffusion.1	references/effects.md	104	compiles		none							
-effects.rms-compressor-with-attack-release.1	references/effects.md	129	compiles		ran	clean	detector_reading_for_unit_sine	0.635707696	0.68	0.74	fail	misleading terminology
-effects.rms-compressor-with-attack-release.1	references/effects.md	129	compiles		ran	clean	static_curve_error_db	5.23769637	-0.5	0.5	fail	implementation defect
-effects.rms-compressor-with-attack-release.1	references/effects.md	129	compiles		ran	clean	gain_sign_26_db_over	-1	1	1	fail	implementation defect
-effects.lookahead-limiter.1	references/effects.md	165	compiles		ran	clean	finite	1	1	1	pass	
-effects.lookahead-limiter.1	references/effects.md	165	compiles		ran	clean	peak_output_over_ceiling_db	12.0384855	-1000	0.1	fail	implementation defect
-effects.lookahead-limiter.1	references/effects.md	165	compiles		ran	clean	gain_of_quiet_signal_db	0	-1	1	pass	
-effects.phaser-6-stage-allpass.1	references/effects.md	216	compiles		ran	clean	finite	1	1	1	pass	
-effects.phaser-6-stage-allpass.1	references/effects.md	216	compiles		ran	clean	peak_output_for_noise_within_1	2.10219669			informative	
-effects.bram-de-jong-waveshaper.1	references/effects.md	265	compiles		ran	clean	finite_for_inputs_within_1	1	1	1	pass	
-effects.bram-de-jong-waveshaper.1	references/effects.md	265	compiles		ran	clean	largest_output	1			informative	
-effects.soft-saturation-piecewise.1	references/effects.md	274	compiles		ran	clean	largest_step_between_inputs_0p001_apart	0.00100001693	0	0.01	pass	
-effects.soft-saturation-piecewise.1	references/effects.md	274	compiles		ran	clean	largest_output	0.75	0	1.0001	pass	
-effects.soft-saturation-piecewise.1	references/effects.md	274	compiles		ran	clean	odd_symmetry_error	0.0794118047	0	1e-06	fail	implementation defect
-effects.variable-hardness-clipping.1	references/effects.md	286	compiles		ran	clean	finite	1	1	1	pass	
-effects.variable-hardness-clipping.1	references/effects.md	286	compiles		ran	clean	largest_output_of_variableClip	1.31215465	0	1.0001	fail	missing qualification
-effects.polynomial-waveshaper-3rd-harmonic.1	references/effects.md	300	compiles		ran	clean	second_harmonic_db	-302.542122	-1000	-60	pass	
-effects.polynomial-waveshaper-3rd-harmonic.1	references/effects.md	300	compiles		ran	clean	third_harmonic_db	-18.0617997	-40	0	pass	
-effects.gloubi-boulga-waveshaper.1	references/effects.md	312	compiles		ran	clean	finite_for_inputs_to_100	1	1	1	pass	
-effects.gloubi-boulga-waveshaper.1	references/effects.md	312	compiles		ran	clean	largest_output	2.61792827			informative	
-effects.decimator-bit-depth-sample-rate-reduction.1	references/effects.md	327	compiles		ran	clean	largest_error_at_16_bits_full_rate	3.01301479e-05	0	0.0001	pass	
-effects.decimator-bit-depth-sample-rate-reduction.1	references/effects.md	327	compiles		ran	clean	output_changes_per_input_sample_at_half_rate	0.495833333	0.4	0.6	pass	
-effects.fractional-bit-depth-reduction.1	references/effects.md	348	compiles		ran	clean	largest_error_at_4_bits	0.0310000181	0	0.0626	pass	
-effects.fractional-bit-depth-reduction.1	references/effects.md	348	compiles		ran	clean	levels_at_4_bits	33			informative	
-effects.m-s-width-control.1	references/effects.md	361	compiles		ran	clean	identity_error_at_width_1	0	0	1e-06	pass	
-effects.m-s-width-control.1	references/effects.md	361	compiles		ran	clean	left_minus_right_at_width_0	0	0	1e-06	pass	
-effects.m-s-width-control.1	references/effects.md	361	compiles		ran	clean	mono_level_at_width_0	-0.199999988			informative	
-effects.stereo-field-rotation.1	references/effects.md	377	compiles		ran	clean	identity_error_at_angle_0	0	0	1e-06	pass	
-effects.stereo-field-rotation.1	references/effects.md	377	compiles		ran	clean	energy_error	0	0	1e-05	pass	
-effects.stereo-enhancer-side-boost.1	references/effects.md	390	compiles		none							
-effects.dynamic-convolution.1	references/effects.md	405	compiles		none							
-effects.fold-back-distortion.1	references/effects.md	445	compiles		ran	clean	finite	1	1	1	pass	
-effects.fold-back-distortion.1	references/effects.md	445	compiles		ran	clean	largest_output_for_threshold_1	1	0	1.0001	pass	
-effects.fold-back-distortion.1	references/effects.md	445	compiles		ran	clean	identity_below_threshold	0.5	0.5	0.5	pass	
-filters.first-order-iir-building-blocks.1	references/filters.md	25	does not compile: a type specifier is required for all declarations	does not compile	none							
-filters.first-order-iir-building-blocks.2	references/filters.md	44	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	none							
-filters.direct-form-i-processing.1	references/filters.md	62	does not compile: use of undeclared identifier 'b0'	does not compile	ran	clean	gain_db_at_cutoff	-3.01030042	-3.06	-2.96	pass	
-filters.direct-form-i-processing.1	references/filters.md	62	does not compile: use of undeclared identifier 'b0'	does not compile	ran	clean	gain_db_at_100_hz	-0.000404232232	-0.05	0.05	pass	
-filters.coefficient-calculation.1	references/filters.md	79	does not compile: use of undeclared identifier 'fc'	does not compile	none							
-filters.lowpass.1	references/filters.md	86	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_10_hz	-3.03007954e-05	-0.05	0.05	pass	
-filters.lowpass.1	references/filters.md	86	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_cutoff	-3.01032646	-3.06	-2.96	pass	
-filters.lowpass.1	references/filters.md	86	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_10_khz	-42.7382998	-1000	-35	pass	
-filters.highpass.1	references/filters.md	97	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_20_khz	-8.02428109e-07	-0.1	0.1	pass	
-filters.highpass.1	references/filters.md	97	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_cutoff	-3.01030188	-3.06	-2.96	pass	
-filters.highpass.1	references/filters.md	97	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_100_hz	-40.0250193	-1000	-35	pass	
-filters.bandpass-constant-skirt-gain-peak-gain-q.1	references/filters.md	108	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	peak_gain_db_minus_q_db	-6.02059892	-0.05	0.05	fail	numerical error
-filters.bandpass-constant-skirt-gain-peak-gain-q.1	references/filters.md	108	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_dc	-126.032959	-1000	-60	pass	
-filters.notch.1	references/filters.md	119	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_centre	-113.885157	-1000	-60	pass	
-filters.notch.1	references/filters.md	119	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_10_hz	-0.000896456225	-0.05	0.05	pass	
-filters.notch.1	references/filters.md	119	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_20_khz	-0.0026799805	-0.5	0.5	pass	
-filters.peaking-eq.1	references/filters.md	130	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_centre	6.0000004	5.95	6.05	pass	
-filters.peaking-eq.1	references/filters.md	130	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_10_hz	0.00126372704	-0.05	0.05	pass	
-filters.peaking-eq.1	references/filters.md	130	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_20_khz	0.00400194091	-0.1	0.1	pass	
-filters.low-shelf.1	references/filters.md	144	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_1_hz	6.00009099	5.95	6.05	pass	
-filters.low-shelf.1	references/filters.md	144	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_corner	2.99998732	2.9	3.1	pass	
-filters.low-shelf.1	references/filters.md	144	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_20_khz	7.80202911e-07	-0.1	0.1	pass	
-filters.classic-svf-dattorro.1	references/filters.md	166	compiles		ran	clean	low_output_is_assigned	0	1	1	fail	implementation defect
-filters.classic-svf-dattorro.1	references/filters.md	166	compiles		ran	clean	high_gain_db_at_10_khz	0.658581056	-3	3	pass	
-filters.chamberlin-svf.1	references/filters.md	190	compiles		ran	clean	low_gain_db_at_100_hz	-0.00839192778	-0.5	0.5	pass	
-filters.chamberlin-svf.1	references/filters.md	190	compiles		ran	clean	low_gain_db_at_cutoff	-3.01029949	-4	-2	pass	
-filters.chamberlin-svf.1	references/filters.md	190	compiles		ran	clean	high_gain_db_at_10_khz	0.876288835	-1.5	1.5	pass	
-filters.chamberlin-svf.1	references/filters.md	190	compiles		ran	clean	bounded_at_quarter_rate	0			informative	
-filters.double-sampled-svf-stable-at-high-frequencies.1	references/filters.md	215	compiles		ran	clean	low_gain_db_at_100_hz	-0.0920124371	-0.5	0.5	pass	
-filters.double-sampled-svf-stable-at-high-frequencies.1	references/filters.md	215	compiles		ran	clean	low_gain_db_at_10_khz	-39.5817406	-1000	-30	pass	
-filters.double-sampled-svf-stable-at-high-frequencies.1	references/filters.md	215	compiles		ran	clean	bounded_at_20_khz	1	1	1	pass	
-filters.basic-moog-vcf-24-db-oct.1	references/filters.md	250	compiles		ran	clean	bounded_over_parameter_range	0	1	1	fail	missing qualification
-filters.basic-moog-vcf-24-db-oct.1	references/filters.md	250	compiles		ran	clean	gain_db_at_20_hz_cutoff_0p1	209.088771			informative	
-filters.basic-moog-vcf-24-db-oct.1	references/filters.md	250	compiles		ran	clean	gain_db_at_2400_hz_cutoff_0p1	126.794721			informative	
-filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	287	compiles		ran	clean	gain_db_at_50_hz	-0.0446430708	-1	1	pass	
-filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	287	compiles		ran	clean	gain_db_at_cutoff	-12.2904171			informative	
-filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	287	compiles		ran	clean	gain_db_at_8_khz	-72.6643971	-1000	-50	pass	
-filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	287	compiles		ran	clean	bounded_at_full_resonance	1	1	1	pass	
-filters.simple-2-pole-rc-style.1	references/filters.md	320	does not compile: use of undeclared identifier 'input'	does not compile	does not compile, in the block: use of undeclared identifier 'input'						fail	compilation failure
-filters.windowed-sinc-method.1	references/filters.md	343	compiles		ran	clean	gain_db_at_dc	3.05642181e-07	-0.1	0.1	pass	
-filters.windowed-sinc-method.1	references/filters.md	343	compiles		ran	clean	gain_db_at_cutoff	-6.02085824	-7	-5	pass	
-filters.windowed-sinc-method.1	references/filters.md	343	compiles		ran	clean	gain_db_at_twice_cutoff	-95.5993289	-1000	-60	pass	
-filters.windowed-sinc-method.1	references/filters.md	343	compiles		ran	clean	asymmetry	7.4505806e-09	0	1e-06	pass	
-filters.linkwitz-riley-crossovers.1	references/filters.md	396	compiles		ran	clean	has_a_function_that_processes_a_sample	0	1	1	fail	implementation defect
-filters.linkwitz-riley-crossovers.1	references/filters.md	396	compiles		ran	clean	sum_gain_db_at_crossover	nan	-0.1	0.1	fail	implementation defect
-filters.dc-blocking-filter.1	references/filters.md	451	compiles		ran	clean	dc_gain_db_after_2_s	-851.494315	-1000	-80	pass	
-filters.dc-blocking-filter.1	references/filters.md	451	compiles		ran	clean	gain_db_at_1_khz	0.00964071301	-0.1	0.1	pass	
-filters.dc-blocking-filter.1	references/filters.md	451	compiles		ran	clean	gain_db_at_cutoff	-3.00464863	-4	-2	pass	
-filters.formant-filter.1	references/filters.md	476	compiles		none							
-filters.tilt-equalizer.1	references/filters.md	513	compiles		none							
-filters.parameter-smoothing.1	references/filters.md	548	compiles		ran	clean	time_to_63_percent_ms	15.8958333	90	110	fail	numerical error
-filters.all-pass-filters.1	references/filters.md	568	compiles		ran	clean	worst_gain_deviation_db	1.77810146e-07	0	0.01	pass	
+effects.feedback-delay-with-interpolation.1	references/effects.md	53	compiles		ran	clean	pitch_ratio_while_delay_shortens_10_percent_a_second	1.09961347	1.09	1.11	pass	
+effects.feedback-delay-with-interpolation.1	references/effects.md	53	compiles		ran	clean	largest_step_after_a_jump_of_the_delay_time	0.0458047553	0	0.05	pass	
+effects.feedback-delay-with-interpolation.1	references/effects.md	53	compiles		ran	clean	delay_samples_at_a_quarter_of_48000	12000	12000	12000	pass	
+effects.delay-time-calculation-for-reverb-diffusion.1	references/effects.md	116	compiles		ran	clean	first_line_gain	0.699999988	0.6999	0.7001	pass	
+effects.delay-time-calculation-for-reverb-diffusion.1	references/effects.md	116	compiles		ran	clean	worst_relative_difference_of_implied_rt60	1.33103954e-07	0	0.0001	pass	
+effects.delay-time-calculation-for-reverb-diffusion.1	references/effects.md	116	compiles		ran	clean	longest_delay_ms	50	50	50	pass	
+effects.delay-time-calculation-for-reverb-diffusion.1	references/effects.md	116	compiles		ran	clean	shortest_over_longest	0.545253868	0.5	0.6	pass	
+effects.phaser-6-stage-allpass.1	references/effects.md	199	compiles		ran	clean	finite	1	1	1	pass	
+effects.phaser-6-stage-allpass.1	references/effects.md	199	compiles		ran	clean	peak_output_for_noise_within_1	2.10219669			informative	
+effects.bram-de-jong-waveshaper.1	references/effects.md	248	compiles		ran	clean	finite_for_inputs_within_1	1	1	1	pass	
+effects.bram-de-jong-waveshaper.1	references/effects.md	248	compiles		ran	clean	largest_output	1			informative	
+effects.soft-saturation-piecewise.1	references/effects.md	257	compiles		ran	clean	largest_step_between_inputs_0p001_apart	0.00100001693	0	0.01	pass	
+effects.soft-saturation-piecewise.1	references/effects.md	257	compiles		ran	clean	largest_output	0.75	0	1.0001	pass	
+effects.soft-saturation-piecewise.1	references/effects.md	257	compiles		ran	clean	odd_symmetry_error	0	0	1e-06	pass	
+effects.variable-hardness-clipping.1	references/effects.md	271	compiles		ran	clean	finite	1	1	1	pass	
+effects.variable-hardness-clipping.1	references/effects.md	271	compiles		ran	clean	largest_output_of_variableClip	1	0	1.0001	pass	
+effects.polynomial-waveshaper-3rd-harmonic.1	references/effects.md	288	compiles		ran	clean	second_harmonic_db	-302.542122	-1000	-60	pass	
+effects.polynomial-waveshaper-3rd-harmonic.1	references/effects.md	288	compiles		ran	clean	third_harmonic_db	-18.0617997	-40	0	pass	
+effects.gloubi-boulga-waveshaper.1	references/effects.md	300	compiles		ran	clean	finite_for_inputs_to_100	1	1	1	pass	
+effects.gloubi-boulga-waveshaper.1	references/effects.md	300	compiles		ran	clean	largest_output	2.61792827			informative	
+effects.decimator-bit-depth-sample-rate-reduction.1	references/effects.md	315	compiles		ran	clean	largest_error_at_16_bits_full_rate	3.01301479e-05	0	0.0001	pass	
+effects.decimator-bit-depth-sample-rate-reduction.1	references/effects.md	315	compiles		ran	clean	output_changes_per_input_sample_at_half_rate	0.495833333	0.4	0.6	pass	
+effects.fractional-bit-depth-reduction.1	references/effects.md	336	compiles		ran	clean	largest_error_at_4_bits	0.0310000181	0	0.0626	pass	
+effects.fractional-bit-depth-reduction.1	references/effects.md	336	compiles		ran	clean	levels_at_4_bits	33			informative	
+effects.m-s-width-control.1	references/effects.md	349	compiles		ran	clean	identity_error_at_width_1	0	0	1e-06	pass	
+effects.m-s-width-control.1	references/effects.md	349	compiles		ran	clean	left_minus_right_at_width_0	0	0	1e-06	pass	
+effects.m-s-width-control.1	references/effects.md	349	compiles		ran	clean	mono_level_at_width_0	-0.199999988			informative	
+effects.stereo-field-rotation.1	references/effects.md	365	compiles		ran	clean	identity_error_at_angle_0	0	0	1e-06	pass	
+effects.stereo-field-rotation.1	references/effects.md	365	compiles		ran	clean	energy_error	0	0	1e-05	pass	
+effects.stereo-enhancer-side-boost.1	references/effects.md	378	compiles		ran	clean	change_at_width_0	0	0	1e-07	pass	
+effects.stereo-enhancer-side-boost.1	references/effects.md	378	compiles		ran	clean	change_of_a_centred_signal	0	0	1e-07	pass	
+effects.stereo-enhancer-side-boost.1	references/effects.md	378	compiles		ran	clean	side_gain_at_width_1	2	1.999	2.001	pass	
+effects.stereo-enhancer-side-boost.1	references/effects.md	378	compiles		ran	clean	mid_change_at_width_1	2.23517418e-08	0	1e-06	pass	
+effects.dynamic-convolution.1	references/effects.md	395	compiles		ran	clean	impulse_response_error_one_region	0	0	1e-06	pass	
+effects.dynamic-convolution.1	references/effects.md	395	compiles		ran	clean	quiet_sample_through_first_response	2.98023223e-09	0	1e-06	pass	
+effects.dynamic-convolution.1	references/effects.md	395	compiles		ran	clean	loud_sample_through_second_response	2.38418579e-08	0	1e-06	pass	
+effects.fold-back-distortion.1	references/effects.md	437	compiles		ran	clean	finite	1	1	1	pass	
+effects.fold-back-distortion.1	references/effects.md	437	compiles		ran	clean	largest_output_for_threshold_1	1	0	1.0001	pass	
+effects.fold-back-distortion.1	references/effects.md	437	compiles		ran	clean	identity_below_threshold	0.5	0.5	0.5	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	leaky_integrator_dc_gain_times_f	0.999999523	0.999	1.001	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	lowpass_gain_db_at_20_hz	-0.00173432553	-0.1	0.1	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	lowpass_gain_db_at_cutoff	-3.00410262	-3.3	-2.7	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	largest_difference_of_the_two_lowpass_forms	1.1920929e-07	0	1e-05	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	highpass_gain_db_at_cutoff	-3.58499716	-3.8	-3.3	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	highpass_gain_db_at_20_khz	-0.588412511	-0.7	-0.5	pass	
+filters.first-order-iir-building-blocks.1	references/filters.md	25	compiles		ran	clean	allpass_worst_gain_db	1.21157162e-07	0	0.01	pass	
+filters.first-order-iir-building-blocks.2	references/filters.md	52	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	ran	clean	gain_db_at_cutoff_100_hz	-3.01024081	-3.11	-2.91	pass	
+filters.first-order-iir-building-blocks.2	references/filters.md	52	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	ran	clean	gain_db_at_cutoff_1_khz	-3.00410262	-3.11	-2.91	pass	
+filters.first-order-iir-building-blocks.2	references/filters.md	52	does not compile: use of undeclared identifier 'cutoffHz'	does not compile	ran	clean	gain_db_at_cutoff_2400_hz	-2.97472765	-3.11	-2.91	pass	
+filters.direct-form-i-processing.1	references/filters.md	70	does not compile: use of undeclared identifier 'b0'	does not compile	ran	clean	gain_db_at_cutoff	-3.01030042	-3.06	-2.96	pass	
+filters.direct-form-i-processing.1	references/filters.md	70	does not compile: use of undeclared identifier 'b0'	does not compile	ran	clean	gain_db_at_100_hz	-0.000404232232	-0.05	0.05	pass	
+filters.coefficient-calculation.1	references/filters.md	87	does not compile: use of undeclared identifier 'fc'	does not compile	ran	clean	w0_over_a_quarter_turn	1.00000003	0.99999	1.00001	pass	
+filters.coefficient-calculation.1	references/filters.md	87	does not compile: use of undeclared identifier 'fc'	does not compile	ran	clean	alpha_at_q_one_half	1	0.99999	1.00001	pass	
+filters.coefficient-calculation.1	references/filters.md	87	does not compile: use of undeclared identifier 'fc'	does not compile	ran	clean	alpha_at_1_khz_q_2	1.00000006	0.99999	1.00001	pass	
+filters.lowpass.1	references/filters.md	94	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_10_hz	-3.03007954e-05	-0.05	0.05	pass	
+filters.lowpass.1	references/filters.md	94	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_cutoff	-3.01032646	-3.06	-2.96	pass	
+filters.lowpass.1	references/filters.md	94	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_10_khz	-42.7382998	-1000	-35	pass	
+filters.highpass.1	references/filters.md	105	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_20_khz	-8.02428109e-07	-0.1	0.1	pass	
+filters.highpass.1	references/filters.md	105	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_cutoff	-3.01030188	-3.06	-2.96	pass	
+filters.highpass.1	references/filters.md	105	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_100_hz	-40.0250193	-1000	-35	pass	
+filters.bandpass-constant-skirt-gain-peak-gain-q.1	references/filters.md	116	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	peak_gain_db_minus_q_db	9.9090489e-07	-0.05	0.05	pass	
+filters.bandpass-constant-skirt-gain-peak-gain-q.1	references/filters.md	116	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_dc	-120.012359	-1000	-60	pass	
+filters.bandpass-constant-0-db-peak-gain.1	references/filters.md	127	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	peak_gain_db	9.9090489e-07	-0.05	0.05	pass	
+filters.bandpass-constant-0-db-peak-gain.1	references/filters.md	127	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_dc	-126.032959	-1000	-60	pass	
+filters.notch.1	references/filters.md	138	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_centre	-113.885157	-1000	-60	pass	
+filters.notch.1	references/filters.md	138	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_10_hz	-0.000896456225	-0.05	0.05	pass	
+filters.notch.1	references/filters.md	138	does not compile: a type specifier is required for all declarations	does not compile	ran	clean	gain_db_at_20_khz	-0.0026799805	-0.5	0.5	pass	
+filters.peaking-eq.1	references/filters.md	149	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_centre	6.0000004	5.95	6.05	pass	
+filters.peaking-eq.1	references/filters.md	149	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_10_hz	0.00126372704	-0.05	0.05	pass	
+filters.peaking-eq.1	references/filters.md	149	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_20_khz	0.00400194091	-0.1	0.1	pass	
+filters.low-shelf.1	references/filters.md	163	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_1_hz	6.00009099	5.95	6.05	pass	
+filters.low-shelf.1	references/filters.md	163	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_corner	2.99998732	2.9	3.1	pass	
+filters.low-shelf.1	references/filters.md	163	does not compile: use of undeclared identifier 'dBgain'	does not compile	ran	clean	gain_db_at_20_khz	7.80202911e-07	-0.1	0.1	pass	
+filters.classic-svf-dattorro.1	references/filters.md	185	compiles		ran	clean	low_output_is_assigned	1	1	1	pass	
+filters.classic-svf-dattorro.1	references/filters.md	185	compiles		ran	clean	high_gain_db_at_10_khz	0.658581056	-3	3	pass	
+filters.chamberlin-svf.1	references/filters.md	214	compiles		ran	clean	low_gain_db_at_100_hz	-0.00839192778	-0.5	0.5	pass	
+filters.chamberlin-svf.1	references/filters.md	214	compiles		ran	clean	low_gain_db_at_cutoff	-3.01029949	-4	-2	pass	
+filters.chamberlin-svf.1	references/filters.md	214	compiles		ran	clean	high_gain_db_at_10_khz	0.876288835	-1.5	1.5	pass	
+filters.chamberlin-svf.1	references/filters.md	214	compiles		ran	clean	bounded_at_every_cutoff	1	1	1	pass	
+filters.double-sampled-svf-stable-at-high-frequencies.1	references/filters.md	241	compiles		ran	clean	low_gain_db_at_100_hz	-0.0920124371	-0.5	0.5	pass	
+filters.double-sampled-svf-stable-at-high-frequencies.1	references/filters.md	241	compiles		ran	clean	low_gain_db_at_10_khz	-39.5817406	-1000	-30	pass	
+filters.double-sampled-svf-stable-at-high-frequencies.1	references/filters.md	241	compiles		ran	clean	bounded_at_20_khz	1	1	1	pass	
+filters.basic-moog-vcf-24-db-oct.1	references/filters.md	278	compiles		ran	clean	bounded_over_parameter_range	1	1	1	pass	
+filters.basic-moog-vcf-24-db-oct.1	references/filters.md	278	compiles		ran	clean	gain_db_at_20_hz_cutoff_0p1	-0.0320544807	-1	1	pass	
+filters.basic-moog-vcf-24-db-oct.1	references/filters.md	278	compiles		ran	clean	gain_db_at_2400_hz_cutoff_0p1	-7.96456581	-14	-1	pass	
+filters.basic-moog-vcf-24-db-oct.1	references/filters.md	278	compiles		ran	clean	gain_db_at_9600_hz_cutoff_0p1	-44.8660708	-200	-30	pass	
+filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	314	compiles		ran	clean	gain_db_at_50_hz	-0.0446430708	-1	1	pass	
+filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	314	compiles		ran	clean	gain_db_at_cutoff	-12.2904171			informative	
+filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	314	compiles		ran	clean	gain_db_at_8_khz	-72.6643971	-1000	-50	pass	
+filters.nonlinear-moog-ladder-antti-s-model.1	references/filters.md	314	compiles		ran	clean	bounded_at_full_resonance	1	1	1	pass	
+filters.simple-2-pole-rc-style.1	references/filters.md	347	compiles		ran	clean	lowpass_finite	1	1	1	pass	
+filters.windowed-sinc-method.1	references/filters.md	369	compiles		ran	clean	gain_db_at_dc	3.05642181e-07	-0.1	0.1	pass	
+filters.windowed-sinc-method.1	references/filters.md	369	compiles		ran	clean	gain_db_at_cutoff	-6.02085824	-7	-5	pass	
+filters.windowed-sinc-method.1	references/filters.md	369	compiles		ran	clean	gain_db_at_twice_cutoff	-95.5993289	-1000	-60	pass	
+filters.windowed-sinc-method.1	references/filters.md	369	compiles		ran	clean	asymmetry	7.4505806e-09	0	1e-06	pass	
+filters.linkwitz-riley-crossovers.1	references/filters.md	422	compiles		ran	clean	has_a_function_that_processes_a_sample	1	1	1	pass	
+filters.linkwitz-riley-crossovers.1	references/filters.md	422	compiles		ran	clean	sum_gain_db_at_crossover	-1.68224705e-07	-0.1	0.1	pass	
+filters.dc-blocking-filter.1	references/filters.md	489	compiles		ran	clean	dc_gain_db_after_2_s	-851.494315	-1000	-80	pass	
+filters.dc-blocking-filter.1	references/filters.md	489	compiles		ran	clean	gain_db_at_1_khz	0.00964071301	-0.1	0.1	pass	
+filters.dc-blocking-filter.1	references/filters.md	489	compiles		ran	clean	gain_db_at_cutoff	-3.00464863	-4	-2	pass	
+filters.formant-filter.1	references/filters.md	516	compiles		ran	clean	bounded_for_every_vowel	1	1	1	pass	
+filters.formant-filter.1	references/filters.md	516	compiles		ran	clean	strongest_partial_of_a_hz	770	600	1300	pass	
+filters.formant-filter.1	references/filters.md	516	compiles		ran	clean	spread_of_spectral_centroids_hz	476.940273	100	100000	pass	
+filters.tilt-equalizer.1	references/filters.md	562	compiles		ran	clean	gain_db_at_1_khz_with_gain_0	-8.26765415e-08	-0.001	0.001	pass	
+filters.tilt-equalizer.1	references/filters.md	562	compiles		ran	clean	worst_difference_from_the_entrys_equations_db	6.28692506e-05	0	0.05	pass	
+filters.tilt-equalizer.1	references/filters.md	562	compiles		ran	clean	gain_db_at_20_khz_with_gain_6	5.63868575	5	7	pass	
+filters.tilt-equalizer.1	references/filters.md	562	compiles		ran	clean	gain_db_at_20_hz_with_gain_minus_6	6.01670175	5	7	pass	
+filters.parameter-smoothing.1	references/filters.md	597	compiles		ran	clean	time_to_63_percent_ms	99.9791667	90	110	pass	
+filters.all-pass-filters.1	references/filters.md	618	compiles		ran	clean	worst_gain_deviation_db	1.77810146e-07	0	0.01	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	minus_one_squared_saturates	32767	32767	32767	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	a_half_squared	8192	8192	8192	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	a_product_of_exactly_half_a_step_rounds_up	1	1	1	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	sum_whose_partial_sums_pass_full_scale_error_in_steps	0.279998779	0	0.5	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	sum_that_does_not_fit_saturates	32767	32767	32767	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	halved_toward_zero_64_times	0	0	0	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	shifted_64_times_for_comparison	-1	-1	-1	pass	
+fixed-point.helpers.1	references/fixed-point.md	56	compiles		ran	clean	smoother_largest_distance_from_target_in_steps	1	0	1	pass	
 synthesis.svf-oscillator-simultaneous-sine-cosine.1	references/synthesis.md	28	compiles		ran	clean	cents_error_at_440_hz	-5.28377965e-05	-1	1	pass	
 synthesis.svf-oscillator-simultaneous-sine-cosine.1	references/synthesis.md	28	compiles		ran	clean	sine_peak_at_440_hz	1.0004164	0.9	1.1	pass	
 synthesis.svf-oscillator-simultaneous-sine-cosine.1	references/synthesis.md	28	compiles		ran	clean	cents_error_at_8_khz	0	-1	1	pass	
 synthesis.svf-oscillator-simultaneous-sine-cosine.1	references/synthesis.md	28	compiles		ran	clean	sine_peak_at_8_khz	1	0.9	1.1	pass	
-synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	cents_error_at_440_hz	885.389747	-1	1	fail	numerical error
+synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	cents_error_at_440_hz	0.0093176826	-1	1	pass	
 synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	peak_after_10_s	0.999840856	0.99	1.01	pass	
-synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	largest_error_against_a_sine_in_300_samples	0.0576398025	0	0.001	fail	implementation defect
-synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	the_same_in_the_order_out0_out2_out1	8.58087646e-05			informative	
+synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	largest_error_against_a_sine_in_300_samples	8.58087646e-05	0	0.001	pass	
+synthesis.second-order-recurrence-oscillator.1	references/synthesis.md	54	compiles		ran	clean	the_same_in_the_order_out0_out2_out1	0.0576398025			informative	
 synthesis.taylor-series-sine.1	references/synthesis.md	81	compiles		ran	clean	finite	1	1	1	pass	
 synthesis.taylor-series-sine.1	references/synthesis.md	81	compiles		ran	clean	cents_error_at_440_hz	-0.00108724122	-1	1	pass	
 synthesis.taylor-series-sine.1	references/synthesis.md	81	compiles		ran	clean	fundamental_amplitude	1.00027021	0.95	1.05	pass	
@@ -126,82 +159,97 @@ synthesis.wavetable-oscillator.1	references/synthesis.md	111	compiles		ran	clean
 synthesis.additive-wavetable-builder-with-mip-mapping.1	references/synthesis.md	174	compiles		ran	clean	harmonic_2_over_harmonic_1	0.500000004	0.49	0.51	pass	
 synthesis.additive-wavetable-builder-with-mip-mapping.1	references/synthesis.md	174	compiles		ran	clean	harmonic_30_db_below_harmonic_1	-152.272165	-1000	-60	pass	
 synthesis.additive-wavetable-builder-with-mip-mapping.1	references/synthesis.md	174	compiles		ran	clean	peak	1.78868461			informative	
-synthesis.sinc-train-bandlimited-sawtooth.1	references/synthesis.md	196	compiles		ran	clean	finite	1	1	1	pass	
-synthesis.sinc-train-bandlimited-sawtooth.1	references/synthesis.md	196	compiles		ran	clean	autocorrelation_at_one_period	0.75489258	0.99	1.01	fail	implementation defect
-synthesis.sinc-train-bandlimited-sawtooth.1	references/synthesis.md	196	compiles		ran	clean	fundamental_amplitude	0.116617552	0.3	1.3	fail	numerical error
-synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	222	compiles		ran	clean	finite	0	1	1	fail	implementation defect
-synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	222	compiles		ran	clean	peak	0			informative	
-synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	222	compiles		ran	clean	fundamental_amplitude	nan			informative	
-synthesis.discrete-summation-formula-dsf.1	references/synthesis.md	251	compiles		none							
-synthesis.phase-modulation-vs-frequency-modulation.1	references/synthesis.md	274	compiles		none							
-synthesis.gaussian-white-noise-box-muller.1	references/synthesis.md	293	compiles		ran	clean	finite	1	1	1	pass	
-synthesis.gaussian-white-noise-box-muller.1	references/synthesis.md	293	compiles		ran	clean	mean	0.000947729361	-0.02	0.02	pass	
-synthesis.gaussian-white-noise-box-muller.1	references/synthesis.md	293	compiles		ran	clean	standard_deviation	1.00116037	0.95	1.05	pass	
-synthesis.fast-white-noise-xor-shift.1	references/synthesis.md	322	compiles		ran	clean	mean	8.16447156e-05	-0.02	0.02	pass	
-synthesis.fast-white-noise-xor-shift.1	references/synthesis.md	322	compiles		ran	clean	peak	0.999998093	0	1.0001	pass	
-synthesis.fast-white-noise-xor-shift.1	references/synthesis.md	322	compiles		ran	clean	correlation_at_lag_1	-0.000182716526	-0.02	0.02	pass	
-synthesis.pink-noise-auto-correlated-generator.1	references/synthesis.md	340	compiles		ran	clean	distinct_output_values	1	100	1000000000000.0	fail	implementation defect
-synthesis.fast-exponential-envelope.1	references/synthesis.md	372	compiles		ran	clean	level_after_the_set_time_over_end_level	0.995140523	0.9	1.1	pass	
-synthesis.quadratic-envelope-forward-differencing.1	references/synthesis.md	392	compiles		ran	clean	error_at_the_middle	0.172852814	0	0.01	fail	numerical error
-synthesis.quadratic-envelope-forward-differencing.1	references/synthesis.md	392	compiles		ran	clean	error_at_the_end	0.700086296	0	0.01	fail	numerical error
-synthesis.chebyshev-waveshaping.1	references/synthesis.md	417	compiles		ran	clean	third_harmonic_amplitude	1	0.99	1.01	pass	
-synthesis.chebyshev-waveshaping.1	references/synthesis.md	417	compiles		ran	clean	fundamental_db	-146.089384	-1000	-60	pass	
-synthesis.minblep-table-generation.1	references/synthesis.md	444	compiles		none							
-synthesis.formant-vocal-synthesis.1	references/synthesis.md	463	compiles		ran	clean	peak_output	6.99356235e-07	0.01	1000000000.0	fail	implementation defect
-synthesis.granular-time-stretching.1	references/synthesis.md	482	compiles		none							
-synthesis.smooth-random-lfo.1	references/synthesis.md	507	compiles		ran	clean	finite	1	1	1	pass	
-synthesis.smooth-random-lfo.1	references/synthesis.md	507	compiles		ran	clean	peak_output_in_10_s	0	0.01	1000000000.0	fail	implementation defect
-synthesis.chaotic-oscillators-rossler-lorenz.1	references/synthesis.md	532	compiles		ran	clean	finite_for_a_million_steps	1	1	1	pass	
-synthesis.chaotic-oscillators-rossler-lorenz.1	references/synthesis.md	532	compiles		ran	clean	moves	1	1	1	pass	
-utilities.fast-exp2.1	references/utilities.md	27	compiles		ran	clean	max_relative_error_against_2_to_x_minus_1	1	0	0.003	fail	numerical error
-utilities.fast-exp2.1	references/utilities.md	27	compiles		ran	clean	max_relative_error_against_2_to_x	0.0674493335			informative	
-utilities.fast-log2.1	references/utilities.md	41	compiles		ran	clean	largest_absolute_error_0p01_to_1000	0.0860718613			informative	
-utilities.fast-exp-taylor-horner.1	references/utilities.md	55	compiles		ran	clean	fastExp4_max_relative_error	0.0193556047	0	0.0037	fail	numerical error
-utilities.fast-atan.1	references/utilities.md	68	compiles		ran	clean	largest_error_within_1_rad	0.00488294241	0	0.01	pass	
-utilities.fast-atan.1	references/utilities.md	68	compiles		ran	clean	largest_error_from_1_to_10_rad	1.12630008			informative	
-utilities.fast-power-and-root-ieee-754-exponent-manipulation.1	references/utilities.md	78	compiles		ran	report: block:3:14: runtime error: load of address 0x00016f0d2220 with insufficient space for an object of type 'long'	sizeof_long	8			informative	
-utilities.fast-power-and-root-ieee-754-exponent-manipulation.1	references/utilities.md	78	compiles		ran	report: block:3:14: runtime error: load of address 0x00016f0d2220 with insufficient space for an object of type 'long'	fastPower_3_squared	3	6.75	11.25	fail	numerical error
-utilities.fast-power-and-root-ieee-754-exponent-manipulation.1	references/utilities.md	78	compiles		ran	report: block:3:14: runtime error: load of address 0x00016f0d2220 with insufficient space for an object of type 'long'	fastRoot_16_square	16	3	5	fail	numerical error
-utilities.fast-square-root-cube-root-sse.1	references/utilities.md	102	does not compile: unknown type name '__m128'; did you mean '__mfp8'?	does not compile	does not compile, in the block: unknown type name '__m128'; did you mean '__mfp8'?						fail	compilation failure
-utilities.linear-interpolation.1	references/utilities.md	129	compiles		ran	clean	error	0	0	1e-06	pass	
-utilities.cubic-interpolation-4-point.1	references/utilities.md	137	compiles		ran	clean	error_at_fraction_0	0	0	1e-06	pass	
-utilities.cubic-interpolation-4-point.1	references/utilities.md	137	compiles		ran	clean	error_at_fraction_1	0	0	1e-06	pass	
-utilities.cubic-interpolation-4-point.1	references/utilities.md	137	compiles		ran	clean	error_on_a_straight_line	0	0	1e-05	pass	
-utilities.cubic-interpolation-4-point.1	references/utilities.md	137	compiles		ran	clean	largest_error_on_a_sine_at_a_tenth_of_the_rate	0.00443140316	0	0.02	pass	
-utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	150	compiles		ran	clean	error_at_fraction_0	0	0	1e-06	pass	
-utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	150	compiles		ran	clean	error_at_fraction_1	0	0	1e-06	pass	
-utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	150	compiles		ran	clean	error_on_a_straight_line	0	0	1e-05	pass	
-utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	150	compiles		ran	clean	largest_error_on_a_sine_at_a_tenth_of_the_rate	0.00443143296	0	0.02	pass	
-utilities.3rd-order-spline-interpolation-5-point.1	references/utilities.md	163	compiles		ran	clean	error_at_fraction_0	0	0	1e-06	pass	
-utilities.3rd-order-spline-interpolation-5-point.1	references/utilities.md	163	compiles		ran	clean	error_at_fraction_1	0	0	1e-06	pass	
-utilities.3rd-order-spline-interpolation-5-point.1	references/utilities.md	163	compiles		ran	clean	error_on_a_straight_line	0	0	1e-05	pass	
-utilities.3rd-order-spline-interpolation-5-point.1	references/utilities.md	163	compiles		ran	clean	largest_error_on_a_sine_at_a_tenth_of_the_rate	0.00623860096	0	0.02	pass	
-utilities.clip-to-1-1.1	references/utilities.md	180	compiles		ran	clean	errors	0	0	0	pass	
-utilities.fast-clamp.1	references/utilities.md	194	compiles		ran	clean	errors	0	0	0	pass	
-utilities.method-1-tiny-offset.1	references/utilities.md	208	does not compile: unknown type name 'state'	does not compile	none							
-utilities.method-2-flush-to-zero-compiler-flag.1	references/utilities.md	216	compiles		ran	clean	subnormal_values_seen_with_fast_math	23	0	0	fail	missing qualification
-utilities.method-3-conditional-zeroing.1	references/utilities.md	224	compiles		ran	clean	subnormal_becomes_zero	1	1	1	pass	
-utilities.method-3-conditional-zeroing.1	references/utilities.md	224	compiles		ran	clean	value_of_1e_minus_16_kept	0			informative	
-utilities.highpass-triangular-pdf-dither-with-2nd-order-noise-shaping.1	references/utilities.md	239	compiles		ran	clean	mean_output_over_8192	1.00000004	0.999	1.001	pass	
-utilities.highpass-triangular-pdf-dither-with-2nd-order-noise-shaping.1	references/utilities.md	239	compiles		ran	clean	distinct_output_values	6			informative	
-utilities.gaussian-dither-central-limit-theorem.1	references/utilities.md	266	compiles		none							
-utilities.midi-note-frequency-conversion.1	references/utilities.md	280	does not compile: use of undeclared identifier 'fastPower'	does not compile	ran	clean	midiToFreq_69	440	439.99	440.01	pass	
-utilities.midi-note-frequency-conversion.1	references/utilities.md	280	does not compile: use of undeclared identifier 'fastPower'	does not compile	ran	clean	freqToMidi_440	69	69	69	pass	
-utilities.midi-note-frequency-conversion.1	references/utilities.md	280	does not compile: use of undeclared identifier 'fastPower'	does not compile	ran	clean	freqToMidi_430	69	69	69	pass	
-utilities.midi-note-frequency-conversion.1	references/utilities.md	280	does not compile: use of undeclared identifier 'fastPower'	does not compile	ran	clean	fastMidiToFreq_69	440	435	445	pass	
-utilities.midi-note-frequency-conversion.1	references/utilities.md	280	does not compile: use of undeclared identifier 'fastPower'	does not compile	ran	clean	fastMidiToFreq_60	0.859375	258	265	fail	numerical error
-utilities.exponential-parameter-mapping.1	references/utilities.md	310	compiles		ran	clean	map_0	20	19.99	20.01	pass	
-utilities.exponential-parameter-mapping.1	references/utilities.md	310	compiles		ran	clean	map_1	19999.9922	19990	20010	pass	
-utilities.exponential-parameter-mapping.1	references/utilities.md	310	compiles		ran	clean	map_half_over_geometric_mean	0.999999861	0.999	1.001	pass	
-utilities.fast-float-random-numbers.1	references/utilities.md	335	compiles		ran	clean	fastRandomFloat_min	-0.999972761	-1	-0.99	pass	
-utilities.fast-float-random-numbers.1	references/utilities.md	335	compiles		ran	clean	fastRandomFloat_max	0.99998343	0.99	1	pass	
-utilities.fast-float-random-numbers.1	references/utilities.md	335	compiles		ran	clean	fastRandomFloat_mean	-0.000221104308	-0.01	0.01	pass	
-utilities.fast-float-random-numbers.1	references/utilities.md	335	compiles		ran	clean	fastRandom01_min	1.36145391e-05	0	0.01	pass	
-utilities.fast-float-random-numbers.1	references/utilities.md	335	compiles		ran	clean	fastRandom01_max	0.999991715	0.99	1	pass	
-utilities.fast-abs-negate-sign.1	references/utilities.md	357	compiles		ran	report: block:12:37: runtime error: left shift of negative value -1	errors	0	0	0	pass	
-utilities.fast-abs-negate-sign.1	references/utilities.md	357	compiles		ran	report: block:12:37: runtime error: left shift of negative value -1	fastSign_negative	-1			informative	
-utilities.fast-abs-negate-sign.1	references/utilities.md	357	compiles		ran	report: block:12:37: runtime error: left shift of negative value -1	fastSign_positive	1			informative	
-utilities.block-loop-benchmarking.1	references/utilities.md	379	does not compile: invalid output constraint '=a' in asm	compiles	does not compile, in the block: invalid output constraint '=a' in asm						fail	compilation failure
-utilities.lock-free-fifo.1	references/utilities.md	408	compiles		ran	clean	accepted_of_size_8	7	7	8	pass	
-utilities.lock-free-fifo.1	references/utilities.md	408	compiles		ran	clean	order_errors	0	0	0	pass	
-utilities.lock-free-fifo.1	references/utilities.md	408	compiles		ran	clean	empty_pop_refused	1	1	1	pass	
+synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	205	compiles		ran	clean	finite	1	1	1	pass	
+synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	205	compiles		ran	clean	peak	1.99605346			informative	
+synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	205	compiles		ran	clean	fundamental_amplitude	1.15792272			informative	
+synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	205	compiles		ran	clean	second_harmonic_over_fundamental_db	-127.942814	-200	-40	pass	
+synthesis.bandlimited-pwm-tomisawa-method.1	references/synthesis.md	205	compiles		ran	clean	third_harmonic_over_fundamental_db	-10.8212696	-14	-6	pass	
+synthesis.discrete-summation-formula-dsf.1	references/synthesis.md	234	compiles		ran	clean	worst_relative_difference_from_the_sum	7.16168245e-14	0	1e-09	pass	
+synthesis.phase-modulation-vs-frequency-modulation.1	references/synthesis.md	257	compiles		ran	clean	pm_offset_in_table_steps	100	100	100	pass	
+synthesis.phase-modulation-vs-frequency-modulation.1	references/synthesis.md	257	compiles		ran	clean	pm_does_not_accumulate	0	0	0	pass	
+synthesis.phase-modulation-vs-frequency-modulation.1	references/synthesis.md	257	compiles		ran	clean	fm_accumulates	0	0	0	pass	
+synthesis.phase-modulation-vs-frequency-modulation.1	references/synthesis.md	257	compiles		ran	clean	in_the_table_after_8e9_steps	1	1	1	pass	
+synthesis.phase-modulation-vs-frequency-modulation.1	references/synthesis.md	257	compiles		ran	clean	phase_bounded	1	1	1	pass	
+synthesis.gaussian-white-noise-box-muller.1	references/synthesis.md	276	compiles		ran	clean	finite	1	1	1	pass	
+synthesis.gaussian-white-noise-box-muller.1	references/synthesis.md	276	compiles		ran	clean	mean	-0.000410537915	-0.02	0.02	pass	
+synthesis.gaussian-white-noise-box-muller.1	references/synthesis.md	276	compiles		ran	clean	standard_deviation	1.00039792	0.95	1.05	pass	
+synthesis.fast-white-noise-xor-shift.1	references/synthesis.md	310	compiles		ran	clean	mean	8.16447156e-05	-0.02	0.02	pass	
+synthesis.fast-white-noise-xor-shift.1	references/synthesis.md	310	compiles		ran	clean	peak	0.999998093	0	1.0001	pass	
+synthesis.fast-white-noise-xor-shift.1	references/synthesis.md	310	compiles		ran	clean	correlation_at_lag_1	-0.000182716526	-0.02	0.02	pass	
+synthesis.pink-noise-auto-correlated-generator.1	references/synthesis.md	328	compiles		ran	clean	distinct_output_values	32549	100	1000000000000.0	pass	
+synthesis.pink-noise-auto-correlated-generator.1	references/synthesis.md	328	compiles		ran	clean	power_density_db_187_hz_over_6_khz	14.8228757	12	18	pass	
+synthesis.pink-noise-auto-correlated-generator.1	references/synthesis.md	328	compiles		ran	clean	power_density_db_187_hz_over_1500_hz	8.77333598	7	11	pass	
+synthesis.pink-noise-auto-correlated-generator.1	references/synthesis.md	328	compiles		ran	clean	mean	0.00099549219	-0.01	0.01	pass	
+synthesis.fast-exponential-envelope.1	references/synthesis.md	363	compiles		ran	clean	level_after_the_set_time_over_end_level	0.995140523	0.9	1.1	pass	
+synthesis.quadratic-envelope-forward-differencing.1	references/synthesis.md	383	compiles		ran	clean	error_at_the_middle	4.529953e-06	0	0.01	pass	
+synthesis.quadratic-envelope-forward-differencing.1	references/synthesis.md	383	compiles		ran	clean	error_at_the_end	1.33812428e-05	0	0.01	pass	
+synthesis.chebyshev-waveshaping.1	references/synthesis.md	411	compiles		ran	clean	third_harmonic_amplitude	1	0.99	1.01	pass	
+synthesis.chebyshev-waveshaping.1	references/synthesis.md	411	compiles		ran	clean	fundamental_db	-146.089384	-1000	-60	pass	
+synthesis.granular-time-stretching.1	references/synthesis.md	461	compiles		ran	clean	largest_difference_at_equal_hops	1.78813934e-07	0	1e-05	pass	
+synthesis.granular-time-stretching.1	references/synthesis.md	461	compiles		ran	clean	mean_level_of_a_constant_at_double_hop	0.499994619	0.49	0.51	pass	
+synthesis.granular-time-stretching.1	references/synthesis.md	461	compiles		ran	clean	output_length_over_input_length	1.98397917	1.95	2.02	pass	
+synthesis.smooth-random-lfo.1	references/synthesis.md	486	compiles		ran	clean	finite	1	1	1	pass	
+synthesis.smooth-random-lfo.1	references/synthesis.md	486	compiles		ran	clean	peak_output_in_10_s	1	0.01	1000000000.0	pass	
+synthesis.chaotic-oscillators-rossler-lorenz.1	references/synthesis.md	512	compiles		ran	clean	finite_for_a_million_steps	1	1	1	pass	
+synthesis.chaotic-oscillators-rossler-lorenz.1	references/synthesis.md	512	compiles		ran	clean	moves	1	1	1	pass	
+utilities.fast-log2.1	references/utilities.md	33	compiles		ran	clean	largest_absolute_error_0p01_to_1000	0.0860718613	0	0.0862	pass	
+utilities.fast-exp-taylor-horner.1	references/utilities.md	49	compiles		ran	clean	fastExp4_max_relative_error_0_to_1	0.00365987606	0	0.0037	pass	
+utilities.fast-exp-taylor-horner.1	references/utilities.md	49	compiles		ran	clean	fastExp4_max_relative_error_minus_1_to_0	0.0193556047	0	0.02	pass	
+utilities.fast-exp-taylor-horner.1	references/utilities.md	49	compiles		ran	clean	fastExp6_max_relative_error_minus_1_to_1	0.000478638518	0	0.001	pass	
+utilities.fast-atan.1	references/utilities.md	62	compiles		ran	clean	largest_error_within_1_rad	0.00488294241	0	0.01	pass	
+utilities.fast-atan.1	references/utilities.md	62	compiles		ran	clean	largest_error_from_1_to_10_rad	1.12630008			informative	
+utilities.linear-interpolation.1	references/utilities.md	82	compiles		ran	clean	error	0	0	1e-06	pass	
+utilities.cubic-interpolation-4-point.1	references/utilities.md	90	compiles		ran	clean	error_at_fraction_0	0	0	1e-06	pass	
+utilities.cubic-interpolation-4-point.1	references/utilities.md	90	compiles		ran	clean	error_at_fraction_1	0	0	1e-06	pass	
+utilities.cubic-interpolation-4-point.1	references/utilities.md	90	compiles		ran	clean	error_on_a_straight_line	0	0	1e-05	pass	
+utilities.cubic-interpolation-4-point.1	references/utilities.md	90	compiles		ran	clean	largest_error_on_a_sine_at_a_tenth_of_the_rate	0.00443140316	0	0.02	pass	
+utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	103	compiles		ran	clean	error_at_fraction_0	0	0	1e-06	pass	
+utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	103	compiles		ran	clean	error_at_fraction_1	0	0	1e-06	pass	
+utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	103	compiles		ran	clean	error_on_a_straight_line	0	0	1e-05	pass	
+utilities.hermite-interpolation-laurent-de-soras.1	references/utilities.md	103	compiles		ran	clean	largest_error_on_a_sine_at_a_tenth_of_the_rate	0.00443143296	0	0.02	pass	
+utilities.spline-interpolation-4-point-5th-degree.1	references/utilities.md	119	compiles		ran	clean	error_at_fraction_0	0	0	1e-06	pass	
+utilities.spline-interpolation-4-point-5th-degree.1	references/utilities.md	119	compiles		ran	clean	error_at_fraction_1	0	0	1e-06	pass	
+utilities.spline-interpolation-4-point-5th-degree.1	references/utilities.md	119	compiles		ran	clean	error_on_a_straight_line	0	0	1e-05	pass	
+utilities.spline-interpolation-4-point-5th-degree.1	references/utilities.md	119	compiles		ran	clean	largest_error_on_a_sine_at_a_tenth_of_the_rate	0.00623860096	0	0.02	pass	
+utilities.clip-to-1-1.1	references/utilities.md	136	compiles		ran	clean	errors	0	0	0	pass	
+utilities.fast-clamp.1	references/utilities.md	150	compiles		ran	clean	errors	0	0	0	pass	
+utilities.method-1-tiny-offset.1	references/utilities.md	164	does not compile: unknown type name 'state'	does not compile	ran	clean	subnormal_values_seen	0	0	0	pass	
+utilities.method-1-tiny-offset.1	references/utilities.md	164	does not compile: unknown type name 'state'	does not compile	ran	clean	settles_at_offset_over_one_minus_g	1.00000039	0.99	1.01	pass	
+utilities.method-2-flush-to-zero-cpu-mode.1	references/utilities.md	179	compiles		ran	clean	subnormal_values_seen_after_the_call	0	0	0	pass	
+utilities.method-2-flush-to-zero-cpu-mode.1	references/utilities.md	179	compiles		ran	clean	reaches_zero	1	1	1	pass	
+utilities.method-3-conditional-zeroing.1	references/utilities.md	197	compiles		ran	clean	subnormal_becomes_zero	1	1	1	pass	
+utilities.method-3-conditional-zeroing.1	references/utilities.md	197	compiles		ran	clean	value_of_1e_minus_16_kept	0			informative	
+utilities.highpass-triangular-pdf-dither-with-2nd-order-noise-shaping.1	references/utilities.md	212	compiles		ran	clean	mean_output_over_8192	1.00000005	0.999	1.001	pass	
+utilities.highpass-triangular-pdf-dither-with-2nd-order-noise-shaping.1	references/utilities.md	212	compiles		ran	clean	distinct_output_values	7			informative	
+utilities.highpass-triangular-pdf-dither-with-2nd-order-noise-shaping.1	references/utilities.md	212	compiles		ran	clean	error_power_db_23_khz_over_500_hz	14.1410412	10	18	pass	
+utilities.gaussian-dither-central-limit-theorem.1	references/utilities.md	243	compiles		ran	clean	mean	-0.000107832348	-0.002	0.002	pass	
+utilities.gaussian-dither-central-limit-theorem.1	references/utilities.md	243	compiles		ran	clean	standard_deviation_times_sqrt_4	0.288494645	0.283	0.294	pass	
+utilities.gaussian-dither-central-limit-theorem.1	references/utilities.md	243	compiles		ran	clean	excess_kurtosis	-0.300760225	-0.4	-0.2	pass	
+utilities.gaussian-dither-central-limit-theorem.1	references/utilities.md	243	compiles		ran	clean	largest_magnitude	0.483790755	0	0.5	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	midiToFreq_69	440	439.99	440.01	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	freqToMidi_440	69	69	69	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	freqToMidi_430	69	69	69	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	midiToFreq_60	261.625565	261.62	261.63	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	C4	60	60	60	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	A4	69	69	69	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	A_sharp_3	58	58	58	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	B_flat_2	46	46	46	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	C_minus_1	0	0	0	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	lower_case_g9	127	127	127	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	not_a_note	-1	-1	-1	pass	
+utilities.midi-note-frequency-conversion.1	references/utilities.md	261	compiles		ran	clean	empty	-1	-1	-1	pass	
+utilities.exponential-parameter-mapping.1	references/utilities.md	291	compiles		ran	clean	map_0	20	19.99	20.01	pass	
+utilities.exponential-parameter-mapping.1	references/utilities.md	291	compiles		ran	clean	map_1	19999.9922	19990	20010	pass	
+utilities.exponential-parameter-mapping.1	references/utilities.md	291	compiles		ran	clean	map_half_over_geometric_mean	0.999999861	0.999	1.001	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	fastRandomFloat_min	-0.999996305	-1	-0.99	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	fastRandomFloat_max	0.999990225	0.99	1	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	fastRandomFloat_mean	-0.000854351382	-0.01	0.01	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	fastRandom01_min	1.84774399e-06	0	0.01	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	fastRandom01_max	0.999995112	0.99	1	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	correlation_of_successive_values	0.00046047619	-0.01	0.01	pass	
+utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	two_generators_are_independent_objects	1	1	1	pass	
+utilities.block-loop-benchmarking.1	references/utilities.md	345	compiles		ran	clean	is_a_positive_number	1	1	1	pass	
+utilities.block-loop-benchmarking.1	references/utilities.md	345	compiles		ran	clean	ten_times_the_work_over_once	10.9404286	4	25	pass	
+utilities.lock-free-fifo.1	references/utilities.md	369	compiles		ran	clean	accepted_of_size_8	7	7	8	pass	
+utilities.lock-free-fifo.1	references/utilities.md	369	compiles		ran	clean	order_errors	0	0	0	pass	
+utilities.lock-free-fifo.1	references/utilities.md	369	compiles		ran	clean	empty_pop_refused	1	1	1	pass	

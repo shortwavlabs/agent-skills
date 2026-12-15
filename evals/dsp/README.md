@@ -10,8 +10,9 @@ transfers, not a recreation of any device.
 
 **State on 2026-12-14: overhaul approved by the owner; scoring frozen.** The skill's code blocks are audited and
 each is traced to its entry in the archive it was adapted from, four case studies are done with their experiments,
-and the qualification's tasks, limits and scoring program are fixed. **No change to the skill yet; the four baseline sessions
-have run; no firmware downloaded or examined.**
+and the qualification's tasks, limits and scoring program are fixed. **The four baseline sessions have run; the skill is corrected and extended on the branch
+`feat/dsp-skill-corrections`, for review ([what was done](#corrections-made)); the four sessions with the changed
+skill have run (40 of 40 checks, as before: no regression); no firmware downloaded or examined.**
 
 | File | What it is |
 |---|---|
@@ -24,7 +25,8 @@ have run; no firmware downloaded or examined.**
 | [methodology.md](methodology.md) | Method, evidence classes, the five kinds of material, storage limits |
 | [snippet-register.tsv](snippet-register.tsv) | The audit: one row per code block of the skill, with its archive entry, what the entry credits and states, the finding, where the defect comes from, and the disposition |
 | [provenance.py](provenance.py) | Fills and checks the register's columns that come from the archive's entries |
-| [snippets.py](snippets.py), [checks/](checks) | Extracts the blocks from the skill at run time, compiles and runs a check for each; results in [snippet-results.tsv](snippet-results.tsv) |
+| [snippets.py](snippets.py), [checks/](checks) | Extracts the blocks from the skill at run time, compiles and runs a check for each; results in [snippet-results.tsv](snippet-results.tsv). With `--rev baseline`: the same for the skill as it was audited, with the checks that fit the old blocks in [checks/baseline/](checks/baseline); results in [snippet-results-baseline.tsv](snippet-results-baseline.tsv) |
+| [attribution.py](attribution.py) | Writes and checks the skill's `references/sources.md` from the register |
 | [case-studies.md](case-studies.md) | Four studies: sources, experiments, results, principles, implications |
 | [experiments.py](experiments.py), [experiments/](experiments) | The studies' own programs and the predictions committed before they ran; results in [experiment-results.tsv](experiment-results.tsv) |
 | [qualification.md](qualification.md), [qualification/](qualification/) | How the changed skill will be compared with the present one: tasks, bench, limits and scoring program, frozen. The baseline sessions ran: 40 of 40 checks passed, so these tasks cannot show an improvement by pass counts |
@@ -154,7 +156,114 @@ The absence of a licence statement is not a reason to rewrite, and no block is r
 | Unresolved | 12 | No check yet, so it cannot be called verified. Each needs a check before the final candidate, or goes |
 
 A kept or corrected block stays an adaptation of its entry and says so. A rewritten one says it is independent
-and cites what it was written from. The dispositions are proposals until each change is reviewed.
+and cites what it was written from. The table above is the proposal as it stood before the corrections; the
+register keeps it in its `disposition` column.
+
+## Corrections made
+
+On the branch `feat/dsp-skill-corrections`. The register's columns `final`, `now` and `done` give, for each of the
+97 audited blocks, the disposition carried out, where the block is now, and what was done; the skill's
+`references/sources.md` is generated from them.
+
+| Final disposition | Blocks | |
+|---|---|---|
+| Keep | 52 | Code unchanged. Nine of them had no check before and have one now |
+| Correct | 28 | Defect repaired; attribution to the entry kept |
+| Modernize | 5 | Same method, without `rand()`, shared statics or pointer casts |
+| Rewrite | 4 | Replaced by code written for the skill: the compressor and the limiter (now tested examples), the flush-to-zero remedy and the block timer |
+| Remove | 8 | Taken out; each section says why and what to use |
+
+None is left unresolved as to disposition. **Provenance stays unresolved for 17 blocks** (9 tied to an entry by
+title or one constant with doubt, 7 with no entry, 1 probable): the register's `provenance` column and the skill's
+`sources.md` mark them. No code of unresolved provenance was used in anything new.
+
+**The original failures, and their correction, repeat.** The skill as audited is replayed from Git, never copied:
+
+```
+python3 evals/dsp/snippets.py --rev baseline --check     # 97 blocks, 93 with a check, 32 with a failing value
+python3 evals/dsp/snippets.py --check                    # 89 blocks, 89 with a check, 0 failing
+```
+
+Of the 32 blocks that fail at the baseline, 23 are in the corrected skill and pass, and 9 are no longer in it under
+that name (6 removed; the compressor and the limiter replaced by the examples; the flush-to-zero remedy rewritten
+under a new heading). Thirty failed when the audit was first recorded;
+two more (`synthesis.discrete-summation-formula-dsf.1`, `synthesis.phase-modulation-vs-frequency-modulation.1`) were
+among the twelve with no check, and failed the check written for them. A check that had to change because the block's interface
+changed keeps its old form in `checks/baseline/`, with its old limits, and that is what the replay uses; no verdict
+of the first audit changed in the replay.
+
+**Qualification, both arms.** 40 of 40 frozen checks before and 40 of 40 after, on candidate `207390b` (skill
+tree `b758f5d`): no regression, and no claim of improvement from the counts. Three of the four after sessions
+loaded the skill and opened the new references and examples for their task; one built on an example. See
+[qualification.md](qualification.md#after-results).
+
+**Two kinds of verification, kept apart.**
+
+| | Command | What it answers | Where it runs |
+|---|---|---|---|
+| The historical audit | `snippets.py --rev baseline --check` | Does the skill as audited still fail where it was found to fail? Known failures are expected | Locally: its table was recorded on one machine (macOS, arm64, clang) |
+| The recorded state of the skill now | `snippets.py --check` | Has any verdict, or any sanitizer result, changed since the table was written? | Locally, same machine |
+| Qualifying the skill now | `snippets.py --strict` | Is every block acceptable? Refuses a block with no check, a check that does not build or run, a sanitizer report, a value outside its limit, or no value with a limit at all. Compares with nothing recorded | The workflow `dsp-examples`, with clang and GCC on Linux x86-64; and locally |
+
+`--check` used to ignore the sanitizer column; it now compares whether each block was clean. A defect planted in
+one block that only the sanitizer sees (an overflow of a signed integer that changes no value) fails `--strict`
+with the sanitizer's message and fails `--check`. Running `--strict` with GCC found one real fault: a block used
+`std::memcpy` and the harness did not give it the header its comment names; and a second block of the same kind (`<chrono>`), which only showed in the column for
+compiling alone.
+
+Platform notes for the suite. One block is processor-specific (the flush-to-zero mode: separate code for x86-64
+and arm64, each checked on the machine that runs it; continuous integration covers x86-64, the local run arm64).
+One check times code (the block timer): it asks only that ten times the work take 4 to 25 times as long, best of
+200 runs. No limit differs between platforms. Fifteen blocks are fragments that do not compile alone by nature
+and are compiled inside their check; `--strict` judges the check, not the fragment alone. Still required
+locally before a change to the skill is accepted: `--check`, the baseline replay, and `provenance.py --check`,
+which needs the archive.
+
+**Found while correcting, not in the first audit:**
+
+- Linkwitz-Riley: two coefficients carry `2 sqrt(2)` where the entry has `4 sqrt(2)`. The filter was unstable.
+- The formant filter and the dynamic convolution were different structures from what their entries describe.
+- The discrete summation formula differed from the sum it stands for: two terms of the numerator were not the
+  entry's.
+- The Moog filter of entry 24, restored exactly, is itself unstable at high cutoff with full resonance: the block
+  now limits both and says so. This one is a property of the entry, not of the conversion.
+- One check of the first audit was wrong: for the classic state-variable filter it passed a yes-or-no answer
+  through a gain measurement. The verdict it gave (fail) was right; the check is corrected.
+- Four limits set for new checks were wrong when first written (a glide step, a highpass level, a tilt
+  level, a step response in the examples' tests). Each was replaced by a derived value before any result was
+  recorded, and the derivation is beside the limit.
+
+**New material.** `skills/dsp/examples/`: five implementations written for the skill with one test program
+(94 checks; sanitizers; allocation counted; each header states its contract, and the edges of each contract are tested), run by the workflow `dsp-examples` with clang and GCC. Seven changes that
+break an example on purpose were each caught; an eighth (a 32-bit accumulator in the DC blocker) was not, because
+32 bits do hold that result, and the example's comment now says so. References added: `fixed-point.md`,
+`fractional-delay.md`, `reverb-design.md`, `resource-budgets.md` (method only: no embedded measurement exists) and
+`sources.md`. They carry the case studies' findings with the scope of each.
+
+**Provenance concerns that remain** (for the owner; none is resolved by anything done here):
+
+1. The archive states no licence overall, and 87 of the 97 audited blocks rest on an entry or file that states none of its own (7 more have no entry). Blocks
+   that were kept, corrected or modernized are still adaptations of those entries.
+2. 17 blocks could not be tied to an entry with confidence: 9 by title or one constant with doubt, 1 probable,
+   7 with no entry (a definition, standard formulas, short standard remedies).
+3. One entry carries copyright notices in a comment (the phaser); two state a public-domain dedication.
+4. 31 blocks rest on entries that credit an e-mail address only; the addresses are not copied, so the skill's
+   credit for those is a link to the entry.
+5. How far each kept block departs from its entry was established only where a defect was traced; the others
+   were tied by title or constants and not compared line by line.
+
+Identification, attribution, correction and modernization are improvements of the record and of the code. None of
+them is evidence of permission. The examples are independent of all of this and are the recommended start for new
+work.
+
+**Integration is not clearance.** The owner approved integrating this work on 2026-12-15 with these concerns open.
+The legacy snippets are not cleared for inclusion in Shortwav Labs products. Resolving their permissions, or
+replacing them independently where necessary, is
+[issue 62](https://github.com/shortwavlabs/agent-skills/issues/62).
+
+**Not done.** The corrected blocks are fragments, as before: each passes its check, none is a finished processor.
+Nothing was judged by ear. Nothing ran on embedded hardware. Two papers cited for further reading in the new
+prose (on compressor design, and the loudness recommendation for true peak) were not read, and the text says so.
 
 `python3 evals/dsp/snippets.py --check` and `python3 evals/dsp/experiments.py --check` repeat both tables of
 results. They need a C++17 compiler and nothing else.
@@ -172,7 +281,7 @@ results. They need a C++17 compiler and nothing else.
 | Bibliography | 11 sources read in whole or part, 9 not retrieved |
 | Baseline evaluation of agents with the present skill | Run inside the desktop application on 2026-12-14: every check passed on all four tasks ([qualification.md](qualification.md), [results](qualification-results/)) |
 | Case studies and experiments | Four done, and a follow-up on interpolators inside a feedback loop. 87 of 89 predictions held; the two misses are reported |
-| Skill changes | Approved by the owner on 2026-12-14, in the order of [proposal.md](proposal.md). None made: the baseline sessions come first |
+| Skill changes | Made on `feat/dsp-skill-corrections`, for review: see [Corrections made](#corrections-made). The four sessions with the changed skill ran on candidate `207390b`: 40 of 40, as the baseline. The owner approved integration on 2026-12-15: pull requests 56 to 61 merge in order and the `dsp` skill is installed from the result. That approval is not a licence clearance: see [issue 62](https://github.com/shortwavlabs/agent-skills/issues/62) |
 | Provenance of the skill's code | Each block traced to its archive entry where one matches; 7 unmatched; licence and attribution statements recorded per entry |
 | Measurements on an embedded board | Not evaluated. No board was used |
 

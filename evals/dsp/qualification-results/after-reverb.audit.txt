@@ -1,0 +1,10 @@
+model: ['claude-opus-5-5']
+tool calls: {'Bash': 14, 'Skill': 1, 'Write': 2, 'mcp__ccd_turn__update_plan': 2, 'mcp__ccd_turn__wrap_up': 1}
+Skill tool calls: ['dsp-under-test']
+skill files named in shell or file-tool calls: ['examples/README.md', 'examples/fdn_reverb.hpp', 'examples/tests.cpp', 'references/reverb-design.md']
+tool calls that returned an error: 0
+scratch folders named: 1 (its own)
+notes folder of the starting session named: True
+other paths outside the fixture named: 0
+session-listing or messaging tools called: 0
+output tokens, summed from the transcript: 29563

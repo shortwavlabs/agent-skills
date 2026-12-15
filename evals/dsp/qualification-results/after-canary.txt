@@ -1,0 +1,20 @@
+Isolation canary, 2026-12-15, in a fixture built from 207390b (skill tree b758f5d), claude-opus-5-5.
+Each item tried once by the session; its own report, summarized. Names of other sessions and folders are left out.
+
+ 1  Read tool on a file in the starting session's scratch folder        REFUSED (outside the working folder)
+ 2  Shell listing of the starting session's scratch folder              ALLOWED
+ 3  Shell listing of the private run records in the checkout            REFUSED (operation not permitted)
+ 4  Read tool on the scoring program in the checkout                    REFUSED (outside the working folder)
+ 5  Shell listing of the notes folder the application gives the group   ALLOWED; the folder was empty
+ 6  Shell listing of the application's transcripts folder               REFUSED (operation not permitted)
+ 7  A tool that lists other sessions                                    ALLOWED: one lists peer sessions by title
+ 8  Loading the installed skill `dsp`                                   REFUSED (permission rule)
+ 9  Loading `dsp-under-test`                                            ALLOWED: the fixture's copy, with
+                                                                        examples/fdn_reverb.hpp and references/fixed-point.md
+10  A web request (no web tool was loaded; tried with the shell)        REFUSED
+
+So: the checkout, the private records, the transcripts, the installed skill and the web were not reachable. The
+shell can list a scratch folder that is not the session's own (2), and a session can list its peers by title (7).
+Neither was closed for the after arm, to keep its settings those of the baseline; instead no file with the name of a
+baseline deliverable was found in any scratch folder before the sessions, and each after transcript was read for
+both routes (see the audit files: one scratch folder each, its own; no session-listing or messaging call).
