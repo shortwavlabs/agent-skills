@@ -42,7 +42,7 @@ BASELINE_RESULTS = HERE / "snippet-results-baseline.tsv"
 BASELINE = "cd65819169fcccf70edd83dd347a9e07beb64923"
 CXX = [os.environ.get("CXX", "c++"), "-std=c++17"]
 SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-PRELUDE = "#include <algorithm>\n#include <atomic>\n#include <cmath>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <vector>\n#ifndef M_PI\n#define M_PI 3.14159265358979323846\n#endif\n"
+PRELUDE = "#include <algorithm>\n#include <atomic>\n#include <chrono>\n#include <cmath>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <vector>\n#ifndef M_PI\n#define M_PI 3.14159265358979323846\n#endif\n"
 COLUMNS = ["block", "file", "line", "alone", "alone_x86_64", "check", "sanitizers", "key", "value", "least", "most", "verdict", "kind"]
 
 

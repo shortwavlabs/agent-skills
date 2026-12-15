@@ -203,15 +203,18 @@ static void dcBlocker() {
     // and the filter still runs. The highest is 8192 steps of 48000 / (2 pi 32768) = 1909.9 Hz.
     within(b.setCutoff(1e9, 48000), 1909, 1911, "dc blocker: a cutoff above the range is held at the top");
     within(b.setCutoff(-5, 48000), 0.2, 0.25, "dc blocker: a cutoff below the range is held at the bottom");
+    within(b.setCutoff(NAN, 48000), 0.2, 0.25, "dc blocker: a cutoff that is not a number is held at the bottom");
     long allocBefore = allocations;
-    int extreme = 0;
-    for (double hz : {(double)NAN, 20.0, 20.0, 1e300}) for (double rate : {48000.0, 0.0, (double)NAN, -1.0}) {
+    for (double hz : {(double)NAN, 20.0, 1e300}) for (double rate : {0.0, (double)NAN, -1.0, (double)-INFINITY}) {
+        // No usable rate: the lowest step, reported as 0 Hz. The lowest step is a pole at 1 - 1/32768, so a
+        // step of 20000 has barely decayed after 100 samples: 20000 (1 - 1/32768)^100 = 19939.
         b.clear();
-        b.setCutoff(hz, rate);
-        for (int n = 0; n < 2000; n++) extreme |= b.process((int16_t)(n % 2 ? 32767 : -32768)) == 0;      // runs: the sanitizer is the judge
+        double got = b.setCutoff(hz, rate);
+        int16_t y = 0;
+        for (int n = 0; n < 100; n++) y = b.process(20000);
+        check(got == 0.0 && y > 19900 && y < 19980, "dc blocker: an unusable sample rate gives the lowest step", y);
     }
     check(allocations == allocBefore, "dc blocker: no allocation while processing", (double)(allocations - allocBefore));
-    (void)extreme;
     b.setCutoff(set, 48000);
 
     // Against the same filter in double precision. The fraction discarded at each step is under one step of the
@@ -268,9 +271,13 @@ static void compressor() {
     long allocBefore = allocations;
     c.process(NAN);
     c.process(INFINITY);
+    Compressor untouched = c;
+    untouched.clear();
     bool recovered = true;
-    for (int n = 0; n < 4800; n++) recovered = recovered && std::isfinite(c.process(0.5f));
+    float mine = 0, theirs = 0;
+    for (int n = 0; n < 48000; n++) { mine = c.process(0.5f); theirs = untouched.process(0.5f); recovered = recovered && std::isfinite(mine); }
     check(recovered, "compressor: finite again after samples that are not finite", 0);
+    within(mine / theirs, 0.999, 1.001, "compressor: the same output as one that never saw them, a second later");
     check(allocations == allocBefore, "compressor: no allocation while processing", (double)(allocations - allocBefore));
     c.setRmsTime(0, sr);
     c.setTimes(10, 100, sr);

@@ -15,7 +15,8 @@
 //
 // Contract
 //   Prepare:   prepare(lookaheadSamples, releaseMs, sampleRate) before use, outside the audio callback: it
-//              allocates four arrays of that length. Before prepare it is a limiter with one sample of look-ahead.
+//              allocates four arrays of that length. Constructing one allocates too (four one-element arrays):
+//              construct outside the callback. Before prepare it is a limiter with one sample of look-ahead.
 //   In audio:  process, setCeiling, latency. clear() writes every array: its cost grows with the look-ahead.
 //   Ranges:    look-ahead 0 is 1; the longest is 2^20 samples (more is held to that). A release time or sample
 //              rate that is zero, negative or not a number makes the release instant. A ceiling below 1e-6, or

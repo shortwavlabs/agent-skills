@@ -7,7 +7,8 @@
 // the cubic through four samples that matches the central differences at the two middle ones (Catmull-Rom).
 //
 // Contract
-//   Prepare:   prepare(maxDelaySamples) before use, outside the audio callback: it allocates. Before prepare the
+//   Prepare:   prepare(maxDelaySamples) before use, outside the audio callback: it allocates. So does constructing
+//              one (32 bytes): construct outside the callback too. Before prepare the
 //              line holds 4 samples of delay and is safe to call. Longest line: 2^24 samples (more is held to that).
 //   In audio:  write, the reads, clear() (which zeroes the whole buffer: its cost grows with the length).
 //   Ranges:    a delay below the read's minimum, above maxDelay(), infinite or not a number is held at the nearer

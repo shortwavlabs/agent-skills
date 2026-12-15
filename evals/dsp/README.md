@@ -203,12 +203,13 @@ of the first audit changed in the replay.
 `--check` used to ignore the sanitizer column; it now compares whether each block was clean. A defect planted in
 one block that only the sanitizer sees (an overflow of a signed integer that changes no value) fails `--strict`
 with the sanitizer's message and fails `--check`. Running `--strict` with GCC found one real fault: a block used
-`std::memcpy` and the harness did not give it the header its comment names.
+`std::memcpy` and the harness did not give it the header its comment names; and a second block of the same kind (`<chrono>`), which only showed in the column for
+compiling alone.
 
 Platform notes for the suite. One block is processor-specific (the flush-to-zero mode: separate code for x86-64
 and arm64, each checked on the machine that runs it; continuous integration covers x86-64, the local run arm64).
 One check times code (the block timer): it asks only that ten times the work take 4 to 25 times as long, best of
-200 runs. No limit differs between platforms. Fifteen blocks (with clang) are fragments that do not compile alone by nature
+200 runs. No limit differs between platforms. Fifteen blocks are fragments that do not compile alone by nature
 and are compiled inside their check; `--strict` judges the check, not the fragment alone. Still required
 locally before a change to the skill is accepted: `--check`, the baseline replay, and `provenance.py --check`,
 which needs the archive.
@@ -228,7 +229,7 @@ which needs the archive.
   recorded, and the derivation is beside the limit.
 
 **New material.** `skills/dsp/examples/`: five implementations written for the skill with one test program
-(80 checks; sanitizers; allocation counted; each header states its contract, and the edges of each contract are tested), run by the workflow `dsp-examples` with clang and GCC. Seven changes that
+(94 checks; sanitizers; allocation counted; each header states its contract, and the edges of each contract are tested), run by the workflow `dsp-examples` with clang and GCC. Seven changes that
 break an example on purpose were each caught; an eighth (a 32-bit accumulator in the DC blocker) was not, because
 32 bits do hold that result, and the example's comment now says so. References added: `fixed-point.md`,
 `fractional-delay.md`, `reverb-design.md`, `resource-budgets.md` (method only: no embedded measurement exists) and
@@ -236,7 +237,7 @@ break an example on purpose were each caught; an eighth (a 32-bit accumulator in
 
 **Provenance concerns that remain** (for the owner; none is resolved by anything done here):
 
-1. The archive states no licence overall, and 79 of the 97 audited blocks rest on entries that state none of their own. Blocks
+1. The archive states no licence overall, and 87 of the 97 audited blocks rest on an entry or file that states none of its own (7 more have no entry). Blocks
    that were kept, corrected or modernized are still adaptations of those entries.
 2. 17 blocks could not be tied to an entry with confidence: 9 by title or one constant with doubt, 1 probable,
    7 with no entry (a definition, standard formulas, short standard remedies).

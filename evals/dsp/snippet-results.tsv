@@ -249,7 +249,7 @@ utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	
 utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	correlation_of_successive_values	0.00046047619	-0.01	0.01	pass	
 utilities.fast-float-random-numbers.1	references/utilities.md	316	compiles		ran	clean	two_generators_are_independent_objects	1	1	1	pass	
 utilities.block-loop-benchmarking.1	references/utilities.md	345	compiles		ran	clean	is_a_positive_number	1	1	1	pass	
-utilities.block-loop-benchmarking.1	references/utilities.md	345	compiles		ran	clean	ten_times_the_work_over_once	10.1024004	4	25	pass	
+utilities.block-loop-benchmarking.1	references/utilities.md	345	compiles		ran	clean	ten_times_the_work_over_once	10.9404286	4	25	pass	
 utilities.lock-free-fifo.1	references/utilities.md	369	compiles		ran	clean	accepted_of_size_8	7	7	8	pass	
 utilities.lock-free-fifo.1	references/utilities.md	369	compiles		ran	clean	order_errors	0	0	0	pass	
 utilities.lock-free-fifo.1	references/utilities.md	369	compiles		ran	clean	empty_pop_refused	1	1	1	pass	

@@ -16,7 +16,8 @@
 //   Ranges:    the cutoff is held to 1 .. 8192 steps of sampleRate / (2 pi 32768): 0.23 Hz to 1.9 kHz at 48 kHz.
 //              The cutoff is computed by the small-angle formula, good for cutoffs far below the sample rate
 //              (tested: 20 Hz at 48 kHz is 3 dB down within 0.2 dB); near the top of the range the true cutoff
-//              differs. A sample rate or cutoff that is zero, negative or not a number gives the lowest step.
+//              differs. A cutoff that is zero, negative or not a number gives the lowest step; so does a sample
+//              rate that is zero, negative or not a number, and setCutoff then returns 0.
 //              Input and output are any int16_t.
 //   Rate:      any; tested at 48 kHz.
 //   Compiler:  right shift of a negative integer must be arithmetic. C++20 defines it so; C++17 leaves it to the
@@ -37,6 +38,7 @@ class DcBlockerQ15 {
 public:
     // The cutoff moves in steps of sampleRate / (2 pi 32768): 0.23 Hz at 48 kHz. Returns the cutoff actually set.
     double setCutoff(double hz, double sampleRate) {
+        if (!(sampleRate > 0.0)) { oneMinusPole = 1; return 0.0; }       // no usable rate: the lowest step
         const double step = sampleRate / (6.283185307179586 * 32768.0);
         double k = hz / step + 0.5;
         oneMinusPole = !(k >= 1.0) ? 1 : k > 8192.0 ? 8192 : (int32_t)k;     // written so that not-a-number gives 1
