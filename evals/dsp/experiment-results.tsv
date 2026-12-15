@@ -1,0 +1,86 @@
+experiment	key	value	least	most	verdict
+fixed_point	guard_bits_error	0	0	0	pass
+fixed_point	wraparound_error	0	0	0	pass
+fixed_point	saturate_every_step_error	0.91999794	0.5	2	pass
+fixed_point	overflowing_sum_guard_then_saturate_error	0.199996805	0.19	0.21	pass
+fixed_point	overflowing_sum_wraparound_error	2	1.9	2.1	pass
+fixed_point	smoother_shift_from_below_stops_short_by	255	255	255	pass
+fixed_point	smoother_shift_from_above_stops_short_by	0	0	0	pass
+fixed_point	smoother_rounded_from_below_stops_short_by	127	127	128	pass
+fixed_point	smoother_wider_state_from_below_stops_short_by	1	0	1	pass
+fixed_point	rounding_residue_10_s_after_input_stops	0.3	1	4	fail
+fixed_point	magnitude_truncation_residue_10_s_after_input_stops	0	0	0	pass
+fixed_point	truncation_downward_residue_10_s_after_input_stops	0			measured
+fixed_point	rounding_stored_values_10_s_after_input_stops	1			measured
+fixed_point	magnitude_truncation_noise_over_rounding_db	3.8801752	-1.5	7.5	pass
+fixed_point	pole_frequency_error_percent_20_hz_14_fraction_bits	100	5	100	pass
+fixed_point	pole_frequency_error_percent_20_hz_30_fraction_bits	0.00397989464	0	0.01	pass
+fixed_point	pole_frequency_error_percent_1000_hz_14_fraction_bits	0.259202483	0	1	pass
+fixed_point	pole_frequency_error_percent_1000_hz_30_fraction_bits	2.49504839e-07	0	0.01	pass
+fractional_delay	linear_gain_db_at_12000_hz_half_sample	-3.01029996	-3.06	-2.96	pass
+fractional_delay	linear_gain_db_at_19200_hz_half_sample	-10.2003526	-10.3	-10.1	pass
+fractional_delay	linear_delay_error_samples_at_100_hz	2.7533531e-13	0	0.01	pass
+fractional_delay	lagrange_4_point_gain_db_at_12000_hz_half_sample	-1.0720997	-1.12	-1.02	pass
+fractional_delay	lagrange_4_point_gain_db_at_19200_hz_half_sample	-6.95949948			measured
+fractional_delay	lagrange_4_point_delay_error_samples_at_100_hz	8.70414851e-13	0	0.01	pass
+fractional_delay	hermite_4_point_gain_db_at_12000_hz_half_sample	-1.0720997	-1.12	-1.02	pass
+fractional_delay	hermite_4_point_gain_db_at_19200_hz_half_sample	-6.95949948			measured
+fractional_delay	hermite_4_point_delay_error_samples_at_100_hz	8.72191208e-13	0	0.01	pass
+fractional_delay	allpass_warped_gain_db_at_12000_hz_half_sample	4.62877184e-14	-0.01	0.01	pass
+fractional_delay	allpass_warped_gain_db_at_19200_hz_half_sample	1.22820041e-07	-0.01	0.01	pass
+fractional_delay	allpass_warped_delay_error_samples_at_100_hz	5.35466063e-06	0	0.01	pass
+fractional_delay	allpass_unwarped_gain_db_at_12000_hz_half_sample	-5.30380107e-14			measured
+fractional_delay	allpass_unwarped_gain_db_at_19200_hz_half_sample	1.22819872e-07			measured
+fractional_delay	allpass_unwarped_delay_error_samples_at_100_hz	0.166662436	0.15	0.18	pass
+fractional_delay	nearest_signal_to_error_db_1000_hz_moving	28.6300823			measured
+fractional_delay	nearest_signal_to_error_db_5000_hz_moving	14.6511091			measured
+fractional_delay	nearest_signal_to_error_db_10000_hz_moving	8.70053142			measured
+fractional_delay	linear_signal_to_error_db_1000_hz_moving	56.2609605			measured
+fractional_delay	linear_signal_to_error_db_5000_hz_moving	28.3765501			measured
+fractional_delay	linear_signal_to_error_db_10000_hz_moving	16.580125			measured
+fractional_delay	lagrange_4_point_signal_to_error_db_1000_hz_moving	106.270006			measured
+fractional_delay	lagrange_4_point_signal_to_error_db_5000_hz_moving	50.6501238			measured
+fractional_delay	lagrange_4_point_signal_to_error_db_10000_hz_moving	27.505105			measured
+fractional_delay	hermite_4_point_signal_to_error_db_1000_hz_moving	91.6596509			measured
+fractional_delay	hermite_4_point_signal_to_error_db_5000_hz_moving	47.6100446			measured
+fractional_delay	hermite_4_point_signal_to_error_db_10000_hz_moving	26.7544868			measured
+fractional_delay	allpass_warped_signal_to_error_db_1000_hz_moving	60.7942972			measured
+fractional_delay	allpass_warped_signal_to_error_db_5000_hz_moving	41.8888561			measured
+fractional_delay	allpass_warped_signal_to_error_db_10000_hz_moving	24.8958134			measured
+fractional_delay	allpass_unwarped_signal_to_error_db_1000_hz_moving	35.8643592			measured
+fractional_delay	allpass_unwarped_signal_to_error_db_5000_hz_moving	22.5325861			measured
+fractional_delay	allpass_unwarped_signal_to_error_db_10000_hz_moving	19.1454585			measured
+fractional_delay	linear_minus_nearest_db_at_5_khz	13.725441	3	300	pass
+fractional_delay	lagrange_minus_linear_db_at_5_khz	22.2735737	3	300	pass
+fractional_delay	largest_pitch_rise_while_moving	0.0312954225	0.0298	0.033	pass
+fractional_delay	slope_of_the_delay_at_its_steepest	0.0314159265			measured
+multiplierless	decay_passes_beyond_prediction_1_halvings	0.0342157153	0	1	pass
+multiplierless	decay_time_s_1_halvings	0.3125			measured
+multiplierless	decay_passes_beyond_prediction_2_halvings	0.988231661	0	1	pass
+multiplierless	decay_time_s_2_halvings	0.78125			measured
+multiplierless	decay_passes_beyond_prediction_3_halvings	0.268679423	0	1	pass
+multiplierless	decay_time_s_3_halvings	1.625			measured
+multiplierless	decay_passes_beyond_prediction_4_halvings	0.966941956	0	1	pass
+multiplierless	decay_time_s_4_halvings	3.375			measured
+multiplierless	shift_loop_gain_half_residue_after_negative_impulse	-1	-1	-1	pass
+multiplierless	shift_loop_gain_half_residue_after_positive_impulse	0	0	0	pass
+multiplierless	shift_loop_gain_three_quarters_residue_after_negative_impulse	-5	-3	-1	fail
+multiplierless	halve_toward_zero_gain_half_residue_after_negative_impulse	0	0	0	pass
+multiplierless	halve_toward_zero_gain_three_quarters_residue_after_negative_impulse	0	0	0	pass
+multiplierless	allpass_coefficient_half_worst_gain_deviation_db	1.59432774e-07	0	0.001	pass
+reverb_budget	parallel_delays_decay_time_over_target	1.0265	0.95	1.05	pass
+reverb_budget	parallel_delays_and_allpasses_decay_time_over_target	0.981458333	0.95	1.05	pass
+reverb_budget	matrix_network_decay_time_over_target	0.9945	0.95	1.05	pass
+reverb_budget	allpass_ring_decay_time_over_target	1.13441667			measured
+reverb_budget	parallel_delays_mixing_time_ms	1e+09			measured
+reverb_budget	parallel_delays_and_allpasses_mixing_time_ms	1e+09			measured
+reverb_budget	matrix_network_mixing_time_ms	2320			measured
+reverb_budget	allpass_ring_mixing_time_ms	1e+09			measured
+reverb_budget	matrix_network_mixes_no_later_than_parallel_delays	1	1	1	pass
+reverb_budget	diffused_matrix_network_decay_time_over_target	0.999958333	0.95	1.05	pass
+reverb_budget	diffused_matrix_network_mixing_time_ms	160			measured
+reverb_budget	diffused_mixing_time_over_plain_matrix_network	0.0689655172	0	0.5	pass
+reverb_budget	matrix_network_without_loss_energy_change_after_10_s	2.22044605e-16	0	1e-09	pass
+reverb_budget	desktop_ns_per_sample_parallel_delays_and_allpasses	8.3641875			measured
+reverb_budget	desktop_ns_per_sample_matrix_network	8.7641875			measured
+reverb_budget	desktop_ns_per_sample_allpass_ring	2.799896			measured
