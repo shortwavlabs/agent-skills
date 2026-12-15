@@ -1,0 +1,39 @@
+name: dsp-examples
+
+# The tested implementations of the dsp skill (skills/dsp/examples): built with warnings as errors and run under
+# the address and undefined-behaviour sanitizers. Also: the attribution table is what the register gives, and the
+# audit harness reads blocks and limits as it should. The audit of every reference block against its check
+# (evals/dsp/snippets.py --check) is a local procedure: its verdicts were recorded on one machine.
+
+on:
+  pull_request:
+    paths: [skills/dsp/**, evals/dsp/attribution.py, evals/dsp/snippets.py, evals/dsp/snippet-register.tsv, .github/workflows/dsp-examples.yml]
+  push:
+    branches: [main]
+    paths: [skills/dsp/**, evals/dsp/attribution.py, evals/dsp/snippets.py, evals/dsp/snippet-register.tsv, .github/workflows/dsp-examples.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Examples, with sanitizers (clang)
+        working-directory: skills/dsp/examples
+        run: clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests.cpp -o "$RUNNER_TEMP/tests-clang" && "$RUNNER_TEMP/tests-clang"
+      - name: Examples, with sanitizers (gcc)
+        working-directory: skills/dsp/examples
+        run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests.cpp -o "$RUNNER_TEMP/tests-gcc" && "$RUNNER_TEMP/tests-gcc"
+      - name: The attribution table is what the register gives
+        run: python3 evals/dsp/attribution.py --check
+      - name: The audit harness reads blocks and limits as it should
+        run: python3 evals/dsp/snippets.py --self-test

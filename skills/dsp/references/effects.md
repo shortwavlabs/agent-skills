@@ -39,21 +39,33 @@ public:
 
 ### Feedback Delay with Interpolation
 
-Smooth delay time changes without pitch artifacts using cubic Hermite interpolation.
+A delay whose time can be set between samples, read with cubic Hermite interpolation. Two things the interpolation
+does not do:
+
+- **Changing the delay time shifts the pitch** of what is read, by the rate of change: a delay shortening by 10% of a
+  second each second plays back 10% sharp (the Doppler effect; this is how vibrato and chorus work). To change the
+  time without a pitch sweep, crossfade between two read positions instead of moving one.
+- **A step in the delay time is a click.** The class below smooths the time it is given; set `smoothing` for how fast.
+
+Inside a feedback loop the choice of interpolator also sets how fast high partials decay:
+see [fractional-delay.md](fractional-delay.md).
 
 ```cpp
 class FeedbackDelay {
     std::vector<float> buffer;
     int writeIndex = 0;
-    float delayTime = 0.5f;    // 0..1 normalized
+    float delayTime = 0.5f;    // 0..1 normalized: the target
     float feedback = 0.5f;     // 0..1
+    float smoothed = 0.5f;     // the delay time in use, following delayTime
+    float smoothing = 0.0005f; // per-sample step toward the target; 0.0005 is about 40 ms at 48 kHz
 public:
     FeedbackDelay(int maxDelaySamples) : buffer(maxDelaySamples, 0.0f) {}
 
     float process(float input) {
         int bufSize = (int)buffer.size();
-        // Fractional read position
-        float readPos = writeIndex - delayTime * bufSize;
+        // Fractional read position, from the smoothed time
+        smoothed += smoothing * (delayTime - smoothed);
+        float readPos = writeIndex - smoothed * bufSize;
         if (readPos < 0) readPos += bufSize;
 
         int i0 = (int)readPos;
@@ -126,86 +138,55 @@ std::vector<DiffusionLine> calculateDiffusionLines(
 
 ### RMS Compressor with Attack/Release
 
-```cpp
-class Compressor {
-    float env = 0;
-    float attackCoeff, releaseCoeff;
-    float threshold, slope;
-public:
-    void init(float sampleRate, float attackMs, float releaseMs,
-              float thresholdDb, float ratio) {
-        attackCoeff = expf(-1.0f / (sampleRate * attackMs * 0.001f));
-        releaseCoeff = expf(-1.0f / (sampleRate * releaseMs * 0.001f));
-        threshold = powf(10.0f, thresholdDb / 20.0f);
-        slope = 1.0f - (1.0f / ratio);
-    }
+A complete, tested compressor is in [`../examples/compressor.hpp`](../examples/compressor.hpp): a peak detector or a
+mean-square one (so a unit sine reads 0.707), the gain computed in decibels (so the static curve is the ratio line at
+any level, and the gain can never turn negative), separate attack and release on the gain reduction, and an optional
+soft knee. It is written for this skill from the usual feed-forward structure, not adapted from the archive.
 
-    float process(float input) {
-        float inputAbs = fabsf(input);
-        // Envelope follower with separate attack/release
-        if (inputAbs > env)
-            env = inputAbs + attackCoeff * (env - inputAbs);
-        else
-            env = inputAbs + releaseCoeff * (env - inputAbs);
+Choices, and what each trades:
 
-        // Gain reduction
-        float gain = 1.0f;
-        if (env > threshold)
-            gain = 1.0f - slope * (env - threshold);
+| Choice | Take it when | Price |
+|---|---|---|
+| Peak detector | Peaks must be caught: protection, limiting, fast material | Reads 3 dB above RMS on a sine, more on transients; low notes modulate the gain within a cycle unless the release is slow |
+| Mean-square (RMS) detector | Level should follow loudness: buses, programme material | Its averaging time is a delay before anything happens; a window shorter than the lowest period ripples |
+| Smoothing the reduction in decibels (as here) | Attack and release should take the same time whatever the depth | A `log10` and a `pow` per sample, or per block with interpolation of the gain |
+| Smoothing the linear gain | The cheapest path matters most | Times vary with depth of reduction |
+| Soft knee | The onset of compression should not be audible as a corner | A wider stretch of levels is touched |
+| Feedback topology (detector after the gain) | Emulating older hardware | The ratio is limited and the times depend on the ratio; not in the example |
 
-        return input * gain;
-    }
-};
-```
+To check one: hold a steady level and read the reduction against `(1 - 1/ratio) * (level - threshold)`; step the
+level and time the reduction to 63%; run silence for a long time and confirm the state ends at zero and the output is
+finite; feed levels below the threshold and confirm the gain is exactly one. The example's tests do each.
+
+The paper usually cited for this structure is Giannoulis, Massberg and Reiss, "Digital Dynamic Range Compressor
+Design", J. Audio Eng. Soc., 2012. It is named for further reading; it was not read for this skill.
+
+The block this section used to carry, after the MusicDSP entry "Simple Compressor class (C++)", had two defects worth
+recognising in other code: its detector was a rectified average under the name RMS, and its gain was a straight line
+in linear amplitude (`1 - slope * (env - threshold)`), which is not a ratio and goes negative far enough above the
+threshold.
 
 ### Lookahead Limiter
 
-Delays audio by the lookahead amount, scans ahead for peaks, applies smooth gain reduction.
+A complete, tested limiter is in [`../examples/limiter.hpp`](../examples/limiter.hpp). What it has to get right:
 
-```cpp
-class LookaheadLimiter {
-    std::vector<float> delayBuffer;
-    std::vector<float> gainReduction;
-    int writePos = 0, lookaheadSamples;
-    float attackCoeff, releaseCoeff;
-    float ceiling;
-public:
-    void init(float sampleRate, float lookaheadMs, float releaseMs, float ceilingDb) {
-        lookaheadSamples = (int)(sampleRate * lookaheadMs * 0.001f);
-        delayBuffer.resize(lookaheadSamples, 0.0f);
-        gainReduction.resize(lookaheadSamples, 1.0f);
-        attackCoeff = 1.0f / lookaheadSamples;  // linear ramp
-        releaseCoeff = expf(-1.0f / (sampleRate * releaseMs * 0.001f));
-        ceiling = powf(10.0f, ceilingDb / 20.0f);
-    }
+- **The gain must be down before the peak arrives.** Delay the audio by the look-ahead; compute the gain each sample
+  needs; hold the *lowest* needed gain over the look-ahead window (a sliding minimum); then smooth that held gain with
+  a filter no longer than the window. A smoothing filter that is still falling when the peak arrives lets it through.
+- **A sliding minimum must not scan the window for every sample.** A monotonic queue costs a constant amount per
+  sample on average and a bounded amount at worst.
+- **Sample peaks are not true peaks.** Limiting samples to the ceiling leaves the reconstructed waveform free to
+  exceed it between samples (by 3 dB for a sine at a quarter of the sample rate with the worst phase). A true-peak
+  limiter measures on an oversampled copy (the usual reference for the measure is ITU-R BS.1770, named here and not
+  read for this skill). State which one a limiter is.
+- **The look-ahead is latency.** It is reported to the host, and it is the reason a limiter does not belong in a
+  monitoring path that must feel immediate. Without look-ahead the choice is between overshoot and distortion: an
+  instant gain change is a clipper by another name.
+- **Release time needs a definition.** "Time constant of a one-pole" and "time to recover to within 1 dB" differ by a
+  factor that depends on the depth of reduction; say which is meant and measure it.
 
-    float process(float input) {
-        // Write to delay buffer
-        delayBuffer[writePos] = input;
-
-        // Detect peak in lookahead window
-        float peak = 0;
-        for (int i = 0; i < lookaheadSamples; i++)
-            peak = std::max(peak, fabsf(delayBuffer[i]));
-
-        // Calculate gain reduction
-        float targetGain = peak > ceiling ? ceiling / peak : 1.0f;
-        float currentGain = gainReduction[writePos];
-        float gain = currentGain + attackCoeff * (targetGain - currentGain);
-        gain = std::min(gain, targetGain);
-        gain = gain + releaseCoeff * (1.0f - gain);  // release toward unity
-
-        gainReduction[writePos] = gain;
-
-        // Read from delay buffer with gain
-        int readPos = (writePos + 1) % lookaheadSamples;
-        float output = delayBuffer[readPos] * gainReduction[readPos];
-
-        writePos = (writePos + 1) % lookaheadSamples;
-        return output;
-    }
-};
-```
+The block this section used to carry scanned the whole window per sample and let a 24 dB burst through 12 dB over the
+ceiling; it was replaced, not repaired.
 
 ---
 
@@ -272,11 +253,13 @@ float waveshaper(float x, float a) {
 ### Soft Saturation (Piecewise)
 
 ```cpp
-float softSaturation(float x, float a) {
-    // a in [0..1] controls knee point
-    if (x < a) return x;
-    if (x > 1.0f) return (a + 1.0f) / 2.0f;
-    return a + (x - a) / (1.0f + powf((x - a) / (1.0f - a), 2.0f));
+float softSaturation(float in, float a) {
+    // a in [0..1) controls knee point; odd-symmetric: negative inputs mirror positive ones
+    float x = fabsf(in), y;
+    if (x < a) y = x;
+    else if (x > 1.0f) y = (a + 1.0f) / 2.0f;
+    else y = a + (x - a) / (1.0f + powf((x - a) / (1.0f - a), 2.0f));
+    return copysignf(y, in);
 }
 // Normalize: output *= 2.0f / (a + 1.0f);
 ```
@@ -285,11 +268,14 @@ float softSaturation(float x, float a) {
 
 ```cpp
 float variableClip(float x, float k) {
-    // k >= 1: k=1 is soft (atan shape), k=infinity is hard clipping
+    // k >= 1: k=1 is soft, k=infinity is hard clipping.
+    // Normalised to reach 1 at an input of 1, so the input is clamped: beyond 1 the bare curve exceeds 1.
+    x = std::clamp(x, -1.0f, 1.0f);
     return tanhf(x * k) / tanhf(k);
 }
-// Fast approximation:
+// Fast approximation (atan shape), with the same clamp:
 float fastVariableClip(float x, float shape) {
+    x = std::clamp(x, -1.0f, 1.0f);
     float inv_shape = 1.0f / atanf(shape);
     return inv_shape * atanf(x * shape);
 }
@@ -299,7 +285,7 @@ float fastVariableClip(float x, float shape) {
 
 ```cpp
 float polynomialDistort(float in) {
-    // Produces 2nd harmonic from sinusoid input
+    // Adds a 3rd harmonic to a sinusoid input (an odd curve makes no 2nd)
     // Requires 3x oversampling for alias-free operation
     return 1.5f * in - 0.5f * in * in * in;
 }
@@ -400,12 +386,15 @@ void stereoEnhance(float& left, float& right, float width) {
 
 ## Dynamic Convolution
 
-Naive amplitude-dependent impulse response selection. Expensive (O(L) per sample) but models nonlinear systems.
+Naive amplitude-dependent impulse response selection: each past input sample is convolved with the impulse response
+chosen by *its own* level. Expensive (O(L) per sample) but models nonlinear systems. With a single region it is an
+ordinary convolution.
 
 ```cpp
 class DynamicConvolution {
     std::vector<std::vector<float>> impulseResponses;  // [amplitudeRegion][sample]
-    std::vector<int> amplitudeRegion;                  // per-sample history
+    std::vector<float> history;                        // past inputs, newest first
+    std::vector<int> amplitudeRegion;                  // the region each past input fell in
     int irLength;
     float dv;  // amplitude quantization step
 public:
@@ -413,24 +402,25 @@ public:
         irLength = irLen;
         dv = maxAmplitude / numRegions;
         impulseResponses.resize(numRegions, std::vector<float>(irLen, 0.0f));
-        amplitudeRegion.resize(irLen, 0);
+        history.assign(irLen, 0.0f);
+        amplitudeRegion.assign(irLen, 0);
         // Pre-fill IRs with your measured/-designed responses
     }
+    std::vector<float>& response(int region) { return impulseResponses[region]; }
 
     float process(float input) {
-        int sel = std::min((int)(dv * fabsf(input)),
-                          (int)impulseResponses.size() - 1);
+        // Shift the history (a ring buffer avoids this copy; kept plain here)
+        for (int i = irLength - 1; i > 0; i--) {
+            history[i] = history[i - 1];
+            amplitudeRegion[i] = amplitudeRegion[i - 1];
+        }
+        history[0] = input;
+        amplitudeRegion[0] = std::min((int)(fabsf(input) / dv),
+                                      (int)impulseResponses.size() - 1);
 
         float output = 0.0f;
-        for (int i = 0; i < irLength; i++) {
-            output += input * impulseResponses[amplitudeRegion[i]][i];
-        }
-
-        // Shift amplitude region history
-        for (int i = irLength - 1; i > 0; i--)
-            amplitudeRegion[i] = amplitudeRegion[i - 1];
-        amplitudeRegion[0] = sel;
-
+        for (int i = 0; i < irLength; i++)
+            output += history[i] * impulseResponses[amplitudeRegion[i]][i];
         return output;
     }
 };

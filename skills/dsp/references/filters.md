@@ -23,23 +23,31 @@ Audio filter design and implementation in C/C++. Covers IIR (biquad, Moog ladder
 Every complex IIR filter is built from these primitives. They process one state variable `s` and one coefficient `f` (or `g`).
 
 ```cpp
-// 1. Leaky integrator
-out = (s += in - f * s);
+// Each takes the input, its one state variable `s` (start it at 0) and a coefficient, and returns the output.
 
-// 2. Basic lowpass
-out = (s += f * (in - s));
+// 1. Leaky integrator: gain 1/f at DC
+inline float leakyIntegrator(float in, float& s, float f) { return s += in - f * s; }
 
-// 3. Lowpass (alternate form)
-out = (s = in + g * (s - in));
+// 2. Basic lowpass: unity at DC
+inline float onePoleLowpass(float in, float& s, float f) { return s += f * (in - s); }
 
-// 4. Basic highpass
-out = in - (s += f * (in - s));
+// 3. Lowpass (alternate form): the same filter with g = 1 - f
+inline float onePoleLowpassAlt(float in, float& s, float g) { return s = in + g * (s - in); }
 
-// 5. Basic allpass
-s = in + g * (out = s - g * in);
+// 4. Basic highpass: the input minus the lowpass. Its gain at Nyquist is 2(1-f)/(2-f), not 1:
+//    0.5 dB low for a cutoff at a fiftieth of the sample rate, more above.
+inline float onePoleHighpass(float in, float& s, float f) { return in - (s += f * (in - s)); }
+
+// 5. Basic allpass: unity gain at every frequency, -1 < g < 1
+inline float onePoleAllpass(float in, float& s, float g) {
+    float out = s - g * in;
+    s = in + g * out;
+    return out;
+}
 ```
 
-The coefficient `f` relates to cutoff frequency:
+The coefficient `f` relates to cutoff frequency. This form puts -3 dB at the cutoff while the cutoff is well below the
+sample rate (within 0.1 dB up to a twentieth of it); near Nyquist, design the filter with the bilinear transform instead.
 
 ```cpp
 float f = 1.0f - expf(-2.0f * M_PI * cutoffHz / sampleRate);
@@ -104,6 +112,17 @@ a2 =   1.0f - alpha;
 ```
 
 #### Bandpass (constant skirt gain, peak gain = Q)
+
+```cpp
+b0 =   sinf(w0) / 2.0f;     // = Q * alpha
+b1 =   0.0f;
+b2 =  -sinf(w0) / 2.0f;
+a0 =   1.0f + alpha;
+a1 =  -2.0f * cosf(w0);
+a2 =   1.0f - alpha;
+```
+
+#### Bandpass (constant 0 dB peak gain)
 
 ```cpp
 b0 =   alpha;
@@ -176,6 +195,7 @@ public:
     }
     void process(float input, float& lp, float& hp, float& bp, float& notch) {
         low += f * band;
+        lp = low;
         hp = input - low - q * band;
         band = f * hp + band;
         notch = hp + low;
@@ -187,6 +207,10 @@ Cutoff is limited to approximately sampleRate / 4.
 
 ### Chamberlin SVF
 
+Stable only while `f1 * f1 + 2 * f1 * q1 < 4` (from the poles of its state update), which for a Butterworth Q is a little
+under a fifth of the sample rate. The code below holds `f1` under that limit, so a cutoff above it is silently lowered;
+for cutoffs that high use the double-sampled version further down.
+
 ```cpp
 class ChamberlinSVF {
     float d1 = 0, d2 = 0;  // delay elements
@@ -196,6 +220,8 @@ public:
     void setCoefficients(float freqHz, float Q, float sampleRate) {
         f1 = 2.0f * sinf(M_PI * freqHz / sampleRate);
         q1 = 1.0f / Q;
+        // Stable only while f1 * f1 + 2 * f1 * q1 < 4: hold f1 under that, which detunes the filter up there.
+        f1 = std::min(f1, 0.98f * (sqrtf(q1 * q1 + 4.0f) - q1));
     }
     void process(float input, float& low, float& high, float& band, float& notch) {
         low  = d2 + f1 * d1;
@@ -247,34 +273,35 @@ The Moog ladder is a 4-pole resonant lowpass with a distinctive "musical" sound.
 
 Four cascaded one-pole filters with global resonance feedback.
 
+After the MusicDSP entry "Moog VCF" (which cites the CSound source and the Stilson/Smith CCRMA paper).
+
 ```cpp
 class MoogVCF {
     float y1 = 0, y2 = 0, y3 = 0, y4 = 0;
-    float x1 = 0, x2 = 0, x3 = 0, x4 = 0;
+    float oldx = 0, oldy1 = 0, oldy2 = 0, oldy3 = 0;
 public:
+    // cutoff = 2 * cutoffHz / sampleRate, 0..1 (held just under 1); resonance 0..1 (1 is close to self-oscillation).
     float process(float input, float cutoff, float resonance) {
-        // Frequency tuning (improved over empirical formula)
-        float f = cutoff;
-        float k = 2.0f * sinf(f * M_PI * 0.5f) - 1.0f;
+        float f = std::min(std::max(cutoff, 0.0f), 0.99f);
+        float k = 3.6f * f - 1.6f * f * f - 1.0f;          // empirical tuning
+        float p = (k + 1.0f) * 0.5f;
+        float r = resonance * expf((1.0f - p) * 1.386249f);
 
-        // First pole
-        x1 = y1;
-        y1 = (input - resonance * y4) + x1;
-        // Band-limited sigmoid (approximates tanh)
-        y1 -= y1 * y1 * y1 / 6.0f;
+        // Inverted feedback for corner peaking
+        float x = input - r * y4;
 
-        // Second pole
-        x2 = y2;
-        y2 = y1 + x2;
+        // Four cascaded one-pole filters (bilinear transform)
+        y1 = x * p + oldx * p - k * y1;
+        y2 = y1 * p + oldy1 * p - k * y2;
+        y3 = y2 * p + oldy2 * p - k * y3;
+        y4 = y3 * p + oldy3 * p - k * y4;
 
-        // Third pole
-        x3 = y3;
-        y3 = y2 + x3;
+        // Band-limited sigmoid (approximates tanh). Held to +-sqrt(2), where the cubic peaks: past that it
+        // turns back, and at high cutoff with full resonance the loop then runs away.
+        y4 = std::min(std::max(y4, -1.41421356f), 1.41421356f);
+        y4 -= y4 * y4 * y4 / 6.0f;
 
-        // Fourth pole
-        x4 = y4;
-        y4 = y3 + x4;
-
+        oldx = x; oldy1 = y1; oldy2 = y2; oldy3 = y3;
         return y4;
     }
 };
@@ -315,7 +342,7 @@ public:
 
 ### Simple 2-Pole (RC-style)
 
-A lightweight Moog-style 2-pole filter.
+A lightweight Moog-style 2-pole lowpass. `cutoff` and `resonance` run from 0 to 127; resonance is inverted (0 is the most resonant).
 
 ```cpp
 class RCFilter {
@@ -328,7 +355,6 @@ public:
         v1 = (1.0f - r * c) * v1 + c * v0;
     }
     float getLowpass() const { return v1; }
-    float getHighpass() const { return input - v1; }
 };
 ```
 
@@ -415,11 +441,11 @@ public:
                      + 4.0 * wc2 * k2 + 2.0 * sqrt(2.0) * wc * k3 + k4;
 
         // Shared feedback
-        b1 = (4.0 * wc4 + 2.0 * sqrt(2.0) * wc3 * k
-            - 2.0 * sqrt(2.0) * wc * k3 - 4.0 * k4) / a_tmp;
+        b1 = (4.0 * wc4 + 4.0 * sqrt(2.0) * wc3 * k
+            - 4.0 * sqrt(2.0) * wc * k3 - 4.0 * k4) / a_tmp;
         b2 = (6.0 * wc4 - 8.0 * wc2 * k2 + 6.0 * k4) / a_tmp;
-        b3 = (4.0 * wc4 - 2.0 * sqrt(2.0) * wc3 * k
-            + 2.0 * sqrt(2.0) * wc * k3 - 4.0 * k4) / a_tmp;
+        b3 = (4.0 * wc4 - 4.0 * sqrt(2.0) * wc3 * k
+            + 4.0 * sqrt(2.0) * wc * k3 - 4.0 * k4) / a_tmp;
         b4 = (wc4 - 2.0 * sqrt(2.0) * wc3 * k
             + 4.0 * wc2 * k2 - 2.0 * sqrt(2.0) * wc * k3 + k4) / a_tmp;
 
@@ -436,6 +462,18 @@ public:
         hpA2 = 6.0 * k4 / a_tmp;
         hpA3 = -4.0 * k4 / a_tmp;
         hpA4 = k4 / a_tmp;
+    }
+
+    // One sample in, both bands out. Each band is a 4th-order direct form sharing the input history.
+    void process(float input, float& lp, float& hp) {
+        double l = lpA0 * input + lpA1 * x1 + lpA2 * x2 + lpA3 * x3 + lpA4 * x4
+                 - b1 * y1_lp - b2 * y2_lp - b3 * y3_lp - b4 * y4_lp;
+        double h = hpA0 * input + hpA1 * x1 + hpA2 * x2 + hpA3 * x3 + hpA4 * x4
+                 - b1 * y1_hp - b2 * y2_hp - b3 * y3_hp - b4 * y4_hp;
+        x4 = x3; x3 = x2; x2 = x1; x1 = input;
+        y4_lp = y3_lp; y3_lp = y2_lp; y2_lp = y1_lp; y1_lp = l;
+        y4_hp = y3_hp; y3_hp = y2_hp; y2_hp = y1_hp; y1_hp = h;
+        lp = (float)l; hp = (float)h;
     }
 };
 ```
@@ -471,35 +509,43 @@ Common R values for reference: -3dB at 40Hz → `R = 1 - 250/sr`, at 30Hz → `R
 
 ## Formant Filter
 
-10th-order FIR filter for vowel synthesis using pre-computed coefficients.
+10th-order all-pole (recursive) filter for vowel synthesis using pre-computed coefficients: each output is the scaled
+input plus a weighted sum of the ten previous *outputs*. To move between vowels, run two filters and crossfade their
+outputs; interpolating the coefficients of a filter this sharp is not guaranteed to stay stable.
 
 ```cpp
-// Female soprano formant data at 44.1 kHz
-static const float vowelA[11] = { 0.12f, 0.24f, 0.0f, 0.0f, 0.0f,
-                                   0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-// ... additional vowel coefficients for E, I, O, U
+// Coefficients from the MusicDSP entry "Formant filter" ("Public source code by alex@smartelectronix.com").
+// They are for 44.1 kHz only, and need double precision: the feedback terms are large and nearly cancel.
+static const double kVowelCoeff[5][11] = {   // A, E, I, O, U
+    { 8.11044e-06, 8.943665402, -36.83889529, 92.01697887,
+      -154.337906, 181.6233289, -151.8651235, 89.09614114,
+      -35.10298511, 8.388101016, -0.923313471 },
+    { 4.36215e-06, 8.90438318, -36.55179099, 91.05750846,
+      -152.422234, 179.1170248, -149.6496211, 87.78352223,
+      -34.60687431, 8.282228154, -0.914150747 },
+    { 3.33819e-06, 8.893102966, -36.49532826, 90.96543286,
+      -152.4545478, 179.4835618, -150.315433, 88.43409371,
+      -34.98612086, 8.407803364, -0.932568035 },
+    { 1.13572e-06, 8.994734087, -37.2084849, 93.22900521,
+      -156.6929844, 184.596544, -154.3755513, 90.49663749,
+      -35.58964535, 8.478996281, -0.929252233 },
+    { 4.09431e-07, 8.997322763, -37.20218544, 93.11385476,
+      -156.2530937, 183.7080141, -153.2631681, 89.59539726,
+      -35.12454591, 8.338655623, -0.910251753 },
+};
 
 class FormantFilter {
-    float z[11] = {};
-    const float* coeffA;
-    const float* coeffB;
-    float morph = 0.0f;  // 0 = vowel A, 1 = vowel B
+    double memory[10] = {};
+    int vowel = 0;
 public:
-    void setVowels(const float* a, const float* b) {
-        coeffA = a; coeffB = b;
-    }
-    void setMorph(float m) { morph = m; }
+    void setVowel(int v) { vowel = v; }     // 0..4 = A, E, I, O, U
     float process(float input) {
-        // Shift state
-        for (int i = 10; i > 0; i--) z[i] = z[i-1];
-        z[0] = input;
-
-        float output = 0;
-        for (int i = 0; i < 11; i++) {
-            float c = coeffA[i] + morph * (coeffB[i] - coeffA[i]);
-            output += z[i] * c;
-        }
-        return output;
+        const double* c = kVowelCoeff[vowel];
+        double res = c[0] * input;
+        for (int i = 0; i < 10; i++) res += c[i + 1] * memory[i];
+        for (int i = 9; i > 0; i--) memory[i] = memory[i - 1];
+        memory[0] = res;
+        return (float)res;
     }
 };
 ```
@@ -509,6 +555,9 @@ public:
 ## Tilt Equalizer
 
 Boosts one frequency range while cutting the other, pivoting around a center frequency. Mimics the Elysia mPressor "Niveau" filter.
+`gain` is in dB, -6 to +6, and the two sides are not symmetric: the boosted side moves by `gain`, the other side is cut by
+five times as much, so at +6 the highs tend to +6 dB and the lows to -30 (close to a first-order highpass), and at -6 the
+reverse. The slopes are first order, so those figures are approached only two decades or so from the pivot.
 
 ```cpp
 class TiltEQ {
@@ -551,7 +600,8 @@ class ParamSmoother {
     float a;
 public:
     void init(float smoothingTimeMs, float sampleRate) {
-        a = expf(-2.0f * M_PI / (smoothingTimeMs * 0.001f * sampleRate));
+        // Time constant: reaches 63% of a step after smoothingTimeMs
+        a = expf(-1.0f / (smoothingTimeMs * 0.001f * sampleRate));
     }
     float process(float input) {
         return z = input + a * (z - input);

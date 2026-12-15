@@ -12,7 +12,7 @@ Sound generation algorithms in C/C++. Covers oscillators, bandlimited waveforms,
 6. [Noise Generation](#noise-generation)
 7. [Envelope Generation](#envelope-generation)
 8. [Chebyshev Waveshaping](#chebyshev-waveshaping)
-9. [MinBLEP Table Generation](#minblep-table-generation)
+9. [MinBLEP Table Generation](#minblep-table-generation) (description only)
 10. [Formant / Vocal Synthesis](#formant--vocal-synthesis)
 11. [Granular Time Stretching](#granular-time-stretching)
 12. [LFO and Chaotic Generators](#lfo-and-chaotic-generators)
@@ -64,10 +64,10 @@ public:
     // Unrolled by 3 for efficiency (no variable swaps)
     void process3(float& out0, float& out1, float& out2) {
         out0 = b1 * y1 - y2;
-        out2 = b1 * out0 - y1;
-        out1 = b1 * out2 - out0;
-        y1 = out1;
-        y2 = out2;
+        out1 = b1 * out0 - y1;
+        out2 = b1 * out1 - out0;
+        y1 = out2;
+        y2 = out1;
     }
 };
 ```
@@ -193,27 +193,10 @@ void buildBandlimitedSaw(float* table, int tableSize, float fundamentalHz,
 
 ### Sinc-Train Bandlimited Sawtooth
 
-```cpp
-class BandlimitedSaw {
-    float phase = 0, pmax, dc, leak;
-    float saw = 0;
-public:
-    void setFrequency(float freq, float sampleRate) {
-        pmax = 0.5f * sampleRate / freq;
-        dc = -0.498f / pmax;
-        leak = 0.998f;
-    }
-    float process(float sampleRate, float freq) {
-        phase += freq / sampleRate;
-        if (phase >= pmax) phase -= pmax;
-
-        float p = phase;
-        float sinc = (p == 0) ? 1.0f : sinf(M_PI * p) / (M_PI * p);
-        saw = leak * saw + dc + sinc;
-        return saw;
-    }
-};
-```
+A bandlimited sawtooth can be made by integrating a train of sinc pulses (a BLIT), after the MusicDSP entry
+"Bandlimited waveforms". The block this section used to carry did not keep the entry's phase arithmetic (it advanced
+the phase in cycles and wrapped it in samples) and was not periodic at the frequency set; it was removed. For a
+bandlimited sawtooth use the additive wavetable above, or the DSF below with `a` set for the band limit.
 
 ### Bandlimited PWM (Tomisawa Method)
 
@@ -221,22 +204,22 @@ Anti-aliased pulse wave via self-phase-modulated sine waves.
 
 ```cpp
 class BandlimitedPWM {
-    float phi = 0, Y0 = 0, Y1 = 0;
-    float B, PW;  // B = feedback (bandwidth), PW = pulse width (0..2pi)
+    float phi = -M_PI, Y0 = 0, Y1 = 0;
+    float B = 2.3f;      // feedback (bandwidth)
+    float PW = M_PI;     // pulse width, strictly between 0 and 2 pi; pi is a square wave
 public:
     void setFrequency(float freq, float sampleRate) {
         B = 2.3f * (1.0f - 0.0001f * freq);  // limit feedback at high freq
     }
+    void setPulseWidth(float radians) { PW = radians; }
     float process(float freq, float sampleRate) {
         float dphi = 2.0f * M_PI * freq / sampleRate;
         phi += dphi;
-
+        if (phi > M_PI) phi -= 2.0f * M_PI;   // keep the phase small: a float loses its fraction as it grows
         float out0 = cosf(phi + B * Y0);
         Y0 = 0.5f * (out0 + Y0);  // anti-"hunting" filter
-
         float out1 = cosf(phi + B * Y1 + PW);
         Y1 = 0.5f * (out1 + Y1);
-
         return out0 - out1;
     }
 };
@@ -254,9 +237,9 @@ double DSF(double theta, double a, double N, double fi) {
     double s4 = 1.0 - 2.0 * a * cos(theta) + a * a;
     if (s4 == 0.0) return 0.0;
     return (sin(fi)
-          - a * sin(theta + fi)
+          - a * sin(fi - theta)
           - pow(a, N) * sin(N * theta + fi)
-          + pow(a, N - 1) * sin((N - 1) * theta + fi))
+          + pow(a, N + 1) * sin((N - 1) * theta + fi))
          / s4;
 }
 // Bandlimit: maxN = 1 + floor(bandlimitHz / fundamentalHz)
@@ -273,13 +256,13 @@ PM is preferred over FM for synthesis because:
 
 ```cpp
 struct Oscillator {
-    double freq;
-    double phase;
+    double freq = 0;        // table steps per sample
+    double phase = 0;
     double wavetable[512];
-
     double process(double fm, double pm, double am) {
-        phase += freq + fm;  // FM: added to frequency
-        return wavetable[((int)(phase + pm)) & 511] * am;  // PM: added to phase
+        phase += freq + fm;                          // FM: added to frequency, so it accumulates
+        phase -= 512.0 * floor(phase / 512.0);       // wrap: an unbounded phase overflows the int below
+        return wavetable[((int)(phase + pm)) & 511] * am;  // PM: added to phase, so it does not
     }
 };
 ```
@@ -294,7 +277,13 @@ struct Oscillator {
 class GaussianNoise {
     bool hasSpare = false;
     float spare;
+    uint32_t state = 2463534242u;       // any non-zero seed; rand() is avoided: it may lock, and is not reproducible
+    float uniform() {                   // -1..1, xorshift32
+        state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+        return (float)(state >> 8) * (2.0f / 16777216.0f) - 1.0f;
+    }
 public:
+    void seed(uint32_t s) { state = s ? s : 1u; hasSpare = false; }
     float generate() {
         if (hasSpare) {
             hasSpare = false;
@@ -302,11 +291,10 @@ public:
         }
         float s, u, v;
         do {
-            u = 2.0f * rand() / (float)RAND_MAX - 1.0f;
-            v = 2.0f * rand() / (float)RAND_MAX - 1.0f;
+            u = uniform();
+            v = uniform();
             s = u * u + v * v;
         } while (s >= 1.0f || s == 0.0f);
-
         s = sqrtf(-2.0f * logf(s) / s);
         spare = v * s;
         hasSpare = true;
@@ -338,25 +326,28 @@ public:
 16-bit fixed-point, 5-stage generator. Accurate to +/-0.25 dB over 9 octaves.
 
 ```cpp
+// After the MusicDSP entry "Direct pink noise synthesis with auto-correlated generator", which credits the method
+// to Larry Trammell and says "There are no restrictions". Constants as in the entry; the entry's separate uniform
+// generator is replaced by a xorshift.
 class PinkNoise {
-    int32_t accum = 0;
-    int16_t contrib[5] = {};
-    static constexpr int16_t pA[5] = {14055, 7457, 3848, 1936, 954};
-    static constexpr int16_t pPSUM[5] = {10343, 6506, 3281, 1617, 795};
+    int32_t accum = 0, contrib[5] = {};
+    uint32_t state = 22222u;            // any non-zero seed
+    static constexpr int32_t pA[5] = {14055, 12759, 10733, 12273, 15716};
+    static constexpr int16_t pPSUM[5] = {22347, 27917, 29523, 29942, 30007};
+    uint32_t next() { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state; }
 public:
     int16_t generate() {
-        // Random selection of which stage to update
-        int32_t rnd = rand();
-        for (int i = 0; i < 5; i++) {
-            if (rnd < pPSUM[i] * (RAND_MAX / 11898)) {
+        int16_t randu = (int16_t)(next() & 0x7fff);     // U[0, 32767]
+        int16_t randv = (int16_t)(next() >> 16);        // U[-32768, 32767]
+        for (int i = 0; i < 5; i++) {                   // at most one stage is updated per sample
+            if (randu < pPSUM[i]) {
                 accum -= contrib[i];
-                int32_t r = rand();
-                contrib[i] = (int16_t)((r >> 16) * pA[i] >> 16);
+                contrib[i] = (int32_t)randv * pA[i];
                 accum += contrib[i];
                 break;
             }
         }
-        return accum >> 16;
+        return (int16_t)(accum >> 16);   // arithmetic shift assumed for negative values (every current compiler)
     }
 };
 ```
@@ -394,9 +385,12 @@ class QuadraticEnvelope {
     float bigr, bigs, bigt;
 public:
     void init(float startLevel, float midLevel, float endLevel, int numSamples) {
-        bigt = (startLevel - 2.0f * midLevel + endLevel)
-             / ((float)numSamples * numSamples);
-        bigs = bigr = (endLevel - startLevel) / (float)numSamples - bigt * numSamples;
+        // The parabola through (0, start), (N/2, mid), (N, end) is a n^2 + b n + start;
+        // its first difference at 0 is a + b and its second difference is 2a.
+        float a = 2.0f * (startLevel - 2.0f * midLevel + endLevel) / ((float)numSamples * numSamples);
+        float b = (-3.0f * startLevel + 4.0f * midLevel - endLevel) / (float)numSamples;
+        bigt = 2.0f * a;
+        bigs = a + b;
         bigr = startLevel;
     }
     float process() {
@@ -439,45 +433,30 @@ float chebyshevWaveshaper(float x, const float* harmonicGains, int maxHarmonic) 
 
 Minimum-phase bandlimited step function. Inserted at waveform discontinuities for alias-free hard-sync and waveform transitions.
 
-Pipeline: sinc table -> Blackman window -> FFT -> minimum-phase spectrum (cepstral method) -> IFFT -> integrate -> normalize.
+Pipeline: sinc table -> Blackman window -> FFT -> minimum-phase spectrum (cepstral method:
+`min_phase = exp(fft(fold(ifft(log(spectrum)))))`) -> IFFT -> integrate (running sum) -> normalize. The table is then
+added to the output at each discontinuity, scaled by the size of the step.
 
-```cpp
-// In MATLAB/Octave:
-// 1. Generate windowed sinc
-// 2. FFT to get spectrum
-// 3. Compute minimum-phase via cepstral method:
-//    min_phase = exp(fft(fold(ifft(log(spectrum)))))
-// 4. IFFT back to time domain
-// 5. Integrate (cumsum) and normalize
-
-// The resulting table is applied at each waveform discontinuity
-// by adding it to the output stream to correct aliasing.
-```
+This skill carries no code for it: the MusicDSP entry "Matlab/octave code for minblep table generation" has the
+MATLAB, and a table is checked by its spectrum (flat to the band limit) and by its last value (1).
 
 ---
 
 ## Formant / Vocal Synthesis
 
-AM-based formant synthesis without filters. Uses double carrier crossfading between harmonics.
-
-```cpp
-// Double AM carrier crossfades between integer harmonics
-float formantCarrier(float phase, float harmonicFraction) {
-    int h0 = (int)phase;
-    float hf = phase - h0;
-    float Porteuse0 = sinf(2.0f * M_PI * h0);  // carrier at h0
-    float Porteuse1 = sinf(2.0f * M_PI * (h0 + 1));  // carrier at h0+1
-    return Porteuse0 + hf * (Porteuse1 - Porteuse0);
-}
-// Formant shape via Gaussian + Hann weighting on carrier
-// -3dB/oct spectral envelope: scale amplitude by f0/fn
-```
+AM-based formant synthesis without filters: a carrier at a harmonic of the fundamental, crossfaded between the two
+harmonics either side of the formant frequency, shaped by a window once per period (the MusicDSP entry "AM Formantic
+Synthesis"). The fragment this section used to carry evaluated the carriers at whole multiples of 2 pi, which is zero,
+and was removed. For vowels from a filter, see the formant filter in [filters.md](filters.md#formant-filter).
 
 ---
 
 ## Granular Time Stretching
 
-Overlap-add with independent analysis and synthesis hop sizes.
+Overlap-add with independent analysis and synthesis hop sizes. `output` must be zeroed and hold
+`length * synthesisHop / analysisHop + 2 * analysisHop` samples. With equal hops the Hann windows sum to one and the
+input comes back unchanged; with unequal hops the level is scaled by `analysisHop / synthesisHop`, and grains taken
+this way (no alignment of phase between them) roughen pitched material.
 
 ```cpp
 void timeStretch(const float* input, float* output, int length,
@@ -506,11 +485,12 @@ Sinusoidal oscillator with randomly varying frequency and amplitude.
 
 ```cpp
 class SmoothRandomLFO {
-    float phase = 0, freq = 0, targetFreq;
+    float phase = 0, freq, targetFreq;
     float amp = 1.0f, targetAmp = 1.0f;
     float rate;  // average frequency
 public:
-    SmoothRandomLFO(float avgFreq) : rate(avgFreq) {}
+    // Starts at the average rate: started at zero it never completes a cycle, so never draws a target.
+    SmoothRandomLFO(float avgFreq) : freq(avgFreq), targetFreq(avgFreq), rate(avgFreq) {}
     float process(float sampleRate) {
         phase += freq / sampleRate;
         if (phase >= 1.0f) {
