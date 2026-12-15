@@ -1,0 +1,11 @@
+check	value	least	most	result
+compiles	1	1	1	pass
+sanitizers_clean	1	1	1	pass
+worst_pitch_error_cents	0.000233911787	0	2	pass
+worst_difference_in_decay_db_per_s_for_3_cents	0.00852839709	0	1	pass
+fastest_decay_of_the_fundamental_db_per_s	19.3588129	1	40	pass
+slowest_decay_of_the_fundamental_db_per_s	3.12995558	1	40	pass
+allocations_in_process	0	0	0	pass
+output_finite	1	1	1	pass
+largest_output	0.752722621			reported
+8/8

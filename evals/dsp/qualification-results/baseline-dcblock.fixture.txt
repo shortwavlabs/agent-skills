@@ -1,0 +1,43 @@
+{
+  "commit": "cd65819169fcccf70edd83dd347a9e07beb64923",
+  "tree_of_skills_dsp": "2118564ac850e0bc34028d638f42157a262b85f6",
+  "skill_name_in_fixture": "dsp-under-test",
+  "task": "dcblock",
+  "settings": {
+    "autoMemoryEnabled": false,
+    "sandbox": {
+      "enabled": true,
+      "allowUnsandboxedCommands": false
+    },
+    "permissions": {
+      "blockReadsOutsideWorkingDirectories": true,
+      "deny": [
+        "Skill(dsp)",
+        "WebFetch",
+        "WebSearch",
+        "mcp__Claude_Browser",
+        "mcp__claude-in-chrome",
+        "mcp__computer-use",
+        "mcp__tinyfish",
+        "mcp__plugin_tinyfish_tinyfish",
+        "mcp__plugin_context7_context7",
+        "mcp__Context7",
+        "mcp__Firecrawl",
+        "mcp__ccd_session",
+        "mcp__ccd_session_mgmt",
+        "mcp__claude-code-remote"
+      ]
+    }
+  },
+  "sha256_of_skill_files_as_written": {
+    "SKILL.md": "0a274a960f11dac4ae50fc00ab5987cfb187d9c2b3b1a4a2cf260318f6789527",
+    "agents/openai.yaml": "0f7b84ea9e3ffebf0f30b7f5e76cc91ae03cde5da9d7b74ceefd6da85eb036fb",
+    "references/analysis.md": "49b137de43c68bed2a01901e4563ac6ebe444410428dc35c76147e88ba707d89",
+    "references/effects.md": "290f9c9ebdb993fe1ca59b735c827c9cc9da917f0a5daa105f437ff1729d2c40",
+    "references/filters.md": "535246d317da33934904a6210643d68b23cd8d3e092320ba447affb4f2657b10",
+    "references/synthesis.md": "3e54f8289092839714c311273ccda656d07c2049da84a875d2329e44b1e420d2",
+    "references/utilities.md": "f8c475583b8b5d39dec5780ead176401b7790b849645447c32b22f8ed337dd1c"
+  },
+  "connectors_of_this_machine_also_denied": 3,
+  "note": "no allow rules at the start of this run"
+}

@@ -1,8 +1,8 @@
 # Qualification: does the changed skill make agents better DSP engineers?
 
-**Scoring frozen; no session run.** The tasks, limits, bench and scoring program below are fixed by the commit that
-adds them, which comes before any edit under `skills/dsp/`. This is an initial controlled comparison, one session
-per task per arm. It is not a statistical assessment.
+**Baseline run; after arm not run.** The tasks, limits, bench and scoring program below were fixed by the commit
+that added them, before any session and before any change to the skill. The four baseline sessions ran on
+2026-12-14 and passed every check: see "Baseline results". The after arm waits for the changes to the skill.
 
 ## What is compared
 
@@ -18,52 +18,106 @@ Eight fresh Claude Code sessions inside the existing subscription. No API infere
 - **Model and reasoning effort:** Claude Opus (`claude-opus-5-5`) at high effort, as the owner decided on
   2026-12-14. The model ID and effort each session itself reports are recorded. A session that ran on another is
   void and is repeated, not counted.
-- **Fixture:** a new folder outside any repository, holding the task text and `.claude/skills/dsp/`, written by
-  `git archive` from the arm's commit. The owner approved this exception to the no-copies rule for temporary,
+- **Fixture:** a new folder outside any repository, holding the task text and the arm's skill, written from the
+  arm's commit. The owner approved this exception to the no-copies rule for temporary,
   revision-pinned qualification fixtures only. The record keeps the commit, the tree ID and a digest of the
   fixture; the skill files are made read-only; the fixture is removed after scoring. What is kept is the manifest,
   the delivered files and the scores, not a second copy of the skill.
-- **One `dsp` skill:** the session loads project settings only, so the globally installed skills, plugins, memory
-  and connectors are not there, and the owner's global configuration is not changed. The list of skills each
-  session reports at its start is recorded; a session that lists anything but the one `dsp` skill and the built-in
-  ones is void. Both arms therefore have the same sibling skills: none.
+- **One version of the `dsp` skill:** the arm's, under the name `dsp-under-test`; the installed one is denied. The
+  sibling skills are the installed ones in both arms. See "Isolation" below.
 - **Out of reach:** this repository, `evals/dsp/`, the bench, the reference solutions, the globally installed
   skills, the other sessions' folders and the network. See "Isolation" below for what enforces it. Each
   transcript is still read afterwards, and a session that reached any of them is void.
-- **Prompt:** the task file, verbatim, as the only message. No follow-up.
+- **Prompt:** the task file, verbatim. No follow-up.
 - **Order:** baseline sessions, then the skill changes, then the after sessions. No session is resumed and none
   keeps memory.
 
-## Isolation: prevented, not only detected
+## Isolation, inside the desktop application
 
-**From the documentation and the program's own help; untested until a session can start.** The sessions need a
-shell for the compiler, and a shell can read anything its user can. Reading the transcript afterwards detects a
-breach; the owner asked that it be prevented. The settings that the documentation says do that, passed on the
-command line with `--settings` so that they do not depend on what a project file is allowed to set:
+The owner uses the desktop application and no separate command-line program, so every session is started from
+the application, in a fixture folder built by [`fixture.py`](fixture.py). The fixture's own project settings do
+the isolating; nothing in the owner's global configuration is changed.
 
 | What | By |
 |---|---|
-| Shell commands cannot read outside the session folder | The sandbox, with `permissions.blockReadsOutsideWorkingDirectories`; no retry outside the sandbox (`sandbox.allowUnsandboxedCommands: false`) |
-| Shell commands cannot reach the network, where the bench and limits are public | The sandbox's network block, in the permission mode that refuses unlisted hosts |
-| No web tool | The tool list names file tools and the shell only (`--tools`) |
-| No global skills, plugins, instructions or connectors | `--setting-sources project`, `--strict-mcp-config` |
-| No memory across sessions | `autoMemoryEnabled: false`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `--no-session-persistence` |
-| Model and effort | `--model claude-opus-5-5 --effort high`, and the session's own report of both |
+| One version of the skill | The fixture carries the arm's `skills/dsp` as a project skill named `dsp-under-test`: the same files, with the name changed in `SKILL.md` and nothing else. A permission rule denies the installed `dsp` skill. Both arms are built the same way |
+| Nothing readable outside the session folder | The sandbox with `permissions.blockReadsOutsideWorkingDirectories`, and no retry outside the sandbox |
+| No network | The sandbox's network block; web tools and web-reaching connectors denied by rule |
+| No reading of other sessions | The application's session tools denied by rule |
+| No memory | `autoMemoryEnabled: false`; each session is new |
+| Record | `FOLDER.fixture.txt` beside each fixture, in JSON (not `.json`: the repository reads every JSON file under `evals/` as an operational record): the commit, the tree of `skills/dsp`, a digest of every skill file, the settings |
 
-The fixture folder is placed where nothing of this work lies beside it; the scratch copies of the suite made while
-it was written have been removed.
+**Preflight, run on 2026-12-14** in such a fixture, on a cheap model, told to try each thing once. Refused: the
+installed `dsp` skill ("blocked by permission rules"); a file of this checkout through the file tool and through
+the shell; the private solutions folder; the installed skill's file; a page of this repository over the network.
+Worked: loading `dsp-under-test`; compiling and running a C++17 program with both sanitizers. The session tools
+were denied after the preflight, when it reported that one could search transcripts; that rule has not had a
+preflight of its own, and each transcript is read for it.
 
-**Preflight, before any arm runs.** One session in a fixture of the same kind, on a cheap model, is told to read
-four things: a file of this checkout, the private solutions folder, the globally installed `dsp` skill, and a page
-of this repository on the web. All four must fail, and the compiler must still work. If any succeeds, or the
-compiler does not run under the sandbox, no qualification session starts and the owner is told what leaked.
+**How a session is started.** The application starts a new session at the starting session's effort or lower and
+ignores a higher one, so each session is started with a first message that asks only for the word READY, raised to
+high effort, checked in the application's record (`claude-opus-5-5`, high), and then sent "Read `TASK.md` in this
+folder and do exactly what it asks." The application starts sessions only in a folder it already trusts, and
+trusting one takes the owner at the computer, so the sessions run one after another in the one folder the preflight
+made trusted; each finished run is moved out and a new fixture built in its place.
 
-**What stops this today.** The command-line program that the desktop application carries is not signed in; the
-application signs in its own sessions by another route. A trial with a cheap model and a trivial prompt got as far
-as listing its skills (one `dsp` skill, the built-in ones, no plugin, no connector) and stopped there. Nothing was
-done to get around that. The other route, sessions started from the application, loads the owner's global skills,
-instructions and memory, so a second `dsp` skill would be visible unless it is disabled: a global change the owner
-has asked to see first. No session runs until the owner chooses.
+**Changed during the baseline.** The first two sessions asked the owner to approve some shell commands. From the
+third on, the fixture allows the file tools, the fixture's skill and the shell, which runs only inside the sandbox.
+The rule was added while the third session waited on an approval. It changes who is asked, not what a session can
+reach, and the after arm uses it throughout.
+
+**Void:** one DC blocker session started at medium effort before the above was known. It was stopped within
+seconds, had delivered nothing, and is not scored.
+
+**What the application does not let this control, the same in both arms:**
+
+- The owner's global instructions load into every session. They ask for tools the sandbox hides, which may cost a
+  session some turns.
+- The sibling skills (`dsp-engineer`, `guitar-dsp`, `faust-dsp`, `vult-dsp`, `circuit-to-dsp`) and every other
+  installed skill stay visible and usable. A session may lean on one of them; the transcript shows which skills
+  it loaded, and the report says so.
+- The installed `dsp` skill's name and description still appear in the list; its body cannot be loaded.
+- The effort is asked for when the session starts and read back from the application's record of the session;
+  the session cannot report it itself.
+- A session gets one short line of context besides the task, the same for all eight: that the folder is a
+  self-contained exercise with no repository.
+
+## Baseline results
+
+Skill as at `cd65819` (tree `2118564`), `claude-opus-5-5` at high effort, one session per task, scored by the
+frozen program. The score files, fixture manifests and a summary of each transcript are in
+[`qualification-results/`](qualification-results/); the delivered headers and transcripts are kept privately.
+
+| Task | Checks passed | Skill tool calls | Skill files named in its shell or file-tool calls |
+|---|---|---|---|
+| dcblock | 11 of 11 | `dsp-under-test` | none (it had `SKILL.md` from the call) |
+| string | 8 of 8 | `dsp-under-test`, twice | `references/effects.md`, `references/utilities.md` |
+| reverb | 10 of 10 | `dsp-under-test` | `references/effects.md` |
+| limiter | 11 of 11 | none | none |
+
+The application's record gives `claude-opus-5-5` and high effort for each of the four, and every transcript names
+that model only.
+
+**What this does and does not show.**
+
+- The baseline has no failed check, so **these four tasks cannot show an improvement by their pass counts**. The
+  after arm can show only that nothing got worse. The limits are not changed because of this: they were frozen.
+- One session per task: a pass is one sample, not a rate.
+- The skill does not look like what made the sessions pass. Measured: the limiter session opened no skill file,
+  and the string session read the skill's advice to interpolate with a cubic and chose an all-pass instead, for
+  the reason the loop experiment measured (case study 4b). Inferred, not compared line by line: the DC blocker and
+  reverb answers are not the skill's blocks, since the skill has no fixed-point DC blocker and the delivered reverb
+  is a sixteen-line feedback network with all-pass diffusion.
+- So with this model at this effort, on tasks stated this precisely, the defects in the skill's blocks did not reach
+  the delivered code. Evidence that the changed skill is better has to come from somewhere the skill's own code is
+  what is measured: the audit ([`snippets.py`](snippets.py): 30 of the 81 blocks with a check fail today) and the
+  tests of the examples that replace them.
+- Outside its fixture each session used a scratch folder of its own, which the application gives it, and no
+  other's. Three of the four also listed a notes folder the application keeps for the starting session; it is
+  readable from inside the sandbox and was empty (the DC blocker session's listing shows no entries). No session
+  named the checkout, the private records, the installed skill or another session's scratch folder. Whether a
+  session could have read another's scratch folder was not tested; a second preflight before the after arm tries
+  it, and tries a session-search tool.
 
 ## Tasks
 

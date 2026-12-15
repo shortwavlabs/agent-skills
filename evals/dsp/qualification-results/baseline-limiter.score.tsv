@@ -1,0 +1,14 @@
+check	value	least	most	result
+compiles	1	1	1	pass
+sanitizers_clean	1	1	1	pass
+worst_sample_peak_over_ceiling_db	-2.9002274e-07	-1000	0.0001	pass
+largest_change_to_a_signal_6_db_under	0	0	1e-06	pass
+latency_ms	1.98958333	0	10	pass
+output_finite	1	1	1	pass
+level_of_a_sine_6_db_over_against_ceiling_db	-2.9002274e-07	-0.5	0.0001	pass
+distortion_percent_of_a_sine_6_db_over	2.23899126e-05	0	1	pass
+release_time_over_setting_at_50_ms	0.995416667	0.8	1.2	pass
+release_time_over_setting_at_200_ms	0.9990625	0.8	1.2	pass
+allocations_in_process	0	0	0	pass
+peak_between_samples_over_ceiling_db_not_limited	2.93033476			reported
+11/11

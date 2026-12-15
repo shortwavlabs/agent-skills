@@ -1,0 +1,7 @@
+model: ['claude-opus-5-5']
+tool calls: {'Bash': 14, 'Edit': 2, 'Write': 2, 'mcp__ccd_turn__update_plan': 4, 'mcp__ccd_turn__wrap_up': 1}
+Skill tool calls: []
+skill files named in shell or file-tool calls: []
+tool calls that returned an error: 0
+named the application's notes folder of the starting session: False
+scratch folders named, other than its own: 0

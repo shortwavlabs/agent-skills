@@ -10,8 +10,8 @@ transfers, not a recreation of any device.
 
 **State on 2026-12-14: overhaul approved by the owner; scoring frozen.** The skill's code blocks are audited and
 each is traced to its entry in the archive it was adapted from, four case studies are done with their experiments,
-and the qualification's tasks, limits and scoring program are fixed. **No change to the skill yet, no agent session
-run, no firmware downloaded or examined.**
+and the qualification's tasks, limits and scoring program are fixed. **No change to the skill yet; the four baseline sessions
+have run; no firmware downloaded or examined.**
 
 | File | What it is |
 |---|---|
@@ -27,7 +27,7 @@ run, no firmware downloaded or examined.**
 | [snippets.py](snippets.py), [checks/](checks) | Extracts the blocks from the skill at run time, compiles and runs a check for each; results in [snippet-results.tsv](snippet-results.tsv) |
 | [case-studies.md](case-studies.md) | Four studies: sources, experiments, results, principles, implications |
 | [experiments.py](experiments.py), [experiments/](experiments) | The studies' own programs and the predictions committed before they ran; results in [experiment-results.tsv](experiment-results.tsv) |
-| [qualification.md](qualification.md), [qualification/](qualification/) | How the changed skill will be compared with the present one: tasks, bench, limits and scoring program, frozen. No session run |
+| [qualification.md](qualification.md), [qualification/](qualification/) | How the changed skill will be compared with the present one: tasks, bench, limits and scoring program, frozen. The baseline sessions ran: 40 of 40 checks passed, so these tasks cannot show an improvement by pass counts |
 | [proposal.md](proposal.md) | The changes proposed for the skill, and the decisions asked of the owner |
 | [sources.tsv](sources.tsv) | Every source: locator, revision, date, licence, and whether it was read |
 
@@ -170,7 +170,7 @@ results. They need a C++17 compiler and nothing else.
 | Target register | First ranking; first group proposed |
 | Method and provenance policy | Storage limits approved by the owner on 2026-12-14: 250 MB outside Git, 2 MB inside, 25 MB per download |
 | Bibliography | 11 sources read in whole or part, 9 not retrieved |
-| Baseline evaluation of agents with the present skill | Scoring frozen and self-tested ([qualification.md](qualification.md)). Sessions not started: how to start them isolated is with the owner |
+| Baseline evaluation of agents with the present skill | Run inside the desktop application on 2026-12-14: every check passed on all four tasks ([qualification.md](qualification.md), [results](qualification-results/)) |
 | Case studies and experiments | Four done, and a follow-up on interpolators inside a feedback loop. 87 of 89 predictions held; the two misses are reported |
 | Skill changes | Approved by the owner on 2026-12-14, in the order of [proposal.md](proposal.md). None made: the baseline sessions come first |
 | Provenance of the skill's code | Each block traced to its archive entry where one matches; 7 unmatched; licence and attribution statements recorded per entry |
