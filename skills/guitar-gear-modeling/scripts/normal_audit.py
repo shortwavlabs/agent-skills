@@ -27,6 +27,8 @@ nothing: what to weld, drop or re-shade is a modelling decision, made in the sou
            segment off (5.6 degrees at 32 segments), which is why the default is 30 and the distribution is printed.
   INFO     open edges (one triangle): normal on shells and cut parts, listed for orientation only.
 Warnings do not change the exit status unless --strict is given: each is a diagnosis to look at, not a verdict.
+A file in which no triangle was audited (an empty scene, or --node and --exclude left nothing) is an error, exit 2,
+with or without --strict: nothing was checked.
 Vertices are matched by position on a 0.1 um grid, so split normals and UV seams do not open the mesh.
 
 Why: a reduced mesh can sit within micrometres of its reference and still shade wrong. A renderer interpolates the three
@@ -713,6 +715,9 @@ def mesh_audit(path, names=(), exclude=("HIT_",), degenerate_area=1e-12, flat_de
             if row[key]:
                 warnings.append(f"{name}: {row[key]} {text}")
     overall = {k: sum(r[k] for r in rows.values()) for k in keys}
+    if not overall["triangles"]:
+        raise GLBError("no triangle was audited: the file's scene draws no triangle mesh, or --node and --exclude left none. "
+                       "Nothing was checked, so this is not a pass")
     overall["planar_corner_normals"] = stats(angles_all)
     return dict(tool="normal_audit.py --mesh", file=info, rows=rows, overall=overall, defects=defects, warnings=warnings,
                 thresholds=dict(degenerate_area_m2=degenerate_area, flat_deg=flat_deg, off_deg=off_deg, weld_m=MESH_WELD, strict=strict),
@@ -933,6 +938,19 @@ def mesh_self_test(tmp, check):
     with contextlib.redirect_stderr(io.StringIO()):
         codes.append(main(["--mesh", str(tmp / "absent.glb")]))
     check(codes == [0, 1, 1, 2], f"mesh CLI exit codes: {codes}")
+    write_glb(tmp / "mesh_empty.glb", [])
+    P, N, I = plate()
+    write_glb(tmp / "mesh_hit_only.glb", [("HIT_PART", P, N, I, None)])
+    for name, argv in (("an empty scene", ["mesh_empty.glb"]), ("an empty scene, --strict", ["mesh_empty.glb", "--strict"]),
+                       ("only excluded nodes", ["mesh_hit_only.glb"]), ("--exclude left nothing", ["mesh_tilted.glb", "--exclude", "PART"])):
+        try:
+            mesh_audit(tmp / argv[0], strict="--strict" in argv, exclude=("PART",) if "--exclude" in argv else ("HIT_",))
+            check(False, f"mesh: {name} was audited as if it had triangles")
+        except GLBError as exc:
+            check("no triangle was audited" in str(exc), f"mesh: {name}: {exc}")
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as quiet:
+            code = main(["--mesh", str(tmp / argv[0])] + argv[1:])
+        check(code == 2 and "PASS" not in quiet.getvalue() and "no triangle was audited" in err.getvalue(), f"mesh CLI: {name}: exit {code}")
     check("WARNING" in out.getvalue() and "DEFECT" in out.getvalue(), "mesh CLI: report text")
     check(json.loads((tmp / "m.json").read_text())["tool"] == "normal_audit.py --mesh", "mesh CLI: JSON report")
 

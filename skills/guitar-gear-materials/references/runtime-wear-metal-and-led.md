@@ -47,6 +47,7 @@ Settings that gave reproducible bakes in every case study: Cycles, a fixed seed,
 
 | Report | What it means | Label |
 |---|---|---|
+| `zero_area_faces` | every face without UV area; the warning's name, unchanged. The next two rows say which kind | Measured |
 | `zero_area_faces_uv_only` | faces with area in 3D and none in the atlas: no texels, no defined tangent. An atlas defect | Measured |
 | `zero_area_faces_degenerate_in_3d` | faces with no area in the mesh either. A mesh fault: fix the source; the atlas is not the cause | Measured |
 | `sliver_faces` | faces under half a texel high and over 64 texels long at the family's largest map. Cycles can shade such a texel from a point far along the face: one-texel dashes of a neighbouring colour, seen as streaks at grazing views. Re-tessellate the flat field or accept after a macro check | Heuristic |

@@ -23,8 +23,9 @@ no UV area that do have area in 3D (an atlas defect), coordinates outside 0..1, 
 (under half a texel high and over 64 texels long at the family's largest map: Cycles can shade such a texel from a
 point far along the face, which showed as one-texel dashes of a neighbouring colour in one case; a heuristic). Faces
 with no area in 3D either are counted apart as `zero_area_faces_degenerate_in_3d`: a mesh fault, not an atlas defect
-(`normal_audit.py --mesh` in the guitar-gear-modeling skill lists them per part). Until this revision both kinds were
-one `zero_area_faces` warning; the total is still reported under that key. The report also gives `texels_per_mm` for each
+(`normal_audit.py --mesh` in the guitar-gear-modeling skill lists them per part). The warning for either kind is still
+named `zero_area_faces`, and that key still holds the total, as before the split: a script that reads them needs no
+change. `sliver_faces` is a new warning name. The report also gives `texels_per_mm` for each
 object and each map at its configured size (sqrt(UV area x width x height / surface area), surface area in world
 metres, exact for a uniform object scale), and `texels_per_mm_family`: size each map from the density its parts need
 at the closest camera, per map, instead of giving every family one size. Compare objects within a family: one part at
@@ -250,9 +251,9 @@ def texel_density(uv_area, area_m2, sizes):
 
 
 def uv_warnings(report) -> list:
-    """The report's keys that deserve a look. Faces degenerate in 3D are a mesh fault and are logged apart."""
-    zero = "zero_area_faces" if report["zero_area_faces_uv_only"] is None else "zero_area_faces_uv_only"
-    return [k for k in (zero, "loops_outside_0_1", "overlap_fraction_of_covered", "sliver_faces") if report[k]]
+    """The report's keys that deserve a look. `zero_area_faces` keeps its name and meaning (any face without UV area);
+    the report's two finer counts say whether the atlas or the mesh is the cause."""
+    return [k for k in ("zero_area_faces", "loops_outside_0_1", "overlap_fraction_of_covered", "sliver_faces") if report[k]]
 
 
 def png_header(data: bytes):
@@ -575,8 +576,9 @@ def run_bake(cfg: dict, out_dir) -> dict:
                                               {m: fam["sizes"][m] for m in cfg["maps"]})
         warnings = uv_warnings(report)
         log("uv", name, json.dumps(report, sort_keys=True), "WARNING " + ", ".join(warnings) if warnings else "")
-        if report["zero_area_faces_degenerate_in_3d"]:
-            log("uv", name, f"NOTE {report['zero_area_faces_degenerate_in_3d']} faces have no area in 3D either: a mesh fault, not an atlas defect")
+        if report["zero_area_faces"]:
+            log("uv", name, f"NOTE of {report['zero_area_faces']} faces without UV area, {report['zero_area_faces_uv_only']} have area in 3D "
+                f"(an atlas defect) and {report['zero_area_faces_degenerate_in_3d']} have none (a mesh fault)")
         key = cache_key(cfg, name, blend_sha, uv_sha, bpy.app.version_string, device)
         old = previous.get(name, {})
         cached = old.get("cache_key") == key and old.get("outputs") and all(
@@ -684,9 +686,10 @@ def self_test() -> int:
     split = uv_report([tri1, line, line], grid=16, areas=[1e-4, 0.0, 2e-6])
     check("zero UV area: degenerate in 3D apart from collapsed by the atlas", split["zero_area_faces"] == 2
           and split["zero_area_faces_degenerate_in_3d"] == 1 and split["zero_area_faces_uv_only"] == 1
-          and "zero_area_faces_uv_only" in uv_warnings(split))
+          and uv_warnings(split) == ["zero_area_faces"])
     only_3d = uv_report([tri1, line], grid=16, areas=[1e-4, 0.0])
-    check("faces degenerate in 3D alone raise no atlas warning", uv_warnings(only_3d) == [] and only_3d["zero_area_faces_degenerate_in_3d"] == 1)
+    check("faces degenerate in 3D still warn under the earlier name", uv_warnings(only_3d) == ["zero_area_faces"]
+          and only_3d["zero_area_faces_degenerate_in_3d"] == 1 and only_3d["zero_area_faces_uv_only"] == 0)
     needle = [(0.1, 0.5), (0.9, 0.5), (0.9, 0.5 + 0.2 / 1024)]            # 819 texels long, 0.2 texel high at 1024
     stub = [(0.1, 0.2), (0.1 + 32 / 1024, 0.2), (0.1 + 32 / 1024, 0.2 + 0.2 / 1024)]   # as thin, but 32 texels long
     sliver = uv_report([tri1, needle, stub], grid=16, size=(1024, 1024))
