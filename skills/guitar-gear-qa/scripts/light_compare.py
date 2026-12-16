@@ -21,6 +21,10 @@ split    The reference and the candidate each give one image per light term (for
            DIFFERS       the total and at least one term disagree
            NOT ADDITIVE  on one side the terms do not add up to the total (5 %): something else emits light (an LED,
                          an emissive card left on), a term is missing, or the images are not linear
+           DARK          both totals are below one code of the images: the region measures nothing
+         A split needs the total and at least one other term. Two values closer than one code of the coarser image
+         count as equal, so a term that is zero on both sides (a lamp that does not reach the region) agrees, while
+         zero on the reference and light on the candidate is off.
          --tolerance is a reading aid for deciding where to look, not an acceptance threshold: the owner accepts
          the look, and a rig can sit inside the tolerance everywhere and still look wrong.
 
@@ -29,7 +33,7 @@ split    The reference and the candidate each give one image per light term (for
 Both commands also mark a region LOW when an 8-bit image holds it in its bottom 8 codes: one code is then a large step
 in radiance. Capture that image at a higher EV (each side has its own), or in 16 bits.
 
-Exit status: 0 measured; 1 a measurement that cannot be trusted (a CLIPPED region, NOT ADDITIVE terms); 2 a usage or
+Exit status: 0 measured; 1 a measurement that cannot be trusted (a CLIPPED or DARK region, NOT ADDITIVE terms); 2 a usage or
 file error. This is a diagnostic, not a gate.
 
 PNG support: 8-bit and 16-bit, grey, grey+alpha, RGB and RGBA, non-interlaced (image_compare.py's codec, beside this
@@ -107,7 +111,7 @@ def region_value(image: tuple, region: tuple, exposure: float) -> dict:
                 codes += code
                 count += 1
     return {"radiance": total / count / 2.0 ** exposure, "clipped_share": clipped / count, "pixels": (x1 - x0) * (y1 - y0),
-            "low": depth == 8 and codes / count < LOW_CODES}
+            "low": depth == 8 and codes / count < LOW_CODES, "one_code": srgb_to_linear(1 / top) / 2.0 ** exposure}
 
 
 def measure(image_path, exposure: float, regions: list) -> dict:
@@ -130,22 +134,30 @@ def parse_terms(items: list, side: str) -> dict:
     return terms
 
 
-def judge(ref: dict, cand: dict, full: str, tolerance: float) -> dict:
-    """Flags for one region from {term: radiance} on each side. Pure arithmetic, tested without images."""
-    flags, ratios = [], {}
-    for term in ref:
-        ratios[term] = cand[term] / ref[term] if ref[term] > 0 else None
-    off = [t for t, r in ratios.items() if t != full and (r is None or abs(r - 1.0) > tolerance)]
-    total_ok = ratios[full] is not None and abs(ratios[full] - 1.0) <= tolerance
-    if off and total_ok:
+def judge(ref: dict, cand: dict, full: str, tolerance: float, floor: float = 0.0) -> dict:
+    """Flags for one region from {term: radiance} on each side. Pure arithmetic, tested without images.
+
+    floor is the radiance of one code of the coarser image: two values closer than that are the same measurement."""
+    if len(ref) < 2:
+        raise InputError(f"a split needs the total ({full}) and at least one other term: with the total alone nothing is split")
+    flags = []
+    ratios = {t: cand[t] / ref[t] if ref[t] > 0 else None for t in ref}
+
+    def differs(t):
+        return abs(cand[t] - ref[t]) > max(tolerance * ref[t], floor)
+
+    off = [t for t in ref if t != full and differs(t)]
+    if ref[full] <= floor and cand[full] <= floor:
+        flags.append("DARK")
+    elif off and not differs(full):
         flags.append("MASKED")
-    elif off or not total_ok:
+    elif off or differs(full):
         flags.append("DIFFERS")
     residual = {}
     for side, values in (("ref", ref), ("cand", cand)):
         parts = sum(v for t, v in values.items() if t != full)
         residual[side] = (parts - values[full]) / values[full] if values[full] > 0 else None
-        if len(values) > 1 and (residual[side] is None or abs(residual[side]) > ADDITIVITY):
+        if abs(parts - values[full]) > max(ADDITIVITY * values[full], floor * (len(values) - 1)):
             flags.append(f"NOT ADDITIVE ({side})")
     return {"ratios": ratios, "terms_off": off, "additivity_residual": residual, "flags": flags}
 
@@ -155,19 +167,23 @@ def split(ref_terms: dict, cand_terms: dict, ref_ev: float, cand_ev: float, regi
         raise InputError(f"the two sides name different terms: {sorted(ref_terms)} and {sorted(cand_terms)}")
     if full not in ref_terms:
         raise InputError(f"no term named {full!r}: pass the total as {full}=IMAGE on both sides, or name it with --full")
+    if len(ref_terms) < 2:
+        raise InputError(f"a split needs the total ({full}) and at least one other term: with the total alone nothing is split")
     images = {side: {t: read_png(p) for t, p in terms.items()} for side, terms in (("ref", ref_terms), ("cand", cand_terms))}
     out = {"full": full, "tolerance": tolerance, "regions": {}, "clipped": [], "low": []}
     for region in regions:
         values = {"ref": {}, "cand": {}}
+        floor = 0.0
         for side, ev in (("ref", ref_ev), ("cand", cand_ev)):
             for term, image in images[side].items():
                 v = region_value(image, region, ev)
                 values[side][term] = v["radiance"]
+                floor = max(floor, v["one_code"])
                 if v["clipped_share"] > CLIP_SHARE:
                     out["clipped"].append(f"{region[0]} / {side} / {term}")
                 if v["low"] and term == full:
                     out["low"].append(f"{region[0]} / {side} / {term}")
-        out["regions"][region[0]] = {"ref": values["ref"], "cand": values["cand"], **judge(values["ref"], values["cand"], full, tolerance)}
+        out["regions"][region[0]] = {"ref": values["ref"], "cand": values["cand"], "one_code": floor, **judge(values["ref"], values["cand"], full, tolerance, floor)}
     return out
 
 
@@ -253,6 +269,11 @@ def self_test() -> int:
         expect("clipping is listed", split(ref, dict(cand, key=flat("k_clip.png", 1.0, 0.3)), 0.0, 0.0, [left], "full", 0.1)["clipped"], ["left / cand / key"])
         refused("different terms on the two sides", split, ref, {"key": cand["key"], "full": cand["full"]}, 0.0, 0.0, [left], "full", 0.1)
         refused("no total", split, {"key": ref["key"]}, {"key": cand["key"]}, 0.0, 0.0, [left], "full", 0.1)
+        refused("the total alone", split, {"full": ref["full"]}, {"full": cand["full"]}, 0.0, 0.0, [left], "full", 0.1)
+        zero = {"key": flat("z_key.png", 0.40, 0.40), "rest": flat("z_rest.png", 0.0, 0.0), "full": flat("z_full.png", 0.40, 0.40)}
+        expect("identical images with a zero term", split(zero, dict(zero), 0.0, 0.0, [left], "full", 0.10)["regions"]["left"]["flags"], [])
+        black = {"key": flat("b_key.png", 0.0, 0.0), "full": flat("b_full.png", 0.0, 0.0)}
+        expect("a region with no light", split(black, dict(black), 0.0, 0.0, [left], "full", 0.10)["regions"]["left"]["flags"], ["DARK"])
         expect("a dark 8-bit region is LOW", measure(flat("low8.png", 0.0005, 0.2, 8), 0.0, [left, right])["regions"]["left"]["low"], True)
         expect("the same in 16 bits is not", measure(flat("low16.png", 0.0005, 0.2, 16), 0.0, [left])["regions"]["left"]["low"], False)
         expect("a lit 8-bit region is not", measure(flat("low8.png", 0.0005, 0.2, 8), 0.0, [right])["regions"]["right"]["low"], False)
@@ -263,6 +284,15 @@ def self_test() -> int:
         refused("not a PNG", read_png, tmp / "text.png")
         refused("missing file", read_png, tmp / "absent.png")
     expect("judge: zero reference term", judge({"key": 0.0, "full": 0.4}, {"key": 0.1, "full": 0.4}, "full", 0.1)["flags"][0], "MASKED")
+    same = {"key": 0.4, "rest": 0.0, "full": 0.4}
+    expect("judge: a term that is zero on both sides agrees", judge(same, dict(same), "full", 0.1)["flags"], [])
+    expect("judge: zero against light is still off", judge(same, {"key": 0.3, "rest": 0.1, "full": 0.4}, "full", 0.1)["terms_off"], ["key", "rest"])
+    expect("judge: within one code of zero agrees", judge(same, dict(same, rest=0.0002), "full", 0.1, floor=0.0003)["flags"], [])
+    expect("judge: beyond one code of zero does not", judge(same, dict(same, rest=0.0004), "full", 0.1, floor=0.0003)["flags"], ["MASKED"])
+    expect("judge: the floor does not hide a real difference", judge({"key": 0.3, "full": 0.3}, {"key": 0.2, "full": 0.2}, "full", 0.1, floor=0.0003)["flags"], ["DIFFERS"])
+    dark = {"key": 0.0, "full": 0.0}
+    expect("judge: no light on either side is DARK, not a match", judge(dark, dict(dark), "full", 0.1)["flags"], ["DARK"])
+    refused("judge: the total alone", judge, {"full": 0.4}, {"full": 0.4}, "full", 0.1)
     for bad in ("a", "a:1,2,3", "a:0.5,0.5,0.6,0.1", ":0,0,1,1", "a:0,0,0,1", "a:x,0,1,1"):
         refused(f"region {bad}", parse_region, bad)
     refused("term without a file", parse_terms, ["key="], "ref")
@@ -310,7 +340,7 @@ def main() -> int:
                 raise InputError("--tolerance is a fraction between 0 and 1")
             result = split(parse_terms(args.ref, "ref"), parse_terms(args.cand, "cand"), args.ref_exposure, args.cand_exposure, regions, args.full, args.tolerance)
             print_split(result)
-            flagged = bool(result["clipped"]) or any(f.startswith("NOT ADDITIVE") for r in result["regions"].values() for f in r["flags"])
+            flagged = bool(result["clipped"]) or any(f == "DARK" or f.startswith("NOT ADDITIVE") for r in result["regions"].values() for f in r["flags"])
         if args.json:
             Path(args.json).write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     except InputError as e:
