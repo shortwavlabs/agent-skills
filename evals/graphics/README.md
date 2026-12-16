@@ -84,7 +84,7 @@ For `interaction_check` and `renderer_check` a row counts as expected only when 
 | An editor that does not come back after a context loss is detected | established | views differ after every loss, 5 of 5 and 15 of 15 twice, each loss and restoration observed by the measuring page |
 | The sound editor comes back after a loss | established | views and parameters match after 15 of 15 observed losses, twice |
 | The sound editor does not grow over open and close | established | readings alternate between about 124 and 153 MB from the fifth cycle on; 114 and 144 MB after the final wait |
-| Start-up and pacing of the sound editor | PASS | median cold start 178 to 221 ms; 12 s orbit, longest frame gap 34 to 35 ms |
+| Start-up and pacing of the sound editor | PASS | median cold start 178 to 219 ms; 12 s orbit, longest frame gap 34 to 37 ms (four measurements) |
 | The sound editor's growth over context losses | **not qualified** | over the 24 MB limit in every run of either procedure; cause not established |
 | What the sound editor's memory is made of | **not qualified** | INSUFFICIENT: about 100 of 175 MB is accounted for by nothing that was freed |
 
