@@ -61,7 +61,7 @@ Every GPU resource has one owner with a dispose path. After teardown in a living
 | Shadow maps | each shadow light | `light.shadow.dispose()` |
 | Transmission target, one per camera | the renderer | `renderer.dispose()` only, as measured ([below](#what-a-probe-bake-leaves-behind)) |
 | Renderer, programs, context | the page | `renderer.dispose()`, then drop the canvas |
-| Listeners, timers, pending frames, open gestures | the page | one idempotent teardown ([rendering and lifetime](threejs-webview-ui.md#rendering-threading-and-lifetime)) |
+| Listeners, timers, pending frames, open gestures | the page | one idempotent teardown ([rendering and lifetime](threejs-rendering-lifetime.md#rendering-threading-and-lifetime)) |
 
 Decoded images and vertex arrays are CPU copies the loader keeps for the editor's whole life; releasing them early is optional and has preconditions (below).
 

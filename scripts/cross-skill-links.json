@@ -136,14 +136,6 @@
       "skills/guitar-gear-modeling/references/runtime-export.md"
     ],
     [
-      "skills/guitar-gear-materials/references/runtime-pbr.md",
-      "skills/guitar-gear-qa/references/runtime-qa.md"
-    ],
-    [
-      "skills/guitar-gear-materials/references/runtime-pbr.md",
-      "skills/juce-plugin/references/webview-ui.md"
-    ],
-    [
       "skills/guitar-gear-materials/references/runtime-wear-metal-and-led.md",
       "skills/guitar-gear-modeling/references/runtime-derivative-and-geometry-fidelity.md"
     ],
@@ -201,23 +193,7 @@
     ],
     [
       "skills/guitar-gear-qa/references/runtime-qa.md",
-      "skills/guitar-gear-materials/references/runtime-pbr.md"
-    ],
-    [
-      "skills/guitar-gear-qa/references/runtime-qa.md",
       "skills/guitar-gear-modeling/references/runtime-export.md"
-    ],
-    [
-      "skills/guitar-gear-qa/references/runtime-qa.md",
-      "skills/juce-plugin/references/performance-investigation.md"
-    ],
-    [
-      "skills/guitar-gear-qa/references/runtime-qa.md",
-      "skills/juce-plugin/references/threejs-webview-ui.md"
-    ],
-    [
-      "skills/guitar-gear-qa/references/runtime-qa.md",
-      "skills/juce-plugin/references/webview-gpu-memory-and-context-recovery.md"
     ],
     [
       "skills/guitar-gear-qa/references/runtime-qa.md",
@@ -226,10 +202,6 @@
     [
       "skills/guitar-gear-qa/references/runtime-qa.md",
       "skills/juce-plugin/scripts/webview_gesture_check.cpp"
-    ],
-    [
-      "skills/guitar-gear-qa/references/visual-oracle.md",
-      "skills/guitar-product-render/references/runtime-lighting-and-probes.md"
     ],
     [
       "skills/guitar-gear-qa/references/visual-oracle.md",

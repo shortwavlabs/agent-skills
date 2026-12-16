@@ -24,49 +24,17 @@ At the phase B gate read [interaction and display tests](interaction-tests.md): 
 
 ## Host and backend gate
 
-Use [JUCE integration](../../juce-plugin/references/threejs-webview-ui.md) for implementation. Test the production embedded frontend with the dev server stopped and networking unavailable, including all images, GLB, camera data, fonts and optional decoders. Browser Chrome success does not prove native WebKit or Windows WebView2 success. Record each OS/backend/version separately; unavailable platforms are NOT CHECKED.
-
-Verify [accessible control acceptance](../../juce-plugin/references/threejs-webview-ui.md#accessible-physical-controls) using keyboard and assistive technology on each supported backend.
-
-For each important control: 3D interaction → host value/recorded automation → playback → matching visual state. Verify begin/end gestures for every ending (the `gestures` section of that report); orbit must resume. Test all nine knobs when the asset has nine, otherwise the actual product's complete control list.
-
-Save and restore all discrete choices through editor close/reopen, fresh plugin state restore and DAW save/quit/reopen. APVTS must win over frontend defaults. Check every product-defined pose and all derived lamps/mechanisms together; for an `inputMode` choice, verify each jack selection, plug placement and the DSP-facing flag. Do not infer audio behavior from a switch's artwork or physical pose.
-
-Test the actual clean embedded build, not only the dev server. After a known visible frontend change, rebuild from the native target and prove the packaged editor changed; otherwise compare the packaged asset list/hashes with the expected `dist` outputs before visual sign-off. Then test an instance ladder (such as 1, 2, 4, 8, up to the largest count the product expects). Measure audio cost separately from editor cost: the audio callback with the editor closed and open, and the CPU of the host main thread and of the WebView's helper processes, which a host's own performance meter may not include ([method and tooling](../../juce-plugin/references/performance-investigation.md)). Measure editor open/GLB load time, visible and hidden CPU, idle GPU behavior, memory growth and repeated editor-close resource cleanup. Test instance isolation by changing one instance. Distinguish one visible editor from all editors visible, DAW-wide RSS from per-instance memory, and geometry counts from renderer draw calls. Record unsupported instrumentation honestly. Use pluginval/auval and existing knob automation/state checks where available; they complement visual/backend checks.
+Read at phase D, in the plug-in: [Runtime QA: host and backend gate](runtime-qa-host.md#host-and-backend-gate).
 
 ## Performance candidates that can change appearance
 
-Judge candidates against a frozen, owner-approved [visual oracle](visual-oracle.md) with a declared comparison class. Lower pixel ratio, smaller shadow maps, smaller textures, a lower redraw rate and merged meshes are hypotheses. Each one must show **both** a measured benefit and no unacceptable visual loss; a downgrade that merely sounds cheaper is not shipped. Run the study in the real system WebView with the production asset.
-
-1. Measure the candidate's benefit in the unit it claims, on the target hardware: frame time with the GPU forced to finish, draw calls and triangles per frame, decoded texture memory, load time, or CPU by process. Record which resource it actually saves.
-2. Capture the candidate with the oracle's plan and compare it with `oracle_check.py compare` ([matched comparisons](visual-oracle.md#matched-comparisons)). The plan must hold the view where the candidate fails first: for a smaller map, the largest editor size at the closest zoom, with a region on the surface it touches. A pass at the default size alone proves nothing about it.
-3. Review the crop sheets at 1:1 device pixels, and the views at delivery scale. Do not judge across sessions from memory.
-4. Record each candidate: benefit measured, views compared, **ACCEPT** or **REJECT**, and why. Keep rejected candidates in the report.
-
-A comparison is only valid when the candidate was actually applied. When a texture is swapped at runtime for the study, release the GPU texture first so storage is re-allocated at the new size, and confirm the result looks like a softer version of the original, not a displaced or tiled one. For a texture candidate, compare texel density with screen density before rendering anything ([budget from pixels](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile)).
-
-The matched snapshots above judge **static image candidates** (pixel ratio, texture resolution, shadow-map resolution, geometry). **Temporal candidates** (a redraw cap for host automation, animation cadence, damping duration, meter update rate) change a motion sequence, and one final screenshot cannot validate a cadence. Check them with event and state counters, by watching the motion, by asserting the final value, the trailing update and the return to idle, and with a recorded frame sequence only where that is useful; video infrastructure is not required.
-
-Two accepted changes that are easy to misclassify:
-
-- **Cached shadow maps** are pixel-identical while their stated preconditions hold. Verify that the shadow result matches the uncached one and that a moving caster invalidates the cache.
-- **Coalesced host-driven redraws** are visual-equivalent and temporally coalesced, not pixel-identical as a motion sequence: fewer intermediate frames are drawn. Verify that every state update is applied and the latest value wins; that the motion is acceptably smooth and no transition the product needs shown is skipped; that a trailing frame is drawn and the final pose matches the authoritative state; and that the scheduler returns to idle.
-
-Record the class of each accepted change ([equivalence classes](../../juce-plugin/references/performance-investigation.md#equivalence-classes)). A worked set of rejected candidates (texture resolution, shadow maps, transmission resolution, geometry reduction that kept positions but broke shading normals, a timing harness artefact) is recorded in [rejected approaches](../../juce-plugin/references/webview-gpu-memory-and-context-recovery.md#rejected-approaches-and-attribution-lessons).
+Read at phase C, before optimizing: [Runtime QA: performance candidates and frame measurements](runtime-qa-performance.md#performance-candidates-that-can-change-appearance).
 
 ## State-space integrity tests
 
 Whenever several physical objects represent one logical parameter, enumerate every legal choice and assert the complete derived state: all transforms, selected target, LEDs, plug placement and DSP-facing enum/flag. Test the product's actual truth table: this may be a three-position selector, one boolean shown by two synchronized levers, or one input choice shown by two jacks. Test the Cartesian product when independent compound controls coexist so changing one cannot alter another. Do not create extra independent booleans to simplify tests.
 
 Exercise each state through pointer/keyboard edits, normalized host updates and serialized restore; include endpoints, quantization boundaries and repeated identical updates. Assert incompatible combinations cannot be produced, non-finite/out-of-range metadata is rejected, and one instance never changes another. Drive the actual binding/derivation code and compare against an independently specified table; a test that copies the implementation only checks itself. The [gesture check](../../juce-plugin/scripts/webview_gesture_check.cpp) demonstrates counting host begin/end events, including editor teardown.
-
-## Asset totals versus frame measurements
-
-| Kind | Suggested method and scope |
-|---|---|
-| Static asset | Parse the GLB JSON chunk: count `nodes`, `meshes`, material definitions, textures/images and primitive/accessor references. For triangle-list primitives use index accessor `count / 3`, or POSITION accessor `count / 3` when nonindexed; handle strip/fan modes explicitly and exclude points/lines. Report unique mesh totals separately from scene-instance-expanded totals: count each referenced mesh primitive once per rendered scene-node instance, including repeated mesh references under different node transforms. State the selected scene and visibility policy before frame-specific culling; transforms alone do not change triangle counts. Decode/inspect image dimensions separately. |
-| Specific rendered frame | Read `renderer.info.render.calls` and `renderer.info.render.triangles` after rendering a named camera at recorded size/DPR/visibility. For multiple passes, control/reset statistics explicitly and report per-pass or full-frame totals. Culling, instances, material groups and shadows affect these values. Draw calls are not an intrinsic GLB property. |
-| Runtime allocation | `renderer.info.memory` counts tracked geometries/textures, not complete GPU bytes. Estimate image storage separately; use platform instrumentation for actual memory/GPU measurements and disclose its scope. |
 
 ## Reusable report
 
