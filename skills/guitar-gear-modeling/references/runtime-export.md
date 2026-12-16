@@ -50,6 +50,8 @@ Bake flat ticks, numbers, section rules, logos and warning text into panel graph
 
 Retain secondary construction—speakers, tubes, chassis, wiring, rear fasteners or cabinet layers—when an allowed rear/orbit/zoom view can reveal it. Match its detail to the closest intended inspection distance: it may reward exploration without dominating the default view. Do not expose it through a surface that should be opaque, and do not delete it merely because the hero camera hides it.
 
+**Dynamic displays.** Export a display's surface as its own node with UVs, and the glass over it as its own material: the page draws the content on that surface. List it under `displays` in the validator's contract.
+
 ## Pivot and metadata contract
 
 Place the moving node origin at its shaft/pivot and verify the local rotation axis. Preserve its imported rest quaternion. Resolve transform application in the derivative before recording calibration; do not apply transforms again after calibration. Keep parent scales well behaved and test mirrored controls. Blender's Z-up to glTF Y-up conversion means a source-world axis is not automatically the loaded node's local axis: validate the exported result.

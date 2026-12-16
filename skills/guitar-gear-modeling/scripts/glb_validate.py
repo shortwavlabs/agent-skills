@@ -18,6 +18,10 @@ Write its expected values by hand: values read back from the export under test v
   materials     {"required": [exact names], "forbidden": [regular expressions, searched], "double_sided": [exact names]}
                 double_sided lists the materials allowed to be doubleSided; any other fails. Without the key they are
                 only listed as notes
+  displays      [{"node": name, "glass_material": name}]: the surface of a display whose content changes at run time.
+                The node must carry a mesh with TEXCOORD_0, because the page draws the content on that surface;
+                glass_material, when given, must exist. `displays` in the report gives each surface's extent in mm
+                (for sizing the texture), its UV range and the nodes that use the glass
   extensions    {"used": [allowed in extensionsUsed], "required": [allowed in extensionsRequired]}; default: none allowed
   images        {"power_of_two": bool, "mime_types": [allowed]}; images must be embedded (PNG, JPEG and KTX2 sizes are read)
   cameras, lights   true to allow exported cameras / KHR_lights_punctual (default false: presets and lights live in the page;
@@ -42,6 +46,8 @@ Notes (printed as NOTE, in the report as `notes`, never a failure): diagnoses to
                 skips mesh children that carry a rotation or scale. The page's start-up check (defaults reproduce the
                 rest pose) is still needed
   rest angle    rest_angle outside min_angle..max_angle
+  display       a display surface that is not flat in its own frame, whose UVs cover less than half of 0..1 on an axis,
+                or whose glass material other nodes use too (state set for that glass then applies to them): heuristics
 `images` lists each embedded image with its size, bytes and bytes per texel. Among losslessly compressed maps of one
 kind, one far below the others carries little detail and may be larger than it needs to be: a hint to check in a matched
 view, not a finding. Decoded and GPU memory depend on the texel count alone, not on these bytes.
@@ -75,7 +81,7 @@ from pathlib import Path
 
 SUFFIX = re.compile(r"(.+)\.\d{3,}")
 KNOWN = {"schema_version", "description", "asset", "root", "nodes", "hit_targets", "extras_types", "parameters", "materials",
-         "extensions", "images", "cameras", "lights"}
+         "displays", "extensions", "images", "cameras", "lights"}
 BASE_TYPES = ("string", "number", "integer", "boolean")
 
 
@@ -172,6 +178,10 @@ def check_contract(c):
         raise InputError("contract: materials.double_sided must be a list of material names")
     for pattern in c.get("materials", {}).get("forbidden", []):
         re.compile(pattern)
+    displays = c.get("displays", [])
+    if not isinstance(displays, list) or not all(isinstance(d, dict) and isinstance(d.get("node"), str)
+                                                 and isinstance(d.get("glass_material", ""), str) for d in displays):
+        raise InputError("contract: displays is a list of {\"node\": name, \"glass_material\": name}")
 
 
 def validate(g, binary, c):
@@ -319,6 +329,38 @@ def validate(g, binary, c):
             notes.append(f"{names[i]!r}: local extents {['%.2f mm' % (1000 * e) for e in extent]} (X, Y, Z); across the declared "
                          f"rotation_axis {extras['rotation_axis']} they are in ratio {ratio:.2f} and centred {100 * off:.0f} % off the "
                          f"origin: check the axis in the exported node's frame and the pivot (heuristic)")
+    displays = []
+    for d in c.get("displays", []):
+        name, entry = d["node"], dict(node=d["node"])
+        if name not in index or "mesh" not in nodes[index[name]]:
+            fail(f"display {name!r}: no node of that name carries a mesh; the page needs the display's own surface to draw on")
+            continue
+        prims = g["meshes"][nodes[index[name]]["mesh"]]["primitives"]
+        if any("TEXCOORD_0" not in prim["attributes"] for prim in prims):
+            fail(f"display {name!r}: its surface has no TEXCOORD_0, so content cannot be mapped onto it")
+        boxes = [g["accessors"][prim["attributes"]["POSITION"]] for prim in prims]
+        if all("min" in a and "max" in a for a in boxes):
+            extent = [max(a["max"][k] for a in boxes) - min(a["min"][k] for a in boxes) for k in range(3)]
+            entry["extent_mm"] = [round(1000 * e, 3) for e in extent]
+            if sorted(extent)[0] > 0.02 * sorted(extent)[2]:
+                notes.append(f"display {name!r}: extents {entry['extent_mm']} mm (X, Y, Z) are not flat in its own frame; a canvas maps onto a plane (heuristic)")
+        uvs = [g["accessors"][prim["attributes"]["TEXCOORD_0"]] for prim in prims if "TEXCOORD_0" in prim["attributes"]]
+        if uvs and all("min" in a and "max" in a for a in uvs):
+            entry["uv_min"] = [min(a["min"][k] for a in uvs) for k in range(2)]
+            entry["uv_max"] = [max(a["max"][k] for a in uvs) for k in range(2)]
+            if any(hi - lo < 0.5 for lo, hi in zip(entry["uv_min"], entry["uv_max"])):
+                notes.append(f"display {name!r}: its UVs cover {entry['uv_min']} to {entry['uv_max']}; the content uses that part of the texture only (heuristic)")
+        glass = d.get("glass_material")
+        if glass is not None and glass not in mats:
+            fail(f"display {name!r}: glass material {glass!r} is missing")
+        elif glass is not None:
+            k = mats.index(glass)
+            entry["glass_material_nodes"] = sorted(names[i] for i, n in enumerate(nodes) if "mesh" in n
+                                                   and any(prim.get("material") == k for prim in g["meshes"][n["mesh"]]["primitives"]))
+            if len(entry["glass_material_nodes"]) > 1:
+                notes.append(f"display {name!r}: glass material {glass!r} is used by {entry['glass_material_nodes']}; "
+                             "draw-order state set for the display's glass applies to all of them (heuristic)")
+        displays.append(entry)
     allowed = c.get("extensions", {})
     for key, field in (("used", "extensionsUsed"), ("required", "extensionsRequired")):
         extra = sorted(set(g.get(field, [])) - set(allowed.get(key, [])))
@@ -347,7 +389,7 @@ def validate(g, binary, c):
         fail("KHR_lights_punctual lights are exported; the contract does not allow them")
     found = dict(nodes=len(nodes), semantic_nodes=sorted(n for n in contract_names if n in index), materials=sorted(mats),
                  images=images, extensions_used=g.get("extensionsUsed", []), extensions_required=g.get("extensionsRequired", []),
-                 double_sided_materials=double, control_axes=control_axes, notes=notes,
+                 double_sided_materials=double, control_axes=control_axes, displays=displays, notes=notes,
                  unchecked_contract_keys=sorted(set(c) - KNOWN))
     return fails, found
 
@@ -506,6 +548,41 @@ def self_test():
     mutate("camera", lambda g: g.update(cameras=[dict(type="perspective")]), "cameras are exported")
     mutate("light", lambda g: g.update(extensionsUsed=["KHR_lights_punctual"]), "lights are exported")
     mutate("pot", lambda g: None, "3 x 4, not a power of two", width=3)
+
+    def display(label, change=None, glass=None, fail=None, note=None):
+        g, b = fixture()
+        g["accessors"].append(dict(bufferView=0, componentType=5126, count=3, type="VEC2", min=[0, 0], max=[1, 1]))
+        g["materials"].append(dict(name="Glass_Display"))
+        g["meshes"] += [dict(name="SCREEN", primitives=[dict(attributes=dict(POSITION=0, TEXCOORD_0=2), indices=1, material=0)]),
+                        dict(name="GLASS", primitives=[dict(attributes=dict(POSITION=0), indices=1, material=2)])]
+        g["nodes"] += [dict(name="DISPLAY_SCREEN", mesh=1), dict(name="DISPLAY_GLASS", mesh=2)]
+        g["nodes"][0]["children"] += [len(g["nodes"]) - 2, len(g["nodes"]) - 1]
+        if change:
+            change(g)
+        contract = dict(CONTRACT, displays=[dict(node="DISPLAY_SCREEN", **({"glass_material": glass} if glass else {}))])
+        check_contract(contract)
+        fails, found = validate(g, b, contract)
+        notes = [n for n in found["notes"] if n.startswith("display")]
+        if (bool(fails) != bool(fail)) or (fail and not any(fail in f for f in fails)) or (bool(notes) != bool(note)) or (note and not any(note in n for n in notes)):
+            problems.append(f"display, {label}: failures {fails}, notes {notes}")
+        return found["displays"]
+
+    got = display("a surface with UVs and its own glass", glass="Glass_Display")
+    if got != [dict(node="DISPLAY_SCREEN", extent_mm=[10.0, 0.0, 10.0], uv_min=[0, 0], uv_max=[1, 1], glass_material_nodes=["DISPLAY_GLASS"])]:
+        problems.append(f"display report: {got}")
+    display("no such node", lambda g: node(g, "DISPLAY_SCREEN").update(name="SCREEN_OLD"), fail="no node of that name carries a mesh")
+    display("a node without a mesh", lambda g: node(g, "DISPLAY_SCREEN").pop("mesh"), fail="no node of that name carries a mesh")
+    display("no UVs", lambda g: g["meshes"][1]["primitives"][0]["attributes"].pop("TEXCOORD_0"), fail="has no TEXCOORD_0")
+    display("glass missing", glass="Glass_Nope", fail="glass material 'Glass_Nope' is missing")
+    display("glass shared with a lens", lambda g: g["meshes"][0]["primitives"][0].update(material=2), glass="Glass_Display", note="applies to all of them")
+    display("UVs on a corner of the texture", lambda g: g["accessors"][2].update(max=[0.25, 1]), note="that part of the texture only")
+    display("a surface that is not flat", lambda g: g["accessors"][0].update(max=[0.01, 0.005, 0.01]), note="not flat")
+    for bad in ([dict()], [dict(node=3)], dict(node="A"), [dict(node="A", glass_material=1)]):
+        try:
+            check_contract(dict(CONTRACT, displays=bad))
+            problems.append(f"contract displays {bad} accepted")
+        except InputError:
+            pass
 
     def noted(label, change, expect, contract=CONTRACT, fail=None):
         g, b = fixture()
