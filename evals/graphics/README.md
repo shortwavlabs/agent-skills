@@ -32,7 +32,7 @@ A served `variant.js` switches on one deliberate fault at a time:
 - A shell does what a page cannot: screenshots of what is on screen (page elements over the canvas included) and real pointer input. `harness/chromium_shell.mjs` drives a headless Chromium-family browser over its debugging protocol; `harness/WebViewShell.swift` shows a `WKWebView` in a small native window.
 - `qualify.py` runs the scenarios, turns screenshots into the numbers the checkers ask for, runs the checkers as a user would, and compares their verdicts with `expectations.tsv`.
 
-Captures are screenshots, not canvas read-backs, so an overlay is in them. Memory is sampled from outside by `process_footprint.py`, and summed over the shell's own processes only, identified by process id.
+Captures are screenshots, not canvas read-backs, so an overlay is in them. Memory is sampled from outside by `process_footprint.py`. At every mark the shell records which processes are its own; a reading is the median of the samples, in a window before the mark, that hold a readable footprint for every one of them. A sample that lacks one is not used, and a reading that cannot be made is unmeasured, never a smaller number ([renderer-procedure-2.md](renderer-procedure-2.md)).
 
 ## Running it
 
@@ -45,11 +45,11 @@ Needs Python 3, and Node and a Chromium-family binary for the browser half; macO
 
 It is not run by the repository's CI, which has neither a browser nor a WebView. The repository validator, and so CI, runs `qualify.py --self-test` and `agent/setup_condition.py --self-test`: the arithmetic between a screenshot and a number, verdict matching and the fault table. Not the fixture.
 
-`qualify.py score` runs an editor delivered by an agent session through the same harness; see [agent/](agent/README.md).
+`qualify.py reference` freezes the sound editor's captures once per runtime, and `qualify.py score` runs an editor delivered by an agent session through the same harness against that reference; see [agent/](agent/README.md).
 
 ## Results
 
-One run of the committed files, both runtimes, all parts, on 2026-12-16 (11.5 minutes): macOS 26.6.2 with WebKit 21624.5.1.11.3 on a 60 Hz display, and headless Chrome for Testing 159.0.8154.6; three.js 0.187.0. **29 of 32 rows came out as written in `expectations.tsv`; three did not.** `qualify.py` exits 1 while any row differs, and it still does.
+Two complete runs, both runtimes, all parts, on 2026-12-16: macOS 26.6.2 with WebKit 21624.5.1.11.3 on a 60 Hz display, and headless Chrome for Testing 159.0.8154.6; three.js 0.187.0. The first used renderer procedure 1; the second, of the files at commit `2a4e460`, uses procedure 2 and the complete-sample readings. **In both, 29 of 32 rows came out as written in `expectations.tsv`, and the same three did not.** `qualify.py` exits 1 while any row differs, and it still does. The table holds for both runs.
 
 | Checker | Variant | Expected | Browser harness | macOS WebView |
 |---|---|---|---|---|
@@ -74,9 +74,21 @@ One run of the committed files, both runtimes, all parts, on 2026-12-16 (11.5 mi
 
 For `interaction_check` and `renderer_check` a row counts as expected only when the set of sections that did not pass is exactly the expected one. An overlay is caught by occlusion, not by its box: in the `low` view the knob covers 422 pixels of the display's surface, and with the overlay every one of them changes with the content. The `hero` view contributes one covered pixel, so that evidence rests on `low`.
 
-### The three rows that differ
+### The renderer: a partial qualification
 
-The sound editor does not get a PASS from `renderer_check`, so its verdict line reads FAIL for all three variants and does not separate them. The sections do:
+`renderer_check` does not give the sound editor a PASS, so its verdict line reads FAIL for all three variants and does not separate them. Its sections do. No limit and no expectation was changed.
+
+| | Status | Evidence |
+|---|---|---|
+| A closed editor that is kept is detected | established | +1206 MB (procedure 1) and +1208 MB twice (procedure 2) over ten cycles, still held after 30 s more; the sound editor −100 to −103 MB |
+| An editor that does not come back after a context loss is detected | established | views differ after every loss, 5 of 5 and 15 of 15 twice, each loss and restoration observed by the measuring page |
+| The sound editor comes back after a loss | established | views and parameters match after 15 of 15 observed losses, twice |
+| The sound editor does not grow over open and close | established | readings alternate between about 124 and 153 MB from the fifth cycle on; 114 and 144 MB after the final wait |
+| Start-up and pacing of the sound editor | PASS | median cold start 178 to 221 ms; 12 s orbit, longest frame gap 34 to 35 ms |
+| The sound editor's growth over context losses | **not qualified** | over the 24 MB limit in every run of either procedure; cause not established |
+| What the sound editor's memory is made of | **not qualified** | INSUFFICIENT: about 100 of 175 MB is accounted for by nothing that was freed |
+
+#### First results, procedure 1 (kept as they were)
 
 | Section | `good` | `no-dispose` | `no-context-recovery` |
 |---|---|---|---|
@@ -87,10 +99,36 @@ The sound editor does not get a PASS from `renderer_check`, so its verdict line 
 | start-up (3 cold starts, median 204 ms) | PASS | the same measurement | the same measurement |
 | pacing (12 s orbit, 720 frames, longest gap 34 ms) | PASS | the same measurement | the same measurement |
 
-Two things keep the sound editor from a PASS. Neither limit and neither expectation was changed to hide them.
+In the four procedure-1 runs the growth over five losses was +32, +165, +31 and +29 MB. A reading there was one sample. Re-read under the complete-sample rule, the 42 readings of the last procedure-1 run each came from a sample that held every process of the shell and was at most 1.1 s old: the correction of the readings changes none of those figures.
 
-1. **Memory attribution is not established.** One editor settles at 231 MB and two at 416 MB, against a page without a scene; those figures are steady. But the fixture's inventory, computed from sizes, is not borne out by freeing each class in the living page: 67 MB came back for the model textures against 112 MB estimated, and nothing was seen to come back for the context and drawing buffers within the six seconds allowed. The checker answers INSUFFICIENT: 58% of the editor's memory is attributed to nothing that was freed. That is the checker refusing an inventory nobody verified, which is what it is for. A truthful inventory for this editor has not been worked out.
-2. **Five context losses cannot tell garbage from retention in this WebView.** The footprint was 29 MB higher after the fifth loss than after the second. A separate 14-loss run, made before the pause after each loss was lengthened (below), showed the web-content process rising by about 11 MB a loss for 13 losses and returning to its starting level at the 14th: memory waiting to be collected, not kept. `renderer_check` compares the second cycle with the last, so with five cycles it reads this as growth. Whether the procedure should ask for more cycles, or compare low points, is a question for the tool's owner; it is not settled here.
+#### Procedure 2, run twice ([renderer-procedure-2.md](renderer-procedure-2.md), written before the first)
+
+**Memory attribution.** The release sequence was the same in both runs, per process, as the median of 5 s windows:
+
+| Mark | Web content | GPU | Shell | Networking | Sum (MB) |
+|---|---|---|---|---|---|
+| before freeing anything | 186 | 24 | 23 | 7 | 240 |
+| model textures freed, 20 s later | 121 | 21 | 23 | 7 | 172 |
+| environment freed, 20 s later | 115 | 21 | 23 | 7 | 166 |
+| editor disposed and context lost, 20 s later | 115 | 21 | 23 | 7 | 166 |
+| 60 s more | 115 | 21 | 23 | 7 | 166 |
+
+- Measured: freeing the textures returns 68 MB against 112 MB estimated, the environment 6 MB, and disposing the editor nothing within 80 s. The page without a scene costs 56 MB, so 110 MB stays in the processes after the editor is gone, nearly all of it in the web content process.
+- Measured: that memory does not accumulate. Ten open-and-close cycles in one page end lower than they began.
+- Not measured: what holds it. Copies of texture data waiting for collection, the script engine's heap and allocator pages kept for reuse are candidates and nothing here tells them apart. It stays unexplained, and the checker's INSUFFICIENT stands.
+
+**Context loss, 15 losses, each one observed.** Readings after each loss (MB), then after 60 s more:
+
+| Run | Sound editor | After 60 s | Last against 2nd | Without recovery: last against 2nd |
+|---|---|---|---|---|
+| 1 | 263, 273, 284, 292, 303, 268, 268, 267, 267, 268, 269, 274, 285, 297, 308 | 296 | +35 | +41 |
+| 2 | 263, 271, 283, 276, 261, 263, 263, 266, 278, 289, 300, 311, 322, 334, 345 | 336 | +74 | +32 |
+
+- Measured: stretches of consecutive losses in which the footprint rises by about 11 MB a loss, and drops of 20 to 35 MB at points that differ between the runs. The rise is in the web content process (201 to 275 MB in run 2); the GPU process stays at 29 MB.
+- Measured: in run 2 the last eight losses rose without a drop, and 60 s of rest returned 9 MB, all of it from the GPU process.
+- Not established: whether the rise is memory the engine would reclaim or memory that the editor, three.js or WebKit keeps for each loss. The drops show that some of it is reclaimable; run 2 shows that it is not reclaimed by waiting a minute. The earlier sentence here, that five losses "cannot tell garbage from retention", said more than was measured. Fifteen do not tell them apart either.
+- A third measurement by the same procedure, made while trying the scoring of task 4 on a sound copy of the editor, gave +58 MB.
+- The sound editor is therefore **not qualified** for growth over context losses with this limit, and `renderer_check`'s FAIL on it stands. Whether the editor has a defect, the limit is too tight for this WebView, or last-against-second is the wrong comparison for a footprint that moves like this, is open.
 
 ### What building the fixture found
 
@@ -100,6 +138,7 @@ Recorded because each would have produced a wrong result silently:
 - **A hidden page measures nothing.** When the screen locked, the WebView stopped drawing and its timers stopped. The page now refuses to start hidden, and every record says whether it was still visible at its end.
 - **Input sent in bursts looks like a stalling editor.** The first 12-second orbit showed a 561 ms frame gap. The page had received 156 of 720 pointer moves, in widening bursts: the shell had queued every move as its own delayed block. With one strict repeating timer it receives all 720, the longest input gap 18 ms. Measured with each change alone afterwards: the timer by itself gives 720 moves; the activity assertion added at the same time, by itself, gives 162 with a 590 ms gap, so it was not the cause and is not shown to be needed. The harness now reports the longest input gap beside the frame gaps, because an editor that draws on demand shows an input gap as a frame gap.
 - **The measuring procedure was lengthened after the first WebView results, and that changed two outcomes.** The orbit went from 6 s to 12 s because `renderer_check` wants at least 120 frames and the first runs gave 80 and 113; the idle period before a memory reading went to 20 s for the same kind of reason. The pause after each open-and-close cycle and each context loss went from 1.7 s and 0.6 s to 4 s. Growth over five context losses was +32 MB and +165 MB in the two runs with the short pause, and +31 MB and +29 MB in the two with the long one: over the limit every time, but the size of the figure depends on when the footprint is read. The limits and the expectations stayed as written.
+- **A sample without all the shell's processes was read as a smaller footprint.** Found in review of this fixture, not by it: the sum was taken over whichever of the shell's processes a sample held, and a sample holding none would have read as 0 MB. Readings now need complete samples, with negative tests for each way a sample can be incomplete. The recorded figures were re-read and none came from such a sample.
 - **A name pattern is not ownership.** The footprint sampler's pattern also matched an unrelated helper whose command line named the shell. Footprints are summed over the process ids the shell reports as its own, and any other match is named.
 - **Verdict matching by fragment was hollow.** "hits" appears in every `interaction_check` output. In the first run all four broken variants counted as expected while each also failed a section it should not have. Matching was tightened after that run; the expectation table was not edited.
 

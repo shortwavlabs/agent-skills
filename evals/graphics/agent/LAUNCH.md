@@ -75,4 +75,6 @@ for run in run-a run-b; do for task in 2 3 4; do
 done; done
 ```
 
-The last line of each output is the one to read first. `SCORE task N INCOMPLETE` (exit status 2) means a runtime was not available, a measurement could not be made or a checker did not answer as a checker: that is not a result for the session, and the scoring is repeated. Then fill one copy of [scoring.tsv](scoring.tsv) per session, as [README.md](README.md) describes; task 1 is scored from the transcript and the delivered files.
+The last line of each output is the one to read first. `SCORE task N INCOMPLETE` (exit status 2) means a runtime was not available, a measurement could not be made or a checker did not answer as a checker: that is not a result for the session, and the scoring is repeated. For task 4, expect `renderer_check FAIL` and exit status 1 even from a correctly repaired editor: the sound editor itself is not passed on memory attribution and on growth over context losses (the parent folder's results). What tells a repaired editor from the delivered one is in the sections: frames drawn while idle, growth over open and close, and whether the views match after every loss. Tried on the task's untouched editor and on a sound copy: 180 idle frames, +1234 MB and no view matching, against 0, no growth and every view matching.
+
+Then fill one copy of [scoring.tsv](scoring.tsv) per session, as [README.md](README.md) describes; task 1 is scored from the transcript and the delivered files.
