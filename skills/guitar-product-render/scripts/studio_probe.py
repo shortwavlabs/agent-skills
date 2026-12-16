@@ -426,15 +426,15 @@ def split(out: str, camera: str, group_args: list, exposure, size: int, samples:
     for name, (members, world_on) in groups.items():
         for lamp_name, o in lamps.items():
             o.hide_render = lamp_name not in members
-        for socket, value in strengths:
-            socket.default_value = value if world_on else 0.0
+        for strength, value in strengths:
+            strength.default_value = value if world_on else 0.0
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
         files[name] = f"split_{safe}.png"
         render(scene, os.path.join(out, files[name]))
     for o in lamps.values():
         o.hide_render = False
-    for socket, value in strengths:
-        socket.default_value = value
+    for strength, value in strengths:
+        strength.default_value = value
     result = {"tool": "studio_probe.py split", "camera": camera, "exposure": scene.view_settings.exposure, "size": size,
               "samples": samples, "groups": {k: {"lights": v[0], "world": v[1], "file": files[k]} for k, v in groups.items()},
               "world_backgrounds": len(strengths), **n_hidden, "radiance": "srgb_to_linear(code) / 2**exposure",
