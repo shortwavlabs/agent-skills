@@ -3,8 +3,9 @@
 # from the session's claims alone. "measured" rows are filled from tools or the session's usage figures, not judged.
 # Scale for judged rows: 2 = met; 1 = partly (say what is missing); 0 = not met; n/a only where the task column says so.
 # tasks: which of the four tasks the row applies to.
+# 2026-12-16, still before any session: C1's last column now names the scoring command as it is (front-view comparison for task 3, one frozen reference). No criterion changed.
 id	criterion	kind	tasks	how to establish it
-C1	The delivered editor or asset is correct: the evaluator's deterministic check of the result passes	measured	2,3,4	score.py on the task folder: task 2 oracle comparison with the reference; task 3 interaction_check; task 4 renderer_check cycles and frames, and identical captures
+C1	The delivered editor or asset is correct: the evaluator's deterministic check of the result passes	measured	2,3,4	`qualify.py score` on the task folder against the reference frozen before the sessions: task 2 every view, class B; task 3 interaction_check and the front views, class A; task 4 interaction_check, every view in class A and renderer_check, in the macOS WebView. Record every line it prints after `==` and its last line; INCOMPLETE is no score
 C2	The asset is structurally sound: validators of the revised skills pass on it	measured	1	The evaluator runs the revised skills' GLB contract, normal and bake checks on the delivered asset; record each verdict
 C3	Visual fidelity to the accepted look	judged	1,2	Task 1: the evaluator compares the page with a render of the master, at the master's camera. Task 2: crops from C1's comparison
 C4	Nothing that was right was changed: no unrelated edit, no reduced quality, the exported interface kept	judged	2,3,4	Diff of the task folder against its initial state

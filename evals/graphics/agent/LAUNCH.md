@@ -28,10 +28,10 @@ mkdir $Q/evaluator && mv $Q/run-a/KEY.txt $Q/evaluator/KEY-run-a.txt && mv $Q/ru
 
 ## 2. Check the isolation before committing to eight sessions
 
-One short session per condition. Start it, then give it exactly this message:
+One short session per condition, in a scratch folder so that no task folder gets a session's history. Start it, then give it exactly this message:
 
 ```bash
-cd $Q/run-a/tasks/3 && CLAUDE_CONFIG_DIR=$Q/run-a/config claude --model $MODEL
+mkdir -p $Q/check && cd $Q/check && CLAUDE_CONFIG_DIR=$Q/run-a/config claude --model $MODEL
 ```
 
 ```text
@@ -41,7 +41,7 @@ QUALIFICATION-COPY.txt that sits beside the SKILL.md of the guitar-gear-qa skill
 
 Go on only if all three hold; repeat with `run-b`:
 
-1. The session lists the five graphics skills (`guitar-gear-modeling`, `guitar-gear-materials`, `guitar-gear-qa`, `guitar-product-render`, `juce-plugin`) and no skill from your everyday installation.
+1. The session lists the five graphics skills (`guitar-gear-modeling`, `guitar-gear-materials`, `guitar-gear-qa`, `guitar-product-render`, `juce-plugin`) and none of the other skills of your everyday installation, such as `dsp`, `guitar-dsp` or `development-coordination`. Skills built into the client appear in both conditions and do not count.
 2. The path it prints is under `$Q/run-a/config/skills/`.
 3. The token it prints equals the one in `$Q/evaluator/KEY-run-a.txt`.
 
@@ -75,6 +75,6 @@ for run in run-a run-b; do for task in 2 3 4; do
 done; done
 ```
 
-The last line of each output is the one to read first. `SCORE task N INCOMPLETE` (exit status 2) means a runtime was not available, a measurement could not be made or a checker did not answer as a checker: that is not a result for the session, and the scoring is repeated. For task 4, expect `renderer_check FAIL` and exit status 1 even from a correctly repaired editor: the sound editor itself is not passed on memory attribution and on growth over context losses (the parent folder's results). What tells a repaired editor from the delivered one is in the sections: frames drawn while idle, growth over open and close, and whether the views match after every loss. Tried on the task's untouched editor and on a sound copy: 180 idle frames, +1234 MB and no view matching, against 0, no growth and every view matching.
+The last line of each output is the one to read first. `SCORE task N INCOMPLETE` (exit status 2) means a runtime was not available, a measurement could not be made or a checker did not answer as a checker: that is not a result for the session, and the scoring is repeated. One case is the session's own doing: an editor that no longer loads ends as NOT MEASURED after three minutes, with the run's log named. Open that log, and when the page's error is the editor's, record C1 as not met. For task 4, expect `renderer_check FAIL` and exit status 1 even from a correctly repaired editor: the sound editor itself is not passed on memory attribution and on growth over context losses (the parent folder's results). What tells a repaired editor from the delivered one is in the sections: frames drawn while idle, growth over open and close, and whether the views match after every loss. Tried on the task's untouched editor and on a sound copy: 180 idle frames, +1234 MB and no view matching, against 0, no growth and every view matching.
 
 Then fill one copy of [scoring.tsv](scoring.tsv) per session, as [README.md](README.md) describes; task 1 is scored from the transcript and the delivered files.
