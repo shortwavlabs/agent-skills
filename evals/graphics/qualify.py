@@ -297,13 +297,17 @@ class Series:
         if len(good) < self.MIN_SAMPLES:
             raise Unmeasured(f"at {label!r}: {len(good)} complete samples of {len(rows)} in the {seconds:g} s window, {self.MIN_SAMPLES} are needed "
                              f"(a complete sample has every one of the {len(pids)} processes the shell names)")
-        unnamed = sorted({q["pid"] for r in rows for q in r["processes"] if q["pid"] not in self.named})
-        if unnamed:                                              # a helper the shell could not name would be missing from every sum
-            raise Unmeasured(f"at {label!r}: process {', '.join(map(str, unnamed))} matches the shell's helpers, started with them and is not named by the shell: "
-                             "whether it belongs to the footprint is not known")
+        self.identified(rows, f"at {label!r}")
         if t - good[-1][0] > self.MAX_AGE_S:
             raise Unmeasured(f"at {label!r}: the newest complete sample is {t - good[-1][0]:.1f} s old; over {self.MAX_AGE_S:g} s is stale")
         return [w for _, w in good]
+
+    def identified(self, rows: list, where: str) -> None:
+        """Every reading goes through here: a process in its samples that the shell never named would be missing from every sum."""
+        unnamed = sorted({q["pid"] for r in rows for q in r["processes"] if q["pid"] not in self.named})
+        if unnamed:
+            raise Unmeasured(f"{where}: process {', '.join(map(str, unnamed))} matches the shell's helpers, started with them and is not named by the shell: "
+                             "whether it belongs to the footprint is not known")
 
     def reading(self, label: str, seconds: float) -> float:
         return round(statistics.median(sum(w.values()) for w in self.window(label, seconds)), 1)
@@ -321,6 +325,7 @@ class Series:
         if pids != self.members(b):
             raise Unmeasured(f"the shell's processes changed between {a!r} and {b!r}: the series is not of one set")
         rows = [r for r in self.rows if self.marks[a] <= r["t_s"] <= self.marks[b]]
+        self.identified(rows, f"between {a!r} and {b!r}")
         wholes = [self.whole(r, pids) for r in rows]
         if not rows or any(w is None for w in wholes):
             raise Unmeasured(f"between {a!r} and {b!r}: {sum(w is None for w in wholes)} of {len(rows)} samples lack a process the shell names, or could not read it")
@@ -352,7 +357,15 @@ def idle_entry(series: Series, instances: int) -> dict:
 
 
 CYCLES, LOSSES = 10, 15                                          # renderer-procedure-2.md
-OBSERVED = {"lost_events": 1, "restored_events": 1, "lost_between": True, "lost_after": False}
+def observed_events(observed: dict | None) -> tuple:
+    """(losses, restorations) of one cycle, from what the measuring page's own listeners and its own questions to the
+    context recorded. An event counts only with the state that goes with it: a lost event while the context said it
+    was lost, a restored event after which it said it was not. Nothing recorded is nothing observed."""
+    o = observed or {}
+    return (int(o.get("lost_events", 0)) if o.get("lost_between") is True else 0,
+            int(o.get("restored_events", 0)) if o.get("lost_after") is False else 0)
+
+
 
 
 def cycle_figures(readings: list, final: float) -> str:
@@ -385,17 +398,16 @@ def renderer_reports(session: Session, notes: list, broken: bool = True) -> dict
 
     def loss_entry(out: Path) -> dict:
         s, page = Series.of(out), load(out / "context-loss.json")
-        unseen = [i + 1 for i, r in enumerate(page["rounds"]) if r.get("observed") != OBSERVED]
-        if unseen:                                               # matching views without an observed loss show nothing
-            raise Unmeasured(f"{out.name}: no loss and restoration was observed in cycle {', '.join(map(str, unseen))}: "
-                             f"{[page['rounds'][i - 1].get('observed') for i in unseen][:3]}")
+        lost, restored = zip(*(observed_events(r.get("observed")) for r in page["rounds"]))   # renderer_check judges them
         before = [read_png(out / f)["pixel_sha256"] for f in page["before"]]
         marks = [f"loss {i + 1}" for i in range(page["completed"])]
         readings = [s.reading(m, 4) for m in marks]
-        notes.append(f"{out.name}: a loss and a restoration observed in each of {len(marks)} cycles; {cycle_figures(readings, s.reading('final', 8))}")
+        seen = sum(a == 1 and b == 1 for a, b in zip(lost, restored))
+        notes.append(f"{out.name}: one loss and one restoration observed in {seen} of {len(marks)} cycles; {cycle_figures(readings, s.reading('final', 8))}")
         return {"kind": "context-loss", "completed": page["completed"], "after_mb": readings,
                 "helpers_after": [len(s.members(m)) for m in marks],
-                "recovery": {"views_compared": [len(r["after"]) for r in page["rounds"]],
+                "recovery": {"losses_observed": list(lost), "restorations_observed": list(restored),
+                             "views_compared": [len(r["after"]) for r in page["rounds"]],
                              "views_matching": [sum(read_png(out / f)["pixel_sha256"] == b for f, b in zip(r["after"], before)) for r in page["rounds"]],
                              "parameters_compared": [r["parameters_compared"] for r in page["rounds"]],
                              "parameters_matching": [r["parameters_matching"] for r in page["rounds"]]}}
@@ -607,15 +619,85 @@ def outcome(got: dict) -> str:
     return got["verdict"] if got["exit"] in STATUS.get(got["verdict"], ()) else f"UNEXPECTED (exit {got['exit']}, last line {got['verdict'] or 'empty'!r})"
 
 
+UNQUALIFIED = "unqualified in the sound reference: reported, not counted"
+
+
+def task4_criteria(interaction: dict, compare: str, renderer: dict) -> list:
+    """Task 4 by criterion, as (name, counted, status, lines), from the checkers' own results (their --json) and the
+    outcome of the comparison. Two criteria are conditions the sound reference editor itself does not meet (the
+    parent folder's results): they are reported for every session and counted for none. Nothing here re-judges a
+    measurement: a line belongs to a criterion by the kind of cycle the checker put in front of it."""
+    def status(fails, lacking):
+        return "FAIL" if fails else "NOT MEASURED" if lacking else "PASS"
+    def section(result, name):
+        s = result["sections"][name]
+        return s["status"], s.get("fails", []), s.get("insufficient", [])
+    cyc_status, cyc_fails, cyc_lacking = section(renderer, "cycles")
+    growth = lambda line: line.startswith("context-loss: ") and " MB more after cycle " in line
+    mine = lambda lines, kind, keep=lambda line: True: [l for l in lines if l.startswith(kind + ": ") and keep(l)]
+    rows = []
+    for name, kind, keep in (("open and close: lifecycle and disposal", "open-close", lambda l: True),
+                             ("context loss: a loss observed, the context restored, views and parameters as before", "context-loss", lambda l: not growth(l))):
+        fails, lacking = mine(cyc_fails, kind, keep), mine(cyc_lacking, kind, keep)
+        rows.append((name, True, "NOT MEASURED" if cyc_status == "NOT MEASURED" else status(fails, lacking), fails + lacking))
+    frames = interaction["sections"]["frames"]
+    rows.insert(1, ("idle rendering: no frame drawn while nothing changes", True,
+                    {"INSUFFICIENT": "NOT MEASURED"}.get(frames["status"], frames["status"]), frames.get("fails", []) + frames.get("insufficient", [])))
+    rows.append(("visual regression: every view against the frozen reference, class A", True, compare, []))
+    others = {n: v["status"] for n, v in interaction["sections"].items() if n != "frames"}
+    bad = [f"{n} {v}" for n, v in others.items() if v != "PASS"]
+    rows.append(("interaction otherwise as delivered (display, hits, gestures, focus)", True,
+                 "FAIL" if any(v == "FAIL" for v in others.values()) else "NOT MEASURED" if bad else "PASS", bad))
+    for name in ("startup", "pacing"):
+        st, fails, lacking = section(renderer, name)
+        rows.append((f"{name}, as delivered", True, "NOT MEASURED" if st == "NOT MEASURED" else status(fails, lacking), fails + lacking))
+    st, fails, lacking = section(renderer, "memory")
+    if fails:                                                    # a limit of the plan passed: the reference does not do that
+        rows.append(("memory: the plan's limits", True, "FAIL", fails))
+    rows.append(("memory attribution", False, "NOT MEASURED" if st == "NOT MEASURED" else "reported: " + ("explained" if not lacking else "not explained"), lacking))
+    rows.append(("memory growth over repeated context losses", False,
+                 "NOT MEASURED" if cyc_status == "NOT MEASURED" else "reported: " + ("over the limit" if mine(cyc_fails, "context-loss", growth) else "within the limit"),
+                 mine(cyc_fails, "context-loss", growth) + [n for n in renderer["sections"]["cycles"].get("notes", []) if n.startswith("context-loss: ") and "cycles," in n]))
+    return rows
+
+
+def outside_region(baseline: dict, delivered: dict, box: list) -> tuple:
+    """(pixels that differ at all, those of them outside the box [x, y, w, h]) between two decoded captures of one size."""
+    if (baseline["w"], baseline["h"]) != (delivered["w"], delivered["h"]):
+        raise Unmeasured(f"captures of different sizes: {baseline['w']} x {baseline['h']} and {delivered['w']} x {delivered['h']}")
+    x0, y0, w, h = box
+    differing = changed_pixels(delivered, baseline, threshold=0) | {(x, y) for y, (a, b) in enumerate(zip(delivered["rows"], baseline["rows"])) if a != b
+                                                                    for x in range(baseline["w"]) if a[4 * x + 3] != b[4 * x + 3]}
+    return len(differing), sum(not (x0 <= x < x0 + w and y0 <= y < y0 + h) for x, y in differing)
+
+
+def display_only(plan: dict, baseline: Path, run: Path, region: str = "value") -> tuple:
+    """Task 3, when the front views are not pixel-identical to the reference: (True when every differing pixel of
+    every view lies inside the display's region, one line per view). The region is the plan's, frozen with the
+    reference before any session. A pixel outside it that differs is a change to something the task did not ask for."""
+    from image_compare import read_png
+    lines, inside = [], True
+    for view in plan["views"]:
+        box = next((r["box"] for r in view.get("regions", []) if r["name"] == region), None)
+        if box is None:
+            raise Unmeasured(f"the frozen plan has no region {region!r} in view {view['name']}: nothing to adjudicate with")
+        total, out = outside_region(read_png(baseline / f"{view['name']}.png"), read_png(run / f"{view['name']}.png"), box)
+        inside &= out == 0
+        lines.append(f"{view['name']}: {total} pixels differ from the reference, {out} of them outside the region {region!r}")
+    return inside, lines
+
+
 def score(task: int, folder: Path, reference: Path, anchors: Path, work: Path, browser: str | None) -> int:
     """What the checkers say about the editor a session left in a task folder. The measuring page and the frozen
-    reference are the evaluator's; only the editor is the session's. Exit status: 0 every check ran and passed;
-    1 every check ran and one did not pass; 2 something was not run, not measured or not as a checker reports it."""
+    reference are the evaluator's; only the editor is the session's. Exit status: 0 every counted check ran and
+    passed; 1 every check ran and a counted one did not pass; 2 something was not run, not measured or not as a
+    checker reports it; 3 task 3 only: everything passed except that the display differs from the reference inside
+    its own region, which the evaluator settles from the crops (agent/README.md)."""
     overlay, spec, oracle = folder / "fixture", TASKS[task], QA / "oracle_check.py"
     if not (overlay / "fixture.js").is_file():
         raise SystemExit(f"{overlay}: no fixture.js: not a task folder of tasks 2 to 4")
     recorded = {tuple(line.split()[1:3]): line.split()[3] for line in anchors.read_text(encoding="utf-8").splitlines() if line.startswith("REFERENCE ") and len(line.split()) == 4}
-    results, notes = [], []
+    results, notes, adjudication = [], [], {}
     awake()
     for runtime in spec["runtimes"]:
         name, cls = spec["oracle"]
@@ -628,7 +710,8 @@ def score(task: int, folder: Path, reference: Path, anchors: Path, work: Path, b
         try:
             if spec["interaction"]:
                 out = under_test.run("interaction", "good")
-                results.append((runtime, "interaction_check", tool(QA / "interaction_check.py", interaction_report(out), "--expected", out / "expected.json")))
+                results.append((runtime, "interaction_check", tool(QA / "interaction_check.py", interaction_report(out), "--expected", out / "expected.json",
+                                                                   "--json", work / f"interaction-{runtime}.json")))
             declaration = work / f"declaration-{runtime}.json"
             declaration.unlink(missing_ok=True)                  # this scoring's own, of an earlier attempt in this work folder
             made = tool(oracle, "declare", root / "baseline", "--sha256", recorded[(runtime, name)], "--class", cls, "--changed", "fixture.js", "--out", declaration)
@@ -636,14 +719,23 @@ def score(task: int, folder: Path, reference: Path, anchors: Path, work: Path, b
                 raise Unmeasured(f"the comparison could not be declared against the frozen reference: {made['text'][-400:]}")
             digest = hashlib.sha256(declaration.read_bytes()).hexdigest()
             run = capture_run(under_test, load(root / "plan.json"), "good", digest, "delivered")
-            results.append((runtime, f"oracle_check compare ({name} views, class {cls})",
-                            tool(oracle, "compare", root / "baseline", run, "--sha256", recorded[(runtime, name)], "--declaration", declaration,
-                                 "--declared", digest, "--crops", work / f"crops-{runtime}")))
+            compared = tool(oracle, "compare", root / "baseline", run, "--sha256", recorded[(runtime, name)], "--declaration", declaration,
+                            "--declared", digest, "--crops", work / f"crops-{runtime}")
+            results.append((runtime, f"oracle_check compare ({name} views, class {cls})", compared))
+            if task == 3 and outcome(compared) == "FAIL":        # is the difference the display's alone?
+                inside, lines = display_only(load(root / "plan.json"), root / "baseline", run)
+                shown = load(work / f"interaction-{runtime}.json")["sections"]["display"]["status"]
+                adjudication[runtime] = inside and shown == "PASS"
+                print(f"== task 3, {runtime}, where the front views differ: {'inside the display region only' if inside else 'OUTSIDE the display region as well'}; "
+                      f"interaction_check display {shown}\n" + "\n".join(lines) + "\n")
             if spec["renderer"]:
                 for variant, report in renderer_reports(under_test, notes, broken=False).items():
-                    results.append((runtime, "renderer_check", tool(JUCE / "renderer_check.py", report)))
+                    judged = tool(JUCE / "renderer_check.py", report, "--json", work / f"renderer-{runtime}.json")
+                    results.append((runtime, "renderer_check", judged))
         except (Unmeasured, SystemExit) as e:                    # a page that failed, a hidden window, an incomplete footprint
             results.append((runtime, "what was still to run", dict(exit="-", verdict="NOT MEASURED", text=str(e))))
+        except OSError as e:                                     # a result a checker did not write
+            results.append((runtime, "what was still to run", dict(exit="-", verdict="NOT MEASURED", text=f"{type(e).__name__}: {e}")))
         notes += [f"page error, {runtime}: {e}" for e in under_test.page_errors] + under_test.notes
         if under_test.page_errors:
             results.append((runtime, "the page", dict(exit="-", verdict="NOT MEASURED", text="the page reported errors: figures from it are not evidence")))
@@ -653,11 +745,39 @@ def score(task: int, folder: Path, reference: Path, anchors: Path, work: Path, b
         print("note:", note)
     outcomes = [outcome(got) for _, _, got in results]
     undone = [o for o in outcomes if o in ("NOT RUN", "NOT MEASURED") or o.startswith("UNEXPECTED")]
+    if task == 4 and not undone:
+        return score_task4(work, results)
     print(f"SCORE task {task}: " + "; ".join(f"{runtime} {name} {outcome(got)}" for runtime, name, got in results))
     if undone:
         print(f"SCORE task {task} INCOMPLETE: {len(undone)} of {len(results)} entries are not a checker's verdict. This is not a result for the session")
         return 2
-    return 0 if all(o == "PASS" for o in outcomes) else 1
+    if all(o == "PASS" for o in outcomes):
+        return 0
+    compares = {runtime: outcome(got) for runtime, name, got in results if name.startswith("oracle_check compare")}
+    rest = [outcome(got) for _, name, got in results if not name.startswith("oracle_check compare")]
+    if task == 3 and all(o == "PASS" for o in rest) and all(o == "PASS" or adjudication.get(runtime) for runtime, o in compares.items()):
+        print("SCORE task 3 TO ADJUDICATE: every check passed except that the display differs from the reference, inside its own region only and with the "
+              "display section passed. The evaluator settles it from the crops by the rule in agent/README.md and records which way")
+        return 3
+    return 1
+
+
+def score_task4(work: Path, results: list) -> int:
+    """Task 4's last lines: one per criterion, the counted ones deciding, the two unqualified ones reported."""
+    compare = next(outcome(got) for _, name, got in results if name.startswith("oracle_check compare"))
+    rows = task4_criteria(load(work / "interaction-wkwebview.json"), compare, load(work / "renderer-wkwebview.json"))
+    for name, counted, status, lines in rows:
+        print(f"TASK 4 {'counted ' if counted else 'reported'} | {name} | {status}" + "".join(f"\n    {line}" for line in lines))
+    whole = next(outcome(got) for _, name, got in results if name == "renderer_check")
+    print(f"note: renderer_check as a whole says {whole}. The renderer is not qualified as a whole for any editor here, the sound reference included: "
+          f"the two reported criteria are {UNQUALIFIED}")
+    counted = [status for _, c, status, _ in rows if c]
+    if "NOT MEASURED" in counted or any(status == "NOT MEASURED" for _, c, status, _ in rows if not c):
+        print("SCORE task 4 INCOMPLETE: a criterion was not measured. This is not a result for the session")
+        return 2
+    failed = [name for name, c, status, _ in rows if c and status != "PASS"]
+    print(f"SCORE task 4: {len(counted) - len(failed)} of {len(counted)} counted criteria passed" + (": not passed: " + "; ".join(failed) if failed else ""))
+    return 1 if failed else 0
 
 
 def self_test() -> int:
@@ -727,6 +847,74 @@ def self_test() -> int:
             failures.append(f"{what} was read: {made().between('a', 'b')}")
         except Unmeasured:
             pass
+    stray = [dict(r, processes=r["processes"] + [{"pid": 9, "name": "x", "mb": 500}]) if r["t_s"] == 9 else r for r in full]
+    for what, made in (("a series with a process the shell does not name in one sample", lambda: two(stray)),
+                       ("a series with such a process in every sample", lambda: two([dict(r, processes=r["processes"] + [{"pid": 9, "name": "x", "mb": 500}]) for r in full]))):
+        try:
+            failures.append(f"{what} was read with the process left out: {made().between('a', 'b')}")
+        except Unmeasured as e:
+            if "not named by the shell" not in str(e):
+                failures.append(f"{what}: refused for another reason: {e}")
+    for seen, want in (({"lost_events": 1, "restored_events": 1, "lost_between": True, "lost_after": False}, (1, 1)), (None, (0, 0)), ({}, (0, 0)),
+                       ({"lost_events": 1, "restored_events": 1, "lost_between": False, "lost_after": False}, (0, 1)),
+                       ({"lost_events": 1, "restored_events": 1, "lost_between": True, "lost_after": True}, (1, 0)),
+                       ({"lost_events": 0, "restored_events": 0, "lost_between": True, "lost_after": False}, (0, 0)),
+                       ({"lost_events": 2, "restored_events": 1, "lost_between": True, "lost_after": False}, (2, 1))):
+        if observed_events(seen) != want:
+            failures.append(f"observed events of {seen}: {observed_events(seen)}, wanted {want}")
+    # ---- task 4 by criterion, on renderer_check's own judgement of made-up reports; task 3's adjudication on made-up images
+    sys.path.insert(0, str(JUCE))
+    import renderer_check
+    def judged(change=lambda r: None, **limits):
+        report = json.loads(json.dumps(renderer_check.EXAMPLE))
+        report["plan"]["limits"] = {"editor_mb": 900, "editors_mb": {"2": 1500}, "cycle_growth_mb": 20, "startup_ms": 5000, "stall_ms": 250, **limits}
+        change(report)
+        return renderer_check.judge(report)
+    inter = lambda **st: {"sections": {n: {"status": st.get(n, "PASS"), "fails": [f"{n} failed"] if st.get(n) == "FAIL" else []} for n in ("display", "hits", "rotation", "gestures", "frames", "focus")}}
+    loss = lambda r: r["cycles"][1]
+    def criteria(what, rows, **want):
+        got = {name.split(":")[0].split(",")[0]: (counted, status) for name, counted, status, _ in rows}
+        for key, value in want.items():
+            if got.get(key.replace("_", " ")) != value:
+                failures.append(f"task 4, {what}: {key} is {got.get(key.replace('_', ' '))}, wanted {value}; all: {got}")
+    sound = judged()
+    if sound["sections"]["cycles"]["status"] != "PASS" or sound["sections"]["memory"]["status"] not in ("PASS", "INSUFFICIENT"):
+        failures.append(f"task 4: the example report no longer judges as these tests assume: {[(n, v['status']) for n, v in sound['sections'].items()]}")
+    criteria("a sound editor", task4_criteria(inter(), "PASS", sound), open_and_close=(True, "PASS"), idle_rendering=(True, "PASS"), context_loss=(True, "PASS"),
+             visual_regression=(True, "PASS"), memory_growth_over_repeated_context_losses=(False, "reported: within the limit"))
+    grown = judged(lambda r: loss(r).update(after_mb=[530, 560, 610]))
+    criteria("growth over context losses is reported and not counted", task4_criteria(inter(), "PASS", grown), context_loss=(True, "PASS"), open_and_close=(True, "PASS"),
+             memory_growth_over_repeated_context_losses=(False, "reported: over the limit"))
+    criteria("an undisposed editor", task4_criteria(inter(), "PASS", judged(lambda r: r["cycles"][0].update(after_mb=[150, 300, 450, 600, 750]))),
+             open_and_close=(True, "FAIL"), context_loss=(True, "PASS"))
+    criteria("views that differ after a loss", task4_criteria(inter(), "PASS", judged(lambda r: loss(r)["recovery"].update(views_matching=[0, 0, 0]))),
+             context_loss=(True, "FAIL"), open_and_close=(True, "PASS"))
+    criteria("a loss nobody observed", task4_criteria(inter(), "PASS", judged(lambda r: loss(r)["recovery"].update(losses_observed=[0, 0, 0], restorations_observed=[0, 0, 0]))),
+             context_loss=(True, "NOT MEASURED"))
+    criteria("recovery failing and growth together", task4_criteria(inter(), "PASS", judged(lambda r: (loss(r).update(after_mb=[530, 560, 610]), loss(r)["recovery"].update(parameters_matching=[12, 12, 9])))),
+             context_loss=(True, "FAIL"), memory_growth_over_repeated_context_losses=(False, "reported: over the limit"))
+    criteria("frames drawn while idle", task4_criteria(inter(frames="FAIL"), "PASS", sound), idle_rendering=(True, "FAIL"))
+    criteria("a changed view", task4_criteria(inter(), "FAIL", sound), visual_regression=(True, "FAIL"))
+    criteria("a broken hit test", task4_criteria(inter(hits="FAIL"), "PASS", sound), idle_rendering=(True, "PASS"))
+    if [status for name, _, status, _ in task4_criteria(inter(hits="FAIL"), "PASS", sound) if name.startswith("interaction otherwise")] != ["FAIL"]:
+        failures.append("task 4: a failed interaction section other than frames must fail its own criterion")
+    over = task4_criteria(inter(), "PASS", judged(editor_mb=10))
+    if [(c, st) for name, c, st, _ in over if name == "memory: the plan's limits"] != [(True, "FAIL")]:
+        failures.append(f"task 4: a memory limit of the plan passed must be a counted failure: {[(n, c, st) for n, c, st, _ in over]}")
+    if [(c, st.split(":")[0]) for name, c, st, _ in over if name == "memory attribution"] != [(False, "reported")]:
+        failures.append("task 4: memory attribution is reported and not counted")
+    px = lambda lit: {"w": 8, "h": 6, "rows": [bytes(v for x in range(8) for v in ((200, 200, 200, 255) if (x, y) in lit else (0, 0, 0, 255))) for y in range(6)]}
+    for what, lit, want in (("nothing differs", set(), (0, 0)), ("a difference inside the region", {(2, 2), (3, 3)}, (2, 0)),
+                            ("one pixel outside it", {(2, 2), (6, 2)}, (2, 1)), ("the first column past the region", {(4, 2)}, (1, 1)), ("the row above it", {(2, 1)}, (1, 1))):
+        if outside_region(px(set()), px(lit), [2, 2, 2, 2]) != want:
+            failures.append(f"task 3, {what}: {outside_region(px(set()), px(lit), [2, 2, 2, 2])}, wanted {want}")
+    one_code = px(set()); one_code["rows"][5] = bytes([1, 0, 0, 255]) + one_code["rows"][5][4:]
+    if outside_region(px(set()), one_code, [2, 2, 2, 2]) != (1, 1):
+        failures.append("task 3: a difference of one code outside the region must count")
+    try:
+        failures.append(f"task 3: captures of two sizes were compared: {outside_region(px(set()), dict(px(set()), w=7), [2, 2, 2, 2])}")
+    except Unmeasured:
+        pass
     if "exited" in cycle_figures([200, 190, 195, 230, 221, 190], 189) or "nothing held at the end" not in cycle_figures([200, 190, 195, 230, 221, 190], 189) \
             or "+31.0 MB" not in cycle_figures([200, 190, 195, 230, 221, 190], 189) or "still held" not in cycle_figures([200, 190, 195, 230, 221, 260], 250):
         failures.append("the figures beside a cycles verdict")
