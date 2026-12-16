@@ -32,9 +32,10 @@ Linear output: display sRGB, view transform Standard, look None, gamma 1, 16-bit
 radiance srgb_to_linear(c) / 2**EV. Without --exposure, `probe` picks an EV that keeps the brightest lamp below
 clipping, and `split` uses 0; a clipped render measures nothing, so lower the EV and render again. Settings that
 would change the pixels behind that formula are switched off in memory and their original values written to the
-JSON under `neutralised`: the compositor and sequencer, the view's curves and white balance, Cycles' film exposure,
-both sample clamps and denoising. The master's own renders use its own values: a film exposure of 2 doubles what the
-master shows against these numbers, and a direct clamp darkens its highlights.
+JSON under `neutralised`: the compositor and sequencer, a render border, a view layer's material override, the
+view's curves and white balance, Cycles' film exposure, both sample clamps and denoising. The master's own renders
+use its own values: a film exposure of 2 doubles what the master shows against these numbers, and a direct clamp
+darkens its highlights.
 
 The radiance rule: a Cycles area light of P watts and world-space area A showed radiance P / (pi A) in the mirror ball,
 and added its light to what lies behind it (P includes the lamp's own exposure, P * 2**EV). Measured in Blender 5.2 on
@@ -263,7 +264,7 @@ def hide(names: list) -> dict:
     return {"objects_hidden": len(hidden), "lamps_kept_lit": sorted(kept)}
 
 
-NEUTRAL = (("render", "use_compositing", False), ("render", "use_sequencer", False),
+NEUTRAL = (("render", "use_compositing", False), ("render", "use_sequencer", False), ("render", "use_border", False),
            ("view_settings", "use_curve_mapping", False), ("view_settings", "use_white_balance", False),
            ("cycles", "film_exposure", 1.0), ("cycles", "sample_clamp_direct", 0.0), ("cycles", "sample_clamp_indirect", 0.0),
            ("cycles", "use_denoising", False))
@@ -280,6 +281,10 @@ def linear_output(scene, exposure: float, size: int, samples: int) -> dict:
             if getattr(target, name) != neutral:
                 changed[f"{owner}.{name}"] = getattr(target, name)
             setattr(target, name, neutral)
+    for layer in scene.view_layers:                       # an override would replace the ball's mirror and the card's white
+        if layer.material_override is not None:
+            changed[f"view_layers[{layer.name!r}].material_override"] = layer.material_override.name
+            layer.material_override = None
     display = scene.display_settings
     if display.display_device != "sRGB":
         changed["display_settings.display_device"] = display.display_device
@@ -513,6 +518,8 @@ def blender_test(scratch: str) -> int:
     # Settings a real master may carry, each of which would falsify the reading if it were left on.
     scene.cycles.film_exposure, scene.cycles.sample_clamp_direct, scene.cycles.sample_clamp_indirect = 2.0, 1.0, 1.0
     scene.cycles.use_denoising = True
+    scene.render.use_border, scene.render.border_max_x, scene.render.border_max_y = True, 0.2, 0.2
+    bpy.context.view_layer.material_override = _material("TEST_OVERRIDE", **{"Base Color": (0, 0, 0, 1), "Roughness": 1.0})
     try:
         scene.display_settings.display_device = "Display P3"
     except TypeError:
@@ -585,9 +592,11 @@ def blender_test(scratch: str) -> int:
     split_result = split(out, "CAM", ["key=Key"], -3.0, 128, 64, [])
     terms = {k: mean(read_png16(os.path.join(out, v["file"])), 0.5, 0.5, 20) for k, v in split_result["groups"].items()}
     log("split on the floor, linear:", {k: round(v, 4) for k, v in terms.items()})
-    for key_name in ("cycles.film_exposure", "cycles.sample_clamp_direct", "cycles.sample_clamp_indirect"):
+    for key_name in ("cycles.film_exposure", "cycles.sample_clamp_direct", "cycles.sample_clamp_indirect", "render.use_border"):
         if key_name not in result["neutralised"] or key_name in split_result["neutralised"]:
             failures.append(f"neutralised: {key_name} should be reported by the first run only (the scene stays neutral in memory)")
+    if not any("material_override" in k for k in result["neutralised"]):
+        failures.append("neutralised: the view layer's material override was not reported")
     if result["neutralised"]["view_settings"]["view_transform"] != "AgX":
         failures.append("neutralised: the original view transform was not recorded")
     lamps["Side"].visible_glossy = False
