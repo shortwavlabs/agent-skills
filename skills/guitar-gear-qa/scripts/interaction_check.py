@@ -13,14 +13,17 @@ REPORT.json holds six sections. Screen positions are CSS pixels of the editor wi
 
   display   one entry per camera pose, for each dynamic display (preset name, meter, tuner):
             {"pose": "right34", "perspective": true, "off_axis_deg": 38,
-             "surface_px": [[x, y] x 4],   the display surface's four corners, projected by the camera in use
-             "content_px": [[x, y] x 4],   the corners of what draws the content, measured from the thing itself: the
-                                           textured mesh's projected corners, or a page element's rectangle
+             "surface_px": [[x, y] x 4],        the display surface's four corners, projected by the camera in use
+             "content_box_px": [x, y, w, h],    measured from the screen: the bounding box of the pixels that differ
+                                                between two captures of this pose, one with a test pattern filling
+                                                the display and one blank; null when no pixel differs
              "occluded_px": 1200, "occluded_px_changed": 0}   optional: pixels of the surface that a nearer part
-                                           covers, and how many of them changed when only the content changed
-            FAIL when a corner is more than --display-px from its surface corner (content that does not sit on the
-            surface: an overlay registered in one camera), or when more than --occlusion-share of the covered
-            pixels changed (content drawn over the part in front of it).
+                                                covers, and how many of them are among the differing pixels
+            FAIL when nothing is drawn in a pose, when the content's box leaves the surface's box by more than
+            --display-px (content that is not on the surface: an overlay registered in one camera), when it does
+            not reach the surface's edges although no part covers the display, or when more than --occlusion-share
+            of the covered pixels changed (content drawn over the part in front of it). Corners computed from the
+            mesh that carries the texture would always agree with the surface: measure the screen.
   hits      one entry per pose: {"pose", "perspective", "off_axis_deg", "points": [[page, ray], ...]}. Each point of
             a grid over the stage gives the control the page's own hit testing returns there and the control whose
             hit proxy a raycast from the same point reaches first; null for none. FAIL when the page reaches less
@@ -29,7 +32,8 @@ REPORT.json holds six sections. Screen positions are CSS pixels of the editor wi
             pixel by construction, so the share is a reading, not a verdict.
   rotation  one entry per rotary or lever: {"control", "clockwise_increases": true, "sweep_deg": 270,
             "mark_deg": [a0, ..., a1]}: the screen angle of the pointer mark (clockwise from 12 o'clock, from the
-            layout camera) at increasing values, at least at 0, 0.5 and 1. FAIL when a step turns the other way,
+            layout camera) at increasing values, at least at 0, 0.5 and 1. clockwise_increases and sweep_deg come
+            from the product's panel or manual, never from the exported rotation_sign: that is what is under test. FAIL when a step turns the other way,
             when the total is more than --sweep-deg from sweep_deg, or when a step would be 180 degrees or more
             (sample more values). This is the test of direction: metadata and geometry cannot give it.
   gestures  one entry per scenario: {"scenario", "ended_by": "release", "trusted": true,
@@ -69,14 +73,14 @@ from pathlib import Path
 SECTIONS = ("display", "hits", "rotation", "gestures", "frames", "focus")
 ENDINGS = ("release", "cancel", "lost-capture", "blur", "view-change", "teardown")
 REQUIRED_ENDINGS = "release,cancel,blur,teardown"
-DEFAULTS = dict(display_px=1.0, occlusion_share=0.01, hit_cover=0.5, hit_tolerance=0.02, sweep_deg=3.0, focus_px=4.0, oblique_deg=20.0)
+DEFAULTS = dict(display_px=2.0, occlusion_share=0.01, hit_cover=0.5, hit_tolerance=0.02, sweep_deg=3.0, focus_px=4.0, oblique_deg=20.0)
 
 EXAMPLE = {
     "display": [
         {"pose": "front", "perspective": False, "off_axis_deg": 0, "surface_px": [[100, 50], [300, 50], [300, 80], [100, 80]],
-         "content_px": [[100, 50], [300, 50], [300, 80], [100, 80]]},
+         "content_box_px": [100, 50, 200, 30]},
         {"pose": "right34", "perspective": True, "off_axis_deg": 38, "surface_px": [[120, 60], [290, 48], [292, 76], [121, 92]],
-         "content_px": [[120.2, 60.1], [290, 48], [292, 76.3], [121, 92]], "occluded_px": 400, "occluded_px_changed": 0}],
+         "content_box_px": [120.4, 48.3, 171.3, 43.5], "occluded_px": 400, "occluded_px_changed": 0}],
     "hits": [{"pose": "right34", "perspective": True, "off_axis_deg": 38,
               "points": [["gain", "gain"], ["gain", "gain"], [None, None], ["tone", "tone"], ["tone", "tone"]]}],
     "rotation": [{"control": "gain", "clockwise_increases": True, "sweep_deg": 270, "mark_deg": [225, 0, 135]}],
@@ -120,16 +124,21 @@ def thin(limit: float) -> str:
 def check_display(entries, t):
     fails, notes, covered = [], [], 0
     for i, e in enumerate(entries):
-        need(e, "display", i, "pose", "surface_px", "content_px")
-        for key in ("surface_px", "content_px"):
-            if not isinstance(e[key], list) or len(e[key]) != 4:
-                raise ReportError(f"display[{i}].{key} must be four [x, y] corners")
-            for c in e[key]:
-                numbers(c, 2, f"display[{i}].{key} corner")
-        worst = max(math.dist(a, b) for a, b in zip(e["surface_px"], e["content_px"]))
-        if worst > t["display_px"]:
-            fails.append(f"{e['pose']}: the content is {worst:.1f} px from the display surface (limit {t['display_px']:g})")
+        need(e, "display", i, "pose", "surface_px", "content_box_px")
+        if not isinstance(e["surface_px"], list) or len(e["surface_px"]) != 4:
+            raise ReportError(f"display[{i}].surface_px must be four [x, y] corners")
+        xs, ys = zip(*(numbers(c, 2, f"display[{i}].surface_px corner") for c in e["surface_px"]))
         occluded = e.get("occluded_px", 0)
+        if e["content_box_px"] is None:
+            fails.append(f"{e['pose']}: no pixel changes with the display's content: it is not drawn in this pose")
+        else:
+            x, y, w, h = numbers(e["content_box_px"], 4, f"display[{i}].content_box_px")
+            out = max(min(xs) - x, min(ys) - y, x + w - max(xs), y + h - max(ys))
+            short = max(x - min(xs), y - min(ys), max(xs) - x - w, max(ys) - y - h)
+            if out > t["display_px"]:
+                fails.append(f"{e['pose']}: the content leaves the display surface by {out:.1f} px (limit {t['display_px']:g}): it is not drawn on it")
+            elif short > t["display_px"] and not occluded:
+                fails.append(f"{e['pose']}: the test pattern stops {short:.1f} px short of the surface's edge and nothing covers the display")
         if occluded:
             covered += 1
             share = e.get("occluded_px_changed", 0) / occluded
@@ -205,6 +214,8 @@ def check_gestures(entries, t):
         for j, ev in enumerate(e["events"]):
             if not isinstance(ev, dict) or ev.get("event") not in ("begin", "set", "end") or "param" not in ev:
                 raise ReportError(f"gestures[{i}].events[{j}] needs an event (begin, set, end) and a param")
+            if ev["event"] == "set" and ev.get("from") not in ("ui", "host"):
+                raise ReportError(f"gestures[{i}].events[{j}]: a set says where it comes from, \"from\": \"ui\" or \"host\"")
             p = ev["param"]
             if ev["event"] == "begin":
                 if p in opened:
@@ -362,15 +373,18 @@ def self_test() -> int:
     refused("skip of an unknown section", lambda r: None, "unknown section", {"sound": "x"})
 
     # display: an overlay registered at the front only; the layout camera alone; content over a nearer part
-    case("display off its surface in the oblique pose", lambda r: r["display"][1].update(content_px=[[100, 50], [300, 50], [300, 80], [100, 80]]),
-         "display", "FAIL", "from the display surface")
+    case("an overlay left at its front-view place", lambda r: r["display"][1].update(content_box_px=[100, 50, 200, 30]), "display", "FAIL", "leaves the display surface")
+    case("content not drawn in the oblique pose", lambda r: r["display"][1].update(content_box_px=None), "display", "FAIL", "not drawn in this pose")
+    case("a pattern that stops short of the surface", lambda r: r["display"][0].update(content_box_px=[100, 50, 120, 30]), "display", "FAIL", "short of the surface's edge")
+    case("short of the edge behind a knob is not a failure", lambda r: r["display"][1].update(content_box_px=[120.4, 48.3, 140, 43.5]), "display", "PASS")
     case("display from the layout camera alone", lambda r: r["display"].pop(1), "display", "INSUFFICIENT", "layout camera alone")
     case("an orthographic oblique pose is not enough", lambda r: r["display"][1].update(perspective=False), "display", "INSUFFICIENT")
     case("a pose under the oblique limit is not enough", lambda r: r["display"][1].update(off_axis_deg=5), "display", "INSUFFICIENT")
     case("content drawn over a nearer part", lambda r: r["display"][1].update(occluded_px_changed=120), "display", "FAIL", "drawn over")
     case("no occluding part is said", lambda r: r["display"][1].pop("occluded_px"), "display", "PASS", "occlusion NOT CHECKED")
-    refused("three corners", lambda r: r["display"][0].update(content_px=[[0, 0]] * 3), "four [x, y] corners")
-    refused("a corner that is not a number", lambda r: r["display"][0]["content_px"].__setitem__(0, [0, float("nan")]), "finite numbers")
+    refused("three corners", lambda r: r["display"][0].update(surface_px=[[0, 0]] * 3), "four [x, y] corners")
+    refused("a corner that is not a number", lambda r: r["display"][0]["surface_px"].__setitem__(0, [0, float("nan")]), "finite numbers")
+    refused("no content field", lambda r: r["display"][0].pop("content_box_px"), "has no 'content_box_px'")
 
     # hits
     case("a region left where the front camera put it", lambda r: r["hits"][0].update(points=[["gain", "tone"]] * 6 + [[None, "gain"]] * 6),
@@ -409,6 +423,7 @@ def self_test() -> int:
     case("synthetic input is said", lambda r: r["gestures"][0].update(trusted=False), "gestures", "PASS", "no scenario used trusted input")
     refused("an unknown ending", lambda r: r["gestures"][0].update(ended_by="magic"), "ended_by is one of")
     refused("an unknown event", lambda r: r["gestures"][0]["events"][0].update(event="touch"), "needs an event")
+    refused("a set that does not say where it comes from", lambda r: r["gestures"][0]["events"][1].pop("from"), "says where it comes from")
 
     # frames
     case("frames while idle", lambda r: r["frames"][0].update(frames=3), "frames", "FAIL", "while nothing changed")

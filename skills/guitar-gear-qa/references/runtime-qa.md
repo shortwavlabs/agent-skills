@@ -7,7 +7,7 @@ Use after [runtime export](../../guitar-gear-modeling/references/runtime-export.
 - Confirm master preservation and derivative/GLB provenance. Reimport/load the final export; check units, bounds, finite transforms and normal orientation.
 - Compare intended roles against the independent [validation manifest](../../guitar-gear-modeling/references/runtime-export.md#validation-manifest-example); fail duplicate interactive/proxy names in raw GLB nodes and unexpected `.001` replacements. Check parent relationships, extras, choice indices and camera preset contents. No cutters, source-library display duplicates or unneeded helpers; retain semantic parents.
 - Resolve all hit targets. Reject accidental duplicate parameter registrations; deliberate multiple jack targets share one binding with different choice indices.
-- Test each knob at normalized 0 / 0.5 / 1 against panel markings, including reversed axes and nonzero rest poses; record the mark's screen angle at each, which is how direction is judged below. Repeat the same value and revisit a pose to detect drift. Check shaft/pivot remains stationary.
+- Test each knob at normalized 0 / 0.5 / 1 against panel markings, including reversed axes and nonzero rest poses. Repeat the same value and revisit a pose to detect drift. Check shaft/pivot remains stationary.
 - Check switch state count, label order and every physical pose; fixed nuts and scales must stay fixed. Confirm LEDs have independent material state.
 - Standalone Three.js must load the GLB, orbit/zoom, select camera presets, discover `userData`, expose proxy/debug views, move knobs and switches, illuminate lamps and report runtime statistics.
 - Test ray hits at actual editor size, close neighbors, maximum zoom and all relevant presets. Proxy-only raycasting must work while proxies are hidden from production rendering.
@@ -20,7 +20,7 @@ Stop asset optimization once these checks pass and measured metrics are reasonab
 
 ## Interaction and display tests
 
-Phase B's numbers (displays, hit regions, rotation direction, host gestures, frames, focus) go in one report that `scripts/interaction_check.py` judges: read [interaction and display tests](interaction-tests.md) at that gate. A missing section is NOT CHECKED; a display or hit region checked from the layout camera alone is INSUFFICIENT.
+At the phase B gate read [interaction and display tests](interaction-tests.md): `scripts/interaction_check.py` judges displays, hit regions, rotation direction, host gestures, frames and focus from one report, and a missing section is NOT CHECKED.
 
 ## Host and backend gate
 
@@ -28,7 +28,7 @@ Use [JUCE integration](../../juce-plugin/references/threejs-webview-ui.md) for i
 
 Verify [accessible control acceptance](../../juce-plugin/references/threejs-webview-ui.md#accessible-physical-controls) using keyboard and assistive technology on each supported backend.
 
-For each important control: 3D interaction → host value/recorded automation → playback → matching visual state. Verify begin/end gestures on pointerup, cancellation, lost capture, blur and editor destruction; orbit must resume. Test all nine knobs when the asset has nine, otherwise the actual product's complete control list.
+For each important control: 3D interaction → host value/recorded automation → playback → matching visual state. Verify begin/end gestures for every ending (the `gestures` section of that report); orbit must resume. Test all nine knobs when the asset has nine, otherwise the actual product's complete control list.
 
 Save and restore all discrete choices through editor close/reopen, fresh plugin state restore and DAW save/quit/reopen. APVTS must win over frontend defaults. Check every product-defined pose and all derived lamps/mechanisms together; for an `inputMode` choice, verify each jack selection, plug placement and the DSP-facing flag. Do not infer audio behavior from a switch's artwork or physical pose.
 

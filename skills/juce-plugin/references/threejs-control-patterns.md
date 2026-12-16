@@ -33,3 +33,7 @@ Expose those two actions as two accessible semantic controls—for example, a `C
 ## Plugin utilities and camera controls
 
 Keep software-only utilities in ordinary accessible chrome rather than inventing historical hardware. Input/output trim, cabinet simulation and a view selector are typical header controls; register them in the same parameter registry/APVTS contract when they are host state, but explicitly exclude them from the GLB's expected physical-control nodes. A camera preset/view selector is presentation state unless the product explicitly needs it automated or serialized. It may activate Front, Front 3/4, Rear or Controls presets while the canvas still permits bounded orbit/zoom.
+
+## Status
+
+Three-position selection, physical jack choice, pull/rotate controls and multiple mechanical subscribers have been exercised across real plugin implementations; adapt the pattern to the target product rather than treating any one state table as universal. Cable dragging and optional tube-heater glow remain recommendations until the target product implements and validates them.
