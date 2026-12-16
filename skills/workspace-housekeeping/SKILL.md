@@ -149,7 +149,7 @@ an agent calls it, and only what is classified.
 | A truncated or name-filtered process list | `path_in_use.py`: every process, directories and open files. A watcher can recreate a removed path |
 | "Nothing uses it now, so nothing needs it" | Another project's environment may link to an idle store: ask what depends on it |
 | "The tool says its prune is safe" | Safe for the tool, not for your data; compare its scope with the approval |
-| Forcing a worktree removal | Plain `git worktree remove`; its refusals protect work |
+| Forcing a worktree removal | Plain `git worktree remove`; its refusals protect work. One refusal is structural (initialised submodules): [every check, and the owner's authorization of that one removal](references/procedures.md#a-worktree-with-initialised-submodules) |
 | Whole-disk free space as proof of recovery | Report the tree's change; name the volume's other writers |
 | A shared cache's size or charge as this project's use | Four quantities, four names; what a project caused is unknown |
 | Compressing frozen evidence in place; rebuilding a cited binary | Both change its digest: archive externally, keep the original |

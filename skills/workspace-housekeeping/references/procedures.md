@@ -128,6 +128,47 @@ symlink targets**. An archive checksum proves only that the archive file is inta
 
    Then run `git worktree prune`. Confirm the path is gone and stays gone: a still-running watcher can recreate it.
 
+### A worktree with initialised submodules
+
+One refusal of plain `git worktree remove` is not about your work, and no amount of tidying makes it go away:
+
+```text
+fatal: working trees containing submodules cannot be moved or removed
+```
+
+Observed with git 2.54.0 (2026-12-17): a worktree whose submodules were never initialised is removed plainly; once
+`git submodule update --init` has run in it, plain removal is refused, clean or not, and `git submodule deinit --all`
+does not change that. Other versions may differ: go by the message git prints, not by this paragraph.
+
+This does not make `--force` an ordinary step. With `--force`, git also drops the check that protects modified and
+untracked files, and the removal takes the submodules' own git directories with it: commits, branches and stashes
+made only inside a submodule of that worktree are gone. So the rule above stands, with one named case:
+
+1. **It is this refusal and no other.** The message is the one above. A refusal that mentions modified or untracked
+   files, or a lock, is the ordinary kind: stop and find out why.
+2. **Every check of steps 1 to 3 passes** for the worktree itself, and the same for **each submodule in it**: clean,
+   no commit that is not on one of its remotes, no stash.
+3. **The owner authorizes that removal:** this worktree, this command. Name the prohibition when asking ("the
+   procedure never force-removes a worktree; this one cannot be removed otherwise because of its submodules; the
+   checks passed"). An earlier or general approval, or the authorization that created the worktree, is not it.
+4. **Revalidate and remove in one step:**
+   ```bash
+   test -z "$(git -C "$WORKTREE" status --porcelain)" \
+     && [ "$(git -C "$WORKTREE" rev-list --count HEAD --not --remotes --glob='refs/backup/*')" = 0 ] \
+     && git -C "$WORKTREE" submodule foreach --quiet --recursive \
+          'test -z "$(git status --porcelain)" && [ "$(git rev-list --count --all --not --remotes)" = 0 ] && test -z "$(git stash list)"' \
+     && python3 scripts/path_in_use.py "$WORKTREE" \
+     && git worktree remove --force "$WORKTREE"
+   ```
+   If any part fails, nothing is removed: report which, and leave the worktree.
+
+Without that authorization the worktree stays, and is reported as blocked with this reason. Never remove its folder
+by hand instead: that leaves git's record of the worktree behind and skips the same checks.
+
+When a worktree of a project with submodules is authorized, say then that its removal will need this step. Such a
+worktree also starts with empty submodule folders: a build in it fails on missing sources without naming the cause
+until `git submodule update --init --recursive` has run there.
+
 ## Pre-deletion revalidation
 
 Run immediately before deleting:
