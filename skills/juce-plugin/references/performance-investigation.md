@@ -27,7 +27,7 @@ This reference owns the plugin-level method: attribution, measurement, tooling, 
 - Visual accept/reject evidence for anything that can change the picture: `guitar-gear-qa` skill, [runtime-qa.md](../../guitar-gear-qa/references/runtime-qa.md#performance-candidates-that-can-change-appearance).
 - Runtime texture density and memory: `guitar-gear-materials` skill, [runtime-pbr.md](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile).
 
-Italic case-study notes describe one product on one machine. They show how a decision was reached; the figures are in the `circuit-to-dsp` skill's [case study](../../circuit-to-dsp/references/case-study-sd1-overdrive.md). Derive your own.
+How the decisions were reached in one product on one machine is optional reading: [case notes](performance-and-memory-case-studies.md#performance-harness-notes), with figures in the `circuit-to-dsp` skill's [case study](../../circuit-to-dsp/references/case-study-sd1-overdrive.md). Derive your own.
 
 ## Attribute Before Optimizing
 
@@ -46,8 +46,6 @@ A plugin with a web editor typically has these cost domains, measured by differe
 2. **Bypassed versus active.** A cheap bypass that drops the callback to near zero localises the cost to the DSP path, not the wrapper, parameters or lifecycle.
 3. **Silence versus signal.** Silence is a test signal, not an assumption. It can be cheaper, equal or dearer (state integration, solver iterations, denormals, tails, noise models).
 4. **CPU by thread and process**: audio callback, host main thread, WebView content process, WebView GPU process, each with the editor idle, with audio playing, and while something moves.
-
-*Case study: for a pedal plugin with a 3D WebView editor, the live callback read the same with the editor open or closed and near zero when bypassed, and the idle editor drew no frames. The figure its DAW reported was the circuit model; the editor's cost was real but in other processes. A plugin with the same symptoms can have the opposite answer: the isolations decide, not this precedent.*
 
 **A percentage needs its denominator.** These are different quantities and are not interchangeable:
 
@@ -112,8 +110,6 @@ Split the callback into its major stages (input conditioning, up/down-sampling, 
 - **Time each stage the way the product executes it.** A stage timed alone under another schedule (two channels one after the other when the product overlaps them) no longer sums to the whole. A stage total above the engine total, or a negative remainder, is the tell.
 - **Estimate the leverage before investing.** For additive serial costs, a stage's measured share is a useful upper bound on the whole-engine gain from optimizing it, provided the rest of the work stays as it is. When stages overlap in the product's schedule, or the change alters how surrounding work is scheduled, isolated shares are not additive and the bound does not hold: measure the integrated engine again. After each meaningful gain, profile again: the mix has changed, and yesterday's dominant stage is not automatically the next target.
 
-*Case study: nearly all of the callback was the circuit core; the oversampling filters were a few percent and host-rate work under one. The profiler put almost a third of its samples on a short state commit that was only the end of the chain.*
-
 ## Harness And Tooling
 
 The benchmark is part of the experiment. Validate it before trusting a difference.
@@ -127,8 +123,6 @@ The benchmark is part of the experiment. Validate it before trusting a differenc
 - Keep benchmark scheduling consistent and record it (priority or QoS class, and core tier on machines that have tiers); control unwanted migration where practical. A benchmark thread is not a realtime audio thread: use the live callback for deadline behaviour.
 - Re-run an outlier before believing it. If timings change with things that should not matter (environment size, path, an unrelated edit), fix the harness first.
 - Keep instrumentation out of the product: measurement modes live in harness and test targets.
-
-*Case study: with the engine on the benchmark thread's own stack, identical code timed up to 30 % apart depending only on the size of the process environment. Constructed as in the plugin (there, on the heap) it was stable. The lesson is to match production, not that the heap is faster. The same harness linked without link-time optimization while the plugin used it, and in interleaved runs read 4–8 % above the shipped kernel until it was built the same way. Run-to-run noise of its medians was about 3 %, which decided several candidates.*
 
 Three small tools answer most questions:
 
@@ -144,15 +138,6 @@ General notes for the live host:
 - Keep the measured editor in the visibility state the scenario means, and record whether the platform's WebView throttles hidden, minimized, backgrounded or occluded content. Do not define correctness from one platform's throttling behaviour.
 - Where a test host and a dynamically loaded plugin each statically contain the same framework (or other weak or global symbols), symbol interposition can cause hard-to-diagnose crashes. Whether it happens depends on the platform, linker, visibility settings, framework build and plugin format; hiding the test host's symbols is one effective mitigation.
 - It is a proxy. Do not report an improvement in a DAW that was not measured: give the proxy figures and the steps to confirm them there.
-
-**macOS / Apple-silicon implementation example** (what the case study used; find and verify the equivalents on other platforms):
-
-- Callback timing: a monotonic clock around `processBlock` inside an audio-device callback, with JUCE's plugin-hosting classes loading the built bundle.
-- CPU accounting: per-thread CPU time for the host's own threads, and the resource-usage record by process id for the WebKit content and GPU helpers, whose ids the embedding process can read (a non-public interface: test tools only).
-- Scheduling: the headless thread ran at the user-interactive QoS class to keep it on one core tier. That is an experimental control for that machine, not a model of realtime audio scheduling.
-- Frame time: render, then read back one pixel so the GPU must finish before the clock stops, averaged over many frames because page timers are coarse.
-- Visibility: an occluded WebView delivered no animation frames there, so the measured window was kept in front.
-- Symbols: a JUCE test host crashed inside a JUCE plugin's editor until the host was built with hidden symbol visibility.
 
 ## Prove Equivalence
 
@@ -191,7 +176,16 @@ Each needs a measured benefit and a matched visual comparison ([performance cand
 - *Draw calls.* Understand why each call exists before trying to remove it: visible primitives (bounded by materials, material variants and semantic moving nodes), repeated shadow passes (casters × shadow lights), transparency and ordering constraints, skinned or morphed meshes, and repeats that instancing could serve. When change-driven shadows remove the repeated passes, static merging may have nothing left to give. Do not merge across semantic controls, material boundaries or hit targets.
 - *`matrixAutoUpdate`, object pooling, vector reuse.* Measure even "best practices". A full matrix update of a small scene can take microseconds, and a few allocations per event at tens of events per second is unlikely to be GC pressure. Small cleanups are fine; they are not the optimization.
 
-Memory is measured as the summed physical footprint of the WebKit helpers, not RSS, which misses GPU-private memory; the method, the release of upload-only CPU copies and its consequence for context recovery are in [WebView GPU memory and context recovery](webview-gpu-memory-and-context-recovery.md).
+### Start-up and frame pacing
+
+`scripts/renderer_check.py` judges both from one report, beside memory and cycles ([measurement procedure](webview-gpu-memory-and-context-recovery.md#measure-memory-the-way-webkit-spends-it)); it refuses a hidden session and figures without the machine's load.
+
+- **Start-up by stage.** Mark the stages in the page and take at least three cold runs, each in a new host process, plus a second editor in the same process. Cold minus warm is first-use work (shader compilation, uploads): removing a stage only moves it to the next. Time inside the page: a script evaluation waits for the page's thread and arrives after the load.
+- **Pacing by interval.** Record every presented frame's time stamp during an interaction; read the percentiles, the longest interval and the stalls. A mean of 53 frames a second can hold a 400 ms stall.
+- **On screen, with the load recorded.** A hidden or occluded pane is throttled, and one build read 42 and 60 frames a second an hour apart on a machine that was busy the first time.
+- **Profile by ablation**: hide a node, swap a material or switch a pass off, and time the difference. Triangle and draw-call counts pointed at the wrong parts.
+
+Memory is the summed physical footprint of the editor's processes, not RSS: [GPU memory and renderer lifetime](webview-gpu-memory-and-context-recovery.md).
 
 When a sibling product shares the architecture, measure it in the same host: it separates the architecture's baseline cost from a regression of this plugin.
 
