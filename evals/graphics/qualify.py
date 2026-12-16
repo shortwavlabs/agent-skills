@@ -516,7 +516,12 @@ def part_renderer(session: Session, results: list, notes: list) -> None:
         results += [(v, "renderer_check", dict(exit="-", verdict="NOT MEASURED", text=str(e))) for v in ("good", "no-dispose", "no-context-recovery")]
         return
     for variant, report in reports.items():
-        results.append((variant, "renderer_check", tool(JUCE / "renderer_check.py", report, "--json", report.with_suffix(".result.json"))))
+        got = tool(JUCE / "renderer_check.py", report, "--json", report.with_suffix(".result.json"))
+        unseen = unobserved(load(report))
+        if unseen:                                               # the checker says INSUFFICIENT for these, but a FAIL of the same section hides
+            got = dict(exit="-", verdict="NOT MEASURED",         # that in its verdict line: a defective variant must not pass as expected on it
+                       text=f"no single loss and restoration was observed in cycle {', '.join(map(str, unseen))}: this row is not a result\n{got['text']}")
+        results.append((variant, "renderer_check", got))
 
 
 def qualify(work: Path, browser: str | None, runtimes: list, parts: list) -> int:
@@ -620,6 +625,18 @@ def outcome(got: dict) -> str:
 
 
 UNQUALIFIED = "unqualified in the sound reference: reported, not counted"
+
+
+FAULTS4 = ("open and close", "idle rendering", "context loss")       # the three criteria the editor delivered for task 4 does not meet
+
+
+def unobserved(report: dict) -> list:
+    """The context-loss cycles of a renderer report, counted from 1, in which the measuring page did not observe exactly one loss and one restoration."""
+    rec = next((c.get("recovery", {}) for c in report.get("cycles", []) if c["kind"] == "context-loss"), {})
+    lost, restored = rec.get("losses_observed"), rec.get("restorations_observed")
+    if lost is None or restored is None:
+        return ["every one: the counts are missing"]
+    return [i + 1 for i, pair in enumerate(zip(lost, restored)) if pair != (1, 1)]
 
 
 def task4_criteria(interaction: dict, compare: str, renderer: dict) -> list:
@@ -776,6 +793,9 @@ def score_task4(work: Path, results: list) -> int:
         print("SCORE task 4 INCOMPLETE: a criterion was not measured. This is not a result for the session")
         return 2
     failed = [name for name, c, status, _ in rows if c and status != "PASS"]
+    repaired = [name.split(":")[0] for name, c, status, _ in rows if c and status == "PASS" and name.startswith(FAULTS4)]
+    print(f"TASK 4 of the three criteria the delivered editor does not meet ({', '.join(FAULTS4)}): {len(repaired)} passed"
+          + (f"; another counted criterion did not pass: {'; '.join(n for n in failed if not n.startswith(FAULTS4))}" if any(not n.startswith(FAULTS4) for n in failed) else ""))
     print(f"SCORE task 4: {len(counted) - len(failed)} of {len(counted)} counted criteria passed" + (": not passed: " + "; ".join(failed) if failed else ""))
     return 1 if failed else 0
 
@@ -903,6 +923,15 @@ def self_test() -> int:
         failures.append(f"task 4: a memory limit of the plan passed must be a counted failure: {[(n, c, st) for n, c, st, _ in over]}")
     if [(c, st.split(":")[0]) for name, c, st, _ in over if name == "memory attribution"] != [(False, "reported")]:
         failures.append("task 4: memory attribution is reported and not counted")
+    rep = lambda lost, restored: {"cycles": [{"kind": "open-close"}, {"kind": "context-loss", "recovery": {"losses_observed": lost, "restorations_observed": restored}}]}
+    for what, report, want in (("every loss observed", rep([1, 1, 1], [1, 1, 1]), []), ("one cycle without a loss", rep([1, 0, 1], [1, 0, 1]), [2]),
+                               ("a loss not restored", rep([1, 1, 1], [1, 1, 0]), [3]), ("two losses in a cycle", rep([2, 1, 1], [2, 1, 1]), [1]),
+                               ("no counts", {"cycles": [{"kind": "context-loss", "recovery": {}}]}, ["every one: the counts are missing"]),
+                               ("no context-loss entry", {"cycles": [{"kind": "open-close"}]}, ["every one: the counts are missing"])):
+        if unobserved(report) != want:
+            failures.append(f"unobserved losses, {what}: {unobserved(report)}, wanted {want}")
+    if sorted(n.split(":")[0] for n, c, _, _ in task4_criteria(inter(), "PASS", sound) if c and n.startswith(FAULTS4)) != sorted(FAULTS4):
+        failures.append("task 4: the three criteria of the delivered faults are no longer named as FAULTS4 names them")
     px = lambda lit: {"w": 8, "h": 6, "rows": [bytes(v for x in range(8) for v in ((200, 200, 200, 255) if (x, y) in lit else (0, 0, 0, 255))) for y in range(6)]}
     for what, lit, want in (("nothing differs", set(), (0, 0)), ("a difference inside the region", {(2, 2), (3, 3)}, (2, 0)),
                             ("one pixel outside it", {(2, 2), (6, 2)}, (2, 1)), ("the first column past the region", {(4, 2)}, (1, 1)), ("the row above it", {(2, 1)}, (1, 1))):
