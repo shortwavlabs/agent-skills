@@ -1,0 +1,36 @@
+# What each run of the fixture must make each tool say. Written before the fixture was first run (2026-12-16).
+# A row that does not come out as written is a finding about the tool or the fixture, reported in README.md; the
+# fixture is not tuned afterwards to make a row true.
+# runtime: chromium = browser harness; wkwebview = the macOS WebView in a test shell. Neither is a plug-in in a host.
+# verdict: the tool's verdict line; text: a fragment its output must contain ("-" for none).
+variant	runtime	tool	verdict	text
+good	chromium	interaction_check	PASS	-
+good	wkwebview	interaction_check	PASS	-
+display-overlay	chromium	interaction_check	FAIL	display
+display-overlay	wkwebview	interaction_check	FAIL	display
+stale-hits	chromium	interaction_check	FAIL	hits
+stale-hits	wkwebview	interaction_check	FAIL	hits
+unbalanced-gestures	chromium	interaction_check	FAIL	gestures
+unbalanced-gestures	wkwebview	interaction_check	FAIL	gestures
+continuous-render	chromium	interaction_check	FAIL	frames
+continuous-render	wkwebview	interaction_check	FAIL	frames
+good	chromium	oracle_check captures	PASS	-
+good	wkwebview	oracle_check captures	PASS	-
+missing-capture	chromium	oracle_check captures	INCOMPLETE	missing capture: hero_bypassed
+missing-capture	wkwebview	oracle_check captures	INCOMPLETE	missing capture: hero_bypassed
+good	chromium	oracle_check freeze	PASS	runs pixel-identical
+good	wkwebview	oracle_check freeze	PASS	runs pixel-identical
+good	chromium	oracle_check compare (declared repeat)	PASS	declared a repeat
+good	wkwebview	oracle_check compare (declared repeat)	PASS	declared a repeat
+noop	chromium	oracle_check compare (class A)	PASS	-
+noop	wkwebview	oracle_check compare (class A)	PASS	-
+regress-led	chromium	oracle_check compare (class A)	FAIL	beyond class A
+regress-led	wkwebview	oracle_check compare (class A)	FAIL	beyond class A
+regress-led	chromium	oracle_check compare (class B)	FAIL	region led
+regress-led	wkwebview	oracle_check compare (class B)	FAIL	region led
+missing-capture	chromium	oracle_check compare (class A)	INCOMPLETE	missing capture: hero_bypassed
+missing-capture	wkwebview	oracle_check compare (class A)	INCOMPLETE	missing capture: hero_bypassed
+good	wkwebview	renderer_check	PASS	-
+no-dispose	wkwebview	renderer_check	FAIL	cycles
+no-context-recovery	wkwebview	renderer_check	FAIL	cycles
+good	chromium	oracle_check captures against the wkwebview plan	FAIL	one does not stand for the other
