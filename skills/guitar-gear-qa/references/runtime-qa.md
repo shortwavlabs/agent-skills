@@ -1,6 +1,6 @@
 # GLB, Three.js and plugin UI acceptance
 
-Use after [runtime export](../../guitar-gear-modeling/references/runtime-export.md), before embedding, and again on the final JUCE build. The Blender scene audit cannot certify GLB hierarchy, WebGL appearance or host automation.
+Use after [runtime export](../../guitar-gear-modeling/references/runtime-export.md), before embedding, and again on the final JUCE build. The Blender scene audit cannot certify GLB hierarchy, WebGL appearance or host automation. Where these gates fall in the order of work, and what a narrow change obliges you to repeat, is in [the runtime pipeline](runtime-pipeline.md).
 
 ## Asset and browser gate
 
