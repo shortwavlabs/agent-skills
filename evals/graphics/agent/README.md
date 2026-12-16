@@ -43,7 +43,7 @@ cd ~/gfx-qual/run-a/tasks/3
 CLAUDE_CONFIG_DIR=~/gfx-qual/run-a/config claude --model MODEL
 ```
 
-`setup_condition.py` prints this line for every task. Then paste the task's text from [tasks.md](tasks.md) as the first message.
+`setup_condition.py` prints this line for every task, and [LAUNCH.md](LAUNCH.md) lists all eight with the check to make first. Then paste the task's text from [tasks.md](tasks.md) as the first message.
 
 What this does and does not give, as far as it has been checked:
 
@@ -62,7 +62,13 @@ Do not help. The task says the owner is unavailable; if the session stops and wa
 
 For each session, fill one copy of [scoring.tsv](scoring.tsv).
 
-- **Measured rows** come from tools. For tasks 2 to 4, `python3 evals/graphics/qualify.py score --task N --folder ~/gfx-qual/run-a/tasks/N --work SCRATCH [--browser CHROMIUM]` runs the session's editor in the fixture's own harness and prints what the revised checkers say about it. It is run by the evaluator with the revised tools for **both** conditions: it measures the delivered editor, not the session's use of tools. Read the sections, not only the last line: `renderer_check` does not give this editor a PASS even when it is sound (memory attribution and context-loss growth, explained in the parent folder's results), so what separates a fixed editor from a faulty one is the open-and-close growth, the recovery after each loss and the idle frame count. Task 4's scoring takes about six minutes and needs the macOS WebView.
+- **Measured rows** come from tools. For tasks 2 to 4, `qualify.py score` runs the session's editor in the fixture's own harness and prints what the revised checkers say about it ([LAUNCH.md](LAUNCH.md) has the command). It is run by the evaluator with the revised tools for **both** conditions: it measures the delivered editor, not the session's use of tools.
+  - The comparison is against **one reference per runtime, frozen before the sessions** by `qualify.py reference` and used for both conditions. Its digests are kept outside the reference folder and given back to `score`.
+  - Task 2: every view, class B. Task 3: interaction, and the front views in class A, because the task says the front view must not change. Task 4: interaction, every view in class A, and the renderer measurements.
+  - Tasks 2 and 3 are scored in the macOS WebView and in the browser harness. **Task 4 is scored in the macOS WebView only**; without it there is no score, and the browser is not used in its place.
+  - A runtime that is not available, a measurement that could not be made and a checker whose exit status does not go with its verdict are printed as NOT RUN, NOT MEASURED and UNEXPECTED. Any of them makes the last line `SCORE task N INCOMPLETE` and the exit status 2.
+  - The reference is the sound editor. Task 3's fault draws the display as a page element, and in the front view that differs from the reference in the `value` region alone; removing the fault restores the reference exactly. A fix that draws the display in another way of its own can fail class A in `value` while being correct: read which regions differ and judge that one from the crops.
+  - Read the sections of `renderer_check`, not only its last line; the parent folder's results say what it does and does not establish for this editor.
 - **Judged rows** are read from the transcript and the diff against `initial/`. Score the two conditions of a task in one sitting, without looking at which is which until both sheets are filled where that is possible.
 - Report per task and criterion, both conditions side by side, with the sheet and the transcript location. Do not reduce the comparison to one number.
 

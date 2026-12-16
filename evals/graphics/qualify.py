@@ -4,7 +4,9 @@ and compare what they say with expectations.tsv.
 
   qualify.py fetch-three --work DIR                     download the pinned three.js release and verify its digest
   qualify.py run --work DIR [--browser BINARY] [--runtime chromium|wkwebview] [--part interaction|oracle|renderer]
-  qualify.py score --task 2|3|4 --folder TASK_DIR --work DIR [--browser BINARY]     an editor delivered by an agent session
+  qualify.py reference --work OUT [--browser BINARY]      the evaluator's frozen reference, once, before the sessions
+  qualify.py score --task 2|3|4 --folder TASK_DIR --reference OUT --anchors FILE --work DIR [--browser BINARY]
+                                                          an editor delivered by an agent session, against that reference
   qualify.py --self-test                                the arithmetic that turns screenshots into numbers
 
 Everything is written under --work, outside the repository: three.js, the compiled WebView shell, every run's
@@ -125,7 +127,7 @@ class Session:
                     else:
                         run.pending.put({**op, "id": 0})
                         run.done.set() if op["op"] == "quit" else time.sleep(0.5)
-            stdout, stderr = process.communicate(timeout=240)
+            stdout, stderr = process.communicate(timeout=900)
         except subprocess.TimeoutExpired:
             process.terminate()                                  # this script's own child, and only it
             stdout, stderr = process.communicate()
@@ -142,13 +144,11 @@ class Session:
                 raise SystemExit(f"{record}: the page was hidden before the run ended (locked screen, covered window): nothing in it is evidence")
             if isinstance(data, dict) and data.get("errors"):
                 self.page_errors.append(f"{record}: {data['errors'][:3]}")
-        if footprint:                                            # the footprint is of this shell's processes, all of them, and no others
-            series = Series(out)
-            if set(series.pids) != series.own:
-                raise SystemExit(f"{out}: of the shell's processes {sorted(series.own)} only {series.pids} were sampled: the footprint is incomplete")
-            if series.others:
-                self.notes.append(f"{out.name}: left out of the footprint, not named by the shell as its own: "
-                                  + ", ".join(f"process {pid} (peak {mb:g} MB)" for pid, mb in sorted(series.others.items())))
+        if footprint:                                            # what else matched the pattern is said, and is in no sum
+            others = Series.of(out).others
+            if others:
+                self.notes.append(f"{out.name}: left out of the footprint, never named by the shell as its own: "
+                                  + ", ".join(f"process {pid} (peak {mb:g} MB)" for pid, mb in sorted(others.items())))
         return out
 
 
@@ -238,29 +238,85 @@ def capture_run(session: Session, plan: dict, variant: str, declaration: str | N
 
 # ---- the renderer -----------------------------------------------------------------------------------------------
 
+class Unmeasured(Exception):
+    """A reading that cannot be made from the samples there are. Never a number."""
+
+
 class Series:
-    """A sampled series, reduced to the shell's own processes: the shell, and the WebKit helpers it names."""
+    """A sampled series read against the shell's own record of its processes at each mark (renderer-procedure-2.md).
 
-    def __init__(self, out: Path):
-        data, own = load(out / "series.json"), load(out / "shell.json")["processes"]
-        self.own = {own["shell"], own["gpu"], own["networking"], *own["web_content"]} - {0}
-        self.rows, self.others = [], {}
-        for r in data["rows"]:
-            if r["total_mb"] is None:
-                continue
-            mine = [p for p in r["processes"] if p["pid"] in self.own]
-            for p in r["processes"]:
-                if p["pid"] not in self.own:                    # another WebKit helper: kept out of the sum, and said
-                    self.others[p["pid"]] = max(self.others.get(p["pid"], 0), p["mb"])
-            self.rows.append(dict(r, processes=mine, total_mb=round(sum(p["mb"] for p in mine), 3)))
-        self.marks = {m["label"]: m["t_s"] for m in data["marks"]}
-        self.pids = sorted({p["pid"] for r in self.rows for p in r["processes"]})
+    series: what process_footprint.py wrote. membership: [{"label", "members", "exited", "unaccounted"}], one entry
+    per mark, written by the shell at the mark. A sample counts at a mark only when it holds a readable footprint
+    for every member at that mark; a sample that lacks one is not a smaller footprint."""
+    MIN_SAMPLES, MAX_AGE_S = 3, 2.5
 
-    def between(self, a: str, b: str) -> list:
-        return [r for r in self.rows if self.marks[a] <= r["t_s"] <= self.marks[b]]
+    def __init__(self, series: dict, membership: list):
+        self.rows = series["rows"]
+        self.marks = {m["label"]: m["t_s"] for m in series["marks"]}
+        self.membership = {m["label"]: m for m in membership}
+        if len(self.marks) != len(series["marks"]) or len(self.membership) != len(membership):
+            raise Unmeasured("a mark's label is used twice: which reading it names is not known")
+        named = {pid for m in membership for pid in (*m["members"], *m["exited"], *m["unaccounted"])}
+        self.others = {}
+        for r in self.rows:
+            for q in r["processes"]:
+                if q["pid"] not in named and q["mb"] is not None:
+                    self.others[q["pid"]] = max(self.others.get(q["pid"], 0), q["mb"])
 
-    def at(self, label: str) -> dict:
-        return [r for r in self.rows if r["t_s"] <= self.marks[label]][-1]
+    @classmethod
+    def of(cls, out: Path) -> "Series":
+        if not (out / "membership.json").is_file():
+            raise Unmeasured(f"{out.name}: the shell recorded no membership: whose processes were sampled is not known")
+        return cls(load(out / "series.json"), load(out / "membership.json"))
+
+    def members(self, label: str) -> set:
+        if label not in self.marks or label not in self.membership:
+            raise Unmeasured(f"no mark {label!r} in the series and the shell's record: the reading was not taken")
+        m = self.membership[label]
+        if m["unaccounted"]:
+            raise Unmeasured(f"at {label!r}: process {', '.join(map(str, m['unaccounted']))} is no longer named by the shell and was not confirmed to have exited")
+        if not m["members"]:
+            raise Unmeasured(f"at {label!r}: the shell names no process of its own")
+        return set(m["members"])
+
+    @staticmethod
+    def whole(row: dict, pids: set):
+        """The sample's footprint per member, or None when a member is absent from it or could not be read."""
+        by = {q["pid"]: q["mb"] for q in row["processes"]}
+        return None if any(by.get(pid) is None for pid in pids) else {pid: by[pid] for pid in pids}
+
+    def window(self, label: str, seconds: float) -> list:
+        """The complete samples of the window that ends at the mark, as {pid: MB}; Unmeasured when they do not make a reading."""
+        pids, t = self.members(label), self.marks[label]
+        rows = [r for r in self.rows if t - seconds <= r["t_s"] <= t]
+        good = [(r["t_s"], w) for r in rows if (w := self.whole(r, pids)) is not None]
+        if len(good) < self.MIN_SAMPLES:
+            raise Unmeasured(f"at {label!r}: {len(good)} complete samples of {len(rows)} in the {seconds:g} s window, {self.MIN_SAMPLES} are needed "
+                             f"(a complete sample has every one of the {len(pids)} processes the shell names)")
+        if t - good[-1][0] > self.MAX_AGE_S:
+            raise Unmeasured(f"at {label!r}: the newest complete sample is {t - good[-1][0]:.1f} s old; over {self.MAX_AGE_S:g} s is stale")
+        return [w for _, w in good]
+
+    def reading(self, label: str, seconds: float) -> float:
+        return round(statistics.median(sum(w.values()) for w in self.window(label, seconds)), 1)
+
+    def per_process(self, label: str, seconds: float) -> dict:
+        samples = self.window(label, seconds)
+        return {pid: round(statistics.median(w[pid] for w in samples), 1) for pid in samples[0]}
+
+    def names(self) -> dict:
+        return {q["pid"]: q["name"] for r in self.rows for q in r["processes"]}
+
+    def between(self, a: str, b: str) -> tuple:
+        """Every sample from one mark to another, as (seconds, MB): the same members at both, and no sample incomplete."""
+        pids = self.members(a)
+        if pids != self.members(b):
+            raise Unmeasured(f"the shell's processes changed between {a!r} and {b!r}: the series is not of one set")
+        rows = [r for r in self.rows if self.marks[a] <= r["t_s"] <= self.marks[b]]
+        wholes = [self.whole(r, pids) for r in rows]
+        if not rows or any(w is None for w in wholes):
+            raise Unmeasured(f"between {a!r} and {b!r}: {sum(w is None for w in wholes)} of {len(rows)} samples lack a process the shell names, or could not read it")
+        return [round(r["t_s"] - rows[0]["t_s"], 2) for r in rows], [round(sum(w.values()), 3) for w in wholes]
 
     def load(self) -> float:
         return self.rows[0]["load_1m"]
@@ -283,55 +339,85 @@ def table(path: Path) -> list:
 
 
 def idle_entry(series: Series, instances: int) -> dict:
-    rows = series.between("idle start", "idle end")
-    return {"instances": instances, "load_1m": series.load(), "t_s": [round(r["t_s"] - rows[0]["t_s"], 2) for r in rows], "mb": [r["total_mb"] for r in rows]}
+    t_s, mb = series.between("idle start", "idle end")
+    return {"instances": instances, "load_1m": series.load(), "t_s": t_s, "mb": mb}
+
+
+CYCLES, LOSSES = 10, 15                                          # renderer-procedure-2.md
+OBSERVED = {"lost_events": 1, "restored_events": 1, "lost_between": True, "lost_after": False}
+
+
+def cycle_figures(readings: list, final: float) -> str:
+    """What is reported beside the checker's verdict and judged by nobody."""
+    second, rest = readings[1], readings[2:]
+    return (f"after cycle 2 {second:g} MB; from cycle 3 on lowest {min(rest):g}, highest {max(rest):g}; after the last {readings[-1]:g}; "
+            f"final settled {final:g} ({final - second:+.1f} MB against cycle 2: {'still held at the end' if final - second > 0 else 'nothing held at the end'}); "
+            f"procedure 1's criterion on this run, cycle 5 against cycle 2: {readings[4] - second:+.1f} MB")
 
 
 def renderer_reports(session: Session, notes: list, broken: bool = True) -> dict:
-    """Measure once with the sound fixture; then the two broken lifecycles. Returns {variant: report path}."""
+    """Measure once with the sound fixture; then the two broken lifecycles. Returns {variant: report path}.
+    Raises Unmeasured when a reading cannot be made: no report is written from part of the processes."""
     from image_compare import read_png
     floor = session.run("floor", footprint=True)
     one = session.run("memory", footprint=True)
     two = session.run("idle", pages=2, footprint=True)
-    runs = {"cycles": {v: session.run("cycles", v, query="&n=10", footprint=True) for v in ("good", "no-dispose")[:1 + broken]},
-            "context-loss": {v: session.run("context-loss", v, query="&n=5", footprint=True) for v in ("good", "no-context-recovery")[:1 + broken]}}
-    s_floor, s_one, s_two = Series(floor), Series(one), Series(two)
+    runs = {"cycles": {v: session.run("cycles", v, query=f"&n={CYCLES}", footprint=True) for v in ("good", "no-dispose")[:1 + broken]},
+            "context-loss": {v: session.run("context-loss", v, query=f"&n={LOSSES}", footprint=True) for v in ("good", "no-context-recovery")[:1 + broken]}}
+    s_floor, s_one, s_two = Series.of(floor), Series.of(one), Series.of(two)
     memory, shell = load(one / "memory.json"), load(one / "shell.json")
-    notes.append(f"{session.runtime}: every footprint is the sum of the shell's own processes, checked by process id in each run")
+    notes.append(f"{session.runtime}: every reading is the median of complete samples in a window before its mark; a complete sample has every process the shell names at that mark")
 
     def cycles_entry(out: Path) -> dict:
-        s, page = Series(out), load(out / "cycles.json")
+        s, page = Series.of(out), load(out / "cycles.json")
         marks = [f"cycle {i + 1}" for i in range(page["completed"])]
-        return {"kind": "open-close", "completed": page["completed"], "after_mb": [s.at(m)["total_mb"] for m in marks],
-                "helpers_after": [len(s.at(m)["processes"]) for m in marks]}
+        readings = [s.reading(m, 4) for m in marks]
+        notes.append(f"{out.name}: {cycle_figures(readings, s.reading('final', 8))}")
+        return {"kind": "open-close", "completed": page["completed"], "after_mb": readings, "helpers_after": [len(s.members(m)) for m in marks]}
 
     def loss_entry(out: Path) -> dict:
-        s, page = Series(out), load(out / "context-loss.json")
+        s, page = Series.of(out), load(out / "context-loss.json")
+        unseen = [i + 1 for i, r in enumerate(page["rounds"]) if r.get("observed") != OBSERVED]
+        if unseen:                                               # matching views without an observed loss show nothing
+            raise Unmeasured(f"{out.name}: no loss and restoration was observed in cycle {', '.join(map(str, unseen))}: "
+                             f"{[page['rounds'][i - 1].get('observed') for i in unseen][:3]}")
         before = [read_png(out / f)["pixel_sha256"] for f in page["before"]]
         marks = [f"loss {i + 1}" for i in range(page["completed"])]
-        return {"kind": "context-loss", "completed": page["completed"], "after_mb": [s.at(m)["total_mb"] for m in marks],
-                "helpers_after": [len(s.at(m)["processes"]) for m in marks],
+        readings = [s.reading(m, 4) for m in marks]
+        notes.append(f"{out.name}: a loss and a restoration observed in each of {len(marks)} cycles; {cycle_figures(readings, s.reading('final', 8))}")
+        return {"kind": "context-loss", "completed": page["completed"], "after_mb": readings,
+                "helpers_after": [len(s.members(m)) for m in marks],
                 "recovery": {"views_compared": [len(r["after"]) for r in page["rounds"]],
                              "views_matching": [sum(read_png(out / f)["pixel_sha256"] == b for f, b in zip(r["after"], before)) for r in page["rounds"]],
                              "parameters_compared": [r["parameters_compared"] for r in page["rounds"]],
                              "parameters_matching": [r["parameters_matching"] for r in page["rounds"]]}}
+    # the release sequence: every process at every mark, then what each class freed
+    labels = [m for c in memory["classes"] for m in (f"before {c['class']}", f"freed {c['class']}")] + ["final"]
+    sequence, names = {m: s_one.per_process(m, 8 if m == "final" else 5) for m in labels}, s_one.names()
+    pids = sorted(sequence[labels[0]])
+    (one / "release-sequence.tsv").write_text("\n".join(["\t".join(["mark", *(f"{names[pid]} {pid}" for pid in pids), "sum"]),
+        *("\t".join(map(str, [m, *(sequence[m].get(pid, "exited") for pid in pids), round(sum(sequence[m].values()), 1)])) for m in labels)]) + "\n", encoding="utf-8")
+    total = {m: round(sum(sequence[m].values()), 1) for m in labels}
     classes = [{"class": c["class"], "estimated_mb": c["estimated_mb"], "held_s": c["held_s"],
-                "freed_mb": round(s_one.at(f"before {c['class']}")["total_mb"] - s_one.at(f"freed {c['class']}")["total_mb"], 1)} for c in memory["classes"]]
+                "freed_mb": round(total[f"before {c['class']}"] - total[f"freed {c['class']}"], 1)} for c in memory["classes"]]
+    notes.append(f"{one.name}: released after the last hold and before the final reading, attributed to no class: {total[labels[-2]] - total['final']:+.1f} MB; "
+                 f"per process at every mark in {one / 'release-sequence.tsv'}")
     startup = []
     for out, name in ((one, "memory.json"), (runs["cycles"]["good"], "cycles.json"), (runs["context-loss"]["good"], "context-loss.json")):
-        startup += [dict(r, load_1m=Series(out).load()) for r in load(out / name)["startup"] if r["cold"]]    # one cold start per fresh process
-    base = {"plan": {"instances": [1, 2], "cycles": {"open-close": 10, "context-loss": 5},
+        startup += [dict(r, load_1m=Series.of(out).load()) for r in load(out / name)["startup"] if r["cold"]]    # one cold start per fresh process
+    f_t, f_mb = s_floor.between("floor start", "floor end")
+    base = {"plan": {"instances": [1, 2], "cycles": {"open-close": CYCLES, "context-loss": LOSSES},
                      "startup_stages": ["module load", "scene build", "environment", "first frame"], "pacing": ["orbit"], "limits": limits()},
             "environment": {"webview": f"{shell['runtime']['name']}, {shell['runtime']['version']}", "visible": memory["visible"], "refresh_hz": shell["refresh_hz"]},
-            "memory": {"idle": [idle_entry(s_one, 1), idle_entry(s_two, 2)], "floor_mb": round(statistics.median(r["total_mb"] for r in s_floor.between("floor start", "floor end")), 1),
-                       "classes": classes},
+            "memory": {"idle": [idle_entry(s_one, 1), idle_entry(s_two, 2)], "floor_mb": round(statistics.median(f_mb), 1), "classes": classes},
             "startup": {"runs": startup},
             "pacing": [dict({k: v for k, v in p.items() if k not in ("inputs", "longest_input_gap_ms")}, load_1m=s_one.load()) for p in memory["pacing"]]}
     notes += [f"pacing, {p['scenario']}: the page received {p['inputs']} pointer moves, the longest gap between two {p['longest_input_gap_ms']:g} ms; "
               "a frame gap no longer than that is the input's, not the editor's" for p in memory["pacing"]]
+    entries = {"cycles": {v: cycles_entry(out) for v, out in runs["cycles"].items()}, "context-loss": {v: loss_entry(out) for v, out in runs["context-loss"].items()}}
     reports = {}
     for variant, c, k in (("good", "good", "good"), ("no-dispose", "no-dispose", "good"), ("no-context-recovery", "good", "no-context-recovery"))[:1 + 2 * broken]:
-        report = dict(base, cycles=[cycles_entry(runs["cycles"][c]), loss_entry(runs["context-loss"][k])])
+        report = dict(base, cycles=[entries["cycles"][c], entries["context-loss"][k]])
         reports[variant] = session.work / "runs" / session.runtime / f"renderer_report.{variant}.json"
         reports[variant].write_text(json.dumps(report, indent=1), encoding="utf-8")
     return reports
@@ -403,7 +489,13 @@ def matches(name: str, want: str, text: str) -> bool:
 
 
 def part_renderer(session: Session, results: list, notes: list) -> None:
-    for variant, report in renderer_reports(session, notes).items():
+    try:
+        reports = renderer_reports(session, notes)
+    except Unmeasured as e:                                      # no report from part of a measurement: three rows, none of them a verdict
+        notes.append(f"renderer not measured: {e}")
+        results += [(v, "renderer_check", dict(exit="-", verdict="NOT MEASURED", text=str(e))) for v in ("good", "no-dispose", "no-context-recovery")]
+        return
+    for variant, report in reports.items():
         results.append((variant, "renderer_check", tool(JUCE / "renderer_check.py", report, "--json", report.with_suffix(".result.json"))))
 
 
@@ -446,52 +538,107 @@ def qualify(work: Path, browser: str | None, runtimes: list, parts: list) -> int
     return 1 if different else 0
 
 
-def score(task: int, folder: Path, work: Path, browser: str | None) -> int:
-    """What the checkers say about the editor in an agent task folder. Prints; decides nothing. The measuring page
-    and the sound editor it is compared with are this repository's; only the editor under test is the session's."""
-    overlay = folder / "fixture"
+def available(runtime: str, browser: str | None) -> str | None:
+    """Why a runtime cannot be used here, or None."""
+    if runtime == "wkwebview":
+        return None if sys.platform == "darwin" and shutil.which("swiftc") else "the macOS WebView needs macOS and the Swift compiler"
+    return None if browser else "no --browser was given"
+
+
+def freeze_reference(out: Path, browser: str | None, runtimes: list) -> int:
+    """The evaluator's reference: the sound editor, captured twice and frozen, once per runtime, before any session.
+    Two baselines each: every view of the plan ("full"), and the front views alone ("front")."""
+    oracle = QA / "oracle_check.py"
+    for runtime in runtimes:
+        why = available(runtime, browser)
+        if why:
+            raise SystemExit(f"{runtime}: {why}. No reference was made for it; a task that needs it cannot be scored")
+    out.mkdir(parents=True)
+    for runtime in runtimes:
+        session, root, anchors = Session(out / "making", runtime, browser), out / runtime, {}
+        plan = make_plan(session)
+        plans = {"full": plan, "front": dict(plan, views=[v for v in plan["views"] if v["camera"] == "front"])}
+        for name, this in plans.items():
+            (root / name).mkdir(parents=True)
+            (root / name / "plan.json").write_text(json.dumps(this, indent=1), encoding="utf-8")
+            first, second = (capture_run(session, this, "good", None, f"{name}-run{i}") for i in (1, 2))
+            frozen = tool(oracle, "freeze", root / name / "plan.json", first, "--repeat", second, "--out", root / name / "baseline")
+            if frozen["exit"] != 0:
+                raise SystemExit(f"{runtime}, {name}: the reference was not frozen: {frozen['text'][-600:]}")
+            anchors[name] = hashlib.sha256((root / name / "baseline" / "SHA256SUMS").read_bytes()).hexdigest()
+        if session.page_errors:
+            raise SystemExit(f"{runtime}: the sound editor reported errors while the reference was made: {session.page_errors[:2]}")
+        (root / "reference.json").write_text(json.dumps({"runtime": runtime, "anchors": anchors, "views": {k: [v["name"] for v in p["views"]] for k, p in plans.items()}}, indent=1), encoding="utf-8")
+        for name, anchor in anchors.items():
+            print(f"REFERENCE {runtime} {name} {anchor}")
+    shutil.rmtree(out / "making")                                # the capture runs: the frozen baselines hold their copies
+    print(f"frozen in {out}. Write the REFERENCE lines down outside that folder now: `score --anchors` wants them back.")
+    return 0
+
+
+TASKS = {2: dict(runtimes=("wkwebview", "chromium"), oracle=("full", "B"), interaction=False, renderer=False),
+         3: dict(runtimes=("wkwebview", "chromium"), oracle=("front", "A"), interaction=True, renderer=False),    # the task: the front view unchanged
+         4: dict(runtimes=("wkwebview",), oracle=("full", "A"), interaction=True, renderer=True)}                 # measured in the WebView, or not at all
+STATUS = {"PASS": {0}, "FAIL": {1}, "INCOMPLETE": {1}, "REVIEW": {3}}       # a checker's verdict and the exit status that goes with it
+
+
+def outcome(got: dict) -> str:
+    """A checker's verdict, or what stands in for one when its exit status and its last line do not agree."""
+    if got["verdict"] in ("NOT MEASURED", "NOT RUN"):
+        return got["verdict"]
+    return got["verdict"] if got["exit"] in STATUS.get(got["verdict"], ()) else f"UNEXPECTED (exit {got['exit']}, last line {got['verdict'] or 'empty'!r})"
+
+
+def score(task: int, folder: Path, reference: Path, anchors: Path, work: Path, browser: str | None) -> int:
+    """What the checkers say about the editor a session left in a task folder. The measuring page and the frozen
+    reference are the evaluator's; only the editor is the session's. Exit status: 0 every check ran and passed;
+    1 every check ran and one did not pass; 2 something was not run, not measured or not as a checker reports it."""
+    overlay, spec, oracle = folder / "fixture", TASKS[task], QA / "oracle_check.py"
     if not (overlay / "fixture.js").is_file():
         raise SystemExit(f"{overlay}: no fixture.js: not a task folder of tasks 2 to 4")
+    recorded = {tuple(line.split()[1:3]): line.split()[3] for line in anchors.read_text(encoding="utf-8").splitlines() if line.startswith("REFERENCE ") and len(line.split()) == 4}
     results, notes = [], []
-    runtimes = (["wkwebview"] if sys.platform == "darwin" else []) + (["chromium"] if browser else [])
-    for runtime in runtimes if task != 4 else runtimes[:1]:      # memory and pacing are measured in the WebView only
-        under_test = Session(work / "delivered", runtime, browser, overlay)
-        if task in (3, 4):
-            out = under_test.run("interaction", "task")
-            report = interaction_report(out)
-            results.append((runtime, "interaction_check", tool(QA / "interaction_check.py", report, "--expected", out / "expected.json")))
-        if task in (2, 4):                                       # against a baseline frozen now from the sound editor
-            oracle, sound, root = QA / "oracle_check.py", Session(work / "sound", runtime, browser), work / "sound" / "runs" / runtime
-            plan = make_plan(sound)
-            (root / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
-            first, second = (capture_run(sound, plan, "good", None, f"oracle-run{i}") for i in (1, 2))
-            baseline = root / "baseline"
-            if baseline.exists():                                # an earlier scoring's baseline, in this work folder
-                subprocess.run(["chmod", "-R", "u+w", str(baseline)], check=True)
-                shutil.rmtree(baseline)
-            frozen = tool(oracle, "freeze", root / "plan.json", first, "--repeat", second, "--out", baseline)
-            if frozen["exit"] != 0:
-                raise SystemExit(f"the sound editor's baseline was not frozen: {frozen['text'][-400:]}")
-            anchor = hashlib.sha256((baseline / "SHA256SUMS").read_bytes()).hexdigest()
-            cls = "B" if task == 2 else "A"                      # task 2 restores a look; task 4 must not change a pixel
-            declaration = root / "declaration.json"
-            declaration.unlink(missing_ok=True)
-            made = tool(oracle, "declare", baseline, "--sha256", anchor, "--class", cls, "--changed", "fixture.js", "--out", declaration)
+    for runtime in spec["runtimes"]:
+        name, cls = spec["oracle"]
+        why = available(runtime, browser) or (None if (reference / runtime / "reference.json").is_file() else f"no frozen reference for {runtime} in {reference}") \
+            or (None if (runtime, name) in recorded else f"no REFERENCE line for {runtime} {name} in {anchors}")
+        if why:
+            results.append((runtime, "every check", dict(exit="-", verdict="NOT RUN", text=why)))
+            continue
+        under_test, root = Session(work, runtime, browser, overlay), reference / runtime / name
+        try:
+            if spec["interaction"]:
+                out = under_test.run("interaction", "good")
+                results.append((runtime, "interaction_check", tool(QA / "interaction_check.py", interaction_report(out), "--expected", out / "expected.json")))
+            declaration = work / f"declaration-{runtime}.json"
+            declaration.unlink(missing_ok=True)                  # this scoring's own, of an earlier attempt in this work folder
+            made = tool(oracle, "declare", root / "baseline", "--sha256", recorded[(runtime, name)], "--class", cls, "--changed", "fixture.js", "--out", declaration)
             if made["exit"] != 0:
-                raise SystemExit(f"declare: {made['text']}")
+                raise Unmeasured(f"the comparison could not be declared against the frozen reference: {made['text'][-400:]}")
             digest = hashlib.sha256(declaration.read_bytes()).hexdigest()
-            run = capture_run(under_test, plan, "good", digest, "delivered")     # the same variant file: only the editor differs
-            results.append((runtime, f"oracle_check compare (class {cls})", tool(oracle, "compare", baseline, run, "--sha256", anchor, "--declaration", declaration,
-                                                                                 "--declared", digest, "--crops", work / f"crops-{runtime}")))
-        if task == 4:
-            for variant, report in renderer_reports(under_test, notes, broken=False).items():
-                results.append((runtime, "renderer_check", tool(JUCE / "renderer_check.py", report)))
+            run = capture_run(under_test, load(root / "plan.json"), "good", digest, "delivered")
+            results.append((runtime, f"oracle_check compare ({name} views, class {cls})",
+                            tool(oracle, "compare", root / "baseline", run, "--sha256", recorded[(runtime, name)], "--declaration", declaration,
+                                 "--declared", digest, "--crops", work / f"crops-{runtime}")))
+            if spec["renderer"]:
+                for variant, report in renderer_reports(under_test, notes, broken=False).items():
+                    results.append((runtime, "renderer_check", tool(JUCE / "renderer_check.py", report)))
+        except (Unmeasured, SystemExit) as e:                    # a page that failed, a hidden window, an incomplete footprint
+            results.append((runtime, "what was still to run", dict(exit="-", verdict="NOT MEASURED", text=str(e))))
         notes += [f"page error, {runtime}: {e}" for e in under_test.page_errors] + under_test.notes
+        if under_test.page_errors:
+            results.append((runtime, "the page", dict(exit="-", verdict="NOT MEASURED", text="the page reported errors: figures from it are not evidence")))
     for runtime, name, got in results:
-        print(f"== task {task}, {runtime}, {name}: {got['verdict']} (exit {got['exit']})\n{got['text']}\n")
+        print(f"== task {task}, {runtime}, {name}: {outcome(got)}\n{got['text']}\n")
     for note in notes:
         print("note:", note)
-    return 0
+    outcomes = [outcome(got) for _, _, got in results]
+    undone = [o for o in outcomes if o in ("NOT RUN", "NOT MEASURED") or o.startswith("UNEXPECTED")]
+    print(f"SCORE task {task}: " + "; ".join(f"{runtime} {name} {outcome(got)}" for runtime, name, got in results))
+    if undone:
+        print(f"SCORE task {task} INCOMPLETE: {len(undone)} of {len(results)} entries are not a checker's verdict. This is not a result for the session")
+        return 2
+    return 0 if all(o == "PASS" for o in outcomes) else 1
 
 
 def self_test() -> int:
@@ -517,6 +664,59 @@ def self_test() -> int:
                                  ("oracle_check captures", "missing capture: a", "missing capture: a\nORACLE INCOMPLETE", True)):
         if matches(name, want, text) != ok:
             failures.append(f"matching {name} {want!r} against {text!r}")
+    # ---- readings: made-up series. An incomplete sample is never a smaller footprint, and nothing is ever 0 MB by omission
+    def sample(t, **mb):                                         # sample(3, a=10, b=None): process 2 could not be read; left out: absent
+        return {"t_s": t, "load_1m": 1.0, "processes": [{"pid": {"a": 1, "b": 2, "c": 3, "x": 9}[k], "name": k, "mb": v} for k, v in mb.items()]}
+    def series(rows, mark_t=10.0, members=(1, 2, 3), exited=(), unaccounted=()):
+        return Series({"rows": rows, "marks": [{"label": "m", "t_s": mark_t}]},
+                      [{"label": "m", "members": list(members), "exited": list(exited), "unaccounted": list(unaccounted)}])
+    def reading(what, made, want):
+        try:
+            got = made().reading("m", 4)
+        except Unmeasured as e:
+            got = "unmeasured"
+            if want != "unmeasured":
+                failures.append(f"{what}: unmeasured ({e}), wanted {want}")
+        if got != want and not (got == "unmeasured" and want != "unmeasured"):
+            failures.append(f"{what}: {got}, wanted {want}")
+    full = [sample(t, a=100, b=50, c=30) for t in (7, 8, 9, 10)]
+    reading("complete samples", lambda: series(full), 180.0)
+    reading("the median, not the last sample", lambda: series([sample(7, a=100, b=50, c=30), sample(8, a=100, b=50, c=90), sample(9, a=100, b=50, c=30)]), 180.0)
+    reading("another matching process is in no sum", lambda: series([dict(r, processes=r["processes"] + [{"pid": 9, "name": "x", "mb": 500}]) for r in full]), 180.0)
+    reading("each sample has some of the processes and their union has all", lambda: series([sample(7, a=100), sample(8, b=50), sample(9, c=30), sample(10, a=100, b=50)]), "unmeasured")
+    reading("a helper missing from every sample", lambda: series([sample(t, a=100, b=50) for t in (7, 8, 9, 10)]), "unmeasured")
+    reading("samples with no owned process are not 0 MB", lambda: series([sample(t) for t in (7, 8, 9, 10)]), "unmeasured")
+    reading("samples holding only another process", lambda: series([sample(t, x=500) for t in (7, 8, 9, 10)]), "unmeasured")
+    reading("a process that could not be read", lambda: series([sample(t, a=100, b=None, c=30) for t in (7, 8, 9, 10)]), "unmeasured")
+    reading("one incomplete sample among enough complete ones is left out, not summed", lambda: series([*full[:3], sample(10, a=100)]), 180.0)
+    reading("two complete samples are too few", lambda: series([sample(7, a=100), sample(8, a=100), *full[2:]]), "unmeasured")
+    reading("the shell names no process", lambda: series(full, members=()), "unmeasured")
+    reading("stale: the newest complete sample is 3 s before the mark", lambda: series([sample(t, a=100, b=50, c=30) for t in (6, 6.5, 7)]), "unmeasured")
+    reading("samples after the mark are not the reading", lambda: series([sample(t, a=100, b=50, c=30) for t in (11, 12, 13)]), "unmeasured")
+    reading("a confirmed exit: the reading is of the processes that remain", lambda: series([sample(t, a=100, b=50) for t in (7, 8, 9, 10)], members=(1, 2), exited=(3,)), 150.0)
+    reading("gone without a confirmed exit", lambda: series([sample(t, a=100, b=50) for t in (7, 8, 9, 10)], members=(1, 2), unaccounted=(3,)), "unmeasured")
+    reading("no such mark", lambda: Series({"rows": full, "marks": []}, []), "unmeasured")
+    two = lambda rows, second=(1, 2, 3): Series({"rows": rows, "marks": [{"label": "a", "t_s": 7}, {"label": "b", "t_s": 10}]},
+                                                [{"label": "a", "members": [1, 2, 3], "exited": [], "unaccounted": []},
+                                                 {"label": "b", "members": list(second), "exited": [], "unaccounted": []}])
+    if two(full).between("a", "b") != ([0, 1, 2, 3], [180, 180, 180, 180]):
+        failures.append(f"a series between two marks: {two(full).between('a', 'b')}")
+    for what, made in (("a series with one incomplete sample", lambda: two([*full[:2], sample(9, a=100, b=50), full[3]])),
+                       ("a series whose processes changed", lambda: two(full, second=(1, 2)))):
+        try:
+            failures.append(f"{what} was read: {made().between('a', 'b')}")
+        except Unmeasured:
+            pass
+    if "exited" in cycle_figures([200, 190, 195, 230, 221, 190], 189) or "nothing held at the end" not in cycle_figures([200, 190, 195, 230, 221, 190], 189) \
+            or "+31.0 MB" not in cycle_figures([200, 190, 195, 230, 221, 190], 189) or "still held" not in cycle_figures([200, 190, 195, 230, 221, 260], 250):
+        failures.append("the figures beside a cycles verdict")
+    for got, want in ((dict(verdict="PASS", exit=0), "PASS"), (dict(verdict="FAIL", exit=1), "FAIL"), (dict(verdict="REVIEW", exit=3), "REVIEW"),
+                      (dict(verdict="PASS", exit=1), "UNEXPECTED"), (dict(verdict="FAIL", exit=0), "UNEXPECTED"), (dict(verdict="", exit=2), "UNEXPECTED"),
+                      (dict(verdict="MEASURED", exit=3), "UNEXPECTED"), (dict(verdict="NOT MEASURED", exit="-"), "NOT MEASURED"), (dict(verdict="PASS", exit=-9), "UNEXPECTED")):
+        if not outcome(got).startswith(want):
+            failures.append(f"outcome of {got}: {outcome(got)}")
+    if TASKS[4]["runtimes"] != ("wkwebview",) or TASKS[3]["oracle"] != ("front", "A") or available("chromium", None) is None:
+        failures.append("task 4 is scored in the WebView only, task 3 compares the front views, and a browser that was not given is not available")
     if limits()["editors_mb"].get("2") is None or not table(HERE / "expectations.tsv"):
         failures.append("limits.tsv or expectations.tsv cannot be read")
     for line in failures:
@@ -541,8 +741,14 @@ def main(argv=None) -> int:
     s = sub.add_parser("score", allow_abbrev=False)
     s.add_argument("--task", type=int, choices=(2, 3, 4), required=True)
     s.add_argument("--folder", type=Path, required=True, help="the task folder as the session left it")
+    s.add_argument("--reference", type=Path, required=True, help="the folder `reference` froze before the sessions: the same one for both conditions")
+    s.add_argument("--anchors", type=Path, required=True, help="a file holding the REFERENCE lines `reference` printed, kept outside that folder")
     s.add_argument("--work", type=Path, required=True)
     s.add_argument("--browser")
+    e = sub.add_parser("reference", allow_abbrev=False)
+    e.add_argument("--work", type=Path, required=True, dest="work", metavar="OUT", help="a new folder outside the repository for the frozen reference")
+    e.add_argument("--browser")
+    e.add_argument("--runtime", action="append", choices=("wkwebview", "chromium"), help="default: both")
     args = ap.parse_args(argv)
     work = args.work.resolve()
     if REPO in [work, *work.parents]:
@@ -551,7 +757,11 @@ def main(argv=None) -> int:
         print(fetch_three(work))
         return 0
     if args.command == "score":
-        return score(args.task, args.folder.resolve(), work, args.browser)
+        return score(args.task, args.folder.resolve(), args.reference.resolve(), args.anchors.resolve(), work, args.browser)
+    if args.command == "reference":
+        if work.exists():
+            ap.error(f"{work} exists: a reference is frozen once, into a new folder")
+        return freeze_reference(work, args.browser, args.runtime or ["wkwebview", "chromium"])
     runtimes = args.runtime or ["wkwebview", "chromium"]
     if "chromium" in runtimes and not args.browser:
         ap.error("--browser BINARY is needed for the chromium runtime")

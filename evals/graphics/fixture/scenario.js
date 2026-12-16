@@ -236,7 +236,8 @@ async function open(host, startup, cold) {
   startup.push({ cold, total_ms: round(marks.first_frame_end - t0), stages: stagesOf(marks, t0, cold ? MODULE_END : null) });
   return editor;
 }
-const MODULE_END = now(), SETTLE_MS = 15000, IDLE_MS = 20000, CYCLE_SETTLE_MS = 4000;
+// the waits of renderer-procedure-2.md
+const MODULE_END = now(), SETTLE_MS = 15000, IDLE_MS = 20000, CYCLE_SETTLE_MS = 6000, CLASS_HOLD_S = 20;
 const mark = (label) => rpc('mark', { label });
 
 async function idle() {                                          // one editor, left alone: several of these pages make "instances"
@@ -266,8 +267,8 @@ async function memory() {                                        // start-up, id
   editor.setPose('front'); await settle(editor);
   // free one class at a time in the living page, hold, and let the footprint show the step
   out.classes = [];
-  const HOLD = 6;
-  await sleep(2000);
+  const HOLD = CLASS_HOLD_S;
+  await sleep(10000);
   for (const name of ['model textures', 'environment', 'context and drawing buffers']) {
     const estimated = round(editor.inventory()[name]);
     await mark(`before ${name}`);
@@ -276,6 +277,8 @@ async function memory() {                                        // start-up, id
     await mark(`freed ${name}`);
     out.classes.push({ class: name, estimated_mb: estimated, held_s: HOLD });
   }
+  await sleep(60000);                                            // what is released late shows here, and belongs to no class
+  await mark('final');
   await evidence('memory.json', out);
 }
 
@@ -289,6 +292,8 @@ async function cycles() {                                        // open and clo
     counts.push(editor.renderer.info.memory.textures);
     await mark(`cycle ${i + 1}`);
   }
+  await sleep(30000);
+  await mark('final');
   await evidence('cycles.json', { completed: n, startup, textures_after: counts, errors });
 }
 
@@ -299,18 +304,29 @@ async function contextLoss() {                                   // lose and res
   const views = ['front', 'hero', 'low'];
   const shoot = async (tag) => { const files = []; for (const v of views) { editor.setPose(v); await settle(editor); files.push((await capture(`${tag}_${v}`)).file); } return files; };
   const before = await shoot('before'), parameters = JSON.stringify(host.values);
-  const ext = editor.renderer.getContext().getExtension('WEBGL_lose_context');
+  const gl = editor.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context');
+  // this page's own listeners, not the editor's: a loss counts only when it was observed
+  const seen = { lost: 0, restored: 0 };
+  editor.canvas.addEventListener('webglcontextlost', () => { seen.lost++; });
+  editor.canvas.addEventListener('webglcontextrestored', () => { seen.restored++; });
+  const until = async (test, ms) => { const t = now(); while (!test() && now() - t < ms) await sleep(20); };
   for (let i = 0; i < n; i++) {
-    ext.loseContext(); await sleep(400);
-    ext.restoreContext(); await sleep(800);
+    const was = { ...seen };
+    ext.loseContext(); await until(() => seen.lost > was.lost, 2000);
+    const lostBetween = gl.isContextLost(); await sleep(400);
+    ext.restoreContext(); await until(() => seen.restored > was.restored, 5000);
+    const observed = { lost_events: seen.lost - was.lost, restored_events: seen.restored - was.restored, lost_between: lostBetween, lost_after: gl.isContextLost() };
+    await sleep(800);
     // the capture below asks for a frame, as a host showing the editor again would
     const after = await shoot(`after${i + 1}`);
     rounds.push({ after, parameters_compared: Object.keys(host.values).length,
       parameters_matching: Object.keys(host.values).filter((k) => JSON.parse(parameters)[k] === host.values[k] && editor.shown[k] === host.values[k]).length,
-      lost: editor.lost || 0, restored: editor.restored || 0 });
+      lost: editor.lost || 0, restored: editor.restored || 0, observed });
     await sleep(CYCLE_SETTLE_MS);
     await mark(`loss ${i + 1}`);
   }
+  await sleep(60000);
+  await mark('final');
   await evidence('context-loss.json', { completed: n, startup, before, rounds, simulated: 'WEBGL_lose_context', errors });
 }
 

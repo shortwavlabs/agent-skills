@@ -37,6 +37,20 @@ func processIdentifier(_ object: NSObject, _ key: String) -> Int {
 final class Shell: NSObject, NSApplicationDelegate {
     var windows: [NSWindow] = []
     var views: [WKWebView] = []
+    var known = Set<Int>()                                        // every process this shell has named as its own
+    var membership: [[String: Any]] = []                          // at each mark: which are its own now, which have exited
+
+    func helpers() -> [String: Any] {
+        ["shell": Int(ProcessInfo.processInfo.processIdentifier),
+         "web_content": views.map { processIdentifier($0, "_webProcessIdentifier") },
+         "gpu": processIdentifier(views[0], "_gpuProcessIdentifier"),
+         "networking": processIdentifier(views[0].configuration.websiteDataStore, "_networkProcessIdentifier")]
+    }
+
+    func members() -> Set<Int> {
+        let h = helpers()
+        return Set([h["shell"] as! Int, h["gpu"] as! Int, h["networking"] as! Int] + (h["web_content"] as! [Int])).subtracting([0])
+    }
     // without this macOS may nap a background test host: its timers slip and the input it sends arrives in bursts
     let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "sending test input and taking captures")
 
@@ -59,11 +73,8 @@ final class Shell: NSObject, NSApplicationDelegate {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let webkit = Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            let helpers: [String: Any] = [
-                "shell": Int(ProcessInfo.processInfo.processIdentifier),
-                "web_content": self.views.map { processIdentifier($0, "_webProcessIdentifier") },
-                "gpu": processIdentifier(self.views[0], "_gpuProcessIdentifier"),
-                "networking": processIdentifier(self.views[0].configuration.websiteDataStore, "_networkProcessIdentifier")]
+            let helpers = self.helpers()
+            self.known = self.members()
             let record: [String: Any] = ["evidence": "target-webview", "refresh_hz": NSScreen.main?.maximumFramesPerSecond ?? 0, "runtime": ["name": "WKWebView", "version": "macOS \(system), WebKit \(webkit)"],
                                          "input": "NSEvent delivered to the WKWebView", "backing_scale": Double(self.windows[0].backingScaleFactor),
                                          "processes": helpers]
@@ -85,6 +96,7 @@ final class Shell: NSObject, NSApplicationDelegate {
             if op == "wait" { continue }
             if op == "quit" { DispatchQueue.main.async { NSApp.terminate(nil) }; return }
             var body = "{}".data(using: .utf8)!
+            var record: Data? = nil
             let done = DispatchSemaphore(value: 0)
             DispatchQueue.main.async {
                 switch op {
@@ -108,13 +120,21 @@ final class Shell: NSObject, NSApplicationDelegate {
                     }
                     timer.resume()
                 case "mark":
-                    print("MARK \(request["label"] as? String ?? "")")
+                    // membership at this moment: a process named before and not now has exited only if the system says so
+                    let label = request["label"] as? String ?? "", now = self.members()
+                    let gone = self.known.subtracting(now)
+                    let exited = gone.filter { kill(pid_t($0), 0) == -1 && errno == ESRCH }
+                    self.known.formUnion(now)
+                    self.membership.append(["label": label, "members": now.sorted(), "exited": exited.sorted(), "unaccounted": gone.subtracting(exited).sorted()])
+                    record = try! JSONSerialization.data(withJSONObject: self.membership)
+                    print("MARK \(label)")
                     done.signal()
                 default:
                     done.signal()
                 }
             }
             done.wait()
+            if let record = record { post("/evidence?name=membership.json", record) }
             post("/shell/result?id=\(request["id"] as? Int ?? 0)", body)
         }
     }
