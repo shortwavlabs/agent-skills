@@ -32,12 +32,12 @@ Steps 1 to 3 belong to the pipeline's phase A (extended at B), 4 and 5 to phase 
 Write the plan before anything is captured, from the product's cameras, controls and editor sizes (`oracle_check.py --example-plan`). The captures never define what was expected.
 
 - **Every view states its camera, every control and state, the editor size and the pixel ratio.** A view that leaves a control out inherits whatever the previous capture left.
-- **Cover** the camera presets at each editor size; every control at its limits and every state (toggles, footswitch, LED lit and bypassed); close-ups of the signature materials at the closest zoom and the largest size.
+- **Cover** the camera presets at each editor size (the default control view, front and rear three-quarter, an underside or hidden-detail view where the product has one); every control at its limits and every state (toggles, footswitch, LED lit and bypassed); close-ups of the signature materials at the closest zoom and the largest size.
 - **Give regions their own verdict** where a whole-image figure hides a defect: chrome and nickel, spun metal, wear, the LED, engraving, paint boundaries, black plastic. Take each box from the projected bounds of its parts, not by eye.
 - **State the evidence level**: `browser-harness` (a desktop browser), `target-webview` (the product's WebView in a test host) or `real-host` (the plug-in in a host). One never stands for another, and captures of different levels are never compared: antialiasing, colour handling and image decoding differ.
 - **Declare the class-B thresholds in the plan**, or `null` when only identical comparisons will be made. They are frozen with the baseline.
 
-The harness writes `captures.json` beside the PNGs (`--example-run`): what it **read back from the page** at each capture, the page's errors during it, the runtime, the renderer, and the digest of every asset the rendering depends on. `oracle_check.py captures` is INCOMPLETE on a missing view and fails:
+The harness writes `captures.json` beside the PNGs (`--example-run`): what it **read back from the page** at each capture, the page's errors during it, the runtime, the renderer, and the digest of every asset the rendering depends on. These are the harness's statements: the tool checks that they are complete and agree with the plan, the pixels and each other, not that they are true. Have the harness compute them from the running page and the files it served. `oracle_check.py captures` is INCOMPLETE on a missing view and fails:
 - a view captured twice, a capture the plan does not have, a PNG no record names;
 - a camera, control state, size or pixel ratio other than the plan's;
 - page errors, an unreadable or single-colour image, a hidden session, an unidentified runtime, renderer or asset;
@@ -48,13 +48,13 @@ The harness writes `captures.json` beside the PNGs (`--example-run`): what it **
 The complete rendering configuration, not only the GLB. List as the run's assets, by digest: the GLB, the environment maps, the built page bundle (scene code, camera presets and every rendering setting: lights, probes, tone mapping, exposure, shadow maps, MSAA), and the plug-in binary where there is one. Record the library and WebView versions, the machine and the OS.
 
 - **Capture in the runtime the oracle is for**, in a visible, unlocked session.
-- **Repeatable before it is a reference.** `freeze` needs at least two runs from fresh processes, pixel-identical view by view. Find what varies (time, animation, load order) rather than freezing one of them.
+- **Repeatable before it is a reference.** `freeze` needs at least two runs from fresh processes, in separate folders, pixel-identical view by view. Find what varies (time, animation, load order) rather than freezing one of them.
 - **Frozen once.** `freeze` refuses an existing folder, writes the files read-only and prints the digest of its `SHA256SUMS`. Record that digest where the baseline cannot rewrite it: the [milestone manifest](runtime-pipeline.md#milestone-manifest)'s oracle entry and the owner's acceptance.
 - **Never regenerate or update an accepted baseline.** A changed look is a new folder, a new digest and the owner's acceptance again. A baseline whose digest no longer matches is not evidence: `compare` reports it INCOMPLETE and compares nothing.
 
 ## Matched comparisons
 
-A comparison is valid only when everything but the candidate is identical. `compare` holds the candidate run to the frozen plan and requires the same evidence level, runtime, renderer and assets, except the assets named with `--changed`:
+A comparison is valid only when everything but the candidate is identical. Before capturing, the candidate run declares in its `captures.json` its class and the assets it changes (`"candidate": {"class": "A", "changed": ["page bundle"]}`), or that it is a repeat. `compare` holds the run to the frozen plan and requires the same evidence level, runtime, renderer and assets, except those declared changed:
 - an asset that differs without being declared fails the comparison;
 - a declared asset that is identical fails too: the candidate was not applied.
 
@@ -62,7 +62,7 @@ Lighting, environment and probes are matched through the page bundle's digest; s
 
 ## Comparison classes
 
-Declare the class before running the candidate (`--class`, no default):
+The class is declared in the run before it is captured; there is no default, and none is chosen after seeing a result:
 
 | Class | For | Rule |
 |---|---|---|
@@ -71,6 +71,7 @@ Declare the class before running the candidate (`--class`, no default):
 
 - **Thresholds are a project decision made before the run** (Heuristic starting point, from one product: 0.1 % of pixels over 8 codes, patch 16 px, 99.9th percentile 8, review above 2). **Never loosen one to obtain a pass.**
 - **A global score never excuses a local defect.** A class-B candidate inside its figures is still rejected if a crop shows flatter chrome, a lost highlight, blurred wear, a flatter LED, shallower engraving, shifted colour or changed lighting.
-- **PASS is numerical. A materially visible change needs the owner**, however good the scores.
+- **The verdict is numerical.** REVIEW (exit 3) means inside the figures with crop sheets still to look at; PASS means no view over the review threshold. **A materially visible change needs the owner**, however good the scores.
+- **A background mask hides what appears over the background.** Declare `background` only where the silhouette cannot change; class A ignores it.
 - **Self-test the thresholds** with a known small, real change that must fail (a moved probe, a halved map), in the region it touches.
 - **Error against the master is a tuning aid, not acceptance.** An accepted refinement scored worse against the offline master than the unapproved checkpoint ([runtime lighting](../../guitar-product-render/references/runtime-lighting-and-probes.md#what-b3-changed)).

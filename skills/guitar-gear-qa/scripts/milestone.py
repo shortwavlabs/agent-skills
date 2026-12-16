@@ -333,7 +333,8 @@ def check(manifest: Path, root: Path, deep: bool, seen: tuple = ()) -> tuple[lis
             recorded.add(item["sha256"])
         check_oracle(item, f"{what} ({item['runtime']})", root, deep, invalid, incomplete, notes)
     if phase == "D" and "target-webview" not in runtimes:
-        invalid.append("phase D needs a target-webview oracle: a browser capture is not evidence for the plug-in")
+        invalid.append("phase D needs a target-webview oracle: a browser capture is not evidence for the plug-in, and a real-host capture is kept "
+                       "beside the repeatable target-webview one, not instead of it")
     if phase in ("A", "B", "C") and not runtimes:
         invalid.append(f"phase {phase} needs a frozen oracle")
 
@@ -472,6 +473,13 @@ def self_test() -> int:
         write(d, manifest("D", "target-webview", depends_on=[dep_c]))
         expect("phase D reaches A and B through C", status(d, root), 0)
         x = root / "x.json"
+        both = [{"runtime": r, "runtime_version": "fixture 1", "checksums": "oracle/SHA256SUMS", "sha256": sums} for r in ("target-webview", "real-host")]
+        write(x, manifest("D", depends_on=[dep_c], oracles=both))
+        expect("phase D with a real-host oracle beside the target-WebView one", status(x, root), 0)
+        write(x, manifest("D", "real-host", depends_on=[dep_c]))
+        expect("phase D with a real-host oracle alone", status(x, root), 2)
+        write(x, manifest("A", "in-a-host-somewhere"))
+        expect("an oracle runtime that is not a level", status(x, root), 2)
 
         # Review findings, each reproduced.
         write(x, manifest("A", verification=exit_checks("A", result="NOT CHECKED")))

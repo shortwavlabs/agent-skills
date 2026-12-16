@@ -4,8 +4,7 @@ once and verified before every use, and comparisons whose class, thresholds and 
 
   oracle_check.py captures PLAN.json RUN_DIR [--json OUT.json]
   oracle_check.py freeze   PLAN.json RUN_DIR --repeat RUN_DIR [--repeat RUN_DIR ...] --out BASELINE_DIR
-  oracle_check.py compare  BASELINE_DIR RUN_DIR --sha256 DIGEST --class A|B [--changed ASSET ...]
-                           [--crops DIR] [--json OUT.json]
+  oracle_check.py compare  BASELINE_DIR RUN_DIR --sha256 DIGEST [--crops DIR] [--json OUT.json]
   oracle_check.py --example-plan | --example-run     print a small plan, or the record a harness writes
   oracle_check.py --self-test
 
@@ -39,10 +38,18 @@ RUN_DIR holds the PNGs of one capture run and captures.json, written by the harn
    "session": {"visible": true},
    "captures": [{"view": "front_default", "file": "front_default.png", "camera": "front",
                  "controls": {"gain": 0.5, "bypass": false}, "editor": [720, 540], "pixel_ratio": 2,
-                 "errors": []}]}
+                 "errors": []}],
+   "candidate": {"class": "A" | "B", "changed": ["page bundle"]}}      only in a run that will be compared
 
 camera, controls, editor and pixel_ratio are what the harness READ BACK from the page when it captured, not a
-copy of the plan; errors are the page's console errors and failed requests during that capture.
+copy of the plan; errors are the page's console errors and failed requests during that capture. candidate is
+written BEFORE the candidate is captured: the comparison class, and the assets the candidate changes. A run that
+changes nothing says so: {"class": "A", "changed": [], "repeat": true}.
+
+Everything in captures.json is the harness's own statement. This tool checks that the statements are complete,
+agree with the plan and with the pixels, and match between runs; it cannot see which browser or WebView made a
+PNG, or whether a digest is that of the file that was loaded. A harness that computes them itself, from the
+running page and the files it served, is what makes them worth having.
 
 captures  judges one run against the plan.
   INCOMPLETE  an expected view has no capture.
@@ -55,7 +62,8 @@ captures  judges one run against the plan.
 
 freeze    makes the baseline, once. RUN_DIR and every --repeat run must pass `captures`, come from the same
           runtime, renderer and assets, and be pixel-identical view by view: a capture that does not repeat
-          cannot be a reference. BASELINE_DIR must not exist; there is no option to overwrite, and the files are
+          cannot be a reference. A repeat is another run from a fresh process, in another folder; the same
+          folder twice is refused, and a copied folder cannot be told from a real repeat: do not make one. BASELINE_DIR must not exist; there is no option to overwrite, and the files are
           written read-only. It holds the plan, captures.json, the PNGs and SHA256SUMS (the format milestone.py
           reads). The digest of SHA256SUMS is printed: record it where the baseline cannot rewrite it (the
           milestone manifest's oracle entry, the owner's acceptance record). A changed oracle is a new directory
@@ -67,15 +75,19 @@ compare   judges a candidate run against the baseline.
   2. The candidate run must pass `captures` against the FROZEN plan: thresholds and regions cannot change after
      the freeze.
   3. The comparison must be matched: same evidence level, runtime and renderer. Assets must be identical except
-     those named with --changed, and each of those must really differ: a candidate that was not applied is not
-     a pass.
-  4. --class is required and declared before the run. A: every view and region pixel-identical. B: the plan's
-     class_b thresholds, for the whole view and for each region on its own, so a small defect is not averaged
-     away; INCOMPLETE when the plan has neither regions nor regions_not_needed.
-  PASS is numerical: views over the review threshold are listed with their crop sheets (--crops) and still need
-  a look, and a materially visible change needs the owner whatever the figures. The baseline is never written.
+     those the run's `candidate.changed` names, and each of those must really differ: a candidate that was not
+     applied is not a pass. A run without `candidate` is not compared.
+  4. The class is the one the run declared, not one chosen after seeing the result. A: every view and region
+     pixel-identical. B: the plan's class_b thresholds, for the whole view and for each region on its own, so a
+     small defect is not averaged away; INCOMPLETE when the plan has neither regions nor regions_not_needed.
+     With plan.background, class B does not count pixels the BASELINE shows as background: something that
+     appears over the background is not seen. Use it only where the silhouette cannot change; class A ignores it.
+  PASS: inside the declared class, and no view over the review threshold.
+  REVIEW: inside the figures, with views over the review threshold: their crop sheets (--crops) must be looked
+  at, 1:1, before anything is concluded. Neither is the owner's acceptance of a visible change.
+  The baseline is never written.
 
-Exit status: 0 PASS; 1 FAIL or INCOMPLETE; 2 usage, or a plan or record that cannot be read. PNGs as
+Exit status: 0 PASS; 1 FAIL or INCOMPLETE; 2 usage, or a plan or record that cannot be read; 3 REVIEW. PNGs as
 image_compare.py reads them (8-bit, non-interlaced); standard library only.
 """
 
@@ -179,7 +191,8 @@ def check_plan(plan: dict) -> dict:
         if v["camera"] in (None, "", {}, []):
             raise Unreadable(f"{where}.camera is empty: every view states its camera")
         if not isinstance(v["controls"], dict) or set(v["controls"]) != set(controls):
-            missing, extra = sorted(set(controls) - set(v["controls"] or {})), sorted(set(v["controls"] or {}) - set(controls))
+            given = set(v["controls"]) if isinstance(v["controls"], dict) else set()
+            missing, extra = sorted(set(controls) - given), sorted(given - set(controls))
             raise Unreadable(f"{where} ({v['name']}) must state every declared control and no other: missing {missing}, undeclared {extra}. "
                              "A view that leaves a control out inherits whatever the previous capture left")
         if not isinstance(v["editor"], list) or len(v["editor"]) != 2:
@@ -189,6 +202,8 @@ def check_plan(plan: dict) -> dict:
         positive(v["pixel_ratio"], f"{where}.pixel_ratio")
         w, h = pixels_of(v)
         seen = set()
+        if not isinstance(v.get("regions", []), list):
+            raise Unreadable(f"{where}.regions is a list")
         for j, r in enumerate(v.get("regions", [])):
             need(r, f"{where}.regions[{j}]", "name", "box")
             box = r["box"]
@@ -205,7 +220,7 @@ def check_plan(plan: dict) -> dict:
         views[v["name"]] = v
     for v in views.values():
         twin = v.get("same_pixels_as")
-        if twin is not None and (twin not in views or twin == v["name"]):
+        if twin is not None and (not isinstance(twin, str) or twin not in views or twin == v["name"]):
             raise Unreadable(f"plan view {v['name']}: same_pixels_as names no other view")
     b = plan["class_b"]
     if b is not None:
@@ -263,9 +278,11 @@ def check_run(plan: dict, run_dir: Path) -> dict:
         need(c, f"captures[{i}]", "view", "file", "camera", "controls", "editor", "pixel_ratio", "errors")
         if not isinstance(c["file"], str) or not FILE.match(c["file"]):
             raise Unreadable(f"captures[{i}].file must be a plain PNG file name inside the run's folder, not {c['file']!r}")
+        if not isinstance(c["view"], str):
+            raise Unreadable(f"captures[{i}].view is the name of a view")
         by_view.setdefault(c["view"], []).append(c)
         files.setdefault(c["file"], []).append(c["view"])
-    for name in sorted(set(map(str, by_view)) - set(views)):
+    for name in sorted(set(by_view) - set(views)):
         fails.append(f"unexpected capture: {name} is not a view of the plan; the plan defines the set, the run does not add to it")
     for file, owners in sorted(files.items()):
         if len(owners) > 1:
@@ -303,11 +320,19 @@ def check_run(plan: dict, run_dir: Path) -> dict:
     by_pixels = {}
     for name, image in images.items():
         by_pixels.setdefault(image["pixel_sha256"], []).append(name)
+    group = {name: name for name in views}                           # views declared alike, directly or through another
+
+    def root(name):
+        while group[name] != name:
+            name = group[name]
+        return name
+    for name, view in views.items():
+        if view.get("same_pixels_as"):
+            group[root(name)] = root(view["same_pixels_as"])
     for names in by_pixels.values():
-        allowed = {frozenset((n, views[n]["same_pixels_as"])) for n in names if views[n].get("same_pixels_as")}
         for i, a in enumerate(names):
             for b in names[i + 1:]:
-                if frozenset((a, b)) not in allowed:
+                if root(a) != root(b):
                     fails.append(f"duplicate capture: {a} and {b} declare different states and have identical pixels: a state was not applied, or the "
                                  "previous view's state was kept. If they must look alike, the plan says same_pixels_as")
     for name, view in views.items():
@@ -337,6 +362,9 @@ def freeze(plan_path: Path, run_dir: Path, repeats: list, out: Path) -> dict:
     fails, missing = list(first["fails"]), list(first["missing"])
     if not repeats:
         fails.append("no --repeat run: a capture that was not shown to repeat cannot be a reference")
+    folders = [Path(f).resolve() for f in (run_dir, *repeats)]
+    if len(set(folders)) != len(folders):
+        fails.append("a --repeat is the same folder as the run or as another repeat: a run repeats nothing by being read twice")
     for n, folder in enumerate(repeats, 2):
         again = check_run(plan, folder)
         fails += [f"run {n}: {t}" for t in again["fails"]]
@@ -389,10 +417,28 @@ def verify_baseline(baseline: Path, expected: str) -> list:
     return problems
 
 
-def compare(baseline: Path, run_dir: Path, expected: str, cls: str, changed: list, crops: Path = None) -> dict:
+def declared(record: dict) -> tuple:
+    """(class, changed assets) as the run declared them before it was captured."""
+    c = record.get("candidate")
+    if c is None:
+        raise Unreadable("the run's captures.json has no 'candidate': a run to compare declares its class and the assets it changes before it is "
+                         'captured, e.g. {"class": "A", "changed": ["page bundle"]}')
+    need(c, "captures.json candidate", "class", "changed")
+    if c["class"] not in ("A", "B"):
+        raise Unreadable("candidate.class is A (must not touch pixels) or B (may move pixels, inside the plan's thresholds)")
+    if not isinstance(c["changed"], list) or not all(isinstance(n, str) and n for n in c["changed"]) or len(set(c["changed"])) != len(c["changed"]):
+        raise Unreadable("candidate.changed lists the assets the candidate changes, by the names used in assets")
+    if bool(c["changed"]) == (c.get("repeat") is True) or c.get("repeat") not in (None, True, False):
+        raise Unreadable('candidate: name the changed assets, or declare a run that changes nothing with "changed": [] and "repeat": true; not both, not neither')
+    if c.get("repeat") is True and c["class"] != "A":
+        raise Unreadable("candidate: a repeat changes nothing, so its class is A")
+    return c["class"], c["changed"]
+
+
+def compare(baseline: Path, run_dir: Path, expected: str, crops: Path = None) -> dict:
     baseline = Path(baseline)
     result = dict(verdict="INCOMPLETE", fails=[], missing=[], notes=[], views=[], review_required=[], accepted=None,
-                  **{"class": cls, "changed": sorted(changed)})
+                  identity="evidence level, runtime, renderer, asset digests and captured state are the harness's statements, checked for agreement, not for truth")
     broken = verify_baseline(baseline, expected)
     if broken:
         result["missing"] = [f"baseline not verified: {t}" for t in broken] + ["nothing was compared"]
@@ -406,6 +452,8 @@ def compare(baseline: Path, run_dir: Path, expected: str, cls: str, changed: lis
         result["missing"] = ["baseline not verified: its own captures no longer satisfy its plan"] + reference["fails"] + reference["missing"]
         return result
     candidate = check_run(plan, run_dir)
+    cls, changed = declared(candidate["record"])
+    result.update({"class": cls, "changed": sorted(changed)})
     result["fails"], result["missing"], result["notes"] = list(candidate["fails"]), list(candidate["missing"]), list(candidate["notes"])
     was, now = reference["record"], candidate["record"]
     for key, a, b in ((k, identity(was)[k], identity(now)[k]) for k in ("evidence", "runtime", "renderer")):
@@ -414,18 +462,18 @@ def compare(baseline: Path, run_dir: Path, expected: str, cls: str, changed: lis
     if isinstance(now["assets"], dict):
         unknown = sorted(set(changed) - set(was["assets"]) - set(now["assets"]))
         if unknown:
-            raise Unreadable(f"--changed names no asset of either run: {', '.join(unknown)}")
+            raise Unreadable(f"candidate.changed names no asset of either run: {', '.join(unknown)}")
         for name in sorted(set(was["assets"]) | set(now["assets"])):
             same = was["assets"].get(name) == now["assets"].get(name)
             if not same and name not in changed:
-                result["fails"].append(f"mismatched comparison: asset {name!r} differs from the baseline's and is not declared with --changed")
+                result["fails"].append(f"mismatched comparison: asset {name!r} differs from the baseline's and the run did not declare it changed")
             if same and name in changed:
                 result["fails"].append(f"candidate not applied: asset {name!r} is declared changed and is identical to the baseline's")
         if not changed:
-            result["notes"].append("no asset declared changed: this compares a repeat of the baseline's configuration")
+            result["notes"].append("declared a repeat: nothing changed, every asset identical to the baseline's")
     if cls == "B":
         if plan["class_b"] is None:
-            raise Unreadable("the frozen plan declares no class_b thresholds: only --class A can be judged against this oracle")
+            raise Unreadable("the frozen plan declares no class_b thresholds: only class A can be judged against this oracle")
         if not any(v.get("regions") for v in views.values()) and not plan.get("regions_not_needed"):
             result["missing"].append("no region in any view and no regions_not_needed reason: a whole-image figure can hide a small defect in the LED, "
                                      "the engraving or a highlight")
@@ -450,7 +498,7 @@ def compare(baseline: Path, run_dir: Path, expected: str, cls: str, changed: lis
                                    f"(largest difference {r.get('max', '?')} codes)")
         if r.get("needs_review"):
             result["review_required"].append(name)
-    result["verdict"] = "FAIL" if result["fails"] else "PASS"
+    result["verdict"] = "FAIL" if result["fails"] else "REVIEW" if result["review_required"] else "PASS"
     return result
 
 
@@ -461,11 +509,11 @@ def describe(tool: str, result: dict) -> str:
         lines.append(f"frozen: {result['baseline']}")
         lines.append(f"SHA256SUMS sha256: {result['sha256']}")
         lines.append("record this digest outside the baseline; `compare` needs it, and the baseline is never updated")
-    if tool == "compare" and result["verdict"] == "PASS":
+    if tool == "compare" and result["verdict"] in ("PASS", "REVIEW"):
         lines.append(f"class {result['class']}: {len(result['views'])} views inside the declared thresholds, whole and by region")
         if result["review_required"]:
             lines.append(f"REVIEW by eye, 1:1: {', '.join(result['review_required'])}. A global score never excuses a local defect")
-        lines.append("PASS is numerical. It is not the owner's acceptance of a visible change")
+        lines.append("The verdict is numerical. It is not the owner's acceptance of a visible change")
     lines.append(f"ORACLE_{tool.upper()} {result['verdict']}")
     return "\n".join(lines)
 
@@ -589,6 +637,11 @@ def self_test() -> int:
         alike["views"][1]["same_pixels_as"] = "front_default"
         expect("captures, two states declared alike", check_run(alike, run(plan=alike, seeds={"front_gain_max": 1})), "PASS")
         expect("captures, declared alike and different", check_run(alike, run(plan=alike)), "FAIL", "declared same_pixels_as front_default, and differs")
+        alike["views"][2]["same_pixels_as"] = "front_default"
+        expect("captures, three states declared alike", check_run(alike, run(plan=alike, seeds={"front_gain_max": 1, "front_bypassed": 1})), "PASS")
+        chain = copy.deepcopy(alike)
+        chain["views"][2]["same_pixels_as"] = "front_gain_max"
+        expect("captures, alike through another view", check_run(chain, run(plan=chain, seeds={"front_gain_max": 1, "front_bypassed": 1})), "PASS")
 
         # freeze
         plan_path = tmp / "plan.json"
@@ -607,13 +660,15 @@ def self_test() -> int:
         (tmp / "empty").mkdir()
         expect("freeze into an existing empty folder", freeze(plan_path, first, [second], tmp / "empty"), "FAIL", "never overwritten")
         expect("freeze without a repeat", freeze(plan_path, first, [], tmp / "b2"), "FAIL", "not shown to repeat")
+        expect("freeze with the run as its own repeat", freeze(plan_path, first, [first], tmp / "b7"), "FAIL", "repeats nothing by being read twice")
+        expect("freeze with one repeat given twice", freeze(plan_path, first, [second, second / "."], tmp / "b8"), "FAIL", "repeats nothing by being read twice")
         expect("freeze of a run that does not repeat", freeze(plan_path, first, [run(patches={"front_bypassed": (5, 5, 2, 9)})], tmp / "b3"), "FAIL",
                "not repeatable: front_bypassed differs between run 1 and run 2")
         expect("freeze with a repeat from another runtime", freeze(plan_path, first, [run(lambda r, d: r["runtime"].update(version="another"))], tmp / "b4"), "FAIL",
                "another runtime, renderer or assets")
         expect("freeze of an incomplete run", freeze(plan_path, run(lambda r, d: (d / r["captures"].pop(1)["file"]).unlink()), [second], tmp / "b5"), "INCOMPLETE", "missing capture")
         expect("freeze of an invalid run", freeze(plan_path, run(lambda r, d: r["captures"][0].update(errors=["x"])), [second], tmp / "b6"), "FAIL", "page error")
-        if any((tmp / n).exists() for n in ("b2", "b3", "b4", "b5", "b6")):
+        if any((tmp / n).exists() for n in ("b2", "b3", "b4", "b5", "b6", "b7", "b8")):
             failures.append("a refused freeze left a baseline behind")
 
         # the frozen baseline is one milestone.py accepts as an oracle
@@ -626,46 +681,59 @@ def self_test() -> int:
         if invalid or incomplete or "5 verified by digest" not in " ".join(notes):
             failures.append(f"milestone.py does not accept the frozen baseline: {invalid} {incomplete} {notes}")
 
-        # compare
-        swap = lambda r, d: r["assets"].update({"page bundle": "2" * 64})
-        both = ["page bundle"]
-        expect("compare, a repeat", compare(base, run(), anchor, "A", []), "PASS", "compares a repeat")
-        expect("compare, class A candidate that changes no pixel", compare(base, run(swap), anchor, "A", both), "PASS")
+        # compare: the run declares its class and what it changes before it is captured
+        def cand(cls="A", changed=("page bundle",), then=None, applied=True):
+            def change(r, d):
+                if applied:
+                    r["assets"].update({n: "2" * 64 for n in changed})
+                r["candidate"] = {"class": cls, "changed": list(changed)} if changed else {"class": "A", "changed": [], "repeat": True}
+                if then:
+                    then(r, d)
+            return change
+
+        def judged(name, result, verdict, text=None):
+            expect(f"compare, {name}", result, verdict, text)
+            return result
+        judged("a declared repeat", compare(base, run(cand(changed=())), anchor), "PASS", "declared a repeat")
+        judged("class A candidate that changes no pixel", compare(base, run(cand()), anchor), "PASS")
         one_code = {"front_default": (30, 30, 1, 1)}
-        expect("compare, class A with one pixel one code off", compare(base, run(swap, patches=one_code), anchor, "A", both), "FAIL", "front_default: differs from the baseline beyond class A")
-        expect("compare, class B with the same pixel", compare(base, run(swap, patches=one_code), anchor, "B", both), "PASS")
+        judged("class A with one pixel one code off", compare(base, run(cand(), patches=one_code), anchor), "FAIL", "front_default: differs from the baseline beyond class A")
+        judged("class B with the same pixel", compare(base, run(cand("B"), patches=one_code), anchor), "PASS")
         small = {"front_default": (63, 13, 3, 40)}                    # 9 px of 4800: 0.19 % of the view, 9 % of the LED region
         tiny = {"front_default": (63, 13, 2, 40)}                     # 4 px: 0.083 % of the view, 4 % of the region
-        r = compare(base, run(swap, patches=tiny), anchor, "B", both, crops=tmp / "crops")
-        expect("compare, a small defect inside a region", r, "FAIL", "region led")
+        r = judged("a small defect inside a region", compare(base, run(cand("B"), patches=tiny), anchor, crops=tmp / "crops"), "FAIL", "region led")
         whole = r["views"][0] if r["views"] else {}
         if whole.get("failed_on") != [] or whole.get("rois", {}).get("led", {}).get("passed") is not False or "whole view" in " ".join(r["fails"]):
             failures.append(f"the small defect must pass the whole image and fail its region: {whole.get('failed_on')}, {r['fails']}")
         if "front_default" not in r["review_required"] or not list((tmp / "crops").glob("*.png")):
             failures.append("a view over the review threshold is listed, with its crop sheet")
-        expect("compare, a larger defect", compare(base, run(swap, patches=small), anchor, "B", both), "FAIL", "whole view, region led")
+        judged("a larger defect", compare(base, run(cand("B"), patches=small), anchor), "FAIL", "whole view, region led")
+        outside = {"front_default": (20, 40, 2, 40)}                  # 4 px, 40 codes, in no region: inside every class-B figure
+        r = judged("inside the figures, over the review threshold", compare(base, run(cand("B"), patches=outside), anchor), "REVIEW")
+        if r["review_required"] != ["front_default"] or r["accepted"] is not None:
+            failures.append("a numerical pass with a view to review is REVIEW, lists the view and accepts nothing")
         unregioned = copy.deepcopy(EXAMPLE_PLAN)
         for v in unregioned["views"]:
             v.pop("regions")
         p2 = tmp / "plan2.json"
         p2.write_text(json.dumps(unregioned))
         f2 = freeze(p2, run(plan=unregioned), [run(plan=unregioned)], tmp / "baseline2")
-        expect("compare, class B with no regions and no reason", compare(tmp / "baseline2", run(swap, plan=unregioned, patches=tiny), f2["sha256"], "B", both),
+        judged("class B with no regions and no reason", compare(tmp / "baseline2", run(cand("B"), plan=unregioned, patches=tiny), f2["sha256"]),
                "INCOMPLETE", "no region in any view")
-        expect("compare, class A needs no regions", compare(tmp / "baseline2", run(swap, plan=unregioned), f2["sha256"], "A", both), "PASS")
-        expect("compare, a candidate that was not applied", compare(base, run(), anchor, "A", both), "FAIL", "candidate not applied: asset 'page bundle'")
-        expect("compare, an undeclared change", compare(base, run(swap), anchor, "A", []), "FAIL", "is not declared with --changed")
-        expect("compare, another runtime version", compare(base, run(lambda r, d: (swap(r, d), r["runtime"].update(version="newer"))), anchor, "A", both), "FAIL",
+        judged("class A needs no regions", compare(tmp / "baseline2", run(cand(), plan=unregioned), f2["sha256"]), "PASS")
+        judged("a candidate that was not applied", compare(base, run(cand(applied=False)), anchor), "FAIL", "candidate not applied: asset 'page bundle'")
+        judged("a change the run did not declare", compare(base, run(cand(changed=(), then=lambda r, d: r["assets"].update({"page bundle": "2" * 64}))), anchor), "FAIL",
+               "the run did not declare it changed")
+        judged("another runtime version", compare(base, run(cand(then=lambda r, d: r["runtime"].update(version="newer"))), anchor), "FAIL",
                "mismatched comparison: the candidate's runtime")
-        expect("compare, another renderer", compare(base, run(lambda r, d: (swap(r, d), r["renderer"].update(library="another"))), anchor, "A", both), "FAIL",
-               "the candidate's renderer")
-        expect("compare, WebView captures against a browser oracle", compare(base, run(lambda r, d: (swap(r, d), r.update(evidence="target-webview"))), anchor, "A", both),
+        judged("another renderer", compare(base, run(cand(then=lambda r, d: r["renderer"].update(library="another"))), anchor), "FAIL", "the candidate's renderer")
+        judged("WebView captures against a browser oracle", compare(base, run(cand(then=lambda r, d: r.update(evidence="target-webview"))), anchor),
                "FAIL", "the run is target-webview, the plan's oracle is browser-harness")
-        expect("compare, a candidate run with a view missing", compare(base, run(lambda r, d: (swap(r, d), (d / r["captures"].pop(2)["file"]).unlink())), anchor, "A", both),
+        judged("a candidate run with a view missing", compare(base, run(cand(then=lambda r, d: (d / r["captures"].pop(2)["file"]).unlink())), anchor),
                "INCOMPLETE", "missing capture: front_bypassed")
-        expect("compare, a candidate with a page error", compare(base, run(lambda r, d: (swap(r, d), r["captures"][0].update(errors=["x"]))), anchor, "A", both), "FAIL", "page error")
-        expect("compare, the wrong digest", compare(base, run(swap), "0" * 64, "A", both), "INCOMPLETE", "baseline not verified: SHA256SUMS is not the file")
-        expect("compare, no digest", compare(base, run(swap), "", "A", both), "INCOMPLETE", "--sha256 is not a sha256 digest")
+        judged("a candidate with a page error", compare(base, run(cand(then=lambda r, d: r["captures"][0].update(errors=["x"]))), anchor), "FAIL", "page error")
+        judged("the wrong digest", compare(base, run(cand()), "0" * 64), "INCOMPLETE", "baseline not verified: SHA256SUMS is not the file")
+        judged("no digest", compare(base, run(cand()), ""), "INCOMPLETE", "--sha256 is not a sha256 digest")
         for name, tamper, text in (
                 ("a baseline image replaced, sums left", lambda b: (b / "front_default.png").write_bytes(picture(80, 60, 7)), "front_default.png changed since the freeze"),
                 ("a baseline regenerated with its sums", lambda b: ((b / "front_default.png").write_bytes(picture(80, 60, 7)),
@@ -678,58 +746,91 @@ def self_test() -> int:
                 ("no checksum file", lambda b: (b / "SHA256SUMS").unlink(), "SHA256SUMS is missing")):
             copy_dir = tmp / f"tampered{next(counter)}"
             shutil.copytree(base, copy_dir)
-            for p in copy_dir.iterdir():
-                p.chmod(0o644)
+            for path in copy_dir.iterdir():
+                path.chmod(0o644)
             tamper(copy_dir)
-            r = compare(copy_dir, run(swap, patches=small), anchor, "B", both)
-            expect(f"compare, {name}", r, "INCOMPLETE", text)
+            r = judged(name, compare(copy_dir, run(cand("B"), patches=small), anchor), "INCOMPLETE", text)
             if r["views"] or "nothing was compared" not in r["missing"]:
                 failures.append(f"compare, {name}: something was compared against an unverified baseline")
-        try:
-            compare(base, run(swap), anchor, "A", both, crops=base / "crops")
-            failures.append("compare wrote crops into the baseline")
-        except Unreadable:
-            pass
-        try:
-            only_a = tmp / "plan3.json"
-            only_a.write_text(json.dumps(dict(EXAMPLE_PLAN, class_b=None)))
-            f3 = freeze(only_a, run(), [run()], tmp / "baseline3")
-            compare(tmp / "baseline3", run(swap), f3["sha256"], "B", both)
-            failures.append("class B was judged against an oracle that declares no thresholds")
-        except Unreadable:
-            pass
-        if {p.name: p.read_bytes() for p in base.iterdir()} != kept:
+
+        def unreadable(name, call, text):
+            try:
+                call()
+                failures.append(f"{name}: accepted")
+            except Unreadable as e:
+                if text not in str(e):
+                    failures.append(f"{name}: refused with {e}")
+        unreadable("compare wrote crops into the baseline", lambda: compare(base, run(cand()), anchor, crops=base / "crops"), "nothing is ever written there")
+        unreadable("a run that declares no candidate", lambda: compare(base, run(), anchor), "has no 'candidate'")
+        unreadable("a class chosen from nothing", lambda: compare(base, run(cand("C")), anchor), "candidate.class is A")
+        unreadable("neither changed nor a repeat", lambda: compare(base, run(lambda r, d: r.update(candidate={"class": "A", "changed": []})), anchor), "not both, not neither")
+        unreadable("changed and a repeat", lambda: compare(base, run(lambda r, d: r.update(candidate={"class": "A", "changed": ["page bundle"], "repeat": True})), anchor), "not both")
+        unreadable("a class-B repeat", lambda: compare(base, run(lambda r, d: r.update(candidate={"class": "B", "changed": [], "repeat": True})), anchor), "its class is A")
+        unreadable("a changed asset nobody has", lambda: compare(base, run(cand(changed=("no such asset",), applied=False)), anchor), "names no asset of either run")
+        only_a = tmp / "plan3.json"
+        only_a.write_text(json.dumps(dict(EXAMPLE_PLAN, class_b=None)))
+        f3 = freeze(only_a, run(), [run()], tmp / "baseline3")
+        unreadable("class B against an oracle without thresholds", lambda: compare(tmp / "baseline3", run(cand("B")), f3["sha256"]), "only class A can be judged")
+        if {path.name: path.read_bytes() for path in base.iterdir()} != kept:
             failures.append("comparisons changed the baseline")
+
+        # nothing but a refusal comes out of a malformed plan or record
+        def paths(node, at=()):
+            yield at
+            for key, value in (node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()):
+                yield from paths(value, at + (key,))
+
+        def replaced(node, at, value):
+            node = copy.deepcopy(node)
+            target = node
+            for key in at[:-1]:
+                target = target[key]
+            target[at[-1]] = value
+            return node
+        good_run = run(cand())
+        good_record = json.loads((good_run / "captures.json").read_text())
+        for what, document in (("plan", EXAMPLE_PLAN), ("record", good_record)):
+            for at in paths(document):
+                for value in (None, [], {}, 0, "x", True, [None], {"x": None}):
+                    if not at:
+                        continue
+                    broken = replaced(document, at, value)
+                    try:
+                        if what == "plan":
+                            check_run(broken, good_run)
+                        else:
+                            (good_run / "captures.json").write_text(json.dumps(broken))
+                            compare(base, good_run, anchor)
+                    except Unreadable:
+                        pass
+                    except Exception as e:                           # noqa: BLE001 - the test is that nothing else escapes
+                        failures.append(f"malformed {what} at {'.'.join(map(str, at))} = {value!r}: {type(e).__name__}: {e}")
+        (good_run / "captures.json").write_text(json.dumps(good_record))
 
         # command line
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            good = run(swap)
-            codes = [main(["captures", str(plan_path), str(good), "--json", str(tmp / "c.json")]),
+            codes = [main(["captures", str(plan_path), str(good_run), "--json", str(tmp / "c.json")]),
                      main(["captures", str(plan_path), str(run(lambda r, d: (d / r["captures"].pop(1)["file"]).unlink()))]),
                      main(["captures", str(plan_path), str(tmp / "nowhere")]),
                      main(["freeze", str(plan_path), str(first), "--repeat", str(second), "--out", str(tmp / "cli_baseline")]),
                      main(["freeze", str(plan_path), str(first), "--repeat", str(second), "--out", str(tmp / "cli_baseline")]),
-                     main(["compare", str(base), str(good), "--sha256", anchor, "--class", "A", "--changed", "page bundle", "--json", str(tmp / "r.json")]),
-                     main(["compare", str(base), str(run(swap, patches=tiny)), "--sha256", anchor, "--class", "B", "--changed", "page bundle"]),
-                     main(["compare", str(base), str(good), "--sha256", "f" * 64, "--class", "A", "--changed", "page bundle"]),
-                     main(["compare", str(base), str(good), "--sha256", anchor, "--class", "A", "--changed", "no such asset"]),
+                     main(["compare", str(base), str(good_run), "--sha256", anchor, "--json", str(tmp / "r.json")]),
+                     main(["compare", str(base), str(run(cand("B"), patches=tiny)), "--sha256", anchor]),
+                     main(["compare", str(base), str(good_run), "--sha256", "f" * 64]),
+                     main(["compare", str(base), str(run()), "--sha256", anchor]),
+                     main(["compare", str(base), str(run(cand("B"), patches=outside)), "--sha256", anchor]),
                      main(["--example-plan"]), main(["--example-run"])]
-        if codes != [0, 1, 2, 0, 1, 0, 1, 1, 2, 0, 0]:
+        if codes != [0, 1, 2, 0, 1, 0, 1, 1, 2, 3, 0, 0]:
             failures.append(f"exit codes {codes}")
         for text in ("ORACLE_CAPTURES PASS", "ORACLE_CAPTURES INCOMPLETE", "ORACLE_FREEZE PASS", "SHA256SUMS sha256: ", "ORACLE_FREEZE FAIL", "ORACLE_COMPARE PASS",
-                     "PASS is numerical", "ORACLE_COMPARE FAIL", "ORACLE_COMPARE INCOMPLETE"):
+                     "The verdict is numerical", "ORACLE_COMPARE FAIL", "ORACLE_COMPARE INCOMPLETE", "ORACLE_COMPARE REVIEW", "REVIEW by eye, 1:1: front_default"):
             if text not in out.getvalue():
                 failures.append(f"the text report lacks {text!r}")
         written = json.loads((tmp / "r.json").read_text())
-        if written["verdict"] != "PASS" or written["accepted"] is not None or written["class"] != "A" or "images" in json.loads((tmp / "c.json").read_text()):
+        if (written["verdict"] != "PASS" or written["accepted"] is not None or written["class"] != "A" or "harness's statements" not in written["identity"]
+                or "images" in json.loads((tmp / "c.json").read_text())):
             failures.append("the JSON results")
-        try:
-            with contextlib.redirect_stderr(io.StringIO()):
-                main(["compare", str(base), str(good), "--sha256", anchor])
-            failures.append("compare ran without --class")
-        except SystemExit:
-            pass
     for line in failures:
         print("FAIL", line)
     print("oracle_check.py self-test: " + ("FAILED" if failures else "ok"))
@@ -761,8 +862,6 @@ def main(argv=None) -> int:
     m.add_argument("baseline", type=Path)
     m.add_argument("run", type=Path)
     m.add_argument("--sha256", required=True, help="the digest of the baseline's SHA256SUMS, as recorded at the freeze")
-    m.add_argument("--class", dest="cls", choices=("A", "B"), required=True, help="declared before the candidate was run")
-    m.add_argument("--changed", action="append", default=[], help="an asset the candidate changes (repeatable)")
     m.add_argument("--crops", type=Path, help="folder for 1:1 crop sheets of views that need review")
     m.add_argument("--json", type=Path, help="also write the result here")
     args = ap.parse_args(argv)
@@ -772,7 +871,7 @@ def main(argv=None) -> int:
         elif args.tool == "freeze":
             result = freeze(args.plan, args.run, args.repeat, args.out)
         else:
-            result = compare(args.baseline, args.run, args.sha256, args.cls, args.changed, args.crops)
+            result = compare(args.baseline, args.run, args.sha256, args.crops)
         result.pop("images", None)
         print(describe(args.tool, result))
         if getattr(args, "json", None):
@@ -783,7 +882,7 @@ def main(argv=None) -> int:
     except OSError as e:
         print(f"error: {type(e).__name__}: {e.filename or ''}", file=sys.stderr)
         return 2
-    return 0 if result["verdict"] == "PASS" else 1
+    return {"PASS": 0, "REVIEW": 3}.get(result["verdict"], 1)
 
 
 if __name__ == "__main__":

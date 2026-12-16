@@ -34,14 +34,15 @@ Do this during phase A, as soon as a page renders, and before any iteration aime
 
 It is a smoke test and a first baseline, not a qualification. Its purpose is to meet an order-of-magnitude problem (memory, an unsupported feature, a different image-decoding path) while it is cheap to change course. **A measurement made in a desktop browser supports no claim about the target WebView's memory or frame time.** How to measure a WebView is in `juce-plugin`'s WebView memory reference.
 
-## Two oracles
+## The oracles
 
 | Oracle | Frozen at | Used for |
 |---|---|---|
 | **Browser harness** | A, extended at B | Comparing phase-C candidates rendered in the same harness |
 | **Target WebView** | D (earlier if the early check can capture repeatably) | Qualification, and any later change judged in the plug-in |
+| **Real host** (optional) | D, beside the target-WebView one | What the installed plug-in shows in a host; rarely repeatable enough to replace it |
 
-Each is frozen with its own provenance and is never compared with the other; captures from the plug-in in a real host are a third level. The [visual oracle](visual-oracle.md#the-plan-views-as-data) reference says what to declare, freeze and compare.
+Each is frozen with its own provenance and is never compared with another. The [visual oracle](visual-oracle.md#the-plan-views-as-data) reference says what to declare, freeze and compare.
 
 ## Entering a later phase
 

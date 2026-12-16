@@ -40,7 +40,7 @@ Judge candidates against a frozen, owner-approved [visual oracle](visual-oracle.
 
 1. Measure the candidate's benefit in the unit it claims, on the target hardware: frame time with the GPU forced to finish, draw calls and triangles per frame, decoded texture memory, load time, or CPU by process. Record which resource it actually saves.
 2. Capture the candidate with the oracle's plan and compare it with `oracle_check.py compare` ([matched comparisons](visual-oracle.md#matched-comparisons)). The plan must hold the view where the candidate fails first: for a smaller map, the largest editor size at the closest zoom, with a region on the surface it touches. A pass at the default size alone proves nothing about it.
-3. Review the crop sheets at 1:1 device pixels. Do not judge across sessions from memory.
+3. Review the crop sheets at 1:1 device pixels, and the views at delivery scale. Do not judge across sessions from memory.
 4. Record each candidate: benefit measured, views compared, **ACCEPT** or **REJECT**, and why. Keep rejected candidates in the report.
 
 A comparison is only valid when the candidate was actually applied. When a texture is swapped at runtime for the study, release the GPU texture first so storage is re-allocated at the new size, and confirm the result looks like a softer version of the original, not a displaced or tiled one. For a texture candidate, compare texel density with screen density before rendering anything ([budget from pixels](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile)).
