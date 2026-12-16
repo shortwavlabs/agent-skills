@@ -27,6 +27,8 @@ split      The same camera view rendered once per group of light sources, linear
            and `full`. Every Background node is set to 0 for a group without the world; a driven strength is an error.
            In linear values the groups add up to `full`; light_compare.py checks it. A total that matches the master
            can hide two opposite errors, and only the split shows them.
+           Each term is written to split_<name>.png and listed in split.json. Two names that give one file name,
+           or a light named `full` or `world`, are refused: name the groups with --group.
 
 Linear output: display sRGB, view transform Standard, look None, gamma 1, 16-bit PNG at --exposure EV. A code c in 0..1 is scene
 radiance srgb_to_linear(c) / 2**EV. Without --exposure, `probe` picks an EV that keeps the brightest lamp below
@@ -126,6 +128,20 @@ def parse_groups(items: list, lights: list) -> dict:
             seen[m] = name
         groups[name] = names
     return groups
+
+
+def split_files(names: list) -> dict:
+    """{term: file name}. Two terms whose names give one file name, on a file system that ignores case too, are refused."""
+    files: dict = {}
+    taken: dict = {}
+    for name in names:
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+        if safe.casefold() in taken:
+            raise ProbeError(f"{taken[safe.casefold()]!r} and {name!r} would both be written to split_{safe}.png: "
+                             "name the groups yourself with --group NAME=LIGHT[,LIGHT...]")
+        taken[safe.casefold()] = name
+        files[name] = f"split_{safe}.png"
+    return files
 
 
 def file_sha256(path) -> str | None:
@@ -422,19 +438,20 @@ def split(out: str, camera: str, group_args: list, exposure, size: int, samples:
         rest = [n for n in lamps if not any(n in g for g in named.values())]
         groups = {**{k: (v, False) for k, v in named.items()}, "rest": (rest, True)}
     else:
+        taken = sorted(n for n in lamps if n in ("full", "world"))
+        if taken:
+            raise ProbeError(f"a light is named {taken[0]!r}, which is the name of a term: give it a group, --group NAME={taken[0]}")
         groups = {**{n: ([n], False) for n in lamps}, "world": ([], True)}
     groups["full"] = (list(lamps), True)
+    files = split_files(list(groups))
     neutralised = linear_output(scene, 0.0 if exposure is None else exposure, size, samples)
     scene.camera = bpy.data.objects[camera]
     os.makedirs(out, exist_ok=True)
-    files = {}
     for name, (members, world_on) in groups.items():
         for lamp_name, o in lamps.items():
             o.hide_render = lamp_name not in members
         for strength, value in strengths:
             strength.default_value = value if world_on else 0.0
-        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-        files[name] = f"split_{safe}.png"
         render(scene, os.path.join(out, files[name]))
     for o in lamps.values():
         o.hide_render = False
@@ -494,6 +511,10 @@ def self_test() -> int:
     refused("reserved name", parse_groups, ["full=Key"], ["Key"])
     refused("no members", parse_groups, ["key="], ["Key"])
     refused("no equals sign", parse_groups, ["key"], ["Key"])
+    expect("file names", split_files(["Key.L", "rest", "full"]), {"Key.L": "split_Key_L.png", "rest": "split_rest.png", "full": "split_full.png"})
+    refused("two names, one file", split_files, ["Key.L", "Key_L", "full"])
+    refused("names that differ in case only", split_files, ["Key", "key", "full"])
+    refused("a name that lands on a reserved file", split_files, ["Area/1", "Area_1", "world", "full"])
     expect("digest of nothing", file_sha256(""), None)
     for line in failures:
         print("FAIL", line)
