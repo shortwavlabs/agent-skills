@@ -118,8 +118,8 @@ def to_rgba(row, ctype, w):
     return bytes(out)
 
 
-def read_png(path):
-    """{w, h, rows: RGBA bytes per row, file_sha256, pixel_sha256}"""
+def png_scanlines(path, depths=(8,)):
+    """(w, h, bit depth, colour type, unfiltered scanlines, file bytes) of a non-interlaced, non-palette PNG"""
     data = Path(path).read_bytes()
     if data[:8] != SIGNATURE:
         raise PNGError(f"{path}: not a PNG file")
@@ -139,14 +139,15 @@ def read_png(path):
     if header is None:
         raise PNGError(f"{path}: no IHDR chunk")
     w, h, depth, ctype, _, _, interlace = header
+    wanted = " or ".join(f"{d}-bit" for d in depths)
     if ctype == 3:
-        raise PNGError(f"{path}: palette PNGs are not supported; re-save as 8-bit RGB or RGBA")
-    if depth != 8 or ctype not in CHANNELS:
-        raise PNGError(f"{path}: bit depth {depth}, colour type {ctype} not supported; re-save as 8-bit grey, RGB or RGBA")
+        raise PNGError(f"{path}: palette PNGs are not supported; re-save as {wanted} RGB or RGBA")
+    if depth not in depths or ctype not in CHANNELS:
+        raise PNGError(f"{path}: bit depth {depth}, colour type {ctype} not supported; re-save as {wanted} grey, RGB or RGBA")
     if interlace:
         raise PNGError(f"{path}: interlaced (Adam7) PNGs are not supported; re-save without interlacing")
     raw = zlib.decompress(b"".join(idat))
-    bpp = CHANNELS[ctype]
+    bpp = CHANNELS[ctype] * depth // 8
     stride = w * bpp
     if len(raw) != h * (stride + 1):
         raise PNGError(f"{path}: image data has {len(raw)} bytes, expected {h * (stride + 1)}")
@@ -154,16 +155,23 @@ def read_png(path):
     for y in range(h):
         start = y * (stride + 1)
         prev = unfilter(raw[start], raw[start + 1:start + 1 + stride], prev, bpp)
-        rows.append(to_rgba(prev, ctype, w))
+        rows.append(prev)
+    return w, h, depth, ctype, rows, data
+
+
+def read_png(path):
+    """{w, h, rows: RGBA bytes per row, file_sha256, pixel_sha256}"""
+    w, h, _, ctype, scanlines, data = png_scanlines(path)
+    rows = [to_rgba(r, ctype, w) for r in scanlines]
     pixels = hashlib.sha256(struct.pack(">II", w, h))
     for r in rows:
         pixels.update(r)
     return dict(w=w, h=h, rows=rows, file_sha256=hashlib.sha256(data).hexdigest(), pixel_sha256=pixels.hexdigest())
 
 
-def png_bytes(w, h, rows, ctype=6, filters=(0,)):
+def png_bytes(w, h, rows, ctype=6, filters=(0,), depth=8):
     """encode rows (already in ctype's layout); row y uses filters[y % len(filters)]"""
-    bpp = CHANNELS[ctype]
+    bpp = CHANNELS[ctype] * depth // 8
     raw, prev = bytearray(), bytes(w * bpp)
     for y, row in enumerate(rows):
         kind = filters[y % len(filters)]
@@ -173,7 +181,7 @@ def png_bytes(w, h, rows, ctype=6, filters=(0,)):
 
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    return (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0))
+    return (SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, ctype, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
 
 
