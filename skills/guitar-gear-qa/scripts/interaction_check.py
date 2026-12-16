@@ -2,7 +2,7 @@
 """Judge the numbers a real-time editor's test harness records about interaction: displays, hit regions, rotation
 direction, gestures, frames, focus and tooltips.
 
-  interaction_check.py REPORT.json [--not-applicable ITEM=REASON ...] [--json OUT.json] [thresholds]
+  interaction_check.py REPORT.json [--expected FILE] [--not-applicable ITEM=REASON ...] [--json OUT.json]
   interaction_check.py --example      print a small report that passes, as a starting point
   interaction_check.py --self-test
 
@@ -17,7 +17,8 @@ REPORT.json holds "expected" and six sections. Screen positions are CSS pixels o
              "controls": {"gain": {"param": "gain", "rotary": true, "keyboard": true}, ...}}
             Every declared display, control, rotary and keyboard-adjustable control must be covered below. A section
             the declaration leaves nothing for (no display, no rotary, no keyboard control) is NOT APPLICABLE, and
-            the declaration is the recorded reason. A report without "expected" is refused.
+            the declaration is the recorded reason. Keep it in a file beside the control contract and pass it
+            with --expected FILE, so that the harness does not write its own; a report without one is refused.
   display   one entry per display and camera pose:
             {"display": "preset", "pose": "right34", "perspective": true, "off_axis_deg": 38,
              "surface_px": [[x, y] x 4],        the display surface's four corners, projected by the camera in use
@@ -57,12 +58,13 @@ REPORT.json holds "expected" and six sections. Screen positions are CSS pixels o
             INSUFFICIENT without: a completed pointer gesture on every declared control's param; for every
             keyboard-adjustable control a keyboard scenario with begin, a ui set and end on its param; a scenario
             in which a gesture began for each ending (items ending:release, ending:cancel, ending:lost-capture,
-            ending:blur, ending:view-change, ending:teardown); and one scenario with trusted input. A scenario
+            ending:blur, ending:view-change, ending:teardown); and one pointer scenario with trusted input in which
+            a gesture began. A scenario
             that names an ending but records no gesture shows nothing and is INSUFFICIENT.
   frames    one entry per step: {"step", "kind": "idle" | "change" | "burst", "frames": n}; an idle step also
             "seconds": how long was watched, and a burst (host automation, a preset load) "changes": n and
             "final_matches": true or false. Counts are non-negative integers. FAIL when an idle step drew a frame
-            ("allowed": n states an intended animation), a change drew none, or a burst did not end on the
+            ("allowed": n with "allowed_reason" states an intended animation), a change drew none, or a burst did not end on the
             authoritative state. INSUFFICIENT without at least one step of each kind (item: frames:burst).
   focus     one entry per keyboard-adjustable control and pose, with keyboard focus on it: {"pose", "perspective",
             "off_axis_deg", "control", "control_px": [x, y, w, h], "ring_px": [x, y, w, h] or null,
@@ -72,7 +74,7 @@ REPORT.json holds "expected" and six sections. Screen positions are CSS pixels o
             leaves the window or takes pointer events.
 
 display, hits and focus need a pose with "perspective": true and off_axis_deg >= --oblique-deg (the angle between
-the view direction and the layout camera's), for each display. From the layout camera alone they are INSUFFICIENT:
+the view direction and the layout camera's), for each display and each control. From the layout camera alone they are INSUFFICIENT:
 a page overlay and a region placed for one camera both pass there.
 
 --not-applicable ITEM=REASON records that the product cannot have ITEM: occlusion (nothing can stand in front of a
@@ -310,7 +312,7 @@ def check_gestures(entries, t, x, na):
             raise ReportError(f"gestures[{i}].input is pointer, keyboard or host")
         if e["input"] != "host":
             need(e, "gestures", i, "trusted")
-            trusted = flag(e["trusted"], f"gestures[{i}].trusted") or trusted
+            flag(e["trusted"], f"gestures[{i}].trusted")
         if e.get("ended_by") is not None and e["ended_by"] not in ENDINGS:
             raise ReportError(f"gestures[{i}].ended_by is one of: {', '.join(ENDINGS)}")
         if not isinstance(e["events"], list):
@@ -346,6 +348,7 @@ def check_gestures(entries, t, x, na):
         for p, n in sorted(e.get("expect", {}).items()):
             if begun.get(p, 0) != count(n, f"gestures[{i}].expect[{p}]"):
                 fails.append(f"{name}: {begun.get(p, 0)} gestures on {p}, expected {n}")
+        trusted = trusted or (e["input"] == "pointer" and e.get("trusted") is True and bool(begun))
         if e.get("ended_by") is not None:
             if begun:
                 endings.add(e["ended_by"])
@@ -364,13 +367,13 @@ def check_gestures(entries, t, x, na):
     if missing:
         lacking.append(f"keyboard-adjustable, and no keyboard scenario with begin, a set and end on: {', '.join(missing)}")
     if not trusted:
-        lacking.append("trusted input: every scenario was dispatched in the page, which may capture no pointer; capture and drags leaving "
-                       "the window were not exercised. Send at least one through the window")
+        lacking.append("trusted input: no pointer scenario in which a gesture began went through the window. Events dispatched in the page "
+                       "may capture no pointer, so capture and drags leaving the window were not exercised")
     return fails, lacking, [], []
 
 
 def check_frames(entries, t, x, na):
-    fails, kinds = [], set()
+    fails, notes, kinds = [], [], set()
     for i, e in enumerate(entries):
         need(e, "frames", i, "step", "kind", "frames")
         frames = count(e["frames"], f"frames[{i}].frames")
@@ -379,7 +382,12 @@ def check_frames(entries, t, x, na):
             need(e, "frames", i, "seconds")
             if numbers([e["seconds"]], 1, f"frames[{i}].seconds")[0] <= 0:
                 raise ReportError(f"frames[{i}].seconds must be positive: an idle step of no duration measures nothing")
-            if frames > count(e.get("allowed", 0), f"frames[{i}].allowed"):
+            allowed = count(e.get("allowed", 0), f"frames[{i}].allowed")
+            if allowed:
+                if not isinstance(e.get("allowed_reason"), str) or not e["allowed_reason"].strip():
+                    raise ReportError(f"frames[{i}].allowed lets an idle editor draw: say which intended animation in \"allowed_reason\"")
+                notes.append(f"{e['step']}: up to {allowed} frames while idle, as recorded: {e['allowed_reason'].strip()}")
+            if frames > allowed:
                 fails.append(f"{e['step']}: {frames} frames drawn in {e['seconds']:g} s while nothing changed")
         elif e["kind"] == "change":
             if frames < 1:
@@ -396,17 +404,19 @@ def check_frames(entries, t, x, na):
         raise ReportError("--not-applicable frames:burst: the report has a burst step. Remove one of the two")
     said = dict(idle="idle: whether the editor stops drawing was not measured", change="change: whether a visible change draws was not measured",
                 burst="frames:burst: whether a burst of host changes ends on the final state was not measured")
-    return fails, [said[k] for k in ("idle", "change", "burst") if k not in kinds and not (k == "burst" and "frames:burst" in na)], [], []
+    return fails, [said[k] for k in ("idle", "change", "burst") if k not in kinds and not (k == "burst" and "frames:burst" in na)], [], notes
 
 
 def check_focus(entries, t, x, na):
-    fails, notes, seen = [], [], set()
+    fails, notes, seen, oblique = [], [], set(), set()
     keyboard = {n for n, c in x["controls"].items() if c["keyboard"]}
     for i, e in enumerate(entries):
         need(e, "focus", i, "pose", "control", "control_px", "ring_px", "tooltip_px")
         if e["control"] not in keyboard:
             raise ReportError(f"focus[{i}] names {e['control']!r}, which expected.controls does not declare as keyboard-adjustable")
         seen.add(e["control"])
+        if is_oblique(e, t["oblique_deg"]):
+            oblique.add(e["control"])
         where = f"{e['pose']}, {e['control']}"
         box = numbers(e["control_px"], 4, f"focus[{i}].control_px")
         if e["ring_px"] is None:
@@ -427,7 +437,7 @@ def check_focus(entries, t, x, na):
                 fails.append(f"{where}: the tooltip leaves the window")
             if flag(e["tooltip_hit_testable"], f"focus[{i}].tooltip_hit_testable"):
                 fails.append(f"{where}: the tooltip takes pointer events: it can cover the control it names")
-    lacking = [] if any(is_oblique(e, t["oblique_deg"]) for e in entries) else [thin(t["oblique_deg"])]
+    lacking = [thin(t["oblique_deg"], f"{c}: ") for c in sorted(seen - oblique)]
     missing = sorted(keyboard - seen)
     if missing:
         lacking.append(f"keyboard-adjustable, and focus was not measured on: {', '.join(missing)}")
@@ -438,10 +448,14 @@ CHECKS = dict(display=check_display, hits=check_hits, rotation=check_rotation, g
 OWNER = dict(occlusion="display", **{"frames:burst": "frames"}, **{"ending:" + e: "gestures" for e in ENDINGS})
 
 
-def judge(report: dict, not_applicable: dict = None, thresholds: dict = None) -> dict:
+def judge(report: dict, not_applicable: dict = None, thresholds: dict = None, expected: dict = None) -> dict:
     """{sections: {name: {status, fails, insufficient, warnings, notes}}, exceptions, verdict, passed}. Pure."""
     if not isinstance(report, dict):
         raise ReportError("the report is not a JSON object")
+    if expected is not None:
+        if "expected" in report and report["expected"] != expected:
+            raise ReportError("--expected and the report's own \"expected\" differ: the harness measured against another declaration")
+        report = {**report, "expected": expected}
     t, na = {**DEFAULTS, **(thresholds or {})}, not_applicable or {}
     for item in na:
         if item not in ITEMS:
@@ -472,6 +486,7 @@ def judge(report: dict, not_applicable: dict = None, thresholds: dict = None) ->
             fails, insufficient, warnings, notes = CHECKS[name](entries, t, x, na)
             sections[name] = dict(status="FAIL" if fails else "INSUFFICIENT" if insufficient else "PASS", entries=len(entries),
                                   fails=fails, insufficient=insufficient, warnings=warnings, notes=notes)
+            exceptions += [f"{name}: {n}" for n in notes if ", as recorded: " in n]
     states = [s["status"] for s in sections.values()]
     verdict = ("FAIL" if "FAIL" in states else
                "INCOMPLETE" if "INSUFFICIENT" in states or "NOT CHECKED" in states or "PASS" not in states else "PASS")
@@ -656,6 +671,9 @@ def self_test() -> int:
     case("no view control, with its reason", lambda r: r["gestures"].pop(4), "gestures", "PASS", na={"ending:view-change": "the editor has one fixed view"})
     refused("an ending not applicable and exercised", lambda r: None, "has such a scenario", {"ending:blur": "x"})
     case("input dispatched in the page only is not a pass", lambda r: [g.update(trusted=False) for g in r["gestures"]], "gestures", "INSUFFICIENT", "trusted input")
+    case("a trusted keyboard scenario alone does not show pointer capture", lambda r: gesture(r).update(trusted=False), "gestures", "INSUFFICIENT", "trusted input")
+    case("a trusted scenario with no events does not count",
+         lambda r: (gesture(r).update(trusted=False), r["gestures"].append({"scenario": "nothing", "input": "pointer", "trusted": True, "events": []})), "gestures", "INSUFFICIENT", "trusted input")
     refused("a scenario that does not say whether its input was trusted", lambda r: gesture(r).pop("trusted"), "has no 'trusted'")
     refused("trusted given as a word", lambda r: gesture(r).update(trusted="yes"), "true or false")
     refused("a scenario without its kind of input", lambda r: gesture(r).pop("input"), "has no 'input'")
@@ -666,7 +684,10 @@ def self_test() -> int:
 
     # frames
     case("frames while idle", lambda r: r["frames"][0].update(frames=3), "frames", "FAIL", "while nothing changed")
-    case("a declared animation while idle", lambda r: r["frames"][0].update(frames=3, allowed=3), "frames", "PASS")
+    case("a declared animation while idle", lambda r: r["frames"][0].update(frames=3, allowed=3, allowed_reason="the tuner needle"), "frames", "PASS", "as recorded: the tuner needle")
+    if "frames: after a drag: up to 3 frames while idle, as recorded: the tuner needle" not in judge(changed(lambda r: r["frames"][0].update(allowed=3, allowed_reason="the tuner needle")))["exceptions"]:
+        failures.append("an idle allowance is not listed as an exception")
+    refused("an idle allowance without a reason", lambda r: r["frames"][0].update(frames=3, allowed=1000), "say which intended animation")
     case("a change that draws nothing", lambda r: r["frames"][1].update(frames=0), "frames", "FAIL", "drew no frame")
     case("a burst one step behind", lambda r: r["frames"][2].update(final_matches=False), "frames", "FAIL", "no trailing render")
     case("a burst that drew nothing", lambda r: r["frames"][2].update(frames=0), "frames", "FAIL", "no trailing render")
@@ -678,7 +699,7 @@ def self_test() -> int:
     for bad in (-1, 2.5, True, "3", None):
         refused(f"a frame count of {bad!r}", lambda r, bad=bad: r["frames"][0].update(frames=bad), "non-negative integer")
         refused(f"a number of changes of {bad!r}", lambda r, bad=bad: r["frames"][2].update(changes=bad), "non-negative integer")
-        refused(f"an allowance of {bad!r}", lambda r, bad=bad: r["frames"][0].update(allowed=bad), "non-negative integer")
+        refused(f"an allowance of {bad!r}", lambda r, bad=bad: r["frames"][0].update(allowed=bad, allowed_reason="x"), "non-negative integer")
     refused("a burst of no change", lambda r: r["frames"][2].update(changes=0), "at least 1")
     refused("an idle step of no duration", lambda r: r["frames"][0].update(seconds=0), "must be positive")
     refused("an idle step whose duration is not given", lambda r: r["frames"][0].pop("seconds"), "has no 'seconds'")
@@ -691,9 +712,27 @@ def self_test() -> int:
     case("a ring left at the front position", lambda r: r["focus"][0].update(ring_px=[200, 38, 34, 34]), "focus", "FAIL", "from the control's box")
     case("a tooltip outside the window", lambda r: r["focus"][0].update(tooltip_px=[700, 76, 60, 18]), "focus", "FAIL", "leaves the window")
     case("a tooltip that takes pointer events", lambda r: r["focus"][0].update(tooltip_hit_testable=True), "focus", "FAIL", "takes pointer events")
-    case("focus from the layout camera alone", lambda r: r["focus"][0].update(perspective=False), "focus", "INSUFFICIENT")
+    case("focus from the layout camera alone", lambda r: r["focus"][0].update(perspective=False), "focus", "INSUFFICIENT", "gain: no pose is a perspective")
+
+    def second_keyboard_control(r):
+        r["expected"]["controls"]["bypass"]["keyboard"] = True
+        r["gestures"].append({**copy.deepcopy(r["gestures"][7]), "scenario": "space on bypass", "expect": {"bypass": 1},
+                              "events": events(("begin", "bypass"), ("set", "bypass"), ("end", "bypass"))})
+        r["focus"].append({**r["focus"][0], "control": "bypass", "perspective": False, "off_axis_deg": 0})
+    case("one control's oblique pose does not cover another's", second_keyboard_control, "focus", "INSUFFICIENT", "bypass: no pose is a perspective")
     case("a control without a tooltip, with its reason", lambda r: r["focus"][0].update(tooltip_px=None, tooltip_absent="the value is printed on the panel"),
          "focus", "PASS", "no tooltip, as recorded: the value is printed on the panel")
+    if len(judge(changed(lambda r: r["focus"][0].update(tooltip_px=None, tooltip_absent="printed")))["exceptions"]) != 1:
+        failures.append("an absent tooltip is not listed as an exception")
+    bare = {k: v for k, v in EXAMPLE.items() if k != "expected"}
+    if judge(bare, expected=EXAMPLE["expected"])["verdict"] != "PASS" or judge(EXAMPLE, expected=EXAMPLE["expected"])["verdict"] != "PASS":
+        failures.append("a declaration given apart from the report")
+    try:
+        judge(EXAMPLE, expected={"displays": [], "controls": {}})
+        failures.append("a report measured against another declaration was accepted")
+    except ReportError as e:
+        if "differ" not in str(e):
+            failures.append(f"another declaration: {e}")
     refused("a tooltip that was not measured", lambda r: r["focus"][0].pop("tooltip_px"), "has no 'tooltip_px'")
     refused("no tooltip and no reason", lambda r: r["focus"][0].update(tooltip_px=None), "say why the control shows no tooltip")
     refused("no tooltip and an empty reason", lambda r: r["focus"][0].update(tooltip_px=None, tooltip_absent=" "), "say why")
@@ -709,6 +748,8 @@ def self_test() -> int:
         (tmp / "wrong.json").write_text(json.dumps(changed(lambda r: r["frames"][0].update(frames=9))))
         (tmp / "none.json").write_text(json.dumps({"expected": {"displays": [], "controls": {}}}))
         (tmp / "bare.json").write_text("{}")
+        (tmp / "measured.json").write_text(json.dumps(bare))
+        (tmp / "expected.json").write_text(json.dumps(EXAMPLE["expected"]))
         (tmp / "bad.json").write_text("{not json")
         (tmp / "list.json").write_text("[]")
         out, err = io.StringIO(), io.StringIO()
@@ -717,8 +758,10 @@ def self_test() -> int:
                      main([str(tmp / "flat.json"), "--not-applicable", "occlusion=the display is the nearest part"]), main([str(tmp / "wrong.json")]),
                      main([str(tmp / "none.json")]), main([str(tmp / "bare.json")]), main([str(tmp / "bad.json")]), main([str(tmp / "absent.json")]),
                      main([str(tmp / "list.json")]), main([str(tmp / "flat.json"), "--not-applicable", "occlusion"]),
-                     main([str(tmp / "flat.json"), "--not-applicable", "occlusion= "]), main(["--example"])]
-        if codes != [0, 1, 1, 0, 1, 1, 2, 2, 2, 2, 2, 2, 0]:
+                     main([str(tmp / "flat.json"), "--not-applicable", "occlusion= "]), main(["--example"]),
+                     main([str(tmp / "measured.json"), "--expected", str(tmp / "expected.json")]), main([str(tmp / "measured.json")]),
+                     main([str(tmp / "measured.json"), "--expected", str(tmp / "absent.json")])]
+        if codes != [0, 1, 1, 0, 1, 1, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2]:
             failures.append(f"exit codes {codes}")
         said = out.getvalue()
         for text in ("INTERACTION_CHECK PASS\n", "INTERACTION_CHECK INCOMPLETE: rotation NOT CHECKED", "INTERACTION_CHECK INCOMPLETE: display INSUFFICIENT",
@@ -743,6 +786,7 @@ def main(argv=None) -> int:
     ap.add_argument("--example", action="store_true", help="print a small passing report and exit")
     ap.add_argument("--not-applicable", action="append", default=[], metavar="ITEM=REASON",
                     help="something this product cannot have, and why: " + ", ".join(ITEMS))
+    ap.add_argument("--expected", metavar="FILE", help="the declaration ({displays, controls}) kept beside the control contract; preferred to one the harness writes")
     ap.add_argument("--json", help="also write the result here")
     for key, value in DEFAULTS.items():
         ap.add_argument("--" + key.replace("_", "-"), type=float, default=value, help=f"default {value:g}")
@@ -768,7 +812,13 @@ def main(argv=None) -> int:
             raise ReportError(f"cannot read {args.report}: {type(e).__name__}") from None
         except ValueError as e:
             raise ReportError(f"{args.report} is not JSON: {e}") from None
-        result = judge(report, na, {k: getattr(args, k) for k in DEFAULTS})
+        expected = None
+        if args.expected:
+            try:
+                expected = json.loads(Path(args.expected).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                raise ReportError(f"cannot read --expected {args.expected}: {type(e).__name__}") from None
+        result = judge(report, na, {k: getattr(args, k) for k in DEFAULTS}, expected)
         print(describe(result))
         if args.json:
             Path(args.json).write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
