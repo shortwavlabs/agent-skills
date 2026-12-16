@@ -16,8 +16,10 @@ inventory  JSON of every light (type, watts, colour, shape, size, world-space ar
            world (every Background node's strength, the environment image, a Mapping node's rotation) and of the view
            transform. Read `light_linking` before anything else: a lamp linked to a few parts lights only those.
 probe      Two linear renders with the product hidden (--hide NAME hides that object and its children; a collection
-           name hides its objects): a mirror ball and a white matte card (albedo 0.8) at --at, seen along --view by an
-           orthographic camera. The ball shows what every reflection sees: each lamp's radiance and shape, and which
+           name hides its objects; a lamp among them stays lit unless named itself): a mirror ball and a white matte
+           card (albedo 0.8) at --at, seen along --view by an orthographic camera. probe.json records the camera's
+           up and right vectors: seen from above, a rolled camera looks exactly like a turned environment, so the
+           real-time capture must use the same two (converted to its own axes). The ball shows what every reflection sees: each lamp's radiance and shape, and which
            way the environment image is turned. The card shows the diffuse light arriving. probe.json records the
            exposure. Render the same two objects in the real-time scene and compare with light_compare.py.
 split      The same camera view rendered once per group of light sources, linear: by default each light alone, the
@@ -26,7 +28,7 @@ split      The same camera view rendered once per group of light sources, linear
            In linear values the groups add up to `full`; light_compare.py checks it. A total that matches the master
            can hide two opposite errors, and only the split shows them.
 
-Linear output: view transform Standard, look None, gamma 1, 16-bit PNG at --exposure EV. A code c in 0..1 is scene
+Linear output: display sRGB, view transform Standard, look None, gamma 1, 16-bit PNG at --exposure EV. A code c in 0..1 is scene
 radiance srgb_to_linear(c) / 2**EV. Without --exposure, `probe` picks an EV that keeps the brightest lamp below
 clipping, and `split` uses 0; a clipped render measures nothing, so lower the EV and render again. Settings that
 would change the pixels behind that formula are switched off in memory and their original values written to the
@@ -238,19 +240,27 @@ def inventory() -> dict:
             "rule": "predicted_radiance = watts / (pi * area_m2); a prediction to confirm on the mirror ball"}
 
 
-def hide(names: list) -> int:
-    hidden = set()
+def hide(names: list) -> dict:
+    """Hide the named objects with their children, or a collection's objects. A lamp is hidden only when named itself:
+    lamps parented to the product or filed in its collection are part of the studio being measured."""
+    hidden, kept = set(), set()
     for name in names:
         if name in bpy.data.objects:
             o = bpy.data.objects[name]
-            hidden |= {o, *o.children_recursive}
+            hidden.add(o)
+            found = o.children_recursive
         elif name in bpy.data.collections:
-            hidden |= set(bpy.data.collections[name].all_objects)
+            found = bpy.data.collections[name].all_objects
         else:
             raise ProbeError(f"--hide: no object or collection named {name!r}")
+        hidden |= {x for x in found if x.type != "LIGHT"}
+        kept |= {x.name for x in found if x.type == "LIGHT"}
+    kept -= {o.name for o in hidden}
     for o in hidden:
         o.hide_render = True
-    return len(hidden)
+    if kept:
+        log("lamps under a hidden name stay lit (name one to hide it):", ", ".join(sorted(kept)))
+    return {"objects_hidden": len(hidden), "lamps_kept_lit": sorted(kept)}
 
 
 NEUTRAL = (("render", "use_compositing", False), ("render", "use_sequencer", False),
@@ -270,6 +280,14 @@ def linear_output(scene, exposure: float, size: int, samples: int) -> dict:
             if getattr(target, name) != neutral:
                 changed[f"{owner}.{name}"] = getattr(target, name)
             setattr(target, name, neutral)
+    display = scene.display_settings
+    if display.display_device != "sRGB":
+        changed["display_settings.display_device"] = display.display_device
+        try:
+            display.display_device = "sRGB"
+        except TypeError:
+            raise ProbeError(f"the colour configuration has no sRGB display (it uses {display.display_device!r}): "
+                             "the codes cannot be read as sRGB. Render with Blender's own configuration") from None
     v = scene.view_settings
     changed["view_settings"] = {"view_transform": v.view_transform, "look": v.look, "exposure": v.exposure, "gamma": v.gamma}
     v.view_transform, v.look, v.exposure, v.gamma = "Standard", "None", exposure, 1.0
@@ -360,12 +378,14 @@ def probe(out: str, at, radius: float, view, exposure, size: int, samples: int, 
     cam.rotation_mode = "QUATERNION"
     cam.rotation_quaternion = direction.to_track_quat("Z", "Y")
     scene.camera = cam
+    bpy.context.view_layer.update()
     os.makedirs(out, exist_ok=True)
     for name, shown in (("ball", ball), ("card", card)):
         ball.hide_render, card.hide_render = shown is not ball, shown is not card
         render(scene, os.path.join(out, f"probe_{name}.png"))
     result = {"tool": "studio_probe.py probe", "exposure": exposure, "size": size, "samples": samples, "at": list(at),
-              "view": _r(direction), "radius": radius, "card_albedo": 0.8, "objects_hidden": n_hidden,
+              "view": _r(direction), "radius": radius, "card_albedo": 0.8, **n_hidden,
+              "camera_up": _r(cam.matrix_world.to_3x3().col[1]), "camera_right": _r(cam.matrix_world.to_3x3().col[0]),
               "radiance": "srgb_to_linear(code) / 2**exposure", "neutralised": neutralised, "inventory": info,
               "file_sha256_before": before, "file_sha256_after": file_sha256(bpy.data.filepath)}
     with open(os.path.join(out, "probe.json"), "w", encoding="utf-8") as f:
@@ -417,7 +437,7 @@ def split(out: str, camera: str, group_args: list, exposure, size: int, samples:
         socket.default_value = value
     result = {"tool": "studio_probe.py split", "camera": camera, "exposure": scene.view_settings.exposure, "size": size,
               "samples": samples, "groups": {k: {"lights": v[0], "world": v[1], "file": files[k]} for k, v in groups.items()},
-              "world_backgrounds": len(strengths), "objects_hidden": n_hidden, "radiance": "srgb_to_linear(code) / 2**exposure",
+              "world_backgrounds": len(strengths), **n_hidden, "radiance": "srgb_to_linear(code) / 2**exposure",
               "neutralised": neutralised,
               "file_sha256_before": before, "file_sha256_after": file_sha256(bpy.data.filepath)}
     with open(os.path.join(out, "split.json"), "w", encoding="utf-8") as f:
@@ -492,8 +512,12 @@ def blender_test(scratch: str) -> int:
     scene.world = world
     # Settings a real master may carry, each of which would falsify the reading if it were left on.
     scene.cycles.film_exposure, scene.cycles.sample_clamp_direct, scene.cycles.sample_clamp_indirect = 2.0, 1.0, 1.0
-    scene.view_settings.view_transform, scene.view_settings.exposure, scene.view_settings.gamma = "Filmic", 1.5, 1.2
     scene.cycles.use_denoising = True
+    try:
+        scene.display_settings.display_device = "Display P3"
+    except TypeError:
+        log("no second display device in this configuration: the display pin is not exercised")
+    scene.view_settings.view_transform, scene.view_settings.exposure, scene.view_settings.gamma = "AgX", 1.5, 1.2
     lamps = {}
     for name, watts, sx, sy, location in (("Key", 20.0, 0.4, 0.25, (0, 0, 1.0)), ("Side", 10.0, 0.2, 0.2, (0.9, 0, 0.45))):
         d = bpy.data.lights.new(name, "AREA")
@@ -511,6 +535,7 @@ def blender_test(scratch: str) -> int:
         lamps[name] = o
     floor = _mesh_object("PRODUCT", [(-1, -1, -0.2), (1, -1, -0.2), (1, 1, -0.2), (-1, 1, -0.2)], [(0, 1, 2, 3)], _material(
         "PRODUCT_GREY", **{"Base Color": (0.5, 0.5, 0.5, 1), "Roughness": 1.0, "Specular IOR Level": 0.0}))
+    lamps["Key"].parent = floor                                                   # a lamp under the product must stay lit
     cam_data = bpy.data.cameras.new("CAM")
     cam_data.type, cam_data.ortho_scale = "ORTHO", 1.0
     cam = bpy.data.objects.new("CAM", cam_data)
@@ -548,6 +573,10 @@ def blender_test(scratch: str) -> int:
     seen = mean(ball, 0.5, 0.5, 3) / 2.0 ** result["exposure"]
     rule = key["predicted_radiance"] + 0.5
     log(f"key lamp in the mirror ball: {seen:.3f}; rule P/(pi A) plus the world behind it: {rule:.3f}; exposure {result['exposure']} EV")
+    if result["lamps_kept_lit"] != ["Key"] or result["objects_hidden"] != 1:
+        failures.append(f"hide: the lamp parented to the product was not kept: {result['lamps_kept_lit']}, {result['objects_hidden']}")
+    if [abs(round(x)) for x in result["camera_up"]] != [0, 1, 0] or [abs(round(x)) for x in result["camera_right"]] != [1, 0, 0]:
+        failures.append(f"probe: camera up/right not recorded as expected: {result['camera_up']}, {result['camera_right']}")
     if abs(seen / rule - 1.0) > 0.03:
         failures.append(f"radiance rule: the ball shows {seen:.3f}, P/(pi A) + world gives {rule:.3f}. This Blender "
                         "does not follow the documented rule: calibrate from the ball, not from the rule")
@@ -559,7 +588,7 @@ def blender_test(scratch: str) -> int:
     for key_name in ("cycles.film_exposure", "cycles.sample_clamp_direct", "cycles.sample_clamp_indirect"):
         if key_name not in result["neutralised"] or key_name in split_result["neutralised"]:
             failures.append(f"neutralised: {key_name} should be reported by the first run only (the scene stays neutral in memory)")
-    if result["neutralised"]["view_settings"]["view_transform"] != "Filmic":
+    if result["neutralised"]["view_settings"]["view_transform"] != "AgX":
         failures.append("neutralised: the original view transform was not recorded")
     lamps["Side"].visible_glossy = False
     lamps["Side"].data.shape = "DISK"
