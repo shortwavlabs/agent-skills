@@ -180,8 +180,8 @@ Each needs a measured benefit and a matched visual comparison ([performance cand
 
 `scripts/renderer_check.py` judges both from one report, beside memory and cycles ([measurement procedure](webview-gpu-memory-and-context-recovery.md#measure-memory-the-way-webkit-spends-it)); it refuses a hidden session and figures without the machine's load.
 
-- **Start-up by stage.** Mark the stages in the page and take at least three cold runs, each in a new host process, plus a second editor in the same process. Cold minus warm is first-use work (shader compilation, uploads): removing a stage only moves it to the next. Time inside the page: a script evaluation waits for the page's thread and arrives after the load.
-- **Pacing by interval.** Record every presented frame's time stamp during an interaction; read the percentiles, the longest interval and the stalls. A mean of 53 frames a second can hold a 400 ms stall.
+- **Start-up by stage.** Mark the stages in the page and take at least three cold runs, each in a new host process, plus a second editor in the same process. The stages must explain every run, not their median. Cold minus warm is first-use work (shader compilation, uploads): removing a stage only moves it to the next. Time inside the page: a script evaluation waits for the page's thread and arrives after the load.
+- **Pacing by interval.** Record the first and last input and every presented frame on one clock; the wait for the first frame is an interval too. Read the percentiles, the longest interval and the stalls. A mean of 53 frames a second can hold a 400 ms stall.
 - **On screen, with the load recorded.** A hidden or occluded pane is throttled, and one build read 42 and 60 frames a second an hour apart on a machine that was busy the first time.
 - **Profile by ablation**: hide a node, swap a material or switch a pass off, and time the difference. Triangle and draw-call counts pointed at the wrong parts.
 

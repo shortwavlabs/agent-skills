@@ -23,8 +23,8 @@ How to measure what a WebGL editor costs in the target WebView, who owns and fre
 
 `scripts/process_footprint.py sample` writes a time-stamped footprint series of the processes a test host starts, with the machine's load beside each row and the host's `MARK` lines as marks. `scripts/renderer_check.py` judges the report built from it (memory, cycles, start-up, pacing) against a plan, and refuses short, unsettled or hidden-session measurements. `--help` gives each format.
 
-1. **Write the plan and the owner's limits first**, from the product's contract: instance counts, open/close and context-loss cycles, start-up stages, interactions. Several instances and context loss are left out only with a recorded reason. Without a limit a section is MEASURED, not PASS; the tools state no ceiling.
-2. **Sum the footprint of every process the editor owns** (WebContent, GPU and Networking helpers, by process id). One surface can be charged to both the WebContent and the GPU process: never add the two halves as separate savings. Count the Networking helper without attributing it to the page.
+1. **Write the plan and the owner's limits first**, from the product's contract: instance counts, open/close and context-loss cycles, start-up stages, interactions. Several instances and context loss are left out only with a recorded reason. The limits are yours to obtain from the owner: one editor, several editors together per count, growth per cycle (0 is a limit), start-up, the longest stall. The tools state no ceiling. Without its limits a report is MEASURED: complete, not accepted, and a non-zero exit.
+2. **Sum the footprint of every process the editor owns** (WebContent, GPU and Networking helpers, by process id). One surface can be charged to both the WebContent and the GPU process: never add the two halves as separate savings. Count the Networking helper without attributing it to the page. The sampler selects by name and start time, which does not prove the host owns a process: close other WebView applications and check each row's process list against what the host created.
 3. **Take a series, not a snapshot**, from ready until settled, and report the settled figure and the transient apart. A load or a reload peaks well above steady state for seconds.
 4. **Measure an instance ladder** (1, 2, 4 where a host opens several). Each editor can have its own content process; do not assume WebViews share textures.
 5. **Estimate, then free and read.** List what the page holds (the census below) and estimate each class: width × height × bytes per texel × 4/3 with mipmaps, × samples for a multisampled target. Then, in the living page, free one class at a time, hold each step for seconds, mark it, and read the step. What nobody listed is the finding: in case study D it was over a quarter of the editor ([probe bake](#what-a-probe-bake-leaves-behind)). A second bake or rebuild is not a neutral probe: it leaves its own residue.
@@ -78,6 +78,7 @@ Decoded images and vertex arrays are CPU copies the loader keeps for the editor'
 
 - **One idempotent teardown**, reached from page hide, editor destruction and failure: cancel frames and timers, end open gestures, remove listeners, dispose what the page owns, dispose the renderer.
 - **Repeat it in one living host process** (the plan's cycles): footprint and helper count after each settled close. The first cycle pays for caches; growth after the second is kept per cycle. Close during a load, a loss and a recovery too.
+- **A context-loss cycle is judged on what came back**, not on its footprint: after each loss, views compared with the same views before it, and parameter values read from the host compared with those before it. `renderer_check.py` needs both counts per cycle.
 - **Set-up must survive being run twice.** Code that patches shared library state (shader chunks, prototypes) and then refuses its own patch stops a second editor in the same page, and stopped a measurement.
 - **Check the harness before the product.** A test host that creates WebViews in a loop without draining an autorelease pool per iteration keeps every closed WKWebView alive, and measures its own leak ([lifecycle controls](webview-ui.md#windowed-lifecycle-and-visible-window-testing)).
 - **Idle draws nothing.** On-demand rendering is part of the lifecycle: count frames while nothing changes (the `frames` section of `interaction_check.py`, `guitar-gear-qa`).
@@ -210,7 +211,7 @@ The experiments and their figures are in the [case studies](performance-and-memo
 
 ## Acceptance checklist
 
-- [ ] A plan with the owner's limits; `renderer_check.py` complete for memory, cycles, start-up and pacing in the target WebView, visible session.
+- [ ] A plan with the owner's limits, for one editor and for several together; `renderer_check.py` PASS (MEASURED is not acceptance) for memory, cycles, start-up and pacing in the target WebView, visible session.
 - [ ] Footprint summed over the editor's processes, as a series, per instance count, alternating builds.
 - [ ] Each class of resource freed and read against its estimate; the remainder explained.
 - [ ] Every resource in the ownership table has its dispose path; census back to its floor after teardown; repeated cycles flat.

@@ -13,12 +13,16 @@ Monitor's Memory column), with the graphics line apart, once per interval.
                   With a COMMAND, only processes that appear after it starts are sampled, so helpers of other
                   applications already running are left out; --all-matching samples every match instead.
                   This tool and the shells that started it are never matches.
+                  A matching name and a start after the COMMAND do not prove that the COMMAND owns a process:
+                  another application can start a helper of the same name in the same seconds, and WebKit's
+                  helpers are not children of their host. Keep other WebView applications closed, read the
+                  "processes" of each row, and confirm the count against what the host created.
   -- COMMAND      a test host to run for the duration (the series ends when it exits). Lines it prints that begin
                   with "MARK " become time-stamped marks in the series: "MARK editor open", "MARK textures freed".
                   The tool starts nothing else and stops nothing: it never signals a process.
   --seconds N     stop after N seconds (required without a COMMAND).
 
-SERIES.json: {"measure": "phys_footprint", "interval_s", "rows": [{"t_s", "load_1m", "total_mb", "graphics_mb",
+SERIES.json: {"measure": "phys_footprint", "selection", "interval_s", "rows": [{"t_s", "load_1m", "total_mb", "graphics_mb",
 "processes": [{"pid", "name", "mb", "graphics_mb"}]}], "marks": [{"t_s", "label"}], "command_exit"}. A process
 that could not be read in a row has "mb": null and that row's "total_mb" is null: unknown is never written as 0.
 load_1m is the machine's one-minute load average at that row: a timing or a footprint taken on a busy machine is
@@ -124,7 +128,8 @@ def sample(args) -> int:
         if args.seconds is not None and t >= args.seconds:
             break
         time.sleep(max(0.0, args.interval - (time.monotonic() - start - t)))
-    series = dict(tool="process_footprint.py", measure="phys_footprint", interval_s=args.interval, rows=rows, marks=marks,
+    series = dict(tool="process_footprint.py", measure="phys_footprint", selection="by command pattern and start time, or by pid as given: not proof that the test host owns these processes",
+                  interval_s=args.interval, rows=rows, marks=marks,
                   command_exit=child.returncode if child is not None else None)
     text = json.dumps(series, indent=1) + "\n"
     if args.out:
