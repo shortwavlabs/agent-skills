@@ -33,7 +33,7 @@ Its 45 views: camera presets at two editor sizes; every control and state (knobs
 
 - Class B: at most 0.1 % of pixels more than 8 codes off in any channel, the largest connected patch of such pixels at most 16 px, the 99.9th percentile at most 8 codes; a crop sheet above 2 codes.
 - The thresholds were self-tested with a probe move that changed 0.96 % of pixels in a 630 px patch, which class B correctly rejects.
-- `image_compare.py` matched the product's own comparison tool on 55 real view pairs, with `--mask-colour #45484a`.
+- `image_compare.py` matched the product's own comparison tool on 55 real view pairs, with `--mask-colour #45484a` masked from the reference alone (now `--mask-reference-only`). Its default has since changed to count content that appears over the background; those pairs were not run again with it.
 - In a later product (case study D) a capture kept the previous view's LED state because the view did not name it, a gate ran with captures missing, and an A/B switch did not switch: the three faults `oracle_check.py captures` and `compare` now refuse.
 
 ## Failure patterns the process prevents

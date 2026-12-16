@@ -5,7 +5,7 @@ Where this sits in the order of work, and which oracle each phase uses, is in [t
 Why appearance comes first: an asset optimized against engineering gates passed them all and was rejected by the owner on appearance; its successor established the appearance first, was accepted, and was then optimized under a frozen oracle without changing a pixel ([case study](oracle-case-study.md), optional reading).
 
 **Tools** (standard library; `--help` gives each format):
-- `scripts/oracle_check.py`: `captures` judges one capture run against the plan, `freeze` makes the baseline once, `compare` verifies the baseline and then judges a candidate, whole view and region by region.
+- `scripts/oracle_check.py`: `captures` judges one capture run against the plan, `freeze` makes the baseline once, `declare` writes a candidate's class and changes before it is captured, `compare` verifies the baseline and the declaration and then judges the candidate, whole view and region by region.
 - [`scripts/image_compare.py`](../scripts/image_compare.py): the comparison it uses, for one pair or two folders outside an oracle (difference images ×8, 1:1 crop sheets, a background mask).
 
 ## Contents
@@ -54,7 +54,7 @@ The complete rendering configuration, not only the GLB. List as the run's assets
 
 ## Matched comparisons
 
-A comparison is valid only when everything but the candidate is identical. Before capturing, the candidate run declares in its `captures.json` its class and the assets it changes (`"candidate": {"class": "A", "changed": ["page bundle"]}`), or that it is a repeat. `compare` holds the run to the frozen plan and requires the same evidence level, runtime, renderer and assets, except those declared changed:
+A comparison is valid only when everything but the candidate is identical. Before capturing, `declare` writes the candidate's class and the assets it changes (or that it is a repeat) and prints the declaration's digest. **Record that digest before the capture where the run cannot rewrite it**: as file evidence in the phase's [milestone manifest](runtime-pipeline.md#milestone-manifest), or in a commit. The harness copies it into `captures.json`. `compare` takes the declaration and that digest, refuses a run that cites another, holds the run to the frozen plan, and requires the same evidence level, runtime, renderer and assets, except those declared changed:
 - an asset that differs without being declared fails the comparison;
 - a declared asset that is identical fails too: the candidate was not applied.
 
@@ -62,7 +62,7 @@ Lighting, environment and probes are matched through the page bundle's digest; s
 
 ## Comparison classes
 
-The class is declared in the run before it is captured; there is no default, and none is chosen after seeing a result:
+The class is the declaration's; there is no default. An edited declaration or an edited run record is detected or has no effect. The tool cannot know when a digest was recorded: a second declaration after a failed result is caught only by the place where the first was recorded, which is why it is recorded first:
 
 | Class | For | Rule |
 |---|---|---|
@@ -72,6 +72,6 @@ The class is declared in the run before it is captured; there is no default, and
 - **Thresholds are a project decision made before the run** (Heuristic starting point, from one product: 0.1 % of pixels over 8 codes, patch 16 px, 99.9th percentile 8, review above 2). **Never loosen one to obtain a pass.**
 - **A global score never excuses a local defect.** A class-B candidate inside its figures is still rejected if a crop shows flatter chrome, a lost highlight, blurred wear, a flatter LED, shallower engraving, shifted colour or changed lighting.
 - **The verdict is numerical.** REVIEW (exit 3) means inside the figures with crop sheets still to look at; PASS means no view over the review threshold. **A materially visible change needs the owner**, however good the scores.
-- **A background mask hides what appears over the background.** Declare `background` only where the silhouette cannot change; class A ignores it.
+- **The background mask.** With `background` in the plan, the whole-view figures leave out pixels that are background in the baseline and in the candidate, so content that appears over the background is counted. Regions are judged whole, and a view with nothing left to count is INCOMPLETE. `"mask_from": "reference-only"` with a `reason` masks from the baseline alone and cannot see such content. Class A ignores the mask.
 - **Self-test the thresholds** with a known small, real change that must fail (a moved probe, a halved map), in the region it touches.
 - **Error against the master is a tuning aid, not acceptance.** An accepted refinement scored worse against the offline master than the unapproved checkpoint ([runtime lighting](../../guitar-product-render/references/runtime-lighting-and-probes.md#what-b3-changed)).

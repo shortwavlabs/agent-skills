@@ -166,7 +166,10 @@ def flag(value, what: str) -> bool:
 
 
 def is_oblique(e: dict, limit: float) -> bool:
-    return e.get("perspective") is True and isinstance(e.get("off_axis_deg"), (int, float)) and not isinstance(e["off_axis_deg"], bool) and e["off_axis_deg"] >= limit
+    angle = e.get("off_axis_deg")
+    if angle is not None and (isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle) or not 0 <= angle <= 180):
+        raise ReportError(f"off_axis_deg must be an angle from 0 to 180 degrees, not {angle!r}")
+    return e.get("perspective") is True and angle is not None and angle >= limit
 
 
 def thin(limit: float, what: str = "") -> str:
@@ -573,6 +576,10 @@ def self_test() -> int:
     case("a keyboard scenario that sets nothing", lambda r: gesture(r, 7).update(events=events(("begin", "gain"), ("end", "gain"))),
          "gestures", "INSUFFICIENT", "no keyboard scenario with begin, a set and end on: gain")
     case("a keyboard scenario removed", lambda r: r["gestures"].pop(7), "gestures", "INSUFFICIENT", "keyboard-adjustable")
+    for angle in (float("inf"), float("nan"), 1000, -1, "38"):          # an infinite angle is not an oblique pose
+        refused(f"an off-axis angle of {angle}", lambda r, angle=angle: r["display"][0].update(perspective=True, off_axis_deg=angle), "off_axis_deg must be an angle")
+        refused(f"a hit pose at {angle}", lambda r, angle=angle: r["hits"][0].update(off_axis_deg=angle), "off_axis_deg must be an angle")
+        refused(f"a focus pose at {angle}", lambda r, angle=angle: r["focus"][0].update(off_axis_deg=angle), "off_axis_deg must be an angle")
     refused("a display the declaration does not have", lambda r: r["display"][0].update(display="tuner"), "expected.displays does not declare")
     refused("a hit on an undeclared control", lambda r: r["hits"][0]["points"].append(["tone", "tone"]), "expected.controls does not declare")
     refused("a rotation test of a control that is not rotary", lambda r: r["rotation"][0].update(control="bypass"), "does not declare as rotary")
