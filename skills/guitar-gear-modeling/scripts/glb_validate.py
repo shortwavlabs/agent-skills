@@ -15,7 +15,9 @@ Write its expected values by hand: values read back from the export under test v
                 "number" (finite), "integer", "boolean", one of those + "[]" for an array of them, or a list of allowed values
   parameters    {id: {"type": "continuous" | "choice", "choices": [...]}}: every extras.parameter_id must be listed, and a
                 choice_index must be an integer index into its parameter's choices
-  materials     {"required": [exact names], "forbidden": [regular expressions, searched]}
+  materials     {"required": [exact names], "forbidden": [regular expressions, searched], "double_sided": [exact names]}
+                double_sided lists the materials allowed to be doubleSided; any other fails. Without the key they are
+                only listed as notes
   extensions    {"used": [allowed in extensionsUsed], "required": [allowed in extensionsRequired]}; default: none allowed
   images        {"power_of_two": bool, "mime_types": [allowed]}; images must be embedded (PNG, JPEG and KTX2 sizes are read)
   cameras, lights   true to allow exported cameras / KHR_lights_punctual (default false: presets and lights live in the page;
@@ -26,14 +28,32 @@ and material names; finite node transforms and unit rotation quaternions; no Ble
 state_angles and state_labels as long as state_count; embedded buffers only. Contract keys this script does not check (for
 example camera_presets_file and expected_camera_presets) are reported as `unchecked_contract_keys`, never silently passed.
 
+Notes (printed as NOTE, in the report as `notes`, never a failure): diagnoses to look at, not verdicts.
+  double-sided materials   a renderer draws both faces and, depending on its shadow settings, may render them into shadow
+                maps from the lit side as well; an exporter may also set the flag on every material. Decide per material
+                whether the master needs it (a sheet seen from both sides) and list those under materials.double_sided
+  knob axis     for a node with ui_type "knob" that carries a mesh (or untransformed mesh children other than hit
+                targets): a body of revolution has equal extents across its axis and is centred on it, in the node's own
+                frame. Noted when the extents across extras.rotation_axis differ by more than 20 % or their centre is
+                more than 10 % of the larger extent off the origin: the usual cause is an axis written in the authoring
+                tool's frame, or a pivot that is not on the shaft. A heuristic: asymmetric knobs are legitimate.
+                `control_axes` lists every knob with its extents, or why it was not checked. It cannot see
+                rotation_sign, passes a knob about as tall as it is wide on any axis, reads accessor bounds only, and
+                skips mesh children that carry a rotation or scale. The page's start-up check (defaults reproduce the
+                rest pose) is still needed
+  rest angle    rest_angle outside min_angle..max_angle
+`images` lists each embedded image with its size, bytes and bytes per texel. Among losslessly compressed maps of one
+kind, one far below the others carries little detail and may be larger than it needs to be: a hint to check in a matched
+view, not a finding. Decoded and GPU memory depend on the texel count alone, not on these bytes.
+
 --compare: a repeat build of the same source must be byte-identical. Reports the SHA-256 of every top-level JSON section
 (canonical form) and of every buffer view, which differ, the names of differing items (nodes, materials, ...), and what uses
 each differing view (mesh attribute, indices, image). Any difference fails.
 
 Exit 0 when every check passes, 1 when one fails, 2 on unreadable input or an invalid contract. Standard library only.
 Ported from a product case study's validator, with its product constants (node set, pivots, material names, hashes) moved
-into the contract; its geometric checks (pointer angles, pivots, bounds, degenerate triangles) are not ported: degenerate
-triangles and normals are in normal_audit.py. The case study's repeat-build tool always exited 0; this one fails on difference.
+into the contract; its geometric checks (pointer angles, exact pivots, bounds, degenerate triangles) are not ported: the knob
+axis note above is a coarse stand-in from accessor bounds, and degenerate triangles and normals are in normal_audit.py. The case study's repeat-build tool always exited 0; this one fails on difference.
 """
 
 from __future__ import annotations
@@ -86,7 +106,17 @@ def view_bytes(g, binary, index):
 
 
 def image_size(blob):
-    """(width, height) of a PNG, JPEG or KTX2 image, or (0, 0)"""
+    """(width, height) of a PNG, JPEG, WebP or KTX2 image, or (0, 0)"""
+    if blob[:4] == b"RIFF" and blob[8:12] == b"WEBP" and len(blob) >= 30:
+        kind = blob[12:16]
+        if kind == b"VP8X":
+            return 1 + int.from_bytes(blob[24:27], "little"), 1 + int.from_bytes(blob[27:30], "little")
+        if kind == b"VP8L" and blob[20] == 0x2F:
+            bits = int.from_bytes(blob[21:25], "little")
+            return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
+        if kind == b"VP8 " and blob[23:26] == b"\x9d\x01\x2a":
+            return struct.unpack_from("<H", blob, 26)[0] & 0x3FFF, struct.unpack_from("<H", blob, 28)[0] & 0x3FFF
+        return 0, 0
     if blob[:8] == b"\x89PNG\r\n\x1a\n" and len(blob) >= 24:
         return struct.unpack_from(">II", blob, 16)
     if blob[:12] == b"\xabKTX 20\xbb\r\n\x1a\n" and len(blob) >= 28:
@@ -137,6 +167,9 @@ def check_contract(c):
         for key, spec in fields.items():
             if not isinstance(spec, list) and (not isinstance(spec, str) or spec.rstrip("[]") not in BASE_TYPES):
                 raise InputError(f"contract: extras_types.{ui}.{key}: unknown type {spec!r}")
+    allowed = c.get("materials", {}).get("double_sided", [])
+    if not isinstance(allowed, list) or not all(isinstance(n, str) for n in allowed):
+        raise InputError("contract: materials.double_sided must be a list of material names")
     for pattern in c.get("materials", {}).get("forbidden", []):
         re.compile(pattern)
 
@@ -248,6 +281,44 @@ def validate(g, binary, c):
     spec = c.get("materials", {})
     fails += [f"required material {n!r} is missing" for n in spec.get("required", []) if n not in mats]
     fails += [f"material {m!r} matches forbidden pattern {p!r}" for p in spec.get("forbidden", []) for m in mats if re.search(p, m)]
+    notes = []
+    double = sorted(m.get("name", f"material {k}") for k, m in enumerate(g.get("materials", [])) if m.get("doubleSided"))
+    if "double_sided" in spec:
+        fails += [f"material {n!r} is doubleSided; the contract allows {sorted(spec['double_sided'])}" for n in double
+                  if n not in spec["double_sided"]]
+    elif double:
+        notes.append(f"{len(double)} of {len(mats)} materials are doubleSided: {double}")
+    control_axes = {}
+    for i, n in enumerate(nodes):
+        extras = n.get("extras") if isinstance(n.get("extras"), dict) else {}
+        lo, hi, rest = (extras.get(k) for k in ("min_angle", "max_angle", "rest_angle"))
+        if all(type_ok(v, "number") for v in (lo, hi, rest)) and not min(lo, hi) - 1e-6 <= rest <= max(lo, hi) + 1e-6:
+            notes.append(f"{names[i]!r}: rest_angle {rest} is outside min_angle..max_angle ({lo}..{hi})")
+        if extras.get("ui_type") != "knob" or extras.get("rotation_axis") not in ("X", "Y", "Z"):
+            continue
+        boxes = []
+        for child, offset in [(n, (0.0, 0.0, 0.0))] + [(nodes[k], nodes[k].get("translation", (0.0, 0.0, 0.0))) for k in n.get("children", [])
+                                                      if not {"rotation", "scale", "matrix"} & set(nodes[k])
+                                                      and (nodes[k].get("extras") or {}).get("ui_type") != "hit_target"]:
+            for prim in g["meshes"][child["mesh"]]["primitives"] if "mesh" in child else []:
+                acc = g["accessors"][prim["attributes"]["POSITION"]]
+                if "min" in acc and "max" in acc:
+                    boxes.append(([a + o for a, o in zip(acc["min"], offset)], [a + o for a, o in zip(acc["max"], offset)]))
+        if not boxes:
+            control_axes[names[i]] = dict(checked=False, reason="no mesh on the node or on an untransformed child")
+            continue
+        low, high = [min(b[0][d] for b in boxes) for d in range(3)], [max(b[1][d] for b in boxes) for d in range(3)]
+        extent, centre = [h - l for l, h in zip(low, high)], [(h + l) / 2 for l, h in zip(low, high)]
+        a, b = [d for d in range(3) if d != "XYZ".index(extras["rotation_axis"])]
+        widest = max(extent[a], extent[b])
+        ratio = min(extent[a], extent[b]) / widest if widest > 0 else 1.0
+        off = max(abs(centre[a]), abs(centre[b])) / widest if widest > 0 else 0.0
+        control_axes[names[i]] = dict(checked=True, rotation_axis=extras["rotation_axis"], extent_m=[round(e, 6) for e in extent],
+                                      across_axis_ratio=round(ratio, 4), off_axis_fraction=round(off, 4))
+        if ratio < 0.8 or off > 0.1:
+            notes.append(f"{names[i]!r}: local extents {['%.2f mm' % (1000 * e) for e in extent]} (X, Y, Z); across the declared "
+                         f"rotation_axis {extras['rotation_axis']} they are in ratio {ratio:.2f} and centred {100 * off:.0f} % off the "
+                         f"origin: check the axis in the exported node's frame and the pivot (heuristic)")
     allowed = c.get("extensions", {})
     for key, field in (("used", "extensionsUsed"), ("required", "extensionsRequired")):
         extra = sorted(set(g.get(field, [])) - set(allowed.get(key, [])))
@@ -263,8 +334,10 @@ def validate(g, binary, c):
             continue
         if ispec.get("mime_types") and im.get("mimeType") not in ispec["mime_types"]:
             fail(f"image {label!r}: mimeType {im.get('mimeType')!r} not allowed")
-        w, h = image_size(view_bytes(g, binary, im["bufferView"]))
-        images.append(dict(name=label, mime=im.get("mimeType"), width=w, height=h))
+        blob = view_bytes(g, binary, im["bufferView"])
+        w, h = image_size(blob)
+        images.append(dict(name=label, mime=im.get("mimeType"), width=w, height=h, bytes=len(blob),
+                           bytes_per_texel=round(len(blob) / (w * h), 4) if w and h else None))
         if ispec.get("power_of_two") and (not w or not h or w & (w - 1) or h & (h - 1)):
             fail(f"image {label!r} is {w} x {h}, not a power of two" if w else f"image {label!r}: size unreadable")
     if not c.get("cameras", False) and (g.get("cameras") or any("camera" in n for n in nodes)):
@@ -274,6 +347,7 @@ def validate(g, binary, c):
         fail("KHR_lights_punctual lights are exported; the contract does not allow them")
     found = dict(nodes=len(nodes), semantic_nodes=sorted(n for n in contract_names if n in index), materials=sorted(mats),
                  images=images, extensions_used=g.get("extensionsUsed", []), extensions_required=g.get("extensionsRequired", []),
+                 double_sided_materials=double, control_axes=control_axes, notes=notes,
                  unchecked_contract_keys=sorted(set(c) - KNOWN))
     return fails, found
 
@@ -433,6 +507,53 @@ def self_test():
     mutate("light", lambda g: g.update(extensionsUsed=["KHR_lights_punctual"]), "lights are exported")
     mutate("pot", lambda g: None, "3 x 4, not a power of two", width=3)
 
+    def noted(label, change, expect, contract=CONTRACT, fail=None):
+        g, b = fixture()
+        change(g)
+        fails, found = validate(g, b, contract)
+        if any(fail in f for f in fails) != bool(fail) or (fails and not fail):
+            problems.append(f"{label}: failures {fails}")
+        if bool(expect) != any(expect in n for n in found["notes"]) if expect else found["notes"]:
+            problems.append(f"{label}: notes {found['notes']}")
+        return found
+
+    def knob(g, low, high, axis="Y"):
+        g["accessors"].append(dict(bufferView=0, componentType=5126, count=3, type="VEC3", min=low, max=high))
+        g["meshes"].append(dict(name="KNOB", primitives=[dict(attributes=dict(POSITION=2), indices=1, material=0)]))
+        node(g, "CTRL_GAIN").update(mesh=1)
+        node(g, "CTRL_GAIN")["extras"].update(rotation_axis=axis)
+    if noted("baseline", lambda g: None, None)["control_axes"] != {"CTRL_GAIN": dict(checked=False, reason="no mesh on the node or on an untransformed child")}:
+        problems.append("a knob with no mesh but its hit target was not reported as unchecked")
+    two_sided = lambda g: g["materials"][0].update(doubleSided=True)
+    if noted("double-sided note", two_sided, "1 of 2 materials are doubleSided: ['PBR_Body']")["double_sided_materials"] != ["PBR_Body"]:
+        problems.append("double_sided_materials not reported")
+    strict = dict(CONTRACT, materials=dict(CONTRACT["materials"], double_sided=[]))
+    noted("double-sided refused by the contract", two_sided, None, strict, "material 'PBR_Body' is doubleSided")
+    noted("double-sided allowed by the contract", two_sided, None, dict(CONTRACT, materials=dict(CONTRACT["materials"], double_sided=["PBR_Body"])))
+    found = noted("knob about its axis", lambda g: knob(g, [-0.01, 0, -0.01], [0.01, 0.015, 0.01]), None)
+    if found["control_axes"]["CTRL_GAIN"].get("across_axis_ratio") != 1.0:
+        problems.append(f"knob axis report: {found['control_axes']}")
+    noted("knob axis in another frame", lambda g: knob(g, [-0.01, 0, -0.01], [0.01, 0.015, 0.01], "Z"), "across the declared rotation_axis Z")
+    noted("knob pivot off the shaft", lambda g: knob(g, [0.0, 0, -0.01], [0.02, 0.015, 0.01]), "centred 50 % off")
+    noted("knob slightly asymmetric", lambda g: knob(g, [-0.01, 0, -0.01], [0.011, 0.015, 0.01]), None)
+    noted("rest angle outside the range", lambda g: node(g, "CTRL_GAIN")["extras"].update(rest_angle=150.0), "rest_angle 150.0 is outside",
+          fail="extras.rest_angle = 150.0")
+    if found["images"] != [dict(name="body_basecolor", mime="image/png", width=4, height=4, bytes=33, bytes_per_texel=2.0625)]:
+        problems.append(f"image report: {found['images']}")
+    webp = {"VP8X": b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0" + (2047).to_bytes(3, "little") + (1023).to_bytes(3, "little"),
+            "VP8L": b"RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2f" + (2047 | 1023 << 14).to_bytes(4, "little") + bytes(8),
+            "VP8 ": b"RIFF\0\0\0\0WEBPVP8 \0\0\0\0\0\0\0\x9d\x01\x2a" + struct.pack("<HH", 2048, 1024) + bytes(4)}
+    for kind, blob in webp.items():
+        if image_size(blob) != (2048, 1024):
+            problems.append(f"WebP {kind} size: {image_size(blob)}")
+    if image_size(b"RIFF\0\0\0\0WEBPVP8?" + bytes(20)) != (0, 0):
+        problems.append("an unknown WebP chunk gave a size")
+    try:
+        check_contract(dict(CONTRACT, materials=dict(double_sided="PBR_Body")))
+        problems.append("materials.double_sided as a string was accepted")
+    except InputError:
+        pass
+
     with tempfile.TemporaryDirectory() as tmp:
         a, b, c = (Path(tmp) / n for n in ("a.glb", "b.glb", "c.glb"))
         a.write_bytes(pack(base, binary))
@@ -485,6 +606,8 @@ def main(argv=None):
             failures += fails
             for key in found["unchecked_contract_keys"]:
                 print(f"NOTE: contract key {key!r} is not checked by this script")
+            for note in found["notes"]:
+                print("NOTE:", note)
         if a.compare:
             r = compare(a.asset, a.compare)
             report["compare"] = r

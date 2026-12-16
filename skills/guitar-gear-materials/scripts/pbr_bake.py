@@ -9,14 +9,26 @@ without studio light:
   base_color  Principled Base Color through a temporary emission node, sRGB
   rm_raw      R = 1, G = Roughness, B = Metallic through a temporary emission node, Non-Color
   ao_raw      an Ambient Occlusion node (distance, samples) through a temporary emission node, Non-Color; the objects in
-              `hide_during_ao` (a studio floor) and every `normal_from` source are hidden from render meanwhile
+              `hide_during_ao` (a studio floor) and every `normal_from` source are hidden from render meanwhile. A family
+              may add its own `hide_during_ao`: occluders are a per-family question (a plate baked with its enclosure and
+              print layers present gets the pocket's outline and every label as dark shapes), and the family's list is
+              part of that family's cache key only, so the other families' bakes are kept
   orm         a new image: R from ao_raw, G and B from rm_raw; the raw bakes are not modified
   normal      tangent space; `normal_from` maps a target to a detailed source baked selected-to-active (cage, ray)
 A family of several objects gets a second pass at margin 0 (repair_margin_overlap): Blender bakes object by object, and
 a later object's margin overwrites an earlier object's edge texels. Every material on a baked object must have its
 active Material Output's Surface linked straight from a Principled BSDF. The temporary nodes and links are removed
-afterwards and the .blend is never saved. UVs are reported before baking (missing layer = error; zero-area faces,
-coordinates outside 0..1 and an overlap estimate are warnings). Each family's cache key hashes the .blend, Blender,
+afterwards and the .blend is never saved. UVs are reported before baking (missing layer = error). Warnings: faces with
+no UV area that do have area in 3D (an atlas defect), coordinates outside 0..1, an overlap estimate, and sliver faces
+(under half a texel high and over 64 texels long at the family's largest map: Cycles can shade such a texel from a
+point far along the face, which showed as one-texel dashes of a neighbouring colour in one case; a heuristic). Faces
+with no area in 3D either are counted apart as `zero_area_faces_degenerate_in_3d`: a mesh fault, not an atlas defect
+(`normal_audit.py --mesh` in the guitar-gear-modeling skill lists them per part). Until this revision both kinds were
+one `zero_area_faces` warning; the total is still reported under that key. The report also gives `texels_per_mm` for each
+object and each map at its configured size (sqrt(UV area x width x height / surface area), surface area in world
+metres, exact for a uniform object scale), and `texels_per_mm_family`: size each map from the density its parts need
+at the closest camera, per map, instead of giving every family one size. Compare objects within a family: one part at
+a third of its neighbours' density is what looks soft. Each family's cache key hashes the .blend, Blender,
 the device, the settings, the image sizes and its UVs; a family whose key and output hashes match
 bake_provenance.json in the output directory is skipped.
 Defaults follow two products' validated bakes: Cycles, 16 samples, seed 12, 8-texel margin, no denoiser, 8-bit PNG
@@ -42,7 +54,8 @@ MAPS = ("base_color", "orm", "normal")
 GLOBAL_DEFAULTS = {"maps": list(MAPS), "samples": 16, "seed": 12, "margin_px": 8, "ao_samples": 16, "device": "GPU",
                    "threads": 0, "color_mode": "RGBA", "uv_layer": None, "hide_during_ao": [], "repair_margin_overlap": True}
 FAMILY_DEFAULTS = {"objects": [], "sizes": {m: [1024, 1024] for m in MAPS}, "ao_distance_m": 0.004, "normal_from": {},
-                   "cage_extrusion_m": 0.0004, "max_ray_distance_m": 0.0009, "normal_from_samples": None}
+                   "cage_extrusion_m": 0.0004, "max_ray_distance_m": 0.0009, "normal_from_samples": None,
+                   "hide_during_ao": []}
 CHANNELS = {  # file channel: (size key, colour space, fill colour for texels no face covers)
     "base_color": ("base_color", "sRGB", (0.5, 0.5, 0.5, 1.0)),
     "rm_raw": ("orm", "Non-Color", (1.0, 0.5, 0.0, 1.0)),
@@ -51,6 +64,8 @@ CHANNELS = {  # file channel: (size key, colour space, fill colour for texels no
     "normal": ("normal", "Non-Color", (0.5, 0.5, 1.0, 1.0)),
 }
 ZERO_UV_AREA = 1e-12      # UV units squared: a face this small has no texels and no defined tangent
+ZERO_3D_AREA = 1e-12      # m^2 (object space): normal_audit.py's zero-area threshold
+SLIVER_HEIGHT_TEXELS, SLIVER_LENGTH_TEXELS = 0.5, 64
 UV_GRID = 256             # overlap estimate: texel centres of a 256 x 256 grid
 PROVENANCE = "bake_provenance.json"
 GPU_BACKENDS = ("METAL", "OPTIX", "CUDA", "HIP", "ONEAPI")
@@ -102,6 +117,7 @@ FAMILY_CHECKS = {
     "cage_extrusion_m": (lambda v: _num(v, 0, 100), "a distance in metres >= 0"),
     "max_ray_distance_m": (lambda v: _num(v, 0, 100), "a distance in metres >= 0 (0 = unlimited)"),
     "normal_from_samples": (lambda v: v is None or _int(v, 1, 65536), "null (use samples) or an integer >= 1"),
+    "hide_during_ao": (_names, "a list of distinct object names"),
 }
 
 
@@ -140,6 +156,10 @@ def validate_config(data) -> dict:
         fam = _merge(fam, FAMILY_DEFAULTS, FAMILY_CHECKS, where, errors)
         for key in ("ao_distance_m", "cage_extrusion_m", "max_ray_distance_m"):
             fam[key] = float(fam[key]) if _num(fam[key], 0, 100) else fam[key]
+        if isinstance(fam["hide_during_ao"], list) and isinstance(fam["objects"], list):
+            for obj in sorted(set(fam["hide_during_ao"]) & set(fam["objects"])):
+                errors.append(f"{where}: hide_during_ao lists {obj!r}, which this family bakes")
+            fam["hide_during_ao"] = sorted(fam["hide_during_ao"])
         for obj in fam["objects"] if isinstance(fam["objects"], list) else []:
             if obj in owner:
                 errors.append(f"{where}: {obj!r} is already in family {owner[obj]!r}")
@@ -163,8 +183,10 @@ def validate_config(data) -> dict:
 
 def cache_key(cfg: dict, family: str, blend_sha256: str, uv_sha256: str, blender: str, device: str) -> str:
     """SHA-256 of everything a family's bake depends on: the .blend, Blender, the device, the settings, its sizes and UVs."""
+    # An empty per-family hide list is left out, so bakes made before the key existed keep their cache key.
+    fam = {k: v for k, v in cfg["families"][family].items() if k != "hide_during_ao" or v}
     payload = dict(schema=SCHEMA, blend_sha256=blend_sha256, blender=blender, device=device, uv_sha256=uv_sha256,
-                   settings={k: v for k, v in cfg.items() if k != "families"}, family=cfg["families"][family])
+                   settings={k: v for k, v in cfg.items() if k != "families"}, family=fam)
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -185,11 +207,13 @@ def _inside(face, x, y):
     return hit
 
 
-def uv_report(faces, grid=UV_GRID) -> dict:
+def uv_report(faces, grid=UV_GRID, areas=None, size=None) -> dict:
     """Counts for a family's UV faces (lists of (u, v)): zero-area faces, loops outside 0..1, and the share of covered
-    grid texel centres that more than one face covers (an estimate: faces smaller than a grid texel are not seen)."""
-    cover, zero, outside, loops, count = {}, 0, 0, 0, 0
-    for face in faces:
+    grid texel centres that more than one face covers (an estimate: faces smaller than a grid texel are not seen).
+    areas: each face's area in 3D (m^2), to tell a face that is degenerate in the mesh from one that only the atlas
+    collapsed. size: (width, height) of the largest map, to count sliver faces in texels."""
+    cover, zero, zero_3d, slivers, outside, loops, count = {}, 0, 0, 0, 0, 0, 0
+    for index, face in enumerate(faces):
         face = list(face)
         count += 1
         loops += len(face)
@@ -197,7 +221,13 @@ def uv_report(faces, grid=UV_GRID) -> dict:
         area = 0.5 * abs(sum(u0 * v1 - u1 * v0 for (u0, v0), (u1, v1) in zip(face, face[1:] + face[:1])))
         if area < ZERO_UV_AREA:
             zero += 1
+            zero_3d += areas is not None and areas[index] <= ZERO_3D_AREA
             continue
+        if size:
+            longest = max(math.hypot((u1 - u0) * size[0], (v1 - v0) * size[1]) for (u0, v0), (u1, v1) in zip(face, face[1:] + face[:1]))
+            # a triangle's height is 2 area / base; a strip of four or more corners is area / length wide
+            height = (2 if len(face) == 3 else 1) * area * size[0] * size[1] / longest
+            slivers += longest > SLIVER_LENGTH_TEXELS and height < SLIVER_HEIGHT_TEXELS
         us, vs = [u for u, _ in face], [v for _, v in face]
         for i in range(max(0, math.ceil(min(us) * grid - 0.5)), min(grid - 1, math.floor(max(us) * grid - 0.5)) + 1):
             for j in range(max(0, math.ceil(min(vs) * grid - 0.5)), min(grid - 1, math.floor(max(vs) * grid - 0.5)) + 1):
@@ -205,8 +235,24 @@ def uv_report(faces, grid=UV_GRID) -> dict:
                     cover[i, j] = cover.get((i, j), 0) + 1
     overlapped = sum(1 for n in cover.values() if n > 1)
     return dict(faces=count, loops=loops, zero_area_faces=zero, loops_outside_0_1=outside, grid=grid,
+                zero_area_faces_degenerate_in_3d=zero_3d if areas is not None else None,
+                zero_area_faces_uv_only=zero - zero_3d if areas is not None else None,
+                sliver_faces=slivers if size else None, sliver_size=list(size) if size else None,
                 covered_fraction=round(len(cover) / grid**2, 4),
                 overlap_fraction_of_covered=round(overlapped / len(cover), 4) if cover else 0.0)
+
+
+def texel_density(uv_area, area_m2, sizes):
+    """Texels per millimetre of surface for each map size: sqrt(UV area x width x height / surface area)."""
+    if not area_m2 > 0:
+        return None
+    return {m: round(math.sqrt(uv_area * w * h / area_m2) / 1000.0, 3) for m, (w, h) in sorted(sizes.items())}
+
+
+def uv_warnings(report) -> list:
+    """The report's keys that deserve a look. Faces degenerate in 3D are a mesh fault and are logged apart."""
+    zero = "zero_area_faces" if report["zero_area_faces_uv_only"] is None else "zero_area_faces_uv_only"
+    return [k for k in (zero, "loops_outside_0_1", "overlap_fraction_of_covered", "sliver_faces") if report[k]]
 
 
 def png_header(data: bytes):
@@ -357,9 +403,9 @@ def configure(scene, cfg) -> str:
     return device
 
 
-def family_uvs(objects, layer_name, depsgraph):
+def family_uvs(objects, layer_name, depsgraph, sizes=None):
     """(UV map name per object, UV digest, UV report) from the evaluated meshes the bake sees."""
-    digest, faces, names, missing = hashlib.sha256(), [], {}, []
+    digest, faces, areas, names, missing, totals = hashlib.sha256(), [], [], {}, [], {}
     for obj in objects:
         evaluated = obj.evaluated_get(depsgraph)
         mesh = evaluated.to_mesh()
@@ -370,10 +416,18 @@ def family_uvs(objects, layer_name, depsgraph):
                 continue
             uv = array("f", bytes(8 * len(mesh.loops)))
             layer.data.foreach_get("uv", uv)
-            starts, totals = array("i", bytes(4 * len(mesh.polygons))), array("i", bytes(4 * len(mesh.polygons)))
+            starts, counts = array("i", bytes(4 * len(mesh.polygons))), array("i", bytes(4 * len(mesh.polygons)))
             mesh.polygons.foreach_get("loop_start", starts)
-            mesh.polygons.foreach_get("loop_total", totals)
-            faces += [[(uv[2 * k], uv[2 * k + 1]) for k in range(s, s + t)] for s, t in zip(starts, totals)]
+            mesh.polygons.foreach_get("loop_total", counts)
+            own = [[(uv[2 * k], uv[2 * k + 1]) for k in range(s, s + t)] for s, t in zip(starts, counts)]
+            faces += own
+            area = array("f", bytes(4 * len(mesh.polygons)))
+            mesh.polygons.foreach_get("area", area)
+            # Face areas are in the object's own frame: bring them to world metres. Exact for a uniform object scale.
+            scale = abs(obj.matrix_world.to_3x3().determinant()) ** (2.0 / 3.0)
+            areas += [a * scale for a in area]
+            totals[obj.name] = (sum(0.5 * abs(sum(u0 * v1 - u1 * v0 for (u0, v0), (u1, v1) in zip(f, f[1:] + f[:1]))) for f in own),
+                                sum(area) * scale)
             names[obj.name] = layer.name
             if sys.byteorder == "big":
                 uv.byteswap()
@@ -383,7 +437,11 @@ def family_uvs(objects, layer_name, depsgraph):
             evaluated.to_mesh_clear()
     if missing:
         raise BakeError(f"no UV map {layer_name or '(active)'} on: {', '.join(missing)}")
-    return names, digest.hexdigest(), uv_report(faces)
+    report = uv_report(faces, areas=areas, size=max(sizes.values(), key=lambda wh: wh[0] * wh[1]) if sizes else None)
+    if sizes:
+        report["texels_per_mm"] = {name: texel_density(uv, m2, sizes) for name, (uv, m2) in sorted(totals.items())}
+        report["texels_per_mm_family"] = texel_density(sum(t[0] for t in totals.values()), sum(t[1] for t in totals.values()), sizes)
+    return names, digest.hexdigest(), report
 
 
 def select(objects, active):
@@ -413,7 +471,7 @@ def bake_family(name, fam, cfg, out_dir, uv_names):
     channels = (["base_color"] if "base_color" in cfg["maps"] else []) + (["rm_raw", "ao_raw"] if "orm" in cfg["maps"] else []) \
         + (["normal"] if "normal" in cfg["maps"] else [])
     alpha, outputs, images = cfg["color_mode"] == "RGBA", {}, {}
-    hide_ao = [bpy.data.objects[n] for n in cfg["hide_during_ao"]]
+    hide_ao = [bpy.data.objects[n] for n in dict.fromkeys(cfg["hide_during_ao"] + fam["hide_during_ao"])]
     all_sources = [bpy.data.objects[n] for f in cfg["families"].values() for n in f["normal_from"].values()]
     # Blender bakes object by object and an object's margin fills every texel outside its own islands, including texels
     # an earlier object already baked. A second pass at margin 0 rewrites each object's own texels (twice the bake time).
@@ -485,6 +543,8 @@ def check_scene(cfg):
                 except BakeError as e:
                     errors.append(f"families.{name}: {n!r}: {e}")
     errors += [f"hide_during_ao: {n!r} is missing" for n in cfg["hide_during_ao"] if n not in bpy.data.objects]
+    errors += [f"families.{name}.hide_during_ao: {n!r} is missing" for name, fam in cfg["families"].items()
+               for n in fam["hide_during_ao"] if n not in bpy.data.objects]
     if errors:
         raise BakeError("\n".join(dict.fromkeys(errors)))
 
@@ -511,9 +571,12 @@ def run_bake(cfg: dict, out_dir) -> dict:
     provenance = dict(schema=SCHEMA, tool="pbr_bake.py", blender=bpy.app.version_string, device=device,
                       input=dict(file=os.path.basename(blend), sha256=blend_sha), config=cfg, families={})
     for name, fam in cfg["families"].items():
-        uv_names, uv_sha, report = family_uvs([bpy.data.objects[n] for n in fam["objects"]], cfg["uv_layer"], depsgraph)
-        warnings = [k for k in ("zero_area_faces", "loops_outside_0_1", "overlap_fraction_of_covered") if report[k]]
+        uv_names, uv_sha, report = family_uvs([bpy.data.objects[n] for n in fam["objects"]], cfg["uv_layer"], depsgraph,
+                                              {m: fam["sizes"][m] for m in cfg["maps"]})
+        warnings = uv_warnings(report)
         log("uv", name, json.dumps(report, sort_keys=True), "WARNING " + ", ".join(warnings) if warnings else "")
+        if report["zero_area_faces_degenerate_in_3d"]:
+            log("uv", name, f"NOTE {report['zero_area_faces_degenerate_in_3d']} faces have no area in 3D either: a mesh fault, not an atlas defect")
         key = cache_key(cfg, name, blend_sha, uv_sha, bpy.app.version_string, device)
         old = previous.get(name, {})
         cached = old.get("cache_key") == key and old.get("outputs") and all(
@@ -582,9 +645,21 @@ def self_test() -> int:
     for label, changed in [("blend", key(cfg, blend="c" * 64)), ("uv", key(cfg, uv="v" * 64)),
                            ("seed", key(validate_config({**base, "seed": 13}))),
                            ("hide list", key(validate_config({**base, "hide_during_ao": []}))),
+                           ("family hide list", key(validate_config({**base, "families": {"F": {**base["families"]["F"], "hide_during_ao": ["Shell"]}}}))),
                            ("size", key(validate_config({**base, "families": {"F": {**base["families"]["F"], "sizes": {"orm": [512, 512]}}}}))),
                            ("ao distance", key(validate_config({**base, "families": {"F": {**base["families"]["F"], "ao_distance_m": 0.002}}})))]:
         check(f"key changes with {label}", changed != k0)
+
+    two = {"families": {"F": {"objects": ["A"]}, "G": {"objects": ["B"], "hide_during_ao": ["A", "Print"]}}}
+    check("a family may hide another family's object during its AO", validate_config(two)["families"]["G"]["hide_during_ao"] == ["A", "Print"])
+    check("one family's hide list leaves another family's key alone",
+          cache_key(validate_config(two), "F", "b" * 64, "u" * 64, "5.2.1", "CPU")
+          == cache_key(validate_config({"families": {"F": {"objects": ["A"]}, "G": {"objects": ["B"]}}}), "F", "b" * 64, "u" * 64, "5.2.1", "CPU"))
+    legacy = json.dumps(dict(schema=SCHEMA, blend_sha256="b" * 64, blender="5.2.1", device="CPU", uv_sha256="u" * 64,
+                             settings={k: v for k, v in cfg.items() if k != "families"},
+                             family={k: v for k, v in cfg["families"]["F"].items() if k != "hide_during_ao"}), sort_keys=True, separators=(",", ":"))
+    check("an empty family hide list keeps the earlier cache key", k0 == hashlib.sha256(legacy.encode()).hexdigest())
+    check("rejects a family hiding its own object", rejects({"families": {"F": {"objects": ["A"], "hide_during_ao": ["A"]}}}, "which this family bakes"))
 
     ao, rm = [0.1, 9, 9, 9, 0.2, 9, 9, 9], [1, 0.3, 0.4, 1, 1, 0.5, 0.6, 1]
     check("pack list", pack_orm(ao, rm) == [0.1, 0.3, 0.4, 1, 0.2, 0.5, 0.6, 1] and rm == [1, 0.3, 0.4, 1, 1, 0.5, 0.6, 1])
@@ -603,6 +678,26 @@ def self_test() -> int:
     dirty = uv_report([tri1, tri2, tri1, [(0.2, 0.2), (0.4, 0.4), (0.6, 0.6)], [(1.5, 0), (2, 0), (2, -1)]], grid=16)
     check("uv dirty", dirty["zero_area_faces"] == 1 and dirty["loops_outside_0_1"] == 3
           and 0.4 < dirty["overlap_fraction_of_covered"] < 0.6)
+    check("uv report without 3D areas or a size", clean["zero_area_faces_uv_only"] is None and clean["sliver_faces"] is None
+          and uv_warnings(dirty) == ["zero_area_faces", "loops_outside_0_1", "overlap_fraction_of_covered"])
+    line = [(0.2, 0.2), (0.4, 0.4), (0.6, 0.6)]
+    split = uv_report([tri1, line, line], grid=16, areas=[1e-4, 0.0, 2e-6])
+    check("zero UV area: degenerate in 3D apart from collapsed by the atlas", split["zero_area_faces"] == 2
+          and split["zero_area_faces_degenerate_in_3d"] == 1 and split["zero_area_faces_uv_only"] == 1
+          and "zero_area_faces_uv_only" in uv_warnings(split))
+    only_3d = uv_report([tri1, line], grid=16, areas=[1e-4, 0.0])
+    check("faces degenerate in 3D alone raise no atlas warning", uv_warnings(only_3d) == [] and only_3d["zero_area_faces_degenerate_in_3d"] == 1)
+    needle = [(0.1, 0.5), (0.9, 0.5), (0.9, 0.5 + 0.2 / 1024)]            # 819 texels long, 0.2 texel high at 1024
+    stub = [(0.1, 0.2), (0.1 + 32 / 1024, 0.2), (0.1 + 32 / 1024, 0.2 + 0.2 / 1024)]   # as thin, but 32 texels long
+    sliver = uv_report([tri1, needle, stub], grid=16, size=(1024, 1024))
+    check("sliver faces counted in texels", sliver["sliver_faces"] == 1 and "sliver_faces" in uv_warnings(sliver)
+          and uv_report([tri1, needle], grid=16, size=(64, 64))["sliver_faces"] == 0)
+    strip = [(0.1, 0.5), (0.9, 0.5), (0.9, 0.5 + 0.4 / 1024), (0.1, 0.5 + 0.4 / 1024)]     # a quad 0.4 texel wide
+    wide = [(0.1, 0.5), (0.9, 0.5), (0.9, 0.5 + 0.8 / 1024), (0.1, 0.5 + 0.8 / 1024)]      # a quad 0.8 texel wide
+    check("a quad strip's width is area / length, not a triangle's height",
+          uv_report([strip], grid=16, size=(1024, 1024))["sliver_faces"] == 1 and uv_report([wide], grid=16, size=(1024, 1024))["sliver_faces"] == 0)
+    density = texel_density(0.25, 0.01 * 0.01, {"base_color": [2048, 2048], "orm": [1024, 1024]})   # a 10 mm square on a quarter of the map
+    check("texel density per map", density == {"base_color": 102.4, "orm": 51.2} and texel_density(0.25, 0.0, {"orm": [8, 8]}) is None)
     concave = [(0, 0), (1, 0), (1, 1), (0.5, 0.2), (0, 1)]
     check("uv concave face", not _inside(concave, 0.5, 0.6) and _inside(concave, 0.5, 0.1))
 
@@ -762,6 +857,17 @@ def blender_test(scratch) -> int:
     second = run_bake(validate_config(TEST_CONFIG), out)
     check("unchanged inputs skipped by the cache key", all(f["status"] == "cached" for f in second["families"].values())
           and hashes == {f: file_sha256(out / f) for f in expect})
+    one = run_bake(validate_config({**TEST_CONFIG, "families": {**TEST_CONFIG["families"], "Pair": {**TEST_CONFIG["families"]["Pair"], "hide_during_ao": ["Probe"]}}}), out)
+    check("a family's hide list rebakes that family alone", {k: v["status"] for k, v in one["families"].items()}
+          == {"Probe": "cached", "Relief": "cached", "Pair": "baked"}, {k: v["status"] for k, v in one["families"].items()})
+    per_family = {**TEST_CONFIG, "hide_during_ao": [], "families": {**TEST_CONFIG["families"], "Probe": {**TEST_CONFIG["families"]["Probe"], "hide_during_ao": ["Ground"]}}}
+    moved = run_bake(validate_config(per_family), out)
+    check("a family's own hide list hides like the global one",
+          moved["families"]["Probe"]["status"] == "baked" and file_sha256(out / "Probe_ao_raw.png") == hashes["Probe_ao_raw.png"])
+    check("UV report has the 3D split and slivers", report["zero_area_faces_degenerate_in_3d"] == 0 and report["sliver_faces"] == 0, report)
+    relief = first["families"]["Relief"]["uv_report"]["texels_per_mm"]["Relief"]
+    check("texel density per object and per map size", relief["base_color"] > 0 and abs(relief["orm"] / relief["base_color"] - 2 ** 0.5) < 0.02
+          and first["families"]["Pair"]["uv_report"]["texels_per_mm"].keys() == {"PairA", "PairB"}, first["families"]["Relief"]["uv_report"])
     third = run_bake(validate_config({**TEST_CONFIG, "hide_during_ao": []}), out)
     under_visible = mean(pixels("Probe_ao_raw.png"), 0, inner, range(34, 62))
     check("changed setting rebakes; visible ground would occlude", third["families"]["Probe"]["status"] == "baked"
