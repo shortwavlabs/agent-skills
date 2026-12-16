@@ -20,9 +20,9 @@ The one order of work for taking an accepted Blender master to an interactive re
 | **A** Full-quality GLB and visual acceptance | The best real-time rendering of the master, unoptimized: full visible geometry, adequate texel density, lighting calibrated to the master's intent | The master is accepted and identified by digest | Asset validators pass; the page renders in a browser harness with the production scene code; the browser oracle is frozen; the [early target-runtime check](#early-target-runtime-check) is recorded | Owner, of the look. Say which runtime they saw |
 | **B** Interaction and dynamic displays | Controls, hit targets, states, and displays that belong to the model | A is accepted | Every control and state exercised; displays checked in an oblique view and during orbit; the oracle extended with the state views | Owner, where the result is visible |
 | **C** Controlled optimization | Lower measured cost with the accepted look intact | A and B are accepted; the oracle is frozen; a profile **on the target WebView** names a cost worth reducing | A ledger: one change per candidate, comparison class declared first, measured benefit, comparison result, ACCEPT or REJECT | Owner, for any visible change |
-| **D** Production integration and qualification | The editor in the real plug-in, in its hosts | C is done, or skipped with the reason recorded | The target-WebView oracle frozen from the plug-in; automation, state restore, offline loading; open/close and multi-instance lifecycle; memory per instance | Owner, in the plug-in |
+| **D** Production integration and qualification | The editor in the real plug-in, in its hosts | A and B are accepted, and C is done or skipped with the reason recorded | The target-WebView oracle frozen from the plug-in; automation, state restore, offline loading; open/close and multi-instance lifecycle; memory per instance | Owner, in the plug-in |
 
-Phase C is optional: a phase-A asset that already meets its measured budgets goes straight to D. Phase D's full integration is not needed for the early check below.
+The path is A → B → C → D. Only C may be skipped, with the reason recorded (the accepted asset already meets its measured budgets in the target WebView): A → B → D. Phase D's full integration is not needed for the early check below.
 
 ## Early target-runtime check
 
@@ -64,12 +64,18 @@ One small JSON file per completed phase, kept beside its evidence. [`milestone.p
 
 ```bash
 python3 scripts/milestone.py new --phase A --out evidence/phase-a/milestone.json
-python3 scripts/milestone.py check evidence/phase-a/milestone.json --root . [--deep]
+python3 scripts/milestone.py check evidence/phase-a/milestone.json --root .
 ```
 
-It records the phase, the identities of the source, asset and page (path and SHA-256), the oracles (runtime, version, checksum file), tool and runtime versions, each verification with PASS, FAIL, NOT CHECKED or NOT APPLICABLE, the outstanding limitations, the owner's acceptance, and the earlier phases it depends on (their manifests, by digest).
+It records the phase, the identities of the source, asset and page (path and SHA-256), the oracles (runtime, version, checksum file), tool and runtime versions, the verifications, the outstanding limitations, the owner's acceptance, and the earlier phases it depends on (their manifests, by digest).
 
-`check` exits 0 when the record is complete and every digest still matches, 1 when something is missing, stale, failed or not accepted, and 2 when the file is invalid. It follows `depends_on`, so a phase-C manifest is consistent only while phases A and B still are. All of a product's manifests share one `--root`. Phases A and D always need the owner's acceptance; B and C may record that none was needed, with the reason.
+- **Exit checks and optional checks.** `new` lists the phase's exit checks by `id`; they are this page's exit evidence. An exit check counts only as PASS with a file as evidence (a report, a log, a written note, identified by digest) or as NOT APPLICABLE with its reason. NOT CHECKED leaves the phase incomplete. Any other check you add is optional, and what is not done belongs under `limitations`.
+- **File evidence and notes.** `{"file", "sha256"}` is verified to exist with that digest. `{"note"}` is a remark or a command description; nothing can verify it, so it cannot close an exit check.
+- **Captures.** A full check hashes every capture in each oracle's checksum list. `--shallow` reads the lists without hashing, for a quick look, and never exits 0.
+- **Paths** stay inside the evidence root, also through links.
+- **The same asset and renderer.** A later phase inherits an earlier acceptance only for identities with the same digest. A changed one (an optimized asset, a rebuilt page) is listed under `derived` with how it was accepted; a different product's manifest is not a dependency.
+
+`check` exits 0 when the record is complete and every digest still matches, 1 when something is missing, stale, failed, not checked or not accepted, and 2 when the file is invalid. It follows `depends_on`, so a phase-C manifest is consistent only while phases A and B still are, and a phase-D manifest without a phase-C one must give its reason under `skips`. All of a product's manifests share one `--root`. Phases A and D always need the owner's acceptance; B and C may record that none was needed, with the reason.
 
 **The tool checks that evidence is present and consistent. It cannot know whether anyone accepted anything**, and it has no command that writes an acceptance. Fill `owner_acceptance` only from the owner's own statement, quoted, with its date and the digests it covered. If acceptance is required and absent, the phase is not accepted: report that, and do not start the next phase on your own authority.
 
