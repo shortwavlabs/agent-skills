@@ -15,7 +15,7 @@ read against that same root.
   phase, title, date     "A".."D", text, YYYY-MM-DD
   identities             [{"role", "path", "sha256"}]  one has the role "asset" (the GLB); others: master, derivative,
                          page-bundle, scene-code ... The same role in a later phase means the same thing
-  oracles                [{"runtime": "browser-harness" | "target-webview", "runtime_version", "checksums", "sha256"}]
+  oracles                [{"runtime": "browser-harness" | "target-webview" | "real-host", "runtime_version", "checksums", "sha256"}]
                          `checksums` is a file of "<sha256>  <name>" lines beside the captures; `sha256` is its digest
   versions               {name: version}  tools and runtimes
   verification           [{"id", "check", "result", "evidence", "reason"}]
@@ -61,7 +61,7 @@ from pathlib import Path
 
 PHASES = "ABCD"
 RESULTS = ("PASS", "FAIL", "NOT CHECKED", "NOT APPLICABLE")
-RUNTIMES = ("browser-harness", "target-webview")
+RUNTIMES = ("browser-harness", "target-webview", "real-host")
 HEX = re.compile(r"^[0-9a-f]{64}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PLACEHOLDER = re.compile(r"^<[^<>]*>$")       # a whole value such as "<sha256>", not "p99.9 < 8, patch > 16"

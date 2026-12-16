@@ -41,7 +41,7 @@ It is a smoke test and a first baseline, not a qualification. Its purpose is to 
 | **Browser harness** | A, extended at B | Comparing phase-C candidates rendered in the same harness |
 | **Target WebView** | D (earlier if the early check can capture repeatably) | Qualification, and any later change judged in the plug-in |
 
-Each records its own provenance: runtime and version, machine and OS, canvas size and pixel ratio, the digests of the asset and of the page bundle, the capture tool, and proof that the capture repeats. Captures from different runtimes are never compared as identical: antialiasing, colour handling and image decoding differ between them. The [visual oracle](visual-oracle.md) reference says what to freeze and how to compare.
+Each is frozen with its own provenance and is never compared with the other; captures from the plug-in in a real host are a third level. The [visual oracle](visual-oracle.md#the-plan-views-as-data) reference says what to declare, freeze and compare.
 
 ## Entering a later phase
 
@@ -60,22 +60,16 @@ The four phases are the route for a **new** pipeline. A narrow change does not r
 
 ## Milestone manifest
 
-One small JSON file per completed phase, kept beside its evidence. [`milestone.py`](../scripts/milestone.py) writes an empty one and checks a filled one:
+One small JSON file per completed phase, kept beside its evidence. [`milestone.py`](../scripts/milestone.py) writes an empty one and checks a filled one; its `--help` gives the fields, the rules for paths and captures, and the exit statuses.
 
 ```bash
 python3 scripts/milestone.py new --phase A --out evidence/phase-a/milestone.json
 python3 scripts/milestone.py check evidence/phase-a/milestone.json --root .
 ```
 
-It records the phase, the identities of the source, asset and page (path and SHA-256), the oracles (runtime, version, checksum file), tool and runtime versions, the verifications, the outstanding limitations, the owner's acceptance, and the earlier phases it depends on (their manifests, by digest).
-
-- **Exit checks and optional checks.** `new` lists the phase's exit checks by `id`; they are this page's exit evidence. An exit check counts only as PASS with a file as evidence (a report, a log, a written note, identified by digest) or as NOT APPLICABLE with its reason. NOT CHECKED leaves the phase incomplete. Any other check you add is optional, and what is not done belongs under `limitations`.
-- **File evidence and notes.** `{"file", "sha256"}` is verified to exist with that digest. `{"note"}` is a remark or a command description; nothing can verify it, so it cannot close an exit check.
-- **Captures.** A full check hashes every capture in each oracle's checksum list. `--shallow` reads the lists without hashing, for a quick look, and never exits 0.
-- **Paths** stay inside the evidence root, also through links.
-- **The same asset and renderer.** A later phase inherits an earlier acceptance only for identities with the same digest. A changed one (an optimized asset, a rebuilt page) is listed under `derived` with how it was accepted; a different product's manifest is not a dependency.
-
-`check` exits 0 when the record is complete and every digest still matches, 1 when something is missing, stale, failed, not checked or not accepted, and 2 when the file is invalid. It follows `depends_on`, so a phase-C manifest is consistent only while phases A and B still are, and a phase-D manifest without a phase-C one must give its reason under `skips`. All of a product's manifests share one `--root`. Phases A and D always need the owner's acceptance; B and C may record that none was needed, with the reason.
+- **An exit check closes only as PASS with a file as evidence** (a report, a log, a written note, by digest), or as NOT APPLICABLE with its reason. A note closes nothing, NOT CHECKED leaves the phase incomplete, and what is not done goes under `limitations`.
+- **A later phase inherits an earlier acceptance only for identities with the same digest.** A changed one (an optimized asset, a rebuilt page) is listed under `derived` with how it was accepted; a different product's manifest is not a dependency.
+- **`check` follows `depends_on`**: a phase-C manifest is consistent only while phases A and B still are, and a phase-D manifest without a phase-C one gives its reason under `skips`. Phases A and D always need the owner's acceptance; B and C may record that none was needed, with the reason.
 
 **The tool checks that evidence is present and consistent. It cannot know whether anyone accepted anything**, and it has no command that writes an acceptance. Fill `owner_acceptance` only from the owner's own statement, quoted, with its date and the digests it covered. If acceptance is required and absent, the phase is not accepted: report that, and do not start the next phase on your own authority.
 
