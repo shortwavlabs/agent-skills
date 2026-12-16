@@ -18,11 +18,13 @@ A three.js 0.185.1 pedal editor in a JUCE 9 WKWebView, debug and release VST3/AU
 
 - Removing two 32 MB shadow maps moved helper RSS by about 10 MB and the footprint by 80 MB.
 - Freeing the decoded images lowered the WebContent and the GPU process by about 174 MB each, the size of the decoded copies.
-- The GPU process held about 480 MB for about 10 s after a load, then trimmed to about 275 MB.
+- The GPU process held about 480 MB for about 10 s after a load, then trimmed to about 275 MB: a snapshot inside that window reads 200 MB high.
+- Between two sessions the host's callback p50 rose by about 1.3 points for both builds alike, which is why builds are compared alternately in one session.
 - One four-editor run measured the GPU process at 779 MB against 315 to 329 MB in the other three. Four further runs did not reproduce it; it stays unexplained.
 - Decoded images: footprint 1,320–1,333 → 1,026–1,037 MB per editor (−296 MB median); graphics −349 MB; 45 / 45 views byte-identical; load time unchanged. The asset had 15 images, 24 glTF textures, 1 sampler, no `texCoord > 0` and no texture transforms.
 - Vertex arrays: −40 MB alone; the GLB's 39 MB buffer no longer pinned.
-- Recovery: every forced loss recovered without reopening the editor; 45 / 45 views byte-identical afterwards; camera exact; 10.0 s timeout reload; the guard stopped at the fourth loss inside 60 s; meter and preset resumed; 20 / 20 closes during a loss and during a reload left no WebContent process; four editors recovering at once peaked at 3,867 MB helper RSS against 3,435–3,535 MB idle. Minimize, hide, display sleep and a lock / unlock caused no loss.
+- Without the releases and without the reload, three.js's own restore left 8 forced views differing from the approved image on 86–98 % of pixels.
+- Recovery: every forced loss recovered without reopening the editor; 45 / 45 views byte-identical afterwards; camera exact; 10.0 s timeout reload; the guard stopped at the fourth loss inside 60 s; meter and preset resumed; 20 / 20 closes during a loss and during a reload left no WebContent process; the reload transient was about +600 MB for under 2.5 s; four editors recovering at once peaked at 3,867 MB helper RSS against 3,435–3,535 MB idle. Minimize, hide, display sleep and a lock / unlock caused no loss.
 
 ### Recovery options considered
 
@@ -64,7 +66,7 @@ Free-and-read, one editor, the footprint of its content process read 3 to 7 s af
 | Everything else the page held, and the context | 27 % |
 | The page without a scene | 8 % remained |
 
-- The 27 % was not in any inventory. Most of it was the renderer's per-camera transmission targets, one per baked probe; a second bake in the living page had already hinted at it by leaving as much again. Releasing them after the bake, giving the shadow maps a one-channel colour buffer and freeing the environment's source copies were each adopted with every oracle view byte-identical.
+- The 27 % was not in any inventory. Most of it was the renderer's per-camera transmission targets, one per baked probe; a second bake in the living page had already hinted at it by leaving a fifth of the editor's memory behind. Releasing them after the bake, giving the shadow maps a one-channel colour buffer and freeing the environment's source copies were each adopted with every oracle view byte-identical.
 - The remaining editor depended on the window: about 120 MB per megapixel of canvas for the drawing buffer, its multisampling and the main camera's transmission target.
 - Eight of fifteen large maps compressed to almost nothing on disk and still cost their full size on the GPU: file size is a cheap detector of over-resolved maps. None was constant, so none could become a material factor without changing pixels.
 - Several editors shared nothing but the GPU process.
@@ -80,7 +82,7 @@ Start-up, WKWebView against the same page in a desktop browser:
 | Fonts, first sync, first frame | 9 % | not measured |
 
 - Half of the first bake was first-use work (programs, uploads with mipmaps); which half dominated was not separated.
-- In case study B the same call cost a hundredth as much, with fewer probes and a lighter scene: its conclusion that precomputing probes is not worth it did not carry over.
+- In case study B the probe bake cost a hundredth as much in total, with fewer probes and a lighter scene: its conclusion that precomputing probes is not worth it did not carry over.
 - The same build read 42 and 60 frames a second an hour apart, on a machine that was busy the first time.
 - A snapshot "700 ms after opening" was taken after the load had finished, because a script evaluation waits for the page's thread.
 - A prototype with GPU-compressed textures failed silently (maps null, an error only in a console the harness did not read): a capture harness must fail on page errors. It was not adopted.

@@ -23,8 +23,8 @@ How to measure what a WebGL editor costs in the target WebView, who owns and fre
 
 `scripts/process_footprint.py sample` writes a time-stamped footprint series of the processes a test host starts, with the machine's load beside each row and the host's `MARK` lines as marks. `scripts/renderer_check.py` judges the report built from it (memory, cycles, start-up, pacing) against a plan, and refuses short, unsettled or hidden-session measurements. `--help` gives each format.
 
-1. **Write the plan and the owner's limits first**: instance counts, cycles, start-up stages, interactions. Without a limit a section is MEASURED, not PASS; the tools state no ceiling.
-2. **Sum the footprint of every process the editor owns** (WebContent, GPU and Networking helpers, by process id). One surface can be charged to both the WebContent and the GPU process: never add the two halves as separate savings.
+1. **Write the plan and the owner's limits first**, from the product's contract: instance counts, open/close and context-loss cycles, start-up stages, interactions. Several instances and context loss are left out only with a recorded reason. Without a limit a section is MEASURED, not PASS; the tools state no ceiling.
+2. **Sum the footprint of every process the editor owns** (WebContent, GPU and Networking helpers, by process id). One surface can be charged to both the WebContent and the GPU process: never add the two halves as separate savings. Count the Networking helper without attributing it to the page.
 3. **Take a series, not a snapshot**, from ready until settled, and report the settled figure and the transient apart. A load or a reload peaks well above steady state for seconds.
 4. **Measure an instance ladder** (1, 2, 4 where a host opens several). Each editor can have its own content process; do not assume WebViews share textures.
 5. **Estimate, then free and read.** List what the page holds (the census below) and estimate each class: width × height × bytes per texel × 4/3 with mipmaps, × samples for a multisampled target. Then, in the living page, free one class at a time, hold each step for seconds, mark it, and read the step. What nobody listed is the finding: in case study D it was over a quarter of the editor ([probe bake](#what-a-probe-bake-leaves-behind)). A second bake or rebuild is not a neutral probe: it leaves its own residue.
@@ -59,7 +59,7 @@ Every GPU resource has one owner with a dispose path. After teardown in a living
 | Environment | `PMREMGenerator` | the page disposes the returned target; the generator's `dispose()` frees only its own internals. The source image, and any GPU copy three.js made of it, can go once the bake is done |
 | Reflection probes, other render targets | the page | the page: the target's `dispose()` also frees its textures |
 | Shadow maps | each shadow light | `light.shadow.dispose()` |
-| Transmission target, one per camera | the renderer | `renderer.dispose()` only ([below](#what-a-probe-bake-leaves-behind)) |
+| Transmission target, one per camera | the renderer | `renderer.dispose()` only, as measured ([below](#what-a-probe-bake-leaves-behind)) |
 | Renderer, programs, context | the page | `renderer.dispose()`, then drop the canvas |
 | Listeners, timers, pending frames, open gestures | the page | one idempotent teardown ([rendering and lifetime](threejs-webview-ui.md#rendering-threading-and-lifetime)) |
 
@@ -111,7 +111,7 @@ gltf.scene.traverse((node) => {
 
 For a `Source` under several cache keys (**Untested**), close only after the last has uploaded, or leave it open.
 
-**Verify:** the audit, recorded with the asset hash; the footprint, alternating with and without the release (the graphics line falls by about the decoded size); byte-identical views in the real WebView at the closest zoom and largest size, covering every material; no console errors.
+**Verify:** the audit, recorded with the asset hash; the footprint, alternating with and without the release (the graphics line falls by about the decoded size); byte-identical views in the real WebView at the closest zoom and largest size, covering every material; `renderer.info.memory.textures` unchanged; no console errors.
 
 **Failure modes.** A texture closed before its upload renders black. A second cache key, a later `needsUpdate` or a changed sampler re-uploads from a closed bitmap. A context restore makes three.js re-upload everything.
 
@@ -142,7 +142,7 @@ gltf.scene.traverse((node) => {
 
 **What breaks after release:** raycasting and CPU picking on released meshes; `computeBoundingBox`/`computeBoundingSphere`, `computeVertexNormals` and tangents; `clone`, `toJSON`, merging; any later `needsUpdate` on the attribute; CPU morph or skinning work; and a context restore (`TypeError: null is not an object (evaluating 'c.byteLength')` in WKWebView).
 
-Interleaved, morphed and skinned attributes were not exercised. Both releases remove what three.js needs to restore a context in place: use them only with a recovery that rebuilds from the original assets, or document the editor as unrecoverable after a loss.
+**Verify:** the footprint, alternating; hit-testing on every proxy; no geometry missing at any camera preset. Interleaved, morphed and skinned attributes were not exercised. Both releases remove what three.js needs to restore a context in place: use them only with a recovery that rebuilds from the original assets, or document the editor as unrecoverable after a loss.
 
 ## WebGL context loss and recovery
 
@@ -216,5 +216,5 @@ The experiments and their figures are in the [case studies](performance-and-memo
 - [ ] Every resource in the ownership table has its dispose path; census back to its floor after teardown; repeated cycles flat.
 - [ ] GLB audited for shared sources and cache keys before releasing images; hit and picking meshes identified before releasing arrays.
 - [ ] Byte-identical (or thresholded) views in the real WebView before and after each change, at the closest zoom and largest size.
-- [ ] Forced context loss with the releases in place: recovery or a documented manual fallback; no loop; camera, parameters, preset, meter and gestures checked against the host; close during loss and recovery; several editors.
+- [ ] Forced context loss with the releases in place: recovery or a documented manual fallback; no loop; camera, parameters, preset, meter and gestures checked against the host; close during loss and recovery, reopen after failure, several editors, automation through the loss; repeated recovery with a footprint series.
 - [ ] Real-time and host gates unchanged; failed and harness-fault runs preserved and classified.

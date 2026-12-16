@@ -12,13 +12,17 @@ from the report's "plan", which the product's owner sets. Without a limit a sect
 
 REPORT.json:
 
-  plan         written before measuring:
-               {"instances": [1, 2, 4],             editor counts to measure; 1 is required
-                "cycles": {"open-close": 10},        kinds of repeated lifecycle and how many of each; add
-                                                     "context-loss": n where recovery is implemented
+  plan         written before measuring, from the product's contract and not from what was convenient to measure:
+               {"instances": [1, 2, 4],             editor counts to measure: 1 and at least one more
+                "cycles": {"open-close": 10, "context-loss": 5},   repeated lifecycles and how many of each
                 "startup_stages": ["fetch", ...],    the stages a start-up is split into
                 "pacing": ["orbit", ...],            the interactions whose frames are timed
-                "limits": {"editor_mb": null, "startup_ms": null, "stall_ms": null}}   the owner's limits, or null
+                "limits": {"editor_mb": null, "cycle_growth_mb": null, "startup_ms": null, "stall_ms": null},
+                                                     the owner's limits, or null
+                "not_applicable": {"instances": "the host opens one editor: <how that is known>"}}
+               not_applicable (optional) is the only way to leave out several instances ("instances") or
+               context-loss cycles ("context-loss"); each needs its reason, is refused beside a measurement of
+               the same thing, and is listed in the result as an exception. Nothing else can be declared away.
   environment  {"webview": "WKWebView, macOS 26.1", "visible": true, "refresh_hz": 60}. visible false is refused:
                an occluded or hidden WebView is throttled, and its figures describe the throttle.
   memory       "idle": one entry per planned instance count: {"instances": n, "load_1m": x, "t_s": [...],
@@ -46,9 +50,11 @@ What is judged:
            its median in its last half. Per class, freed against estimate: WARNING beyond --estimate-tolerance.
            The remainder (settled - floor - sum of freed) is what nobody listed: INSUFFICIENT above --unexplained
            of the editor's own memory, because the largest surprises are there (targets kept per camera, copies
-           kept beside an upload). FAIL above plan.limits.editor_mb.
-  cycles   completed must equal the plan; FAIL when helpers accumulate or the footprint after the last cycle
-           exceeds the one after the second by more than --growth-mb (the first cycle pays for caches).
+           kept beside an upload), and INSUFFICIENT when more was freed than the editor holds (a surface counted
+           in two classes or two processes). FAIL above plan.limits.editor_mb.
+  cycles   completed must equal the plan; FAIL when helper processes accumulate, or when the footprint after
+           the last cycle exceeds the one after the second (the first cycle pays for caches) by more than
+           plan.limits.cycle_growth_mb. Without that limit the growth is a figure.
   startup  median and spread per stage, the largest stage, the share no stage covers (INSUFFICIENT above
            --uncovered: the decomposition does not explain the total), cold minus warm per stage where warm runs
            exist. FAIL above plan.limits.startup_ms.
@@ -76,11 +82,13 @@ from pathlib import Path
 
 SECTIONS = ("memory", "cycles", "startup", "pacing")
 DEFAULTS = dict(min_samples=10, min_seconds=10.0, settle=0.05, estimate_tolerance=0.25, unexplained=0.2, min_hold=3.0,
-                growth_mb=20.0, min_runs=3, uncovered=0.2, min_frames=120, stall_frames=3.0)
+                min_runs=3, uncovered=0.2, min_frames=120, stall_frames=3.0)
+LIMITS = ("editor_mb", "cycle_growth_mb", "startup_ms", "stall_ms")
+WAIVABLE = ("instances", "context-loss")
 
 EXAMPLE = {
-    "plan": {"instances": [1, 2], "cycles": {"open-close": 5}, "startup_stages": ["fetch and decode", "environment", "first frame"],
-             "pacing": ["orbit"], "limits": {"editor_mb": None, "startup_ms": None, "stall_ms": None}},
+    "plan": {"instances": [1, 2], "cycles": {"open-close": 5, "context-loss": 3}, "startup_stages": ["fetch and decode", "environment", "first frame"],
+             "pacing": ["orbit"], "limits": {"editor_mb": None, "cycle_growth_mb": None, "startup_ms": None, "stall_ms": None}},
     "environment": {"webview": "the product's WebView and its version", "visible": True, "refresh_hz": 60},
     "memory": {
         "idle": [{"instances": 1, "load_1m": 1.4, "t_s": list(range(12)), "mb": [700, 640, 520, 512, 510, 509, 510, 511, 510, 509, 510, 510]},
@@ -89,7 +97,8 @@ EXAMPLE = {
         "classes": [{"class": "model textures", "estimated_mb": 256, "freed_mb": 262, "held_s": 5},
                     {"class": "reflection probes", "estimated_mb": 24, "freed_mb": 30, "held_s": 5},
                     {"class": "shadow maps", "estimated_mb": 64, "freed_mb": 66, "held_s": 5}]},
-    "cycles": [{"kind": "open-close", "completed": 5, "after_mb": [150, 131, 132, 131, 132], "helpers_after": [1, 1, 1, 1, 1]}],
+    "cycles": [{"kind": "open-close", "completed": 5, "after_mb": [150, 131, 132, 131, 132], "helpers_after": [1, 1, 1, 1, 1]},
+               {"kind": "context-loss", "completed": 3, "after_mb": [530, 512, 511], "helpers_after": [3, 3, 3]}],
     "startup": {"runs": [{"cold": True, "load_1m": 1.4, "total_ms": 900 + d,
                           "stages": [{"name": "fetch and decode", "start_ms": 20, "end_ms": 520 + d},
                                      {"name": "environment", "start_ms": 520 + d, "end_ms": 700 + d},
@@ -150,13 +159,27 @@ def plan_of(report: dict) -> dict:
         count(n, "plan.instances entry", 1)
     if not isinstance(p["cycles"], dict) or "open-close" not in p["cycles"]:
         raise ReportError('plan.cycles maps a kind of cycle to a count and includes "open-close"')
+    waived = p.get("not_applicable", {})
+    if not isinstance(waived, dict):
+        raise ReportError("plan.not_applicable maps an item to its reason")
+    for item, reason in waived.items():
+        if item not in WAIVABLE:
+            raise ReportError(f"plan.not_applicable: {item!r} cannot be declared away; only {' and '.join(WAIVABLE)} can")
+        if not isinstance(reason, str) or len(reason.strip()) < 10:
+            raise ReportError(f"plan.not_applicable[{item}] needs its reason in words")
+    for item, planned, what in (("instances", len(p["instances"]) > 1, "plan.instances has one editor count: measure a second (each editor can have its own content process)"),
+                                ("context-loss", "context-loss" in p["cycles"], 'plan.cycles has no "context-loss": force losses and count them')):
+        if planned and item in waived:
+            raise ReportError(f"plan.not_applicable[{item}] stands beside a plan that measures it: keep one")
+        if not planned and item not in waived:
+            raise ReportError(f"{what}, or give the reason in plan.not_applicable[{item!r}]")
     for kind, n in p["cycles"].items():
         count(n, f"plan.cycles[{kind}]", 3)
     for key in ("startup_stages", "pacing"):
         if not isinstance(p[key], list) or not p[key] or not all(isinstance(s, str) and s for s in p[key]) or len(set(p[key])) != len(p[key]):
             raise ReportError(f"plan.{key} is a list of distinct names, at least one")
-    need(p["limits"], "plan.limits", "editor_mb", "startup_ms", "stall_ms")
-    for key in ("editor_mb", "startup_ms", "stall_ms"):
+    need(p["limits"], "plan.limits", *LIMITS)
+    for key in LIMITS:
         number(p["limits"][key], f"plan.limits.{key}", 1e-9, optional=True)
     e = report["environment"]
     need(e, "environment", "webview", "visible", "refresh_hz")
@@ -238,7 +261,10 @@ def check_memory(m, plan, env, t):
                 notes.append(f"{c['class']}: {f:.0f} MB freed, {est:.0f} MB estimated")
         rest = own - freed
         figures.update(editor_own_mb=round(own, 1), attributed_mb=round(freed, 1), unexplained_mb=round(rest, 1))
-        if m["classes"] and rest > t["unexplained"] * own:
+        if rest < -t["estimate_tolerance"] * own:
+            lacking.append(f"{freed:.0f} MB was freed from an editor that holds {own:.0f} MB of its own: a surface was counted in two classes or two processes, "
+                           "or the floor was measured differently")
+        elif m["classes"] and rest > t["unexplained"] * own:
             lacking.append(f"{rest:.0f} MB of the editor's own {own:.0f} MB ({rest / own:.0%}) is held by nothing that was freed: "
                            "find it (render targets kept per camera, environment copies, the drawing buffer) before optimizing what is listed")
         elif m["classes"]:
@@ -248,6 +274,7 @@ def check_memory(m, plan, env, t):
 
 def check_cycles(entries, plan, env, t):
     fails, lacking, notes, figures, seen = [], [], [], {}, set()
+    limit = plan["limits"]["cycle_growth_mb"]
     if not isinstance(entries, list):
         raise ReportError("cycles is a list, one entry per kind")
     for i, e in enumerate(entries):
@@ -271,12 +298,11 @@ def check_cycles(entries, plan, env, t):
         figures[e["kind"]] = dict(cycles=done, growth_after_second_mb=round(growth, 1), helpers_first=helpers[0], helpers_last=helpers[-1])
         if helpers[-1] > helpers[1]:
             fails.append(f"{e['kind']}: {helpers[-1]} helper processes after the last cycle against {helpers[1]} after the second: closed editors keep their processes")
-        if growth > t["growth_mb"]:
-            fails.append(f"{e['kind']}: {growth:.0f} MB more after cycle {done} than after cycle 2 (limit {t['growth_mb']:g}): something is kept per cycle")
-        else:
-            notes.append(f"{e['kind']}: {done} cycles, {growth:+.0f} MB between the second and the last")
+        notes.append(f"{e['kind']}: {done} cycles, {growth:+.0f} MB between the second and the last ({growth / (done - 2):+.1f} MB a cycle)")
+        if limit is not None and growth > limit:
+            fails.append(f"{e['kind']}: {growth:.0f} MB more after cycle {done} than after cycle 2, over the plan's limit of {limit:g} MB: something is kept per cycle")
     lacking += [f"{kind}: planned, and not run" for kind in plan["cycles"] if kind not in seen]
-    return fails, lacking, [], notes, figures, True
+    return fails, lacking, [], notes, figures, limit is not None
 
 
 def check_startup(s, plan, env, t):
@@ -389,8 +415,9 @@ def judge(report: dict, thresholds: dict = None) -> dict:
     states = [s["status"] for s in sections.values()]
     verdict = ("FAIL" if "FAIL" in states else "INCOMPLETE" if "INSUFFICIENT" in states or "NOT MEASURED" in states else
                "PASS" if all(s == "PASS" for s in states) else "MEASURED")
+    exceptions = [f"{item} not measured: {reason.strip()}" for item, reason in plan.get("not_applicable", {}).items()]
     return dict(tool="renderer_check.py", thresholds=t, environment=report["environment"], plan=plan, sections=sections,
-                verdict=verdict, passed=verdict in ("PASS", "MEASURED"))
+                exceptions=exceptions, verdict=verdict, passed=verdict in ("PASS", "MEASURED"))
 
 
 def describe(result: dict) -> str:
@@ -399,6 +426,7 @@ def describe(result: dict) -> str:
         lines.append(f"{name:8s} {s['status']}")
         for key, label in (("fails", "FAIL"), ("insufficient", "INSUFFICIENT"), ("warnings", "WARNING"), ("notes", "note")):
             lines += [f"  {label}: {text}" for text in s.get(key, [])]
+    lines += [f"EXCEPTION: {text}" for text in result["exceptions"]]
     left = [f"{n} {s['status']}" for n, s in result["sections"].items() if s["status"] not in ("PASS", "MEASURED")]
     said = {"MEASURED": ": complete; sections without a limit in the plan are figures, not a pass", "PASS": ""}
     lines.append("RENDERER_CHECK " + result["verdict"] + (": " + ", ".join(left) if left else said[result["verdict"]]))
@@ -441,9 +469,9 @@ def self_test() -> int:
         r["plan"]["limits"].update(kw)
 
     whole = judge(EXAMPLE)
-    if whole["verdict"] != "MEASURED" or not whole["passed"] or whole["sections"]["cycles"]["status"] != "PASS":
+    if whole["verdict"] != "MEASURED" or not whole["passed"] or whole["exceptions"] or any(s["status"] != "MEASURED" for s in whole["sections"].values()):
         failures.append("the example: " + describe(whole))
-    if judge(changed(lambda r: limits(r, editor_mb=600, startup_ms=1000, stall_ms=50)))["verdict"] != "PASS":
+    if judge(changed(lambda r: limits(r, editor_mb=600, cycle_growth_mb=20, startup_ms=1000, stall_ms=50)))["verdict"] != "PASS":
         failures.append("the example inside the owner's limits is not a PASS")
     for section in SECTIONS:
         case(f"{section} absent", lambda r, s=section: r.pop(s), section, "NOT MEASURED")
@@ -455,6 +483,28 @@ def self_test() -> int:
     refused("no plan", lambda r: r.pop("plan"), "has no 'plan'")
     refused("a plan without one editor", lambda r: r["plan"].update(instances=[2, 4]), "includes 1")
     refused("a plan without open and close cycles", lambda r: r["plan"].update(cycles={"context-loss": 5}), 'includes "open-close"')
+
+    def one_editor(r, reason=None):
+        r["plan"].update(instances=[1])
+        r["memory"]["idle"].pop(1)
+        if reason is not None:
+            r["plan"]["not_applicable"] = {"instances": reason}
+
+    def no_loss(r, reason=None):
+        r["plan"]["cycles"].pop("context-loss")
+        r["cycles"].pop(1)
+        if reason is not None:
+            r["plan"]["not_applicable"] = {"context-loss": reason}
+    refused("a plan that leaves out several instances", one_editor, "measure a second")
+    refused("a plan that leaves out context loss", no_loss, "force losses and count them")
+    refused("an exception without its reason", lambda r: one_editor(r, " "), "needs its reason in words")
+    refused("an exception beside its measurement", lambda r: r["plan"].update(not_applicable={"instances": "the host opens one editor"}), "keep one")
+    refused("something that cannot be declared away", lambda r: r["plan"].update(not_applicable={"pacing": "no time for it"}), "cannot be declared away")
+    for name, change, item in (("one editor, with its reason", lambda r: one_editor(r, "the host opens one editor per session"), "instances"),
+                               ("no recovery, with its reason", lambda r: no_loss(r, "the editor documents a loss as unrecoverable"), "context-loss")):
+        result = judge(changed(change))
+        if result["verdict"] != "MEASURED" or len(result["exceptions"]) != 1 or item not in result["exceptions"][0]:
+            failures.append(f"{name}: {result['verdict']}, exceptions {result['exceptions']}")
     refused("two cycles are not a series", lambda r: r["plan"]["cycles"].update({"open-close": 2}), "at least 3")
     refused("no stages", lambda r: r["plan"].update(startup_stages=[]), "at least one")
     refused("a limit left out", lambda r: r["plan"]["limits"].pop("stall_ms"), "has no 'stall_ms'")
@@ -475,6 +525,7 @@ def self_test() -> int:
     case("over the owner's limit", lambda r: limits(r, editor_mb=400), "memory", "FAIL", "over the plan's limit of 400 MB")
     case("inside the owner's limit", lambda r: limits(r, editor_mb=600), "memory", "PASS")
     case("memory nobody listed", lambda r: r["memory"]["classes"].pop(0), "memory", "INSUFFICIENT", "is held by nothing that was freed")
+    case("more freed than the editor holds", lambda r: r["memory"]["classes"][0].update(freed_mb=600, estimated_mb=600), "memory", "INSUFFICIENT", "counted in two classes or two processes")
     case("no attribution at all", lambda r: r["memory"].update(classes=[]), "memory", "INSUFFICIENT", "not what holds it")
     case("a step read too soon", lambda r: r["memory"]["classes"][0].update(held_s=0.5), "memory", "INSUFFICIENT", "hold at least 3 s")
     case("an estimate that does not describe its class", lambda r: r["memory"]["classes"][1].update(freed_mb=90, estimated_mb=24), "memory", "MEASURED", "90 MB freed against 24 MB estimated")
@@ -489,11 +540,14 @@ def self_test() -> int:
 
     # cycles
     cyc = lambda r: r["cycles"][0]
-    case("growth per cycle", lambda r: cyc(r).update(after_mb=[150, 160, 172, 181, 195]), "cycles", "FAIL", "35 MB more after cycle 5 than after cycle 2")
-    case("the first cycle may cost more", lambda r: cyc(r).update(after_mb=[400, 131, 132, 131, 132]), "cycles", "PASS")
+    growing = lambda r: cyc(r).update(after_mb=[150, 160, 172, 181, 195])
+    case("growth per cycle is a figure without a limit", growing, "cycles", "MEASURED", "+35 MB between the second and the last (+11.7 MB a cycle)")
+    case("growth per cycle over the owner's limit", lambda r: (growing(r), limits(r, cycle_growth_mb=20)), "cycles", "FAIL", "35 MB more after cycle 5 than after cycle 2")
+    case("the first cycle may cost more", lambda r: (cyc(r).update(after_mb=[400, 131, 132, 131, 132]), limits(r, cycle_growth_mb=20)), "cycles", "PASS")
+    case("growth after a context loss", lambda r: (r["cycles"][1].update(after_mb=[530, 560, 610]), limits(r, cycle_growth_mb=20)), "cycles", "FAIL", "context-loss: 50 MB more")
     case("helpers kept by closed editors", lambda r: cyc(r).update(helpers_after=[1, 2, 3, 4, 5]), "cycles", "FAIL", "closed editors keep their processes")
     case("fewer cycles than planned", lambda r: cyc(r).update(completed=3, after_mb=[150, 131, 132], helpers_after=[1, 1, 1]), "cycles", "INSUFFICIENT", "3 of the 5 planned")
-    case("a planned kind not run", lambda r: r["plan"]["cycles"].update({"context-loss": 3}), "cycles", "INSUFFICIENT", "context-loss: planned, and not run")
+    case("a planned kind not run", lambda r: r["cycles"].pop(1), "cycles", "INSUFFICIENT", "context-loss: planned, and not run")
     refused("a kind outside the plan", lambda r: cyc(r).update(kind="reload"), "not in plan.cycles")
     refused("fewer readings than cycles", lambda r: cyc(r)["after_mb"].pop(), "one value per completed cycle")
     refused("a helper count that is not a count", lambda r: cyc(r)["helpers_after"].__setitem__(0, 1.5), "must be an integer")

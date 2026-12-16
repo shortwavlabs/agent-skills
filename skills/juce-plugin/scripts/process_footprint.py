@@ -12,6 +12,7 @@ Monitor's Memory column), with the graphics line apart, once per interval.
   --match REGEX   processes whose command matches, e.g. 'com\\.apple\\.WebKit\\.(WebContent|GPU|Networking)'.
                   With a COMMAND, only processes that appear after it starts are sampled, so helpers of other
                   applications already running are left out; --all-matching samples every match instead.
+                  This tool and the shells that started it are never matches.
   -- COMMAND      a test host to run for the duration (the series ends when it exits). Lines it prints that begin
                   with "MARK " become time-stamped marks in the series: "MARK editor open", "MARK textures freed".
                   The tool starts nothing else and stops nothing: it never signals a process.
@@ -74,14 +75,22 @@ def row(t_s: float, pids: list, names: dict, parsed: list, load_1m) -> dict:
                 graphics_mb=round(sum(p["graphics_mb"] for p in processes), 3) if whole else None, processes=processes)
 
 
-def matching(pattern) -> dict:
-    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout
-    found = {}
-    for line in out.splitlines():
-        pid, _, command = line.strip().partition(" ")
-        if pid.isdigit() and int(pid) != os.getpid() and pattern.search(command):
-            found[int(pid)] = command.strip().split(" ")[0].rsplit("/", 1)[-1]
-    return found
+def matching(pattern, listing: str = None, me: int = None) -> dict:
+    """{pid: name} of the processes whose command matches, leaving out this tool and its ancestors: the shell or
+    wrapper that started it carries the pattern in its own command line."""
+    if listing is None:
+        listing = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, check=True).stdout
+    table = {}
+    for line in listing.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = (int(parts[1]), parts[2])
+    own, pid = set(), os.getpid() if me is None else me
+    while pid in table and pid not in own:
+        own.add(pid)
+        pid = table[pid][0]
+    own.add(os.getpid() if me is None else me)
+    return {pid: command.split(" ")[0].rsplit("/", 1)[-1] for pid, (_, command) in table.items() if pid not in own and pattern.search(command)}
 
 
 def sample(args) -> int:
@@ -211,6 +220,9 @@ def self_test() -> int:
             failures.append(f"a series of a child process with a mark: exit {code}, marks {series['marks']}, {len(read)} rows read of {len(series['rows'])}")
         if "other line" not in text or "MARK ready" in text[:text.index("{")]:
             failures.append("the child's other output is passed on, its marks are not")
+        listing = "  1     0 /sbin/launchd\n 50     1 /bin/zsh -c tool --match Helper\n 60    50 python3 tool --match Helper\n 70     1 /Apps/Helper --type=gpu\n"
+        if matching(re.compile("Helper"), listing, me=60) != {70: "Helper"}:
+            failures.append(f"the tool and the shell that started it are not matches: {matching(re.compile('Helper'), listing, me=60)}")
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             none = main(["sample", "--match", "no-process-has-this-name-7f3a", "--seconds", "0"])
         check("no matching process", none, 1)
