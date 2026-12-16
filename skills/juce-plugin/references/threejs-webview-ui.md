@@ -125,7 +125,7 @@ A display that changes at run time (a preset name, a tuner, a meter on the hardw
 
 ## Hit regions, tooltips and focus follow the camera
 
-- **Raycast the hit proxies** and map a hit to its control through its `hit_target` metadata, not `hit.parent`: proxies may be siblings.
+- **Raycast the hit proxies** and map a hit to its control through the proxy's `control_node` metadata, not `hit.parent`: proxies may be siblings.
 - **Page elements per control** (focus, accessible name, tooltip) are placed again on every camera change, on the projected outline of the control's proxy, nearer controls above farther ones; boxes computed for the layout camera are wrong in every other pose. If the region's shape clips the element, draw the focus indicator separately: a ring the element draws itself is clipped with it.
 - **Tooltips** take no pointer events, stay inside the window, and hide when a rotation starts, the view changes, the pointer leaves or is cancelled, on blur and on Escape.
 - **OrbitControls** (Version-dependent, 0.187): the constructor calls `update()` with the target at the origin, so set the target and call `update()` before the first frame; it orbits about `camera.up`, so set the world's up before constructing it.
