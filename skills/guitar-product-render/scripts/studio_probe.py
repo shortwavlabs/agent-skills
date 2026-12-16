@@ -130,11 +130,15 @@ def parse_groups(items: list, lights: list) -> dict:
     return groups
 
 
-def split_files(names: list) -> dict:
-    """{term: file name}. Two terms whose names give one file name, on a file system that ignores case too, are refused."""
+def split_files(names: list, reserved: tuple = ()) -> dict:
+    """{term: file name}. names are the lights or groups; reserved are the terms the tool adds itself. A name that
+    is a reserved term, and two terms that give one file name (on a file system that ignores case too), are refused."""
     files: dict = {}
     taken: dict = {}
     for name in names:
+        if name.casefold() in reserved:
+            raise ProbeError(f"{name!r} is the name of a term this tool writes itself: give that light a group, --group NAME={name}")
+    for name in [*names, *reserved]:
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
         if safe.casefold() in taken:
             raise ProbeError(f"{taken[safe.casefold()]!r} and {name!r} would both be written to split_{safe}.png: "
@@ -438,12 +442,9 @@ def split(out: str, camera: str, group_args: list, exposure, size: int, samples:
         rest = [n for n in lamps if not any(n in g for g in named.values())]
         groups = {**{k: (v, False) for k, v in named.items()}, "rest": (rest, True)}
     else:
-        taken = sorted(n for n in lamps if n in ("full", "world"))
-        if taken:
-            raise ProbeError(f"a light is named {taken[0]!r}, which is the name of a term: give it a group, --group NAME={taken[0]}")
         groups = {**{n: ([n], False) for n in lamps}, "world": ([], True)}
     groups["full"] = (list(lamps), True)
-    files = split_files(list(groups))
+    files = split_files(list(named) if named else list(lamps), ("rest", "full") if named else ("world", "full"))
     neutralised = linear_output(scene, 0.0 if exposure is None else exposure, size, samples)
     scene.camera = bpy.data.objects[camera]
     os.makedirs(out, exist_ok=True)
@@ -511,10 +512,12 @@ def self_test() -> int:
     refused("reserved name", parse_groups, ["full=Key"], ["Key"])
     refused("no members", parse_groups, ["key="], ["Key"])
     refused("no equals sign", parse_groups, ["key"], ["Key"])
-    expect("file names", split_files(["Key.L", "rest", "full"]), {"Key.L": "split_Key_L.png", "rest": "split_rest.png", "full": "split_full.png"})
-    refused("two names, one file", split_files, ["Key.L", "Key_L", "full"])
-    refused("names that differ in case only", split_files, ["Key", "key", "full"])
-    refused("a name that lands on a reserved file", split_files, ["Area/1", "Area_1", "world", "full"])
+    expect("file names", split_files(["Key.L"], ("rest", "full")), {"Key.L": "split_Key_L.png", "rest": "split_rest.png", "full": "split_full.png"})
+    refused("two names, one file", split_files, ["Key.L", "Key_L"], ("full",))
+    refused("names that differ in case only", split_files, ["Key", "key"], ("full",))
+    for lamp in ("full", "world", "World", "FULL"):
+        refused(f"a light named {lamp}", split_files, ["Key", lamp], ("world", "full"))
+    expect("a light named rest is a term only with --group", list(split_files(["rest"], ("world", "full"))), ["rest", "world", "full"])
     expect("digest of nothing", file_sha256(""), None)
     for line in failures:
         print("FAIL", line)
