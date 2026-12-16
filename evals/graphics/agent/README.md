@@ -29,6 +29,8 @@ python3 evals/graphics/agent/setup_condition.py --rev CANDIDATE_REV --out ~/gfx-
 - Give the folders neutral names: a session can see its own path. Decide which is which by a coin, and keep the note outside both.
 - `--out` must be new and outside the repository. Each folder is about 25 MB: three.js, fetched by pinned digest, in each task folder, and the captures made for task 2's reference.
 - Nothing under `~/.claude`, `~/.agents` or any installed skill is read or written.
+- `KEY.txt` (the revision), `initial/` and `work/` sit two folders above a session's working folder, and the configuration folder's path is in its environment. A session that goes looking can find which revision it has. Move `KEY.txt` and `work/` elsewhere before starting sessions if that matters; `initial/` is needed again only for scoring.
+- The master of task 1 was built and rendered once while this was prepared (Blender 5.2, a coherent enclosure with seated controls, LED and display window). That it is a fair test of a bake has not been tried: no session has run.
 
 ## Loading a condition's skills without replacing the installed ones
 

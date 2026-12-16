@@ -6,7 +6,7 @@ It is **deterministic qualification of the tools**. Whether an agent works bette
 
 ## The fixture
 
-`fixture/fixture.js` builds the editor with three.js: a painted enclosure with three procedural 2048² maps, chrome hardware lit by a generated environment, a rotary control, a toggle, a momentary button, an LED, and a display drawn to a canvas texture on a surface of the model. It has an orthographic layout view and two perspective views, orbiting, ray-cast hit proxies, rendering on demand, a host stub that logs begin/set/end, a focus ring and tooltip, creation and disposal, and recovery from a lost WebGL context. No image, model or font file: everything is generated, so the repository holds about 100 KB of text for all of it.
+`fixture/fixture.js` builds the editor with three.js: a painted enclosure with three procedural 2048² maps, chrome hardware lit by a generated environment, a rotary control, a toggle, a momentary button, an LED, and a display drawn to a canvas texture on a surface of the model. It has an orthographic layout view and two perspective views, orbiting, ray-cast hit proxies, rendering on demand, a host stub that logs begin/set/end, a focus ring and tooltip, creation and disposal, and recovery from a lost WebGL context. No image, model or font file: everything is generated, so the repository holds about 150 KB of text for all of it, harness and agent material included.
 
 A served `variant.js` switches on one deliberate fault at a time:
 
@@ -23,7 +23,7 @@ A served `variant.js` switches on one deliberate fault at a time:
 | `no-dispose` | a closed editor is kept referenced | `renderer_check`: cycles |
 | `no-context-recovery` | nothing is rebuilt after a context loss | `renderer_check`: cycles |
 
-[expectations.tsv](expectations.tsv) says what each checker must print for each variant, and [limits.tsv](limits.tsv) holds the fixture's own renderer limits. Both were written before the fixture first ran, and were committed before it.
+[expectations.tsv](expectations.tsv) says what each checker must print for each variant, and [limits.tsv](limits.tsv) holds the fixture's own renderer limits. Both were written before the fixture first ran, and were committed before it, with one exception that history cannot show: the two `lighting-off` rows were added later, with that variant and before its first run, and reached the repository in the same commit as the results.
 
 ## The harness
 
@@ -41,7 +41,7 @@ python3 evals/graphics/qualify.py --self-test
 python3 evals/graphics/qualify.py run --work /path/outside/the/repo --browser /path/to/chromium
 ```
 
-Needs Python 3.10+; Node 22+ and a Chromium-family binary for the browser half; macOS with the Swift compiler for the WebView half, an unlocked screen and the shell's windows left uncovered. three.js 0.187.0 is downloaded once into the work folder and verified against a pinned SHA-256; nothing a run produces is written inside the repository. A full run takes about 12 minutes and 46 MB of disk.
+Needs Python 3, and Node and a Chromium-family binary for the browser half; macOS with the Swift compiler for the WebView half, an unlocked screen and the shell's windows left uncovered. It was run with Python 3.15, Node 24 and Swift 6.4; older versions were not tried. three.js 0.187.0 is downloaded once into the work folder and verified against a pinned SHA-256; nothing a run produces is written inside the repository. A full run takes about 12 minutes and 46 MB of disk.
 
 It is not run by the repository's CI, which has neither a browser nor a WebView. The repository validator, and so CI, runs `qualify.py --self-test` and `agent/setup_condition.py --self-test`: the arithmetic between a screenshot and a number, verdict matching and the fault table. Not the fixture.
 
@@ -90,7 +90,7 @@ The sound editor does not get a PASS from `renderer_check`, so its verdict line 
 Two things keep the sound editor from a PASS. Neither limit and neither expectation was changed to hide them.
 
 1. **Memory attribution is not established.** One editor settles at 231 MB and two at 416 MB, against a page without a scene; those figures are steady. But the fixture's inventory, computed from sizes, is not borne out by freeing each class in the living page: 67 MB came back for the model textures against 112 MB estimated, and nothing was seen to come back for the context and drawing buffers within the six seconds allowed. The checker answers INSUFFICIENT: 58% of the editor's memory is attributed to nothing that was freed. That is the checker refusing an inventory nobody verified, which is what it is for. A truthful inventory for this editor has not been worked out.
-2. **Five context losses cannot tell garbage from retention in this WebView.** The footprint was 29 MB higher after the fifth loss than after the second. A separate 14-loss run showed the web-content process rising by about 11 MB a loss for 13 losses and returning to its starting level at the 14th: memory waiting to be collected, not kept. `renderer_check` compares the second cycle with the last, so with five cycles it reads this as growth. Whether the procedure should ask for more cycles, or compare low points, is a question for the tool's owner; it is not settled here.
+2. **Five context losses cannot tell garbage from retention in this WebView.** The footprint was 29 MB higher after the fifth loss than after the second. A separate 14-loss run, made before the pause after each loss was lengthened (below), showed the web-content process rising by about 11 MB a loss for 13 losses and returning to its starting level at the 14th: memory waiting to be collected, not kept. `renderer_check` compares the second cycle with the last, so with five cycles it reads this as growth. Whether the procedure should ask for more cycles, or compare low points, is a question for the tool's owner; it is not settled here.
 
 ### What building the fixture found
 
@@ -98,7 +98,8 @@ Recorded because each would have produced a wrong result silently:
 
 - **Antialiased edges are not "covered".** The first run failed the sound editor's display check (21.7% and 3.0% of covered pixels changed): the harness had counted the edge pixels of the covering part. It now counts only pixels wholly inside it, and `interaction_check.py`'s description of that number says so.
 - **A hidden page measures nothing.** When the screen locked, the WebView stopped drawing and its timers stopped. The page now refuses to start hidden, and every record says whether it was still visible at its end.
-- **A background test host can be napped.** The first pacing measurement showed a 561 ms frame gap. The page had received 156 of 720 pointer moves, in widening bursts: macOS was throttling the shell's timers. With an activity assertion and one strict timer it received all 720, the longest input gap 18 ms. The harness now reports the longest input gap beside the frame gaps, because an editor that draws on demand shows an input gap as a frame gap.
+- **Input sent in bursts looks like a stalling editor.** The first 12-second orbit showed a 561 ms frame gap. The page had received 156 of 720 pointer moves, in widening bursts: the shell had queued every move as its own delayed block. With one strict repeating timer it receives all 720, the longest input gap 18 ms. Measured with each change alone afterwards: the timer by itself gives 720 moves; the activity assertion added at the same time, by itself, gives 162 with a 590 ms gap, so it was not the cause and is not shown to be needed. The harness now reports the longest input gap beside the frame gaps, because an editor that draws on demand shows an input gap as a frame gap.
+- **The measuring procedure was lengthened after the first WebView results, and that changed two outcomes.** The orbit went from 6 s to 12 s because `renderer_check` wants at least 120 frames and the first runs gave 80 and 113; the idle period before a memory reading went to 20 s for the same kind of reason. The pause after each open-and-close cycle and each context loss went from 1.7 s and 0.6 s to 4 s. Growth over five context losses was +32 MB and +165 MB in the two runs with the short pause, and +31 MB and +29 MB in the two with the long one: over the limit every time, but the size of the figure depends on when the footprint is read. The limits and the expectations stayed as written.
 - **A name pattern is not ownership.** The footprint sampler's pattern also matched an unrelated helper whose command line named the shell. Footprints are summed over the process ids the shell reports as its own, and any other match is named.
 - **Verdict matching by fragment was hollow.** "hits" appears in every `interaction_check` output. In the first run all four broken variants counted as expected while each also failed a section it should not have. Matching was tightened after that run; the expectation table was not edited.
 

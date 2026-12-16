@@ -53,7 +53,7 @@ def add(name, mat, kind, location, **kw):
     o.name = name
     o.data.materials.append(mat)
     if kind != "cube":
-        bpy.ops.object.shade_smooth()
+        bpy.ops.object.shade_auto_smooth()           # smooth sides, flat caps
     return o
 
 
@@ -64,7 +64,7 @@ led = material("led", (0.2, 0.0, 0.0), emission=(1.0, 0.08, 0.04))
 screen = material("screen", (0.0, 0.0, 0.0), roughness=0.15)
 
 body = add("enclosure", paint, "cube", (0, 0, 0.025), size=1)
-body.scale = (0.065, 0.105, 0.025)
+body.scale = (0.065, 0.105, 0.05)                 # 65 x 105 x 50 mm, its top face at z = 50 mm, where the controls sit
 bevel = body.modifiers.new("bevel", "BEVEL")
 bevel.width, bevel.segments = 0.003, 4
 add("gain", chrome, "cylinder", (0, 0.02, 0.058), radius=0.011, depth=0.016, vertices=64)
@@ -73,12 +73,16 @@ add("bypass", chrome, "cylinder", (-0.018, -0.015, 0.058), radius=0.002, depth=0
 add("tap", chrome, "cylinder", (0, -0.038, 0.054), radius=0.008, depth=0.008, vertices=64)
 add("led", led, "uv_sphere", (0.018, -0.015, 0.052), radius=0.0025)
 add("value", screen, "plane", (0, 0.04, 0.0502), size=1).scale = (0.038, 0.014, 1)
+for o in scene.objects:                           # scales applied: dimensions are the mesh's own
+    o.select_set(o.type == "MESH")
+bpy.context.view_layer.objects.active = body
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
 
 world = bpy.data.worlds.new("studio")
 world.use_nodes = True
 world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.05, 0.055, 1)
 scene.world = world
-for name, location, energy, size in (("key", (0.25, -0.2, 0.45), 40, 0.3), ("fill", (-0.35, -0.1, 0.3), 12, 0.5), ("rim", (0.05, 0.4, 0.25), 25, 0.2)):
+for name, location, energy, size in (("key", (0.25, -0.2, 0.45), 5, 0.3), ("fill", (-0.35, -0.1, 0.3), 1.5, 0.5), ("rim", (0.05, 0.4, 0.25), 3, 0.2)):
     light = bpy.data.lights.new(name, "AREA")
     light.energy, light.size = energy, size
     o = bpy.data.objects.new(name, light)
