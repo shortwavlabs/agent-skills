@@ -11,6 +11,7 @@ import math
 import sys
 
 import bpy
+from mathutils import Vector
 
 out = sys.argv[sys.argv.index("--") + 1]
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -91,7 +92,7 @@ for name, location, energy, size in (("key", (0.25, -0.2, 0.45), 5, 0.3), ("fill
     o.rotation_euler = (o.location * -1).to_track_quat("-Z", "Y").to_euler()
 camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
 camera.location = (0.16, -0.26, 0.3)
-camera.rotation_euler = ((camera.location * -1) + __import__("mathutils").Vector((0, 0, 0.03))).to_track_quat("-Z", "Y").to_euler()
+camera.rotation_euler = ((camera.location * -1) + Vector((0, 0, 0.03))).to_track_quat("-Z", "Y").to_euler()
 camera.data.lens = 70
 scene.collection.objects.link(camera)
 scene.camera = camera
