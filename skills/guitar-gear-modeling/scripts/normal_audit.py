@@ -15,6 +15,8 @@ notches and dark wedges in a real-time renderer. Run it on a full-resolution GLB
 nothing: what to weld, drop or re-shade is a modelling decision, made in the source. Per node and material:
   DEFECT   (exit 1) triangles with a non-finite position or normal; NORMAL vectors whose length is not 1 within 1e-3
   WARNING  zero-area triangles (area <= --degenerate-area m^2): no normal and no tangent can be defined on them
+           The default, 1e-12 m^2, is one square micrometre and counts very thin slivers too; on one real part it
+           counted twice what 1e-16 did. Give a smaller value to count collapsed faces only
   WARNING  zero-length edges: two corners of a triangle at the same place (within 0.1 um)
   WARNING  non-manifold edges: more than two triangles with area on one edge, where smooth shading has no single
            answer. Zero-area triangles are left out of every edge count: the faults they cause are theirs
