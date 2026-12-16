@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>graphics fixture</title>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #45484a; } #editor { position: relative; width: 100vw; height: 100vh; }</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="editor"></div>
+<script type="module">
+  const scenario = new URLSearchParams(location.search).get('scenario');
+  const post = (path, body) => fetch(path, { method: 'POST', body: JSON.stringify(body) });
+  // A hidden page (locked screen, covered or minimized window) draws no frames and has its timers held back:
+  // nothing measured in it means anything, so say so and stop.
+  for (let i = 0; i < 30 && document.visibilityState !== 'visible'; i++) await new Promise((r) => setTimeout(r, 100));
+  if (document.visibilityState !== 'visible') {
+    await post('/evidence?name=failure.json', { scenario, errors: ['the page is not visible: unlock the screen and uncover the window, then run again'] });
+    await post('/rpc', { op: 'quit' });
+  } else if (scenario === 'floor') {    // the page without a scene: what a WebView costs before the editor exists
+    await post('/rpc', { op: 'mark', label: 'floor start' });
+    await new Promise((r) => setTimeout(r, 13000));
+    await post('/rpc', { op: 'mark', label: 'floor end' });
+    await post('/evidence?name=floor.json', { errors: [] });
+    await post('/rpc', { op: 'quit' });
+  } else {
+    await import('./scenario.js');
+  }
+</script>
+</body>
+</html>

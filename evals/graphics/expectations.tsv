@@ -34,3 +34,6 @@ good	wkwebview	renderer_check	PASS	-
 no-dispose	wkwebview	renderer_check	FAIL	cycles
 no-context-recovery	wkwebview	renderer_check	FAIL	cycles
 good	chromium	oracle_check captures against the wkwebview plan	FAIL	one does not stand for the other
+# Added 2026-12-16 with the lighting variant (the fault of agent task 2), before that variant was first run.
+lighting-off	chromium	oracle_check compare (class B)	FAIL	beyond class B
+lighting-off	wkwebview	oracle_check compare (class B)	FAIL	beyond class B
