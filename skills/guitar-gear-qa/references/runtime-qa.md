@@ -14,9 +14,13 @@ Use after [runtime export](../../guitar-gear-modeling/references/runtime-export.
 - Compare Blender/runtime views with matched framing at native editor size, medium distance and maximum intended zoom. Inspect text/glyphs, grille moiré during movement, alpha/speaker visibility, black surfaces, chrome, tangents/seams and contact shadows.
 - Review matched candidates at approximately 100%, 50% and 25% of delivery size. Full-resolution detail can become noise, moiré or disappear in the actual plugin; choose the smallest treatment that still reads at the intended editor size.
 - Sweep the allowed orbit through front, side, rear and grazing angles. Opaque side/top/bottom walls must not reveal interior objects; rear boards must occlude what their construction covers; only intentional openings may expose speakers, tubes, chassis or wiring. Check flat print and panel-border rules for depth flicker at both close and ordinary distances.
-- Verify render-on-demand: after settling, render count stops increasing; changing a control, camera, LED or size redraws. Damping/animations must stop scheduling frames when finished. Count frames, draw calls and bridge messages with counters: a static editor with nothing changing should approach zero of each, apart from intentional telemetry or animation, which has its own stated rate ([idle acceptance](../../juce-plugin/references/webview-ui.md#idle-acceptance)). Where shadow maps are cached, confirm the shadows still follow every knob and switch after it moves.
+- Verify render-on-demand with counters of frames, draw calls and bridge messages: a static editor draws nothing, a change to a control, camera, LED or size draws, and damping or animation stops scheduling when finished; intentional telemetry or animation has its own stated rate ([idle acceptance](../../juce-plugin/references/webview-ui.md#idle-acceptance)). Where shadow maps are cached, confirm the shadows still follow every knob and switch after it moves.
 
 Stop asset optimization once these checks pass and measured metrics are reasonable for the product. Move to the real host; do not chase hypothetical polygon targets.
+
+## Interaction and display tests
+
+At the phase B gate read [interaction and display tests](interaction-tests.md): `scripts/interaction_check.py` judges displays, hit regions, rotation direction, host gestures, frames and focus from one report, and a missing section is NOT CHECKED.
 
 ## Host and backend gate
 
@@ -24,7 +28,7 @@ Use [JUCE integration](../../juce-plugin/references/threejs-webview-ui.md) for i
 
 Verify [accessible control acceptance](../../juce-plugin/references/threejs-webview-ui.md#accessible-physical-controls) using keyboard and assistive technology on each supported backend.
 
-For each important control: 3D interaction → host value/recorded automation → playback → matching visual state. Verify begin/end gestures on pointerup, cancellation, lost capture, blur and editor destruction; orbit must resume. Test all nine knobs when the asset has nine, otherwise the actual product's complete control list.
+For each important control: 3D interaction → host value/recorded automation → playback → matching visual state. Verify begin/end gestures for every ending (the `gestures` section of that report); orbit must resume. Test all nine knobs when the asset has nine, otherwise the actual product's complete control list.
 
 Save and restore all discrete choices through editor close/reopen, fresh plugin state restore and DAW save/quit/reopen. APVTS must win over frontend defaults. Check every product-defined pose and all derived lamps/mechanisms together; for an `inputMode` choice, verify each jack selection, plug placement and the DSP-facing flag. Do not infer audio behavior from a switch's artwork or physical pose.
 

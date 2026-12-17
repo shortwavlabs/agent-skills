@@ -23,7 +23,7 @@ This reference owns the plugin-level method: attribution, measurement, tooling, 
 
 - Speeding up a validated circuit model without changing it (shared channels, settled-state hold, what forces re-validation): `circuit-to-dsp` skill, [model-performance.md](../../circuit-to-dsp/references/model-performance.md).
 - Meter, repaint, telemetry and DOM cost in a WebView: [webview-ui.md](webview-ui.md#streaming-visual-data).
-- Three.js render and shadow invalidation, redraw cadence, pixel ratio, draw calls: [threejs-webview-ui.md](threejs-webview-ui.md#rendering-threading-and-lifetime).
+- Three.js render and shadow invalidation, redraw cadence: [threejs-webview-ui.md](threejs-webview-ui.md#rendering-threading-and-lifetime). Pixel ratio, map resolutions and draw calls: [renderer cost settings](#renderer-cost-settings-are-hypotheses).
 - Visual accept/reject evidence for anything that can change the picture: `guitar-gear-qa` skill, [runtime-qa.md](../../guitar-gear-qa/references/runtime-qa.md#performance-candidates-that-can-change-appearance).
 - Runtime texture density and memory: `guitar-gear-materials` skill, [runtime-pbr.md](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile).
 
@@ -180,7 +180,16 @@ The first three are engineering work, done with the evidence shown; where the pr
 
 A static editor with no intentionally continuous visual behaviour should approach zero frames, zero unnecessary bridge traffic, zero resize callbacks and zero polling when nothing changes. Intentional activity is legitimate and is measured, not forbidden ([idle acceptance](webview-ui.md#idle-acceptance)). Verify with counters, not by reading the code, then measure three active cases separately: audio playing (meter or other telemetry), direct manipulation (orbit, drag, zoom) and host-driven change (automation, preset load).
 
-The patterns have their owners: [webview-ui.md](webview-ui.md#streaming-visual-data) for telemetry, repaint and DOM cost; [threejs-webview-ui.md](threejs-webview-ui.md#rendering-threading-and-lifetime) for invalidation, shadow maps, redraw cadence, pixel ratio and draw calls. Anything that can change the picture is a candidate to accept or reject on matched evidence, not a default.
+The patterns have their owners: [webview-ui.md](webview-ui.md#streaming-visual-data) for telemetry, repaint and DOM cost; [threejs-webview-ui.md](threejs-webview-ui.md#rendering-threading-and-lifetime) for invalidation, shadow maps and redraw cadence. Anything that can change the picture is a candidate to accept or reject on matched evidence, not a default.
+
+### Renderer cost settings are hypotheses
+
+Each needs a measured benefit and a matched visual comparison ([performance candidates](../../guitar-gear-qa/references/runtime-qa.md#performance-candidates-that-can-change-appearance)):
+
+- *Pixel ratio.* Cap it instead of taking the display's ratio blindly, but do not assume a lower cap is faster. Find out whether the frame is fill-rate, geometry, presentation or CPU bound: time frames with the GPU forced to finish, across ratios and editor size tiers, at the closest zoom. Keep the lowest ratio that is visually acceptable **and** measurably useful. If a lower ratio buys nothing, do not degrade the image.
+- *Shadow-map and texture resolution.* The same rule. Lower values can soften contact shadows or relief, or show shadow acne with a bias tuned for the larger map, and may save mostly memory ([texture budget](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile)).
+- *Draw calls.* Understand why each call exists before trying to remove it: visible primitives (bounded by materials, material variants and semantic moving nodes), repeated shadow passes (casters × shadow lights), transparency and ordering constraints, skinned or morphed meshes, and repeats that instancing could serve. When change-driven shadows remove the repeated passes, static merging may have nothing left to give. Do not merge across semantic controls, material boundaries or hit targets.
+- *`matrixAutoUpdate`, object pooling, vector reuse.* Measure even "best practices". A full matrix update of a small scene can take microseconds, and a few allocations per event at tens of events per second is unlikely to be GC pressure. Small cleanups are fine; they are not the optimization.
 
 Memory is measured as the summed physical footprint of the WebKit helpers, not RSS, which misses GPU-private memory; the method, the release of upload-only CPU copies and its consequence for context recovery are in [WebView GPU memory and context recovery](webview-gpu-memory-and-context-recovery.md).
 
