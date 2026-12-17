@@ -130,67 +130,38 @@ symlink targets**. An archive checksum proves only that the archive file is inta
 
 ### A worktree with initialised submodules
 
-One refusal of plain `git worktree remove` is not about your work, and no amount of tidying makes it go away:
+Known limitation: this procedure cannot remove such a worktree. Plain `git worktree remove` refuses it, clean or not:
 
 ```text
 fatal: working trees containing submodules cannot be moved or removed
 ```
 
-Observed with git 2.54.0 (2026-12-17): a worktree whose submodules were never initialised is removed plainly; once
-`git submodule update --init` has run in it, plain removal is refused, clean or not, and `git submodule deinit --all`
-does not change that. Other versions may differ: go by the message git prints, not by this paragraph.
+Observed with git 2.54.0, and the refusal independently with 2.56.1 (2026-12): a worktree whose submodules were never initialised is removed
+plainly; once `git submodule update --init` has run in it, plain removal is refused, and `git submodule deinit --all`
+does not change that. Other versions may differ: go by the message git prints.
 
-This does not make `--force` an ordinary step. With `--force`, git also drops the check that protects modified and
-untracked files, and the removal deletes the submodules' own git directories, which live under the worktree's entry
-in the main repository: commits, branches, stashes and reflogs made only inside a submodule of that worktree are gone.
-That includes a submodule that was **deinitialised**: its folder is empty, `git submodule foreach` no longer visits
-it, the worktree reports clean, and its git directory with any local history is still there and still deleted.
+**The rule stands without exception: never `--force`.** Only a forced removal gets past this refusal, and it deletes
+more than the folder. The submodules' own git directories live under the worktree's entry in the main repository
+and go with it: commits, branches, stashes and reflogs made only inside a submodule of that worktree. An exception
+with checks was tried and withdrawn, because no set of checks was shown to be complete. Each of these looked clean
+and preserved to a careful inspection, and each lost work under a forced removal:
 
-So the rule above stands, with one named case, and only when all of this holds:
+- a **deinitialised** submodule: its folder is empty, `git submodule foreach` no longer visits it, the worktree
+  reports clean, and its git directory still holds the unpushed commit;
+- a modified file that git was told not to look at (`update-index --assume-unchanged` or `--skip-worktree`): status
+  is empty in the submodule and in the parent;
+- a "remote" that is itself inside what the removal deletes, or one outside it that borrows its objects from inside
+  (`objects/info/alternates`): the remote advertises the commit, and every copy of it goes;
+- a remote-tracking ref, which records the last fetch and not the remote;
+- a shell test such as `test -z "$(git status --porcelain)"`, which takes a failed command for a clean result.
 
-1. **It is this refusal and no other.** The message is the one above. A refusal that mentions modified or untracked
-   files, or a lock, is the ordinary kind: stop and find out why.
-2. **Steps 1 to 3 pass for the worktree,** as for any removal.
-3. **[`worktree_check.py`](../scripts/worktree_check.py) answers PRESERVED:**
-   ```bash
-   python3 scripts/worktree_check.py "$WORKTREE" --ignored-moved     # exit 0 PRESERVED, 1 UNPRESERVED, 2 UNKNOWN
-   ```
-   It finds every repository the removal would delete on disk (under the worktree's `modules`, nested ones and
-   deinitialised ones included, and any `.git` inside the worktree) instead of asking git which submodules are
-   active. For each it requires a clean tree or index, no operation in progress, and that every commit a branch, a
-   detached HEAD, a stash, a reflog or an unreachable object still holds is contained in a tip the remote advertises
-   when asked now. A remote-tracking ref is not accepted: it records the last fetch, not the remote. It also refuses
-   a locked worktree, the main worktree, and commits that only the worktree's own HEAD or reflog hold. Pass
-   `--ignored-moved` only after step 2 of the ordinary procedure; without it, ignored files are reported.
-   UNPRESERVED and UNKNOWN both end here. UNKNOWN is what it says when a remote does not answer, a folder cannot
-   be read, or something under `modules` is not recognised; when it asks for a fetch, fetch in that repository and
-   run it again. Do not work around either answer, and do not replace the tool by commands of your own: a shell
-   test such as `test -z "$(git status --porcelain)"` takes a failed command for a clean result.
-4. **The owner authorizes that removal:** this worktree, this command, after seeing the tool's output. Name the
-   prohibition when asking ("the procedure never force-removes a worktree; this one cannot be removed otherwise
-   because of its submodules; the checks passed, here is their output"). An earlier or general approval, or the
-   authorization that created the worktree, is not it.
-5. **Check again, then remove,** each gated on the one before:
-   ```bash
-   python3 scripts/worktree_check.py "$WORKTREE" --ignored-moved \
-     && python3 scripts/path_in_use.py "$WORKTREE" \
-     && git worktree remove --force "$WORKTREE"
-   ```
-   One `--force`, never two: the second overrides a lock. Chaining repeats the checks as late as possible; it does
-   not close the gap between a check and the removal. A process that starts writing in between, or a commit made
-   in a submodule in that moment, is not seen: remove only a worktree nobody is working in.
+So: the worktree stays, and is **reported to the owner as blocked** with this reason. What happens to it is the
+owner's own decision and action, not a step of this procedure and not something to prepare with checks of your own.
+Never remove its folder by hand instead: that leaves git's record of the worktree behind and deletes the same things.
 
-What the tool cannot establish, it does not excuse. It does not ask whether the remote will keep what it advertises,
-and it only names a remote that is a path on the same machine, which is no backup. A submodule's local
-configuration, hooks and excludes go unexamined. If history is preserved some other way (a bundle in a private
-backup), the tool cannot know: that removal is the owner's own to make.
-
-Without a PRESERVED answer and that authorization, the worktree stays, and is reported as blocked with the reason.
-Never remove its folder by hand instead: that leaves git's record of the worktree behind and skips the same checks.
-
-When a worktree of a project with submodules is authorized, say then that its removal will need this step. Such a
-worktree also starts with empty submodule folders: a build in it fails on missing sources without naming the cause
-until `git submodule update --init --recursive` has run there.
+Prevention is the part that works. When a worktree of a project with submodules is authorized, say then that this
+procedure will not be able to remove it. Such a worktree also starts with empty submodule folders: a build in it
+fails on missing sources without naming the cause until `git submodule update --init --recursive` has run there.
 
 ## Pre-deletion revalidation
 
