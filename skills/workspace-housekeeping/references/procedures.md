@@ -128,6 +128,41 @@ symlink targets**. An archive checksum proves only that the archive file is inta
 
    Then run `git worktree prune`. Confirm the path is gone and stays gone: a still-running watcher can recreate it.
 
+### A worktree with initialised submodules
+
+Known limitation: this procedure cannot remove such a worktree. Plain `git worktree remove` refuses it, clean or not:
+
+```text
+fatal: working trees containing submodules cannot be moved or removed
+```
+
+Observed with git 2.54.0, and the refusal independently with 2.56.1 (2026-12): a worktree whose submodules were never initialised is removed
+plainly; once `git submodule update --init` has run in it, plain removal is refused, and `git submodule deinit --all`
+does not change that. Other versions may differ: go by the message git prints.
+
+**The rule stands without exception: never `--force`.** Only a forced removal gets past this refusal, and it deletes
+more than the folder. The submodules' own git directories live under the worktree's entry in the main repository
+and go with it: commits, branches, stashes and reflogs made only inside a submodule of that worktree. An exception
+with checks was tried and withdrawn, because no set of checks was shown to be complete. Each of these looked clean
+and preserved to a careful inspection, and each lost work under a forced removal:
+
+- a **deinitialised** submodule: its folder is empty, `git submodule foreach` no longer visits it, the worktree
+  reports clean, and its git directory still holds the unpushed commit;
+- a modified file that git was told not to look at (`update-index --assume-unchanged` or `--skip-worktree`): status
+  is empty in the submodule and in the parent;
+- a "remote" that is itself inside what the removal deletes, or one outside it that borrows its objects from inside
+  (`objects/info/alternates`): the remote advertises the commit, and every copy of it goes;
+- a remote-tracking ref, which records the last fetch and not the remote;
+- a shell test such as `test -z "$(git status --porcelain)"`, which takes a failed command for a clean result.
+
+So: the worktree stays, and is **reported to the owner as blocked** with this reason. What happens to it is the
+owner's own decision and action, not a step of this procedure and not something to prepare with checks of your own.
+Never remove its folder by hand instead: that leaves git's record of the worktree behind and deletes the same things.
+
+Prevention is the part that works. When a worktree of a project with submodules is authorized, say then that this
+procedure will not be able to remove it. Such a worktree also starts with empty submodule folders: a build in it
+fails on missing sources without naming the cause until `git submodule update --init --recursive` has run there.
+
 ## Pre-deletion revalidation
 
 Run immediately before deleting:
