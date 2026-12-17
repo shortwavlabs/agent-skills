@@ -28,7 +28,7 @@ It asks no remote to keep what it advertises, and a remote on the same disk is n
 are named. A submodule's local configuration, hooks and excludes go with it unexamined. Whether a process uses the path
 is `path_in_use.py`'s question, not this tool's.
 
-Standard library and `git`. Runs git with prompts off, optional locks off and inherited GIT_* variables removed.
+Standard library and `git`; macOS and Linux. Runs git with prompts off, optional locks off and inherited GIT_* variables removed.
 """
 
 from __future__ import annotations
@@ -482,4 +482,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform not in ("darwin", "linux"):
+        print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)
     sys.exit(main())
