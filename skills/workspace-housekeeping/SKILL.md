@@ -22,6 +22,7 @@ small, without losing evidence and without getting in the way of development. It
 - The shared risk, authorization and evidence rules: [references/operational-core.md](references/operational-core.md)
   (a generated copy; do not edit it).
 - What already exists, statically and read-only: [scripts/inventory.py](scripts/inventory.py).
+- What a forced worktree removal would destroy (submodule repositories): [scripts/worktree_check.py](scripts/worktree_check.py).
 - The in-use check: [scripts/path_in_use.py](scripts/path_in_use.py). Measuring, counting and searching without
   overclaiming, and removing a run's own scratch: [scripts/artifact_ops.py](scripts/artifact_ops.py).
 
@@ -112,6 +113,7 @@ or for a temporary file.
 H=skills/workspace-housekeeping/scripts             # or this skill's installed scripts/ folder
 python3 $H/inventory.py PROJECT [--also FOLDER] [--need KIND.ROW=VALUE] [--sizes]     # JSON; exit 0, or 2 not inspected
 python3 $H/path_in_use.py PATH                      # exit 0 CLEAR, 1 IN USE, 2 UNKNOWN
+python3 $H/worktree_check.py WORKTREE                # exit 0 PRESERVED, 1 UNPRESERVED, 2 UNKNOWN; inspects, removes nothing
 python3 $H/artifact_ops.py measure PATH...          # allocated and logical bytes, each inode once; unreadable is UNKNOWN
 python3 $H/artifact_ops.py count MANIFEST           # entries, paths, objects, digests and bytes kept apart
 python3 $H/artifact_ops.py references TARGET... --root DIR... --control FILE:TOKEN...
@@ -149,7 +151,7 @@ an agent calls it, and only what is classified.
 | A truncated or name-filtered process list | `path_in_use.py`: every process, directories and open files. A watcher can recreate a removed path |
 | "Nothing uses it now, so nothing needs it" | Another project's environment may link to an idle store: ask what depends on it |
 | "The tool says its prune is safe" | Safe for the tool, not for your data; compare its scope with the approval |
-| Forcing a worktree removal | Plain `git worktree remove`; its refusals protect work. One refusal is structural (initialised submodules): [every check, and the owner's authorization of that one removal](references/procedures.md#a-worktree-with-initialised-submodules) |
+| Forcing a worktree removal | Plain `git worktree remove`; its refusals protect work. One refusal is structural (initialised submodules): [`worktree_check.py` PRESERVED, and the owner's authorization of that one removal](references/procedures.md#a-worktree-with-initialised-submodules) |
 | Whole-disk free space as proof of recovery | Report the tree's change; name the volume's other writers |
 | A shared cache's size or charge as this project's use | Four quantities, four names; what a project caused is unknown |
 | Compressing frozen evidence in place; rebuilding a cited binary | Both change its digest: archive externally, keep the original |

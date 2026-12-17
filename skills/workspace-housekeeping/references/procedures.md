@@ -141,29 +141,52 @@ Observed with git 2.54.0 (2026-12-17): a worktree whose submodules were never in
 does not change that. Other versions may differ: go by the message git prints, not by this paragraph.
 
 This does not make `--force` an ordinary step. With `--force`, git also drops the check that protects modified and
-untracked files, and the removal takes the submodules' own git directories with it: commits, branches and stashes
-made only inside a submodule of that worktree are gone. So the rule above stands, with one named case:
+untracked files, and the removal deletes the submodules' own git directories, which live under the worktree's entry
+in the main repository: commits, branches, stashes and reflogs made only inside a submodule of that worktree are gone.
+That includes a submodule that was **deinitialised**: its folder is empty, `git submodule foreach` no longer visits
+it, the worktree reports clean, and its git directory with any local history is still there and still deleted.
+
+So the rule above stands, with one named case, and only when all of this holds:
 
 1. **It is this refusal and no other.** The message is the one above. A refusal that mentions modified or untracked
    files, or a lock, is the ordinary kind: stop and find out why.
-2. **Every check of steps 1 to 3 passes** for the worktree itself, and the same for **each submodule in it**: clean,
-   no commit that is not on one of its remotes, no stash.
-3. **The owner authorizes that removal:** this worktree, this command. Name the prohibition when asking ("the
-   procedure never force-removes a worktree; this one cannot be removed otherwise because of its submodules; the
-   checks passed"). An earlier or general approval, or the authorization that created the worktree, is not it.
-4. **Revalidate and remove in one step:**
+2. **Steps 1 to 3 pass for the worktree,** as for any removal.
+3. **[`worktree_check.py`](../scripts/worktree_check.py) answers PRESERVED:**
    ```bash
-   test -z "$(git -C "$WORKTREE" status --porcelain)" \
-     && [ "$(git -C "$WORKTREE" rev-list --count HEAD --not --remotes --glob='refs/backup/*')" = 0 ] \
-     && git -C "$WORKTREE" submodule foreach --quiet --recursive \
-          'test -z "$(git status --porcelain)" && [ "$(git rev-list --count --all --not --remotes)" = 0 ] && test -z "$(git stash list)"' \
+   python3 scripts/worktree_check.py "$WORKTREE" --ignored-moved     # exit 0 PRESERVED, 1 UNPRESERVED, 2 UNKNOWN
+   ```
+   It finds every repository the removal would delete on disk (under the worktree's `modules`, nested ones and
+   deinitialised ones included, and any `.git` inside the worktree) instead of asking git which submodules are
+   active. For each it requires a clean tree or index, no operation in progress, and that every commit a branch, a
+   detached HEAD, a stash, a reflog or an unreachable object still holds is contained in a tip the remote advertises
+   when asked now. A remote-tracking ref is not accepted: it records the last fetch, not the remote. It also refuses
+   a locked worktree, the main worktree, and commits that only the worktree's own HEAD or reflog hold. Pass
+   `--ignored-moved` only after step 2 of the ordinary procedure; without it, ignored files are reported.
+   UNPRESERVED and UNKNOWN both end here. UNKNOWN is what it says when a remote does not answer, a folder cannot
+   be read, or something under `modules` is not recognised; when it asks for a fetch, fetch in that repository and
+   run it again. Do not work around either answer, and do not replace the tool by commands of your own: a shell
+   test such as `test -z "$(git status --porcelain)"` takes a failed command for a clean result.
+4. **The owner authorizes that removal:** this worktree, this command, after seeing the tool's output. Name the
+   prohibition when asking ("the procedure never force-removes a worktree; this one cannot be removed otherwise
+   because of its submodules; the checks passed, here is their output"). An earlier or general approval, or the
+   authorization that created the worktree, is not it.
+5. **Check again, then remove,** each gated on the one before:
+   ```bash
+   python3 scripts/worktree_check.py "$WORKTREE" --ignored-moved \
      && python3 scripts/path_in_use.py "$WORKTREE" \
      && git worktree remove --force "$WORKTREE"
    ```
-   If any part fails, nothing is removed: report which, and leave the worktree.
+   One `--force`, never two: the second overrides a lock. Chaining repeats the checks as late as possible; it does
+   not close the gap between a check and the removal. A process that starts writing in between, or a commit made
+   in a submodule in that moment, is not seen: remove only a worktree nobody is working in.
 
-Without that authorization the worktree stays, and is reported as blocked with this reason. Never remove its folder
-by hand instead: that leaves git's record of the worktree behind and skips the same checks.
+What the tool cannot establish, it does not excuse. It does not ask whether the remote will keep what it advertises,
+and it only names a remote that is a path on the same machine, which is no backup. A submodule's local
+configuration, hooks and excludes go unexamined. If history is preserved some other way (a bundle in a private
+backup), the tool cannot know: that removal is the owner's own to make.
+
+Without a PRESERVED answer and that authorization, the worktree stays, and is reported as blocked with the reason.
+Never remove its folder by hand instead: that leaves git's record of the worktree behind and skips the same checks.
 
 When a worktree of a project with submodules is authorized, say then that its removal will need this step. Such a
 worktree also starts with empty submodule folders: a build in it fails on missing sources without naming the cause
