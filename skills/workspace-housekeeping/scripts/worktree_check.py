@@ -214,11 +214,11 @@ def inspect(target: str, ignored_moved: bool = False) -> tuple[int, list[str]]:
 def self_test() -> list[str]:
     failures: list[str] = []
     base = tempfile.mkdtemp(prefix="worktree-check-")
-    ident = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always", "-c", "init.defaultBranch=main",
-             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always", "-c", "init.defaultBranch=main")
+    alone = env() | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}     # the fixtures are built without this machine's git settings
 
     def run(*args: str, cwd: str, ok=(0,)) -> str:
-        r = subprocess.run(["git", *ident, *args], cwd=cwd, env=env(), capture_output=True, text=True, timeout=TIMEOUT)
+        r = subprocess.run(["git", *ident, *args], cwd=cwd, env=alone, capture_output=True, text=True, timeout=TIMEOUT)
         if r.returncode not in ok:
             raise RuntimeError(f"fixture: git {' '.join(args)} in {cwd}: exit {r.returncode}: {r.stderr.strip()[:300]}")
         return r.stdout
