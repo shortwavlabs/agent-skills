@@ -1,0 +1,8 @@
+# The fixture owner's limits for renderer_check, fixed before the first measurement (2026-12-16). They are this
+# fixture's, chosen generously for a small scene; they are not recommendations for any product.
+limit	value
+editor_mb	700
+editors_mb.2	1100
+cycle_growth_mb	24
+startup_ms	5000
+stall_ms	250

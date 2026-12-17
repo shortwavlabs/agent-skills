@@ -39,9 +39,12 @@ REPORT.json:
   cycles       one entry per planned kind: {"kind": "open-close", "completed": 10, "after_mb": [...],
                "helpers_after": [...]}: the footprint and the number of helper processes after each cycle has
                settled, in one living host process. A "context-loss" entry also carries what shows the editor
-               came back, one value per cycle: "recovery": {"views_compared": [...], "views_matching": [...],
-               "parameters_compared": [...], "parameters_matching": [...]}: views captured after the loss against
-               the same views before it, and parameter values read from the host against those before it.
+               came back, one value per cycle: "recovery": {"losses_observed": [...],
+               "restorations_observed": [...], "views_compared": [...], "views_matching": [...],
+               "parameters_compared": [...], "parameters_matching": [...]}: how many context-lost and
+               context-restored events the measuring code itself received in that cycle (its own listeners on
+               the canvas, not the editor's word), views captured after the loss against the same views before
+               it, and parameter values read from the host against those before it. A cycle is one loss.
   startup      "runs": [{"cold": true, "load_1m": x, "total_ms": t, "stages": [{"name", "start_ms", "end_ms"}]}]:
                from the editor's creation to the first complete frame. At least --min-runs cold runs (a new host
                process each); warm runs (a second editor in the same process) show how much is first-use work.
@@ -63,8 +66,10 @@ What is judged:
   cycles   completed must equal the plan; FAIL when helper processes accumulate, or when the footprint after
            the last cycle exceeds the one after the second (the first cycle pays for caches) by more than
            plan.limits.cycle_growth_mb. Without that limit the growth is a figure. Context loss: footprints and
-           cycle counts are not recovery. INSUFFICIENT without the recovery counts or when a cycle compared
-           nothing; FAIL when a view or a parameter differs after a loss.
+           cycle counts are not recovery, and neither are matching views after a loss that was never observed.
+           INSUFFICIENT without the recovery counts, when a cycle observed no loss or anything other than one
+           loss and at most one restoration, or when a cycle compared nothing; FAIL when the context was not
+           restored after an observed loss, or when a view or a parameter differs after one.
   startup  median and spread per stage, the largest stage, cold minus warm per stage where warm runs exist. The
            share no stage covers is judged in every run, cold and warm (INSUFFICIENT above --uncovered: the
            decomposition does not explain that run). FAIL when any cold run exceeds plan.limits.startup_ms.
@@ -99,7 +104,7 @@ SECTIONS = ("memory", "cycles", "startup", "pacing")
 DEFAULTS = dict(min_samples=10, min_seconds=10.0, settle=0.05, estimate_tolerance=0.25, unexplained=0.2, over_attributed=0.05,
                 min_hold=3.0, min_runs=3, uncovered=0.2, min_frames=120, stall_frames=3.0)
 LIMITS = ("editor_mb", "editors_mb", "cycle_growth_mb", "startup_ms", "stall_ms")
-RECOVERY = ("views_compared", "views_matching", "parameters_compared", "parameters_matching")
+RECOVERY = ("losses_observed", "restorations_observed", "views_compared", "views_matching", "parameters_compared", "parameters_matching")
 WAIVABLE = ("instances", "context-loss")
 
 EXAMPLE = {
@@ -115,7 +120,7 @@ EXAMPLE = {
                     {"class": "shadow maps", "estimated_mb": 64, "freed_mb": 66, "held_s": 5}]},
     "cycles": [{"kind": "open-close", "completed": 5, "after_mb": [150, 131, 132, 131, 132], "helpers_after": [1, 1, 1, 1, 1]},
                {"kind": "context-loss", "completed": 3, "after_mb": [530, 512, 511], "helpers_after": [3, 3, 3],
-                "recovery": {"views_compared": [4, 4, 4], "views_matching": [4, 4, 4], "parameters_compared": [12, 12, 12], "parameters_matching": [12, 12, 12]}}],
+                "recovery": {"losses_observed": [1, 1, 1], "restorations_observed": [1, 1, 1], "views_compared": [4, 4, 4], "views_matching": [4, 4, 4], "parameters_compared": [12, 12, 12], "parameters_matching": [12, 12, 12]}}],
     "startup": {"runs": [{"cold": True, "load_1m": 1.4, "total_ms": 900 + d,
                           "stages": [{"name": "fetch and decode", "start_ms": 20, "end_ms": 520 + d},
                                      {"name": "environment", "start_ms": 520 + d, "end_ms": 700 + d},
@@ -342,8 +347,8 @@ def check_cycles(entries, plan, env, t):
             notes.append("context-loss: footprints and cycle counts do not show that the editor came back; the recovery counts do")
             rec = e.get("recovery")
             if rec is None:
-                lacking.append("context-loss: no recovery evidence: per cycle, views after the loss compared with the same views before it, and parameter values "
-                               "read from the host compared with those before it")
+                lacking.append("context-loss: no recovery evidence: per cycle, the context-lost and context-restored events observed, views after the loss "
+                               "compared with the same views before it, and parameter values read from the host compared with those before it")
                 continue
             need(rec, f"{where}.recovery", *RECOVERY)
             for key in RECOVERY:
@@ -351,6 +356,18 @@ def check_cycles(entries, plan, env, t):
                     raise ReportError(f"{where}.recovery.{key} holds one count per completed cycle ({done})")
                 for j, v in enumerate(rec[key]):
                     count(v, f"{where}.recovery.{key}[{j}]")
+            lost, restored = rec["losses_observed"], rec["restorations_observed"]
+            said = lambda cycles: ", ".join(map(str, cycles))
+            unseen = [j + 1 for j, a in enumerate(lost) if a == 0]
+            odd = [j + 1 for j, (a, b) in enumerate(zip(lost, restored)) if a > 1 or b > a]
+            down = [j + 1 for j, (a, b) in enumerate(zip(lost, restored)) if a == 1 and b == 0]
+            if unseen:                                           # an editor that was never interrupted matches itself
+                lacking.append(f"context-loss: no context loss observed in cycle {said(unseen)}: views and parameters that match there show nothing about recovery")
+            if odd:
+                lacking.append(f"context-loss: cycle {said(odd)} observed {', '.join(f'{lost[j - 1]} lost and {restored[j - 1]} restored' for j in odd)}: "
+                               "a cycle is one loss and its restoration, and these counts are of something else")
+            if down:
+                fails.append(f"context-loss: the context was not restored after the loss of cycle {said(down)}")
             for what in ("views", "parameters"):
                 compared, matching = rec[f"{what}_compared"], rec[f"{what}_matching"]
                 if any(b > a for a, b in zip(compared, matching)):
@@ -637,6 +654,16 @@ def self_test() -> int:
     loss = lambda r: r["cycles"][1]
     case("context loss counted, recovery not shown", lambda r: loss(r).pop("recovery"), "cycles", "INSUFFICIENT", "no recovery evidence")
     case("context loss says what counts are not", lambda r: None, "cycles", "MEASURED", "do not show that the editor came back")
+    case("matching views after a loss nobody observed", lambda r: loss(r)["recovery"].update(losses_observed=[1, 0, 1], restorations_observed=[1, 0, 1]), "cycles", "INSUFFICIENT", "no context loss observed in cycle 2")
+    case("no loss observed in any cycle", lambda r: loss(r)["recovery"].update(losses_observed=[0, 0, 0], restorations_observed=[0, 0, 0]), "cycles", "INSUFFICIENT", "no context loss observed in cycle 1, 2, 3")
+    case("a restoration without a loss", lambda r: loss(r)["recovery"].update(losses_observed=[1, 0, 1], restorations_observed=[1, 1, 1]), "cycles", "INSUFFICIENT", "cycle 2 observed 0 lost and 1 restored")
+    case("two losses counted as one cycle", lambda r: loss(r)["recovery"].update(losses_observed=[1, 2, 1], restorations_observed=[1, 2, 1]), "cycles", "INSUFFICIENT", "cycle 2 observed 2 lost and 2 restored")
+    case("more restorations than losses", lambda r: loss(r)["recovery"].update(restorations_observed=[1, 1, 2]), "cycles", "INSUFFICIENT", "cycle 3 observed 1 lost and 2 restored")
+    case("a loss the context did not come back from", lambda r: (loss(r)["recovery"].update(restorations_observed=[1, 1, 0]), limits(r, cycle_growth_mb=20)), "cycles", "FAIL", "not restored after the loss of cycle 3")
+    refused("recovery without the observed events", lambda r: loss(r)["recovery"].pop("losses_observed"), "losses_observed")
+    refused("recovery without the observed restorations", lambda r: loss(r)["recovery"].pop("restorations_observed"), "restorations_observed")
+    refused("observed events for fewer cycles", lambda r: loss(r)["recovery"].update(losses_observed=[1, 1]), "one count per completed cycle")
+    refused("an observed loss that is true", lambda r: loss(r)["recovery"].update(losses_observed=[True, 1, 1]), "must be an integer")
     case("a loss after which no view was compared", lambda r: loss(r)["recovery"].update(views_compared=[4, 0, 4], views_matching=[4, 0, 4]), "cycles", "INSUFFICIENT", "no views compared after loss 2")
     case("a loss after which no parameter was compared", lambda r: loss(r)["recovery"].update(parameters_compared=[0, 0, 0], parameters_matching=[0, 0, 0]), "cycles", "INSUFFICIENT", "no parameters compared after loss 1, 2, 3")
     case("parameters lost with the context", lambda r: loss(r)["recovery"].update(parameters_matching=[12, 12, 9]), "cycles", "FAIL", "parameters differ after loss 3")

@@ -61,7 +61,7 @@ Every GPU resource has one owner with a dispose path. After teardown in a living
 | Shadow maps | each shadow light | `light.shadow.dispose()` |
 | Transmission target, one per camera | the renderer | `renderer.dispose()` only, as measured ([below](#what-a-probe-bake-leaves-behind)) |
 | Renderer, programs, context | the page | `renderer.dispose()`, then drop the canvas |
-| Listeners, timers, pending frames, open gestures | the page | one idempotent teardown ([rendering and lifetime](threejs-webview-ui.md#rendering-threading-and-lifetime)) |
+| Listeners, timers, pending frames, open gestures | the page | one idempotent teardown ([rendering and lifetime](threejs-rendering-lifetime.md#rendering-threading-and-lifetime)) |
 
 Decoded images and vertex arrays are CPU copies the loader keeps for the editor's whole life; releasing them early is optional and has preconditions (below).
 
@@ -79,6 +79,7 @@ Decoded images and vertex arrays are CPU copies the loader keeps for the editor'
 - **One idempotent teardown**, reached from page hide, editor destruction and failure: cancel frames and timers, end open gestures, remove listeners, dispose what the page owns, dispose the renderer.
 - **Repeat it in one living host process** (the plan's cycles): footprint and helper count after each settled close. The first cycle pays for caches; growth after the second is kept per cycle. Close during a load, a loss and a recovery too.
 - **A context-loss cycle is judged on what came back**, not on its footprint: after each loss, views compared with the same views before it, and parameter values read from the host compared with those before it. `renderer_check.py` needs both counts per cycle.
+- **A loss that nobody observed is not a recovery.** An editor that was never interrupted matches itself. The measuring code puts its own `webglcontextlost` and `webglcontextrestored` listeners on the canvas and reports, per cycle, how many of each it received (`losses_observed`, `restorations_observed`); the editor's own word does not count. `renderer_check.py` refuses a report without them, answers INSUFFICIENT for a cycle with no observed loss or with counts that are not one loss and its restoration, and FAIL when the context was not restored.
 - **Set-up must survive being run twice.** Code that patches shared library state (shader chunks, prototypes) and then refuses its own patch stops a second editor in the same page, and stopped a measurement.
 - **Check the harness before the product.** A test host that creates WebViews in a loop without draining an autorelease pool per iteration keeps every closed WKWebView alive, and measures its own leak ([lifecycle controls](webview-ui.md#windowed-lifecycle-and-visible-window-testing)).
 - **Idle draws nothing.** On-demand rendering is part of the lifecycle: count frames while nothing changes (the `frames` section of `interaction_check.py`, `guitar-gear-qa`).

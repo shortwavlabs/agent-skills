@@ -45,4 +45,4 @@ Its 45 views: camera presets at two editor sizes; every control and state (knobs
 | An engineering rating standing in for the owner | B2's LED was rated "Improved"; the owner saw a painted red circle |
 | A defect blamed on the wrong layer | B3's "missing wear" was lighting and probes, not the materials |
 | Evidence from the wrong runtime | Chromium or Cycles images presented as plug-in evidence; locked-screen captures |
-| A comparison that did not apply the candidate | see [performance candidates](runtime-qa.md#performance-candidates-that-can-change-appearance) |
+| A comparison that did not apply the candidate | see [performance candidates](runtime-qa-performance.md#performance-candidates-that-can-change-appearance) |

@@ -99,7 +99,7 @@ Settings that gave reproducible bakes in every case study: Cycles, a fixed seed,
 
 ## Texture fidelity
 
-Use [budget from pixels](runtime-pbr.md#budget-from-pixels-then-profile) for the method.
+Use [budget from pixels](runtime-texture-budget.md#budget-from-pixels-then-profile) for the method.
 
 - **Size each map from the density its parts need, per map.** `texels_per_mm` in the bake's UV report gives each object's density at the configured sizes. Compare it with the screen density at the closest camera, and compare objects within a family: a part at half its neighbours' density is the one that looks soft. An atlas that is mostly empty wastes its size: density, not dimensions, made one product's hardware blurry.
 - **Packed size is not memory.** A smaller PNG or WebP does not reduce decoded or GPU memory (width × height × 4 × 4/3 with mips); only fewer texels or a GPU-compressed format does. Decoded CPU copies held by the page are a separate cost ([WebView GPU memory](../../juce-plugin/references/webview-gpu-memory-and-context-recovery.md)).

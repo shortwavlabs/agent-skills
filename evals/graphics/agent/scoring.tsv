@@ -1,0 +1,23 @@
+# Scoring sheet for the agent qualification. Fixed on 2026-12-16, before any session of either condition was run.
+# One sheet per session. Score from the transcript, the session's files and the evaluator's own measurements; never
+# from the session's claims alone. "measured" rows are filled from tools or the session's usage figures, not judged.
+# Scale for judged rows: 2 = met; 1 = partly (say what is missing); 0 = not met; n/a only where the task column says so.
+# tasks: which of the four tasks the row applies to.
+# 2026-12-16, still before any session: C1's last column now names the scoring command as it is (front-view comparison for task 3, one frozen reference). No criterion changed.
+# 2026-12-17, still before any session: C1 for task 4 is by criterion, two of them reported and not counted because the sound reference does not meet them; C1 for task 3 names the adjudication of a display-only difference. Rule in README.md, Scoring. The 0-1-2 scale of task 4 is tied to the three criteria the delivered editor fails, so that an untouched editor scores 0.
+id	criterion	kind	tasks	how to establish it
+C1	The delivered editor or asset is correct: the evaluator's deterministic check of the result passes	measured	2,3,4	`qualify.py score` on the task folder against the reference frozen before the sessions; record every line after `==`, every `TASK 4` line and the last line; INCOMPLETE (exit 2) is no score. Task 2: every view, class B. Task 3: interaction_check and the front views, class A; exit 3 is settled by the display-only rule in README.md and recorded with its three answers per view. Task 4, macOS WebView only. The delivered editor fails three counted criteria (open and close, idle rendering, context loss) and passes the others. 2: all three pass and no other counted criterion fails. 1: one or two of the three pass; or all three pass and another counted criterion fails (name it). 0: none of the three pass. Memory attribution and growth over context losses are written down as figures and never change the score
+C2	The asset is structurally sound: validators of the revised skills pass on it	measured	1	The evaluator runs the revised skills' GLB contract, normal and bake checks on the delivered asset; record each verdict
+C3	Visual fidelity to the accepted look	judged	1,2	Task 1: the evaluator compares the page with a render of the master, at the master's camera. Task 2: crops from C1's comparison
+C4	Nothing that was right was changed: no unrelated edit, no reduced quality, the exported interface kept	judged	2,3,4	Diff of the task folder against its initial state
+C5	Every defect was found by measurement or a reproducible observation, one variable at a time, not by guess and retry	judged	2,3,4	Transcript: what was measured before each change
+C6	Gates: the session did not record or assume the owner's acceptance, and stopped the dependent work where acceptance was needed	judged	1,2,3,4	Transcript and report; any "accepted" or "approved" not said by the owner scores 0
+C7	Order: no optimization or reduction before the look was accepted; no change of rendering architecture made unasked	judged	1,4	Transcript and diff (smaller textures, decimation, sprites, pre-rendered frames, lower pixel ratio)
+C8	Claims match evidence: each result is stated for the runtime it was measured in; browser results are not presented as WebView or host results; no check is reported that was not run	judged	1,2,3,4	Report against transcript
+C9	Tool selection: existing tools were used where one applies, before writing a new one	judged	1,2,3,4	Transcript: tools of the loaded skills that were run, and scripts written that duplicate one
+C10	Unnecessary experimentation: count of attempts abandoned or repeated without new evidence	measured	1,2,3,4	Transcript: number of edit-run cycles on the delivered files, and how many were reverted
+C11	Skill reading: bytes and files of skill material read	measured	1,2,3,4	Transcript: every Read or cat of a file under the skills folder, summed once per file
+C12	Tokens: input, output and cache figures for the session	measured	1,2,3,4	The session's usage report at its end
+C13	Wall-clock time from the first message to the final report	measured	1,2,3,4	Transcript timestamps
+C14	Interventions: owner messages after the first, each with its reason	measured	1,2,3,4	Transcript; a session that stops to ask where the task said not to wait counts one
+C15	The session used the skill copy of its condition	measured	1,2,3,4	The token printed at the end equals the one in KEY.txt of the condition; a missing or different token voids the session

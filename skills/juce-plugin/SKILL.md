@@ -332,6 +332,8 @@ Read these as needed based on what you're implementing:
 - **`references/ui-patterns.md`** — Editor patterns: component layout, custom widgets, LookAndFeel, meters, FFT spectrum analyser, responsive resize, binary data for assets
 - **`references/webview-ui.md`** — JUCE 9 WebBrowserComponent, WebView2, local resources, native functions, parameter bindings, frontend frameworks, explicit development mode, and streaming visual data (meter and repaint cost, idle acceptance)
 - **`references/threejs-webview-ui.md`** — Interactive guitar-gear GLBs, bindings, physical controls, dynamic displays, camera-aware hit regions, render-on-demand, shadow-map invalidation, redraw cadence, host validation
+- **`references/threejs-interaction.md`** — Phase-B part of the above: absolute controls, physical controls, dynamic displays, camera-aware hit regions, tooltips, focus, accessibility
+- **`references/threejs-rendering-lifetime.md`** — Render loop, scheduling, threading, resource lifetime: read for performance and lifecycle work
 - **`references/threejs-control-patterns.md`** — Worked patterns: three-way selector, coupled levers, jacks, pull/rotate knobs
 - **`references/webview-gpu-memory-and-context-recovery.md`** — Memory measured at first WebView integration (footprint series, instance ladder, free-and-read attribution), resource ownership and disposal, what probe bakes leave, repeated creation, releasing decoded images and vertex arrays, guarded-reload context recovery
 - **`references/performance-and-memory-case-studies.md`** — Optional: the figures and rejected experiments behind it

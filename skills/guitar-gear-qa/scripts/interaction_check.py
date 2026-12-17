@@ -27,6 +27,8 @@ REPORT.json holds "expected" and six sections. Screen positions are CSS pixels o
                                                 the display and one blank; null when no pixel differs
              "occluded_px": 1200, "occluded_px_changed": 0}   pixels of the surface that a nearer part covers in
                                                 this pose, and how many of them are among the differing pixels.
+                                                Count only pixels wholly inside the covering part: on its
+                                                antialiased edge a pixel shows some of the display and differs.
                                                 occluded_px_changed is required whenever occluded_px is positive.
             FAIL when nothing is drawn in a pose, when the content's box leaves the surface's box by more than
             --display-px (content that is not on the surface: an overlay registered in one camera), when it does

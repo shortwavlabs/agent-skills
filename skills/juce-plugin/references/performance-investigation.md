@@ -23,7 +23,7 @@ This reference owns the plugin-level method: attribution, measurement, tooling, 
 
 - Speeding up a validated circuit model without changing it (shared channels, settled-state hold, what forces re-validation): `circuit-to-dsp` skill, [model-performance.md](../../circuit-to-dsp/references/model-performance.md).
 - Meter, repaint, telemetry and DOM cost in a WebView: [webview-ui.md](webview-ui.md#streaming-visual-data).
-- Three.js render and shadow invalidation, redraw cadence: [threejs-webview-ui.md](threejs-webview-ui.md#rendering-threading-and-lifetime). Pixel ratio, map resolutions and draw calls: [renderer cost settings](#renderer-cost-settings-are-hypotheses).
+- Three.js render and shadow invalidation, redraw cadence: [threejs-webview-ui.md](threejs-rendering-lifetime.md#rendering-threading-and-lifetime). Pixel ratio, map resolutions and draw calls: [renderer cost settings](#renderer-cost-settings-are-hypotheses).
 - Visual accept/reject evidence for anything that can change the picture: `guitar-gear-qa` skill, [runtime-qa.md](../../guitar-gear-qa/references/runtime-qa.md#performance-candidates-that-can-change-appearance).
 - Runtime texture density and memory: `guitar-gear-materials` skill, [runtime-pbr.md](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile).
 
@@ -165,7 +165,7 @@ The first three are engineering work, done with the evidence shown; where the pr
 
 A static editor with no intentionally continuous visual behaviour should approach zero frames, zero unnecessary bridge traffic, zero resize callbacks and zero polling when nothing changes. Intentional activity is legitimate and is measured, not forbidden ([idle acceptance](webview-ui.md#idle-acceptance)). Verify with counters, not by reading the code, then measure three active cases separately: audio playing (meter or other telemetry), direct manipulation (orbit, drag, zoom) and host-driven change (automation, preset load).
 
-The patterns have their owners: [webview-ui.md](webview-ui.md#streaming-visual-data) for telemetry, repaint and DOM cost; [threejs-webview-ui.md](threejs-webview-ui.md#rendering-threading-and-lifetime) for invalidation, shadow maps and redraw cadence. Anything that can change the picture is a candidate to accept or reject on matched evidence, not a default.
+The patterns have their owners: [webview-ui.md](webview-ui.md#streaming-visual-data) for telemetry, repaint and DOM cost; [threejs-webview-ui.md](threejs-rendering-lifetime.md#rendering-threading-and-lifetime) for invalidation, shadow maps and redraw cadence. Anything that can change the picture is a candidate to accept or reject on matched evidence, not a default.
 
 ### Renderer cost settings are hypotheses
 
