@@ -4,8 +4,32 @@
   normal_audit.py REFERENCE.glb CANDIDATE.glb [--node NAME ...] [--ref-node NAME ...] [--exclude PREFIX ...]
                   [--radius 2e-5] [--flat-deg 0.5] [--max-inface-over5 0.5] [--max-corner-over5 0.5]
                   [--max-unreachable 0] [--max-shaded-over5 PCT] [--degenerate-area 1e-12] [--json OUT.json]
+  normal_audit.py --mesh ASSET.glb [--node NAME ...] [--exclude PREFIX ...] [--off-deg 30] [--flat-deg 0.5]
+                  [--degenerate-area 1e-12] [--strict] [--json OUT.json]
   normal_audit.py --make-fixtures DIR
   normal_audit.py --self-test
+
+--mesh audits one file against itself, before the first bake or export is trusted. A path tracer hides mesh faults that a
+rasteriser draws: zero-area faces and stored normals far off a flat face show nothing in Cycles and become ticks,
+notches and dark wedges in a real-time renderer. Run it on a full-resolution GLB of the master. It reports and repairs
+nothing: what to weld, drop or re-shade is a modelling decision, made in the source. Per node and material:
+  DEFECT   (exit 1) triangles with a non-finite position or normal; NORMAL vectors whose length is not 1 within 1e-3
+  WARNING  zero-area triangles (area <= --degenerate-area m^2): no normal and no tangent can be defined on them
+           The default, 1e-12 m^2, is one square micrometre and counts very thin slivers too; on one real part it
+           counted twice what 1e-16 did. Give a smaller value to count collapsed faces only
+  WARNING  zero-length edges: two corners of a triangle at the same place (within 0.1 um)
+  WARNING  non-manifold edges: more than two triangles with area on one edge, where smooth shading has no single
+           answer. Zero-area triangles are left out of every edge count: the faults they cause are theirs
+  WARNING  stored normals more than --off-deg (default 30) from the face on planar patches. A planar patch is a
+           triangle with at least one neighbour across an edge within --flat-deg of its own plane. On such a face the
+           interpolated normal should be the face's; a corner far off it draws a gradient or a tick on a flat surface.
+           A heuristic: the two triangles of a quad on a coarse cylinder are a planar patch too, with corners half a
+           segment off (5.6 degrees at 32 segments), which is why the default is 30 and the distribution is printed.
+  INFO     open edges (one triangle): normal on shells and cut parts, listed for orientation only.
+Warnings do not change the exit status unless --strict is given: each is a diagnosis to look at, not a verdict.
+A file in which no triangle was audited (an empty scene, or --node and --exclude left nothing) is an error, exit 2,
+with or without --strict: nothing was checked.
+Vertices are matched by position on a 0.1 um grid, so split normals and UV seams do not open the mesh.
 
 Why: a reduced mesh can sit within micrometres of its reference and still shade wrong. A renderer interpolates the three
 corner normals across each triangle, so a large triangle running from a fillet across a flat wall drags the fillet's tilt
@@ -614,6 +638,104 @@ def audit(reference, candidate, names=(), ref_names=None, exclude=("HIT_",), rad
                 seconds=round(time.perf_counter() - t0, 2))
 
 
+MESH_WELD = 1e-7      # metres: vertices in the same 0.1 um cell are one place
+
+
+def mesh_audit(path, names=(), exclude=("HIT_",), degenerate_area=1e-12, flat_deg=0.5, off_deg=30.0, strict=False):
+    """One file, no reference. Reports mesh faults a rasteriser draws; changes nothing."""
+    t0 = time.perf_counter()
+    parts, info = load_parts(path, set(names), exclude, maps=False)
+    cos_flat = math.cos(math.radians(flat_deg))
+    keys = ("triangles", "nonfinite_triangles", "nonunit_normals", "zero_area_triangles", "zero_length_edges",
+            "non_manifold_edges", "open_edges", "planar_triangles", "planar_corners_off")
+    rows, angles_all = {}, []
+    for part in parts:
+        P, N, I, bad = part["P"], part["N"], part["I"], part["bad"]
+        row = rows.setdefault(part["row"], dict({k: 0 for k in keys}, angles=[]))
+        row["triangles"] += len(I)
+        row["nonunit_normals"] += part["nonunit"]
+        # ponytail: a grid cell, not a distance: two points 0.1 um apart can fall in neighbouring cells. Enough to join
+        # split normals and seams (identical positions); use a real weld radius if near-coincident vertices matter.
+        cells, vid = {}, []
+        for v, (x, y, z) in enumerate(P):
+            vid.append(-1 if v in bad else cells.setdefault((round(x / MESH_WELD), round(y / MESH_WELD), round(z / MESH_WELD)), len(cells)))
+        n = len(cells) + 1
+        face, first, second, many = [None] * len(I), {}, {}, set()
+        for t, (a, b, c) in enumerate(I):
+            if a in bad or b in bad or c in bad:
+                row["nonfinite_triangles"] += 1
+                continue
+            row["zero_length_edges"] += (vid[a] == vid[b]) + (vid[b] == vid[c]) + (vid[c] == vid[a])
+            area, fn = triangle_area_normal(P[a], P[b], P[c])[:2]
+            if fn is None or area <= degenerate_area:
+                row["zero_area_triangles"] += 1
+                continue
+            face[t] = (-fn[0], -fn[1], -fn[2]) if part["mirrored"] else fn
+            for u, w in ((vid[a], vid[b]), (vid[b], vid[c]), (vid[c], vid[a])):
+                if u == w:
+                    continue
+                e = u * n + w if u < w else w * n + u
+                if e not in first:
+                    first[e] = t
+                elif e not in second:
+                    second[e] = t
+                else:
+                    many.add(e)
+        row["non_manifold_edges"] += len(many)
+        row["open_edges"] += len(first) - len(second)
+        planar = bytearray(len(I))
+        for e, t2 in second.items():
+            if e not in many:
+                f1, f2 = face[first[e]], face[t2]
+                if f1[0] * f2[0] + f1[1] * f2[1] + f1[2] * f2[2] >= cos_flat:
+                    planar[first[e]] = planar[t2] = 1
+        for t, on in enumerate(planar):
+            if on:
+                row["planar_triangles"] += 1
+                fx, fy, fz = face[t]
+                for v in I[t]:
+                    nx, ny, nz = N[v]
+                    angle = degrees(nx * fx + ny * fy + nz * fz)
+                    row["angles"].append(angle)
+                    row["planar_corners_off"] += angle > off_deg
+    defects, warnings = [], []
+    for name, row in sorted(rows.items()):
+        angles = row.pop("angles")
+        angles_all += angles
+        row["planar_corner_normals"] = stats(angles)
+        for key, text in (("nonfinite_triangles", "triangles with a non-finite position or normal"),
+                          ("nonunit_normals", "normals whose length is not 1")):
+            if row[key]:
+                defects.append(f"{name}: {row[key]} {text}")
+        for key, text in (("zero_area_triangles", f"zero-area triangles of {row['triangles']}"),
+                          ("zero_length_edges", "zero-length edges"),
+                          ("non_manifold_edges", "edges shared by more than two triangles"),
+                          ("planar_corners_off", f"corners on planar patches with a stored normal over {off_deg:g} degrees from the "
+                                                 f"face (max {row['planar_corner_normals']['max'] if angles else 0:g})")):
+            if row[key]:
+                warnings.append(f"{name}: {row[key]} {text}")
+    overall = {k: sum(r[k] for r in rows.values()) for k in keys}
+    if not overall["triangles"]:
+        raise GLBError("no triangle was audited: the file's scene draws no triangle mesh, or --node and --exclude left none. "
+                       "Nothing was checked, so this is not a pass")
+    overall["planar_corner_normals"] = stats(angles_all)
+    return dict(tool="normal_audit.py --mesh", file=info, rows=rows, overall=overall, defects=defects, warnings=warnings,
+                thresholds=dict(degenerate_area_m2=degenerate_area, flat_deg=flat_deg, off_deg=off_deg, weld_m=MESH_WELD, strict=strict),
+                passed=not defects and not (strict and warnings), seconds=round(time.perf_counter() - t0, 2))
+
+
+def describe_mesh(r):
+    o = r["overall"]
+    lines = [f"{r['file']['file']}: {len(r['rows'])} rows, {o['triangles']} triangles, {o['planar_triangles']} on planar patches, "
+             f"{o['open_edges']} open edges ({r['seconds']} s)"]
+    if o["planar_corner_normals"]:
+        lines.append(f"  stored normal against the face on planar patches, degrees: {o['planar_corner_normals']}")
+    lines += [f"  DEFECT   {d}" for d in r["defects"]] + [f"  WARNING  {w}" for w in r["warnings"]]
+    lines.append("PASS" + (f", {len(r['warnings'])} warnings to look at" if r["warnings"] else "") if r["passed"]
+                 else "FAIL" + (" (--strict: warnings fail)" if not r["defects"] else ""))
+    return "\n".join(lines)
+
+
 def describe(r):
     def s(x, unit_="deg"):
         return "-" if not x else (f"median {x['median']} p99 {x['p99']} max {x['max']} {unit_}"
@@ -745,6 +867,94 @@ FILTER_PNG = ("iVBORw0KGgoAAAANSUhEUgAAAAYAAAAFCAIAAADpOgqxAAAAaklEQVR4nAFfAKD/A
 FILTER_PNG_SHA = "5221992d37ebccd74e0bbc1d649ca515d361bc42c5d53eeef82815380620298b"   # 6 x 5 RGB, rows filtered 0..4
 
 
+def mesh_self_test(tmp, check):
+    """--mesh on generated parts: each fault alone, and the shapes that must not raise one."""
+    up = (0.0, 0.0, 1.0)
+
+    def plate(k=4, size=0.01):
+        P = [(size * i / k, size * j / k, 0.0) for j in range(k + 1) for i in range(k + 1)]
+        I = [t for j in range(k) for i in range(k) for q in [j * (k + 1) + i]
+             for t in ((q, q + 1, q + k + 2), (q, q + k + 2, q + k + 1))]
+        return P, [up] * len(P), I
+
+    def run(name, P, N, I, fields=None, **kw):
+        path = tmp / f"mesh_{name}.glb"
+        write_glb(path, [("PART", P, N, I, fields)])
+        return mesh_audit(path, **kw)["rows"]["PART"], mesh_audit(path, **kw)
+
+    P, N, I = plate()
+    row, r = run("clean", P, N, I)
+    check(r["passed"] and not r["warnings"] and row["planar_triangles"] == 32 and row["planar_corner_normals"]["max"] == 0
+          and row["open_edges"] == 16, f"mesh clean plate: {row} {r['warnings']}")
+    row, r = run("mirrored", P, N, I, dict(scale=[1.0, 1.0, -1.0]))
+    check(not r["warnings"] and row["planar_corner_normals"]["max"] < 0.01, f"mesh mirrored plate: {row} {r['warnings']}")
+    tilted = list(N)
+    tilted[12] = (math.sin(math.radians(40)), 0.0, math.cos(math.radians(40)))
+    row, r = run("tilted", P, tilted, I)
+    check(r["passed"] and row["planar_corners_off"] == 6 and 39.9 < row["planar_corner_normals"]["max"] < 40.1
+          and len(r["warnings"]) == 1, f"mesh tilted normal: {row} {r['warnings']}")
+    check(not run("tilted", P, tilted, I, strict=True)[1]["passed"], "mesh --strict: a warning did not fail")
+    check(not run("tilted", P, tilted, I, off_deg=45.0)[1]["warnings"], "mesh --off-deg 45: a 40-degree normal was reported")
+    row, r = run("zero", P + [P[0]], N + [up], I + [(0, len(P), 1)])
+    check(row["zero_area_triangles"] == 1 and row["zero_length_edges"] == 1 and row["non_manifold_edges"] == 0 and r["passed"],
+          f"mesh zero-area triangle: {row}")
+    row, r = run("fin", P + [(0.00125, 0.0, 0.002)], N + [(0.0, -1.0, 0.0)], I + [(0, 1, len(P))])
+    check(row["non_manifold_edges"] == 0 and row["open_edges"] == 17, f"mesh fin on a border edge: {row}")
+    row, r = run("fin3", P + [(0.005, 0.005, 0.002)], N + [(0.0, -1.0, 0.0)], I + [(6, 12, len(P))])
+    check(row["non_manifold_edges"] == 1 and any("more than two" in w for w in r["warnings"]), f"mesh non-manifold edge: {row}")
+    seg, CP, CN, CI = 32, [], [], []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        CP += [(0.005 * math.cos(a), 0.005 * math.sin(a), 0.0), (0.005 * math.cos(a), 0.005 * math.sin(a), 0.01)]
+        CN += [(math.cos(a), math.sin(a), 0.0)] * 2
+        j = 2 * ((i + 1) % seg)
+        CI += [(2 * i, j, j + 1), (2 * i, j + 1, 2 * i + 1)]
+    row, r = run("cylinder", CP, CN, CI)
+    check(not r["warnings"] and row["planar_triangles"] == 64 and 5.5 < row["planar_corner_normals"]["max"] < 5.7,
+          f"mesh smooth cylinder: {row} {r['warnings']}")
+    check(run("cylinder", CP, CN, CI, off_deg=5.0)[1]["warnings"], "mesh --off-deg 5: a 32-segment cylinder was not reported")
+    corners = [(x, y, z) for x in (0.0, 0.01) for y in (0.0, 0.01) for z in (0.0, 0.01)]
+    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    smooth = [unit(x - 0.005, y - 0.005, z - 0.005) for x, y, z in corners]
+    row, r = run("cube_smooth", corners, smooth, [t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+    check(row["planar_corners_off"] == 36 and 54 < row["planar_corner_normals"]["max"] < 55 and row["open_edges"] == 0,
+          f"mesh smooth-shaded cube: {row}")
+    HP, HN, HI = [], [], []
+    for a, b, c, d in quads:
+        fn = triangle_area_normal(corners[a], corners[b], corners[c])[1]
+        k = len(HP)
+        HP += [corners[a], corners[b], corners[c], corners[d]]
+        HN += [fn] * 4
+        HI += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+    row, r = run("cube_hard", HP, HN, HI)
+    check(not r["warnings"] and row["open_edges"] == 0 and row["planar_triangles"] == 12, f"mesh hard cube (split normals): {row} {r['warnings']}")
+    long_normal = list(N)
+    long_normal[3] = (0.0, 0.0, 1.5)
+    row, r = run("nonunit", P, long_normal, I)
+    check(not r["passed"] and any("length is not 1" in d for d in r["defects"]), f"mesh non-unit normal: {r['defects']}")
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        codes = [main(["--mesh", str(tmp / "mesh_tilted.glb")]), main(["--mesh", str(tmp / "mesh_tilted.glb"), "--strict"]),
+                 main(["--mesh", str(tmp / "mesh_nonunit.glb"), "--json", str(tmp / "m.json")])]
+    with contextlib.redirect_stderr(io.StringIO()):
+        codes.append(main(["--mesh", str(tmp / "absent.glb")]))
+    check(codes == [0, 1, 1, 2], f"mesh CLI exit codes: {codes}")
+    write_glb(tmp / "mesh_empty.glb", [])
+    P, N, I = plate()
+    write_glb(tmp / "mesh_hit_only.glb", [("HIT_PART", P, N, I, None)])
+    for name, argv in (("an empty scene", ["mesh_empty.glb"]), ("an empty scene, --strict", ["mesh_empty.glb", "--strict"]),
+                       ("only excluded nodes", ["mesh_hit_only.glb"]), ("--exclude left nothing", ["mesh_tilted.glb", "--exclude", "PART"])):
+        try:
+            mesh_audit(tmp / argv[0], strict="--strict" in argv, exclude=("PART",) if "--exclude" in argv else ("HIT_",))
+            check(False, f"mesh: {name} was audited as if it had triangles")
+        except GLBError as exc:
+            check("no triangle was audited" in str(exc), f"mesh: {name}: {exc}")
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as quiet:
+            code = main(["--mesh", str(tmp / argv[0])] + argv[1:])
+        check(code == 2 and "PASS" not in quiet.getvalue() and "no triangle was audited" in err.getvalue(), f"mesh CLI: {name}: exit {code}")
+    check("WARNING" in out.getvalue() and "DEFECT" in out.getvalue(), "mesh CLI: report text")
+    check(json.loads((tmp / "m.json").read_text())["tool"] == "normal_audit.py --mesh", "mesh CLI: JSON report")
+
+
 def self_test():
     problems = []
 
@@ -851,6 +1061,7 @@ def self_test():
             code = main([str(ref), str(bad), "--json", str(Path(tmp) / "r.json")])
         check(code == 1, "CLI: bad candidate did not exit 1")
         check(json.loads((Path(tmp) / "r.json").read_text())["passed"] is False, "CLI: JSON report")
+        mesh_self_test(Path(tmp), check)
     for p in problems:
         print("FAIL:", p)
     print("self-test:", "PASS" if not problems else f"{len(problems)} FAILED")
@@ -864,6 +1075,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("reference", nargs="?", type=Path)
     ap.add_argument("candidate", nargs="?", type=Path)
+    ap.add_argument("--mesh", type=Path, metavar="ASSET.glb", help="audit one file against itself (no reference)")
+    ap.add_argument("--off-deg", type=float, default=30.0, help="--mesh: stored normal against a planar face, degrees (default 30)")
+    ap.add_argument("--strict", action="store_true", help="--mesh: warnings fail too")
     ap.add_argument("--make-fixtures", type=Path, metavar="DIR", help="write the synthetic demonstration GLBs")
     ap.add_argument("--node", action="append", default=[], help="node or mesh name to audit (repeatable; default all)")
     ap.add_argument("--ref-node", action="append", help="reference node or mesh names, if they differ from --node")
@@ -881,6 +1095,18 @@ def main(argv=None):
         for p in make_fixtures(a.make_fixtures):
             print("wrote", p)
         return 0
+    if a.mesh:
+        if a.reference or a.candidate:
+            ap.error("--mesh takes one file and no REFERENCE or CANDIDATE")
+        try:
+            r = mesh_audit(a.mesh, a.node, [e for e in (a.exclude or ["HIT_"]) if e], a.degenerate_area, a.flat_deg, a.off_deg, a.strict)
+        except (GLBError, OSError, KeyError, IndexError, json.JSONDecodeError) as exc:
+            print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+        print(describe_mesh(r))
+        if a.json:
+            a.json.write_text(json.dumps(r, indent=1) + "\n")
+        return 0 if r["passed"] else 1
     if not (a.reference and a.candidate):
         ap.error("REFERENCE and CANDIDATE are required")
     try:
