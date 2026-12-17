@@ -34,7 +34,7 @@ Export the derivative to `web/assets`; the frontend build copies required runtim
 
 ## Implementation sequence
 
-Follow this order, reusing accepted artifacts and existing implementations at each phase:
+Follow this order, reusing accepted artifacts and existing implementations at each phase. These are the engineering tasks of the runtime pipeline, whose phases, gates and owner acceptances are in the `guitar-gear-qa` skill (`references/runtime-pipeline.md`), which decides where the two differ: steps 1 to 8 are its phase A; 9, 14 and 15 its phase B; 16, with the host gate of runtime QA, its phase D. Steps 10 to 13 are a thin slice through the target WebView and one host, made early on purpose: they give phase A its smoke test and first memory figure, and they are not the production qualification. Optimization, phase C, starts only after the look is accepted.
 
 1. Inspect Blender source and protect the accepted master.
 2. Create a runtime/export collection in a derivative file.

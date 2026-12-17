@@ -13,6 +13,8 @@ Read [studio recipes](references/studio-recipes.md) for lighting patterns, fixed
 
 Use when deriving an interactive editor from an accepted Blender product scene. Read [runtime presentation](references/runtime-presentation.md) for evaluated camera presets, coordinate/FOV conversion, framing constraints, studio-reflection intent and Blender/WebGL parity. Read [runtime lighting and probes](references/runtime-lighting-and-probes.md) for HDRI and ground reflections, card radiance, spot falloff, reflection-probe placement and how to tell a lighting fault from a material fault (case study). Keep accepted Blender cameras/lights intact and validate a separate runtime presentation.
 
+**Order and gates.** Runtime lighting is part of phase A of the runtime pipeline (the `guitar-gear-qa` skill, `references/runtime-pipeline.md`): calibrate it to the master before anything is optimized. The owner accepts the look; an error score does not. A later change to a light, a probe, tone mapping or the renderer version invalidates that acceptance: capture again and compare.
+
 ## Refinement decision rules
 
 Lock accepted systems and name the allowed changes before editing. For ambiguous visible defects, compare the baseline with restrained candidates under fixed conditions; keep the smallest change that improves reference match at delivery size. Stop when requested work is complete, delivery-preventing or visibly/dimensionally wrong issues are resolved, and protected systems pass regression checks; do not discard verified repairs or mark unfinished requirements passed to stop.

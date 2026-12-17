@@ -86,7 +86,7 @@ The accepted Blender master stays intact; a semantic GLB is derived from it, val
 |---|---|---|
 | Dimensions, construction, semantic nodes, pivots and hit areas | [`guitar-gear-modeling`](../skills/guitar-gear-modeling/SKILL.md) | [Runtime export](../skills/guitar-gear-modeling/references/runtime-export.md) |
 | Materials and graphics; glTF-safe baking | [`guitar-gear-materials`](../skills/guitar-gear-materials/SKILL.md) | [Runtime PBR](../skills/guitar-gear-materials/references/runtime-pbr.md) |
-| Audits; GLB and WebGL parity, host acceptance | [`guitar-gear-qa`](../skills/guitar-gear-qa/SKILL.md) | [Runtime QA](../skills/guitar-gear-qa/references/runtime-qa.md) |
+| Audits; GLB and WebGL parity, host acceptance | [`guitar-gear-qa`](../skills/guitar-gear-qa/SKILL.md) | [Runtime pipeline](../skills/guitar-gear-qa/references/runtime-pipeline.md) (the order of work and its gates), [Runtime QA](../skills/guitar-gear-qa/references/runtime-qa.md) |
 | Photography; camera presets and lighting intent | [`guitar-product-render`](../skills/guitar-product-render/SKILL.md) | [Runtime presentation](../skills/guitar-product-render/references/runtime-presentation.md) |
 | Bindings, offline WebView, parameters and gestures | [`juce-plugin`](../skills/juce-plugin/SKILL.md) | [Three.js and WebView UI](../skills/juce-plugin/references/threejs-webview-ui.md) |
 

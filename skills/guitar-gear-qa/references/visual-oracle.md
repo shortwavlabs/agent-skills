@@ -1,6 +1,6 @@
 # Visual-first acceptance and the frozen visual oracle
 
-The process lesson from Prismatica's runtime editor:
+Where this sits in the order of work, and which oracle each phase uses, is in [the runtime pipeline](runtime-pipeline.md). The process lesson from one pedal editor (case study B; B2, B3 and B3-O are three successive stages of its runtime asset):
 - **B2** optimized against engineering gates first, passed them all, and was rejected by the owner on appearance.
 - **B3** established the appearance first and won the owner's acceptance.
 - **B3-O** then optimized under a frozen visual oracle without changing a pixel.
@@ -13,24 +13,27 @@ This reference owns that process and the comparison rules. [Runtime QA](runtime-
 - It compares a pair or two directories.
 - It matched the case study's own comparison tool on 55 real view pairs, with `--mask-colour #45484a`.
 
-**Evidence (historical; not needed to use the tool).** Prismatica `docs/ui/ui-b3o-visual-oracle.md`, `ui-b3o-experiment-ledger.md`, `ui-b3-refinement-1-final-report.md` and `ui-b2-production-asset-final-report.md`. The thresholds and counts are **case-study values**.
+**Evidence (historical; not needed to use the tool).** The case study's own project records, which are not published. The thresholds and counts are **case-study values**.
 
 ## Contents
 
-- [The six phases](#the-six-phases)
+- [The six steps inside the phases](#the-six-steps-inside-the-phases)
 - [What the oracle freezes](#what-the-oracle-freezes)
 - [Matched comparisons](#matched-comparisons)
 - [Comparison classes](#comparison-classes)
 - [Failure patterns this prevents](#failure-patterns-this-prevents)
 
-## The six phases
+## The six steps inside the phases
+
+Steps 1 to 3 belong to the pipeline's phase A (extended at B), 4 and 5 to phase C, and 6 to phase D.
 
 1. **High-fidelity reference.** Build the best runtime representation achievable, without optimizing yet: full geometry, adequate texel density, the master's own lighting intent, local reflections, and the signature details (wear, LED, engraving).
-2. **Owner approval in the real plug-in.** Review the actual editor in the target host and WebView, at the product's editor sizes and closest zoom.
-   - A Blender Cycles render, a desktop-browser capture or a locked-screen run is not the plug-in.
+2. **Owner approval of the runtime's look**, at the product's editor sizes and closest zoom.
+   - Say which runtime the owner saw. A look accepted in a browser harness is accepted for that harness; the plug-in itself is accepted in phase D, in the target host and WebView.
+   - A Blender Cycles render or a locked-screen run is neither.
    - Approval covers the **runtime as a whole**: asset, lighting, probes and renderer settings.
-3. **Freeze the oracle** ([below](#what-the-oracle-freezes)) by hash, and treat it as read-only.
-4. **Profile.** Find the real costs before reducing anything: memory by process, load and first-frame time, frame time and per-pass cost on the target hardware. Separate work eliminated from work moved ([attribution lessons](../../juce-plugin/references/webview-gpu-memory-and-context-recovery.md#rejected-approaches-and-attribution-lessons)).
+3. **Freeze the oracle** ([below](#what-the-oracle-freezes)) by hash, and treat it as read-only. An oracle belongs to one runtime: the browser harness's is not the target WebView's.
+4. **Profile.** Find the real costs before reducing anything: memory by process, load and first-frame time, frame time and per-pass cost on the target hardware and in the target WebView. Separate work eliminated from work moved ([attribution lessons](../../juce-plugin/references/webview-gpu-memory-and-context-recovery.md#rejected-approaches-and-attribution-lessons)).
 5. **Controlled optimization.** One hypothesis and one change at a time, each with its comparison class declared in advance, then measured, compared and accepted or rejected. Keep rejected candidates in a ledger with their evidence. Every change stays reversible to the oracle.
 6. **Qualification.** Runtime performance, functional contracts, visual equivalence to the oracle, and host compatibility, on the final binaries.
 
@@ -43,7 +46,7 @@ B3-O then removed about 294 MB per editor (−22 %) with **all 45 oracle views b
 
 ## What the oracle freezes
 
-The complete rendering configuration, not only the GLB. Prismatica's oracle recorded, by hash:
+The complete rendering configuration, not only the GLB. The case study's oracle recorded, by hash:
 - the GLB and its derivative `.blend`, build manifest, validation and texel-density reports, wear and look-development read-outs;
 - the HDRI;
 - camera presets;
@@ -56,11 +59,11 @@ The complete rendering configuration, not only the GLB. Prismatica's oracle reco
 The frozen copies were 81 files under one digest.
 
 **Fix the views as data.**
-- Prismatica's 45 views:
+- The case study's 45 views:
   - camera presets at two editor sizes;
   - every control and state (knobs at their limits, toggles, footswitch, LED lit and bypassed);
   - close-ups of the signature materials at the closest zoom.
-- Each view is captured in the plug-in's own WebView, in a visible, unlocked session.
+- Each view is captured in the runtime the oracle is for (for the plug-in's oracle, its own WebView), in a visible, unlocked session.
 - The capture must be **repeatable before it can be a reference**: the 45 views were byte-identical across 3 fresh host processes.
 
 ## Matched comparisons
@@ -80,12 +83,12 @@ Declare the class before running the candidate:
 | Class | For | Rule |
 |---|---|---|
 | **A** | a change that must not touch pixels (resource release, instrumentation, scheduling) | every view byte-identical |
-| **B** | a change that may move pixels (texture size, shadow resolution, transmission resolution) | per view (Prismatica's thresholds): at most 0.1 % of pixels more than 8 codes off in any channel, the largest connected patch of such pixels at most 16 px, and the 99.9th percentile at most 8 codes. Any view with a difference above 2 codes gets a 1:1 crop sheet (oracle / candidate / difference × 8), which must be reviewed by eye |
+| **B** | a change that may move pixels (texture size, shadow resolution, transmission resolution) | per view (the case study's thresholds): at most 0.1 % of pixels more than 8 codes off in any channel, the largest connected patch of such pixels at most 16 px, and the 99.9th percentile at most 8 codes. Any view with a difference above 2 codes gets a 1:1 crop sheet (oracle / candidate / difference × 8), which must be reviewed by eye |
 
 - **A global score never excuses a local defect.** A class-B candidate that passes the numbers is still rejected if a crop shows any of: flatter chrome, a lost highlight, blurred wear, a flatter LED, shallower engraving, shifted colour or changed lighting.
 - **Never loosen a threshold to obtain a pass.**
 - **A materially visible change needs the owner**, however good the scores.
-- **Self-test the thresholds** with a known small, real change. Prismatica used a probe move that changed 0.96 % of pixels in a 630 px patch, which class B correctly rejects.
+- **Self-test the thresholds** with a known small, real change. The case study used a probe move that changed 0.96 % of pixels in a 630 px patch, which class B correctly rejects.
 - **Error against the master is a tuning aid, not acceptance.** The accepted refinement scored worse against the Cycles master than the unapproved checkpoint ([runtime lighting](../../guitar-product-render/references/runtime-lighting-and-probes.md#what-b3-changed)).
 
 ## Failure patterns this prevents
