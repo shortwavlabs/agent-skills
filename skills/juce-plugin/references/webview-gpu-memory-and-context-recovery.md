@@ -1,20 +1,15 @@
-# WebView GPU Memory and WebGL Context Recovery
+# WebView GPU Memory, Renderer Lifetime and Context Recovery
 
-How to measure what a WebGL editor really costs in WebKit, how to release CPU copies of data the GPU already holds, and how to keep the editor recoverable after a WebGL context loss once those copies are gone. Use it after [rendering and lifetime](threejs-webview-ui.md#rendering-threading-and-lifetime) are in place and a memory problem has been measured, not before.
+How to measure what a WebGL editor costs in the target WebView, who owns and frees each GPU resource, how to release CPU copies of data the GPU already holds, and how to stay recoverable after a context loss. **Measure at the first WebView integration**, against a per-editor budget the owner states for the product, and again around every change made here. Memory found late is found at its largest: one editor held nearly 3 GB before anyone measured it. Establish the measurement before choosing a technique.
 
-**Evidence base.** One product (the Prismatica case study: a three.js 0.185.1 pedal editor in a JUCE 9 WKWebView; historical sources: its `plugin/web/src/scene.ts` and `main.ts`, and its `docs/ui/ui-b3o-*` and `ui-b3or1-*` reports. The snippets below are self-contained and need none of them), macOS 26 on Apple silicon, one machine, debug and release VST3/AU builds. Context losses were forced with `WEBGL_lose_context`. WebView2 and WebKitGTK were not measured. Each statement below is marked as one of:
-
-| Label | Meaning |
-|---|---|
-| **Validated** | implemented and qualified in the case study (byte-identical views, host tests) |
-| **Case-study choice** | a value or design that worked there; adapt it, do not copy it as a rule |
-| **Untested** | reasoned from the source code, not exercised |
-| **Rejected** | tried or analysed and turned down, with the reason |
-| **Limitation** | a known gap in the evidence |
+**Evidence.** Two three.js editors in JUCE 9 WKWebViews on macOS, one machine each: case study B (0.185; the releases and the recovery, qualified with byte-identical views and host tests) and case study D (0.187; attribution and probe targets). WebView2 and WebKitGTK were not measured. A statement is Measured there unless marked **Version-dependent**, **Heuristic**, **Project decision** or **Untested**. Figures and rejected experiments are in the [case studies](performance-and-memory-case-studies.md), which are optional reading.
 
 ## Contents
 
 - [Measure memory the way WebKit spends it](#measure-memory-the-way-webkit-spends-it)
+- [Who owns what](#who-owns-what)
+- [What a probe bake leaves behind](#what-a-probe-bake-leaves-behind)
+- [Create, destroy, create again](#create-destroy-create-again)
 - [Release decoded images after upload](#release-decoded-images-after-upload)
 - [Release vertex arrays after upload](#release-vertex-arrays-after-upload)
 - [WebGL context loss and recovery](#webgl-context-loss-and-recovery)
@@ -24,55 +19,83 @@ How to measure what a WebGL editor really costs in WebKit, how to release CPU co
 
 ## Measure memory the way WebKit spends it
 
-**RSS is not enough.** A WebGL page's largest allocations are GPU-private surfaces (textures, render targets, shadow maps). On macOS they appear in the physical footprint as "Owned physical footprint (unmapped) (graphics)" and barely move RSS. In the case study, removing two 32 MB shadow maps moved helper RSS by about 10 MB and the footprint by 80 MB.
+**RSS is not enough.** A WebGL page's largest allocations are GPU-private surfaces (textures, render targets, shadow maps). On macOS they are charged to the physical footprint's graphics line and barely move RSS.
 
-| Measure | What it shows | Tool |
+`scripts/process_footprint.py sample` writes a time-stamped footprint series of the processes a test host starts, with the machine's load beside each row and the host's `MARK` lines as marks. `scripts/renderer_check.py` judges the report built from it (memory, cycles, start-up, pacing) against a plan, and refuses short, unsettled or hidden-session measurements. `--help` gives each format.
+
+1. **Write the plan and the owner's limits first**, from the product's contract: instance counts, open/close and context-loss cycles, start-up stages, interactions. Several instances and context loss are left out only with a recorded reason. The limits are yours to obtain from the owner: one editor, several editors together per count, growth per cycle (0 is a limit), start-up, the longest stall. The tools state no ceiling. Without its limits a report is MEASURED: complete, not accepted, and a non-zero exit.
+2. **Sum the footprint of every process the editor owns** (WebContent, GPU and Networking helpers, by process id). One surface can be charged to both the WebContent and the GPU process: never add the two halves as separate savings. Count the Networking helper without attributing it to the page. The sampler selects by name and start time, which does not prove the host owns a process: close other WebView applications and check each row's process list against what the host created.
+3. **Take a series, not a snapshot**, from ready until settled, and report the settled figure and the transient apart. A load or a reload peaks well above steady state for seconds.
+4. **Measure an instance ladder** (1, 2, 4 where a host opens several). Each editor can have its own content process; do not assume WebViews share textures.
+5. **Estimate, then free and read.** List what the page holds (the census below) and estimate each class: width × height × bytes per texel × 4/3 with mipmaps, × samples for a multisampled target. Then, in the living page, free one class at a time, hold each step for seconds, mark it, and read the step. What nobody listed is the finding: in case study D it was over a quarter of the editor ([probe bake](#what-a-probe-bake-leaves-behind)). A second bake or rebuild is not a neutral probe: it leaves its own residue.
+6. **Compare builds alternately in one session** (A, B, A, B; a fresh host process each; same window size and sampling time). Cross-session figures drift.
+7. **Measure in a visible, unlocked session** with the windows unoccluded, recorded per row ([windowed lifecycle testing](webview-ui.md#windowed-lifecycle-and-visible-window-testing)).
+8. **Keep outliers and repeat them.** Garbage collection alone moved other content memory by up to 190 MB between identical variants.
+
+```js
+// The census: what three.js says it holds, from its public API. Call it from the test tool, not in the product.
+function census(renderer, scene) {
+  const sources = new Map();
+  scene.traverse((o) => { for (const m of [].concat(o.material ?? [])) for (const v of Object.values(m))
+    if (v?.isTexture) sources.set(v.source.uuid, { w: v.image?.width, h: v.image?.height, image: v.source.data?.constructor.name }); });
+  return { ...renderer.info.memory, programs: renderer.info.programs.length, sceneTextures: [...sources.values()] };
+}
+```
+
+- `renderer.info.memory.textures` above the number of scene textures means textures the scene does not reference: environments, probes, shadow maps, targets. three.js keeps no list of render targets, so they are found by step 5.
+- `image` is the decoded class the WebView kept. three.js chooses its image path from the user agent, and an embedded WKWebView is not "Safari" to it (**Version-dependent**): read it in the target WebView instead of assuming.
+- Memory and start-up measured in a desktop browser do not carry over to the WebView.
+
+Start-up by stage and frame pacing are measured the same way: [performance investigation](performance-investigation.md#start-up-and-frame-pacing).
+
+## Who owns what
+
+Every GPU resource has one owner with a dispose path. After teardown in a living page the census returns to its floor; if it does not, an owner is missing.
+
+| Resource | Made by | Freed by |
 |---|---|---|
-| RSS | mapped resident pages; misses GPU-private memory | `ps -o rss` |
-| Physical footprint | what the OS charges the process, including the graphics line | `footprint <pid>` |
-| Graphics line | GPU-private allocations charged to that process | `footprint`, "(graphics)" |
-| WebContent process | the page: JS heap, decoded images, its share of GPU surfaces | per process id |
-| GPU process | WebKit's shared GPU process: textures, render targets, compositing | per process id |
-| Networking process | small and steady; count it, do not attribute to the page | per process id |
+| Model geometry, materials, textures | the loader | the page: `geometry.dispose()`, `material.dispose()` and each `texture.dispose()`. Disposing a material leaves its textures |
+| Cloned or patched materials, canvas textures | the page | the page, once per clone. A resource shared by several owners is freed by the last |
+| Environment | `PMREMGenerator` | the page disposes the returned target; the generator's `dispose()` frees only its own internals. The source image, and any GPU copy three.js made of it, can go once the bake is done |
+| Reflection probes, other render targets | the page | the page: the target's `dispose()` also frees its textures |
+| Shadow maps | each shadow light | `light.shadow.dispose()` |
+| Transmission target, one per camera | the renderer | `renderer.dispose()` only, as measured ([below](#what-a-probe-bake-leaves-behind)) |
+| Renderer, programs, context | the page | `renderer.dispose()`, then drop the canvas |
+| Listeners, timers, pending frames, open gestures | the page | one idempotent teardown ([rendering and lifetime](threejs-webview-ui.md#rendering-threading-and-lifetime)) |
 
-- **Sum the footprint of every WebKit helper** (WebContent, GPU, Networking) by process id and report the sum per editor. The split between WebContent and GPU process can double-charge one surface: freeing the decoded images lowered both by about 174 MB, the size of the decoded copies. Do not add the two halves as separate savings.
-- **Compare builds alternately in one session.** A, B, A, B, with a fresh host process per run, the same window size and the same sampling time. Cross-session comparisons drift: in the case study the host's callback p50 rose by about 1.3 points between two sessions, for both builds alike.
-- **Measure an editor ladder** (1, 4 and 8 editors where several are supported). Shared GPU-process memory makes the total non-linear.
-- **Take a series, not only a snapshot.** Sample every 2–3 s. The GPU process held about 480 MB for about 10 s after a load and then trimmed to about 275 MB; a snapshot inside that window reads 200 MB high.
-- **Record garbage-collection variability.** Other WebContent memory (JS heap, malloc) swung by up to 190 MB between otherwise identical variants.
-- **Measure in visible, unlocked sessions** and record the session state with every row ([windowed lifecycle testing](webview-ui.md#windowed-lifecycle-and-visible-window-testing)). Keep the editor windows unoccluded and check it per row; with the screen locked and the display asleep WebKit stops rendering the page.
-- **Separate steady state from transients.** A reload or first load peaks well above steady state for a few seconds (below). Report both.
-- **Preserve and repeat outliers.** One four-editor run in the case study measured the GPU process at 779 MB against 315–329 MB in the other three. Four further runs did not reproduce it; it stays unexplained, not resolved.
+Decoded images and vertex arrays are CPU copies the loader keeps for the editor's whole life; releasing them early is optional and has preconditions (below).
 
-**Case-study results** (Prismatica measurements on the tested machine; not expectations for another plug-in):
+## What a probe bake leaves behind
 
-| Finding | Result |
-|---|---|
-| Approved page, 1 editor (summed helper footprint) | about 1.33 GB |
-| Both releases below plus recovery, 1 editor, same session | about 1.04 GB (median 1,037 vs 1,331 MB) |
-| Net saving | about 294 MB (22 %) |
-| 8 editors, the same two releases without recovery | 8,435 / 8,397 → 6,065 / 6,090 MB (about −28 %) |
-| Recovery reload transient | about +600 MB for under 2.5 s, then about +150–270 MB (mostly the GPU process) for about 10 s |
-| Repeated recovery | no accumulation over 5 cycles and two 8 s losses, same WebContent process |
-| Visual fidelity | 45 / 45 WKWebView views byte-identical to the approved page |
+**Measured once, Version-dependent (three.js 0.187).** With any transmissive material in the scene, the renderer keeps one transmission target (multisampled, half float, sized by the drawing buffer) for every camera that has rendered. `PMREMGenerator.fromScene` makes a new camera per call, so every baked probe leaves a target that is never used again and that only `renderer.dispose()` frees. In case study D these were about a fifth of one editor's memory, absent from any texture inventory.
+
+- **Detect it**: the remainder of step 5; `renderer.info.memory.textures` rising with each bake; a second bake in a living page raising the footprint.
+- **Release the targets made during the bake**, afterwards. Pixels do not change (byte-identical views), but it leans on three.js internals: have the page report how many it released, and fail the test on zero after an upgrade.
+- **Or hide transmissive meshes from the probe passes.** Public API only, but the probes' content changes: a thresholded comparison and the owner's decision.
+- **A setting whose change is byte-identical was not applied.** `PMREMGenerator` bakes 256 px at least whatever is asked (**Version-dependent**), and a probe size was documented wrongly for two phases because nobody saw that reducing it changed nothing.
+
+## Create, destroy, create again
+
+- **One idempotent teardown**, reached from page hide, editor destruction and failure: cancel frames and timers, end open gestures, remove listeners, dispose what the page owns, dispose the renderer.
+- **Repeat it in one living host process** (the plan's cycles): footprint and helper count after each settled close. The first cycle pays for caches; growth after the second is kept per cycle. Close during a load, a loss and a recovery too.
+- **A context-loss cycle is judged on what came back**, not on its footprint: after each loss, views compared with the same views before it, and parameter values read from the host compared with those before it. `renderer_check.py` needs both counts per cycle.
+- **Set-up must survive being run twice.** Code that patches shared library state (shader chunks, prototypes) and then refuses its own patch stops a second editor in the same page, and stopped a measurement.
+- **Check the harness before the product.** A test host that creates WebViews in a loop without draining an autorelease pool per iteration keeps every closed WKWebView alive, and measures its own leak ([lifecycle controls](webview-ui.md#windowed-lifecycle-and-visible-window-testing)).
+- **Idle draws nothing.** On-demand rendering is part of the lifecycle: count frames while nothing changes (the `frames` section of `interaction_check.py`, `guitar-gear-qa`).
 
 ## Release decoded images after upload
 
-**Problem.** After three.js uploads a texture, the decoded image it uploaded from stays referenced by `texture.source.data`. For a GLB with large PBR maps that copy is held in WebKit's memory for the editor's whole life.
+**Problem.** After three.js uploads a texture, the decoded image stays referenced by `texture.source.data` for the editor's whole life.
 
-**Conditions.** The decoded image is an `ImageBitmap` (three 0.185.1's GLTFLoader uses `ImageBitmapLoader` whenever `createImageBitmap` exists, except for user agents it identifies as Safari < 17 or Firefox < 98; check `texture.source.data instanceof ImageBitmap` in your target WebView). Where it is an `HTMLImageElement`, `close` does not exist and nothing is freed.
+**Conditions.** The decoded image is an `ImageBitmap` (check `image` in the census). Where it is an `HTMLImageElement`, `close` does not exist and nothing is freed.
 
-**Mechanism** (three.js 0.185.1, `WebGLTextures.uploadTexture`):
-- three keeps one WebGL texture per `Source` **and texture-parameter cache key**: wrap modes, filters, anisotropy, internal format, format, type, mipmap generation, premultiply-alpha, flip-Y, unpack alignment and colour space.
-- It uploads from `source.data` when the source version changes or a new cache key appears, then calls `texture.onUpdate(texture)`. `texImage2D` has copied the pixels by then, so the bitmap is no longer needed **for that upload**.
-- GLTFLoader caches one `Texture` per image and sampler. It clones (sharing the same `Source`) for a different sampler, `texCoord > 0` or `KHR_texture_transform`. A clone with a different cache key needs a second upload from the same `Source`.
+**Mechanism (Version-dependent, 0.185).** three.js keeps one WebGL texture per `Source` **and texture-parameter cache key** (wrap, filters, anisotropy, formats, mipmaps, premultiply, flip-Y, colour space). It uploads from `source.data` when the source version changes or a new cache key appears, then calls `texture.onUpdate(texture)`. GLTFLoader clones a texture (same `Source`) for another sampler, `texCoord > 0` or a texture transform, and a clone with another cache key needs a second upload from the same `Source`.
 
-**Safe implementation (Validated, under these preconditions):**
-- each `Source` reaches the GPU under exactly one cache key (audit the GLB: images, textures, samplers, `texCoord`, texture transforms);
-- every cache-key field is set before the first render and never changed afterwards;
-- nothing sets `texture.needsUpdate` or `source.needsUpdate` later;
-- nothing else reads the pixels (CPU sampling, canvas copies, a second renderer or WebView);
-- a recovery strategy that does not need three to re-upload exists ([below](#webgl-context-loss-and-recovery)).
+**Preconditions:**
+- each `Source` reaches the GPU under exactly one cache key (audit the GLB: images, textures, samplers, `texCoord`, transforms);
+- every cache-key field is set before the first render and never changed;
+- nothing sets `texture.needsUpdate` or `source.needsUpdate` later, and nothing else reads the pixels;
+- a recovery that does not need three.js to re-upload exists ([below](#webgl-context-loss-and-recovery)).
 
 ```ts
 // Shipped in the case study (three 0.185.1), run on the loaded glTF scene before the first render.
@@ -87,28 +110,22 @@ gltf.scene.traverse((node) => {
 });
 ```
 
-**Shared sources under several cache keys (Untested).** Close only after the last cache key has uploaded: count, per `Source`, the distinct cache keys that will be used, and close in the `onUpdate` that brings the count to zero. Better still, make the textures share one cache key, or leave that source open.
+For a `Source` under several cache keys (**Untested**), close only after the last has uploaded, or leave it open.
 
-**Verification:**
-- the audit above, recorded with the asset hash;
-- the summed helper footprint, alternating with and without the release; the graphics line should fall by about the decoded size;
-- a byte-identical (or thresholded, if pixels may change) view comparison in the real WebView, at the closest zoom and largest size, covering every material;
-- no console errors; `renderer.info.memory.textures` unchanged.
+**Verify:** the audit, recorded with the asset hash; the footprint, alternating with and without the release (the graphics line falls by about the decoded size); byte-identical views in the real WebView at the closest zoom and largest size, covering every material; `renderer.info.memory.textures` unchanged; no console errors.
 
-**Failure modes.** A texture closed before its upload renders black or blank. A second cache key, a later `needsUpdate` or a changed sampler re-uploads from a closed bitmap. A context restore makes three re-upload everything: blank or broken textures.
+**Failure modes.** A texture closed before its upload renders black. A second cache key, a later `needsUpdate` or a changed sampler re-uploads from a closed bitmap. A context restore makes three.js re-upload everything.
 
-**Evidence.** Footprint 1,320–1,333 → 1,026–1,037 MB per editor (−296 MB median); graphics −349 MB; 45 / 45 views byte-identical; load time unchanged.
-
-**When not to use it.** When the editor relies on three's in-place context restore; when textures are re-parameterised, streamed or updated at run time; when several renderers or WebViews share a texture; when the decoded images are small enough that the saving does not matter.
+**Not when** the editor relies on three.js's in-place context restore, textures are updated or re-parameterised at run time, or several renderers share a texture.
 
 ## Release vertex arrays after upload
 
-**Problem.** GLTFLoader builds each `BufferAttribute` as a typed-array **view** into the GLB's single binary `ArrayBuffer`. One surviving view keeps the whole buffer alive (39 MB in the case study), even when the view itself covers a few kilobytes.
+**Problem.** GLTFLoader builds each `BufferAttribute` as a typed-array **view** into the GLB's single binary `ArrayBuffer`. One surviving view keeps the whole buffer alive.
 
-**Safe implementation (Validated, in this order):**
-1. Compute what needs CPU positions **first**: bounding boxes and spheres (frustum culling, placement of anything derived from bounds).
-2. Give every mesh that is raycast against (hit proxies, picking targets) an **independent** copy: `attribute.array = attribute.array.slice()`. A copy owns its own small buffer and does not pin the GLB.
-3. For every other non-interleaved attribute and index, drop the array once three has uploaded it: three's documented `onUpload` hook.
+**In this order:**
+1. Compute what needs CPU positions **first**: bounding boxes and spheres.
+2. Give every mesh that is raycast against (hit proxies, picking targets) an **independent** copy: `attribute.array = attribute.array.slice()`.
+3. For every other non-interleaved attribute and index, drop the array once three.js has uploaded it (`onUpload`).
 
 ```ts
 // Shipped in the case study (three 0.185.1), before the first render. Interleaved attributes are
@@ -126,30 +143,13 @@ gltf.scene.traverse((node) => {
 
 **What breaks after release:** raycasting and CPU picking on released meshes; `computeBoundingBox`/`computeBoundingSphere`, `computeVertexNormals` and tangents; `clone`, `toJSON`, merging; any later `needsUpdate` on the attribute; CPU morph or skinning work; and a context restore (`TypeError: null is not an object (evaluating 'c.byteLength')` in WKWebView).
 
-**Measuring it.** Footprint per editor, alternating: −40 MB alone in the case study, and the GLB's 39 MB buffer no longer pinned. Check that hit-testing still works on every proxy and that no geometry is missing at any camera preset.
-
-**Limitation.** Interleaved, morphed and skinned attributes were not exercised.
-
-**Pair it with a recovery strategy.** Both releases remove the CPU sources three needs to restore a context in place. Use them only with a recovery that rebuilds from the original assets, or document the editor as unrecoverable after a loss.
+**Verify:** the footprint, alternating; hit-testing on every proxy; no geometry missing at any camera preset. Interleaved, morphed and skinned attributes were not exercised. Both releases remove what three.js needs to restore a context in place: use them only with a recovery that rebuilds from the original assets, or document the editor as unrecoverable after a loss.
 
 ## WebGL context loss and recovery
 
-**Do not assume three.js recovers in place.** In the case study the approved page, with no resources released, did **not** recover correctly from a forced loss:
-- three re-initialised its GL state on `webglcontextrestored`;
-- it did not rebuild the custom PMREM environment, the reflection probes or the cached shadow maps;
-- after a redraw the environment and probe reflections were black, and 8 forced views differed from the approved image on 86–98 % of pixels.
+**Do not assume three.js recovers in place.** With nothing released, a forced loss left the environment and probe reflections black: three.js re-initialised its GL state and did not rebuild the PMREM environment, the probes or the cached shadow maps. With the CPU copies released, its restore path threw on the freed data. A page that pre-renders derived GPU state needs its own rebuild; the one qualified here is a **guarded page reload**, which reuses the start-up path that is already qualified ([options considered](performance-and-memory-case-studies.md#recovery-options-considered)).
 
-With the decoded images and vertex arrays released, three's restore path threw on the freed data, and the editor stayed blank. A page that pre-renders derived GPU state (environment maps, probes, baked or cached shadows, render-target caches) needs its own rebuild.
-
-**Options considered:**
-
-| Option | Decision |
-|---|---|
-| Rebuild renderer and assets in place | **Rejected:** costs the same as a reload (GLB and HDRI fetch, decode, upload, environment, probes, shadows), and every subsystem holding scene references (controls, hit-testing, meter, camera UI) must be re-wired and guarded |
-| Keep the CPU sources so three can restore | **Rejected:** gives back the memory saving, and three still does not rebuild derived state |
-| **Guarded page reload** | **Validated:** reuses the page's own startup path, which is already the qualified path |
-
-**The sequence (Validated; the values are case-study choices):**
+**The sequence** (the values are project decisions):
 1. Listen for `webglcontextlost` on the canvas and call `event.preventDefault()`, which tells the browser a restore is wanted.
 2. Enter a `lost` state and stop scheduling frames (no render touches the invalid context). Show a short status.
 3. Start a timeout (10 s in the case study). Whichever comes first, `webglcontextrestored` or the timeout, leaves `lost`; the other becomes a no-op. One recovery per loss.
@@ -187,9 +187,7 @@ function guardedReload(scene: Scene) {
 - **Closing during a loss or a reload.** 20 / 20 closes in each phase left no WebContent process alive.
 - **Reopen after `failed`.** A reopened editor is a new WebView session with a clean guard.
 
-**Evidence (case study).** Every forced loss recovered without reopening the editor; 45 / 45 views byte-identical after recovery; camera exact; 10.0 s timeout reload; the guard stopped at the fourth loss inside 60 s; meter and preset resumed; minimize, hide, display sleep and a lock / unlock caused no context loss at all.
-
-**Adapting it.** Choose the timeout, guard counts and message for the product. Carry only presentation state. If startup is slow, the reload is a visible blank for that long; measure it. Budget the reload transient (about +600 MB for under 2.5 s in the case study) when several editors may recover at once (four at once peaked at 3,867 MB helper RSS against 3,435–3,535 MB idle).
+**Adapting it.** Choose the timeout, guard counts and message for the product. Carry only presentation state. If start-up is slow the reload is a visible blank for that long, and its memory transient adds up when several editors recover at once: measure both.
 
 **Limitations.** Only forced losses were tested: a real GPU reset was not produced, and WebKit helper processes must never be killed to provoke one. The forced losses ran in debug builds. A lock of several minutes with the display asleep, and display disconnect, were not covered.
 
@@ -202,27 +200,22 @@ Keep these apart in reports and fixes:
 
 ## Rejected approaches and attribution lessons
 
-Recorded so the next agent does not repeat them without new evidence. Each was judged against byte-identical (class A) or thresholded (class B) WKWebView views ([comparison classes](../../guitar-gear-qa/references/visual-oracle.md#comparison-classes), [performance candidates](../../guitar-gear-qa/references/runtime-qa.md#performance-candidates-that-can-change-appearance)).
+The experiments and their figures are in the [case studies](performance-and-memory-case-studies.md#rejected-approaches). What they taught:
 
-| Candidate | Outcome | Lesson |
-|---|---|---|
-| Remove reflection probes (attribution) | load 672 → 358 ms, but the first render was only ~118 ms earlier | The first probe bake (314–326 ms) was mostly first-use shader compilation and upload; a second bake took 22–24 ms. Separate work **eliminated** from work **moved** to the first frame |
-| Half-size base colour and normal maps for four low-information images | **Rejected:** the ivory stripe's edge where it wraps onto the sides softened (13 views) | Region-specific close-ups at the largest size and closest zoom catch what full views miss |
-| The same without the enclosure base colour | **Rejected:** the enclosure normal shapes the knob top-edge highlight band; the ivory diagonal moved (3 views) | A normal map can carry a highlight no base-colour check sees |
-| No shadow map for a 0.06-intensity fill light | **Rejected:** contact shadows around raised details at the closest zoom (4 views) | A weak light can still own the contact shadows |
-| Half-resolution transmission target for the LED glass | **Rejected:** LED lens and nearby views (27 views) | — |
-| Build the studio environment once instead of twice; ask for host values during the GLB load | **Rejected:** no measured gain (the first frame was not earlier) | Measure before keeping even an obviously redundant step's removal |
-| Geometry reduction (an earlier asset) | **Rejected** after it passed position audits within 11 µm | Edge collapse minimises positional error and ignores shading normals: interpolated fillet tilt across large triangles left a dark band on knob skirts and fine lines on knob flutes at the closest zoom. Audit normals at points **inside** faces, not only at corners, and reduce per part family; a global triangle target can damage exactly the glossy parts that matter ([geometry fidelity](../../guitar-gear-modeling/references/runtime-derivative-and-geometry-fidelity.md)) |
-| The ~200 ms "first orbit stall" | a **harness artefact** | It was the first animation frame after ~90 synchronous `gl.finish()` measurement frames. A user's first orbit measured 18–22 ms. Synchronous GPU waits distort the frames that follow them |
-| LED glass (`KHR_materials_transmission`) | **unresolved trade-off** | It costs about 77 MB and a second opaque pass (draw calls 80 → 40 without it), but cheaper techniques visibly changed the approved look. An owner decision, not an optimization |
-| GPU-compressed textures (KTX2 with raw ASTC) | **not built** (architectural; owner decision) | Estimated about −180 MB per editor; needs an encoder, a loader, a larger asset and a backend check |
+- **Separate work eliminated from work moved.** Removing a start-up stage that was mostly first-use shader compilation and upload moved that work to the first frame.
+- **Region close-ups at the largest size and closest zoom** catch what full views miss; a normal map can carry a highlight no base-colour check sees; a weak light can still own the contact shadows.
+- **Half-resolution maps, a half-resolution transmission target and a dropped fill-light shadow were each rejected on pixels**, as was a geometry reduction that passed position audits: audit shading normals inside faces, per part family.
+- **Measure before keeping even an obviously redundant step's removal.**
+- **Synchronous GPU waits distort the frames that follow them**: a "first orbit stall" was the harness's own.
+- **Transmission and GPU-compressed textures are owner decisions**, not optimizations: each trades the approved look or the architecture for memory.
 
 ## Acceptance checklist
 
-- [ ] Memory measured as summed helper footprint, alternating builds, editor ladder, series around the sampling time, visible session recorded.
+- [ ] A plan with the owner's limits, for one editor and for several together; `renderer_check.py` PASS (MEASURED is not acceptance) for memory, cycles, start-up and pacing in the target WebView, visible session.
+- [ ] Footprint summed over the editor's processes, as a series, per instance count, alternating builds.
+- [ ] Each class of resource freed and read against its estimate; the remainder explained.
+- [ ] Every resource in the ownership table has its dispose path; census back to its floor after teardown; repeated cycles flat.
 - [ ] GLB audited for shared sources and cache keys before releasing images; hit and picking meshes identified before releasing arrays.
-- [ ] Byte-identical (or thresholded) views in the real WebView before and after each release, including the closest zoom and largest editor size.
-- [ ] Forced context loss with the release in place: recovery or a deliberate, documented manual fallback; no loop; camera, parameters, preset, meter and gestures checked against the host.
-- [ ] Close during loss and during recovery, reopen after failure, several editors, automation through the loss.
-- [ ] Repeated recovery with a footprint series: no accumulation, transient recorded.
+- [ ] Byte-identical (or thresholded) views in the real WebView before and after each change, at the closest zoom and largest size.
+- [ ] Forced context loss with the releases in place: recovery or a documented manual fallback; no loop; camera, parameters, preset, meter and gestures checked against the host; close during loss and recovery, reopen after failure, several editors, automation through the loss; repeated recovery with a footprint series.
 - [ ] Real-time and host gates unchanged; failed and harness-fault runs preserved and classified.
