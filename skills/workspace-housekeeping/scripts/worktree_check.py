@@ -198,6 +198,8 @@ def inspect(target: str, ignored_moved: bool = False) -> tuple[int, list[str]]:
             if not inside:
                 raise Unknown(f"{folders[path]} keeps its repository at {path}, outside this worktree: not a submodule of it")
             repos.setdefault(path)
+            for deeper in under_modules(os.path.join(path, "modules")):      # an embedded repository keeps its submodules' repositories in itself
+                repos.setdefault(os.path.realpath(deeper))
         for path in repos:
             if not is_git_dir(path):
                 raise Unknown(f"{path} is not a repository git recognises")
@@ -431,6 +433,21 @@ def self_test() -> list[str]:
         code, lines = inspect(wt)
         if code != UNPRESERVED or "vendor: 1 commits" not in "\n".join(lines):
             failures.append(f"a clone left inside the worktree with a commit of its own: {VERDICT[code]}: {lines}")
+
+        root, wt, _, _ = fixture()
+        clone = os.path.join(wt, "vendor.log")                      # ignored by the project, so only its own content can stop the removal
+        run("clone", "-q", "--recurse-submodules", os.path.join(root, "lib"), clone, cwd=root)
+        judge("an ignored clone with a submodule, nothing local", wt, PRESERVED, "repositories inspected: 4", ignored_moved=True)
+        root, wt, _, _ = fixture()
+        clone = os.path.join(wt, "vendor.log")
+        run("clone", "-q", "--recurse-submodules", os.path.join(root, "lib"), clone, cwd=root)
+        run("switch", "-q", "-c", "local", cwd=os.path.join(clone, "inner"))
+        commit(os.path.join(clone, "inner"), "deep.txt")
+        run("checkout", "-q", "--detach", "origin/main", cwd=os.path.join(clone, "inner"))
+        run("submodule", "--quiet", "deinit", "--all", cwd=clone)
+        code, lines = inspect(wt, ignored_moved=True)
+        if code != UNPRESERVED or "modules/inner (not checked out): 1 commits" not in "\n".join(lines):
+            failures.append(f"a clone inside the worktree whose deinitialised submodule holds an unpushed commit: {VERDICT[code]}: {lines}")
 
         root, wt, _, _ = fixture()
         for target, want, said in ((os.path.join(root, "main"), UNKNOWN, "main worktree"), (os.path.join(wt, "lib"), UNKNOWN, ""),
