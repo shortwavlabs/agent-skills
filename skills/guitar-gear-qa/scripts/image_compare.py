@@ -2,6 +2,7 @@
 """Compare candidate captures with frozen reference captures: class A (identical) or class B (thresholded), per view.
 
   image_compare.py REFERENCE CANDIDATE [--class A|B] [--mask-colour #45484a] [--mask-tolerance 3]
+                   [--mask-reference-only] [--mask-rois]
                    [--roi NAME:X,Y,W,H ...] [--max-share 0.1] [--code 8] [--max-patch 16] [--max-p999 8] [--review 2]
                    [--diff PATH] [--crops DIR] [--json OUT.json]
   image_compare.py --self-test
@@ -13,16 +14,19 @@ candidate fails; candidates without a reference are listed). Declare the class b
   B  a change that may move pixels. Per view and per ROI, with d = the largest absolute difference over R, G, B and A:
      at most --max-share % (0.1) of counted pixels have d > --code (8); the largest 8-connected patch of such pixels is at
      most --max-patch px (16); the 99.9th percentile of d over counted pixels (linear interpolation, as numpy) is at most
-     --max-p999 (8). Counted pixels: all, or with --mask-colour those of the REFERENCE more than --mask-tolerance codes from
-     that colour in some channel (the page background is not the product).
+     --max-p999 (8). Counted pixels: all, or with --mask-colour those more than --mask-tolerance codes from that colour in
+     some channel, in the REFERENCE OR THE CANDIDATE (the page background is not the product, and content that appears
+     over it is). --mask-reference-only masks from the reference alone, as the case-study comparator did: it cannot see
+     content that appears over the background. A --roi region is judged whole, without the mask, unless --mask-rois.
+     A view or region in which the mask leaves no pixel to count fails: nothing was evaluated.
 Any view whose largest difference exceeds --review codes (2) needs a look: with --crops DIR a 1:1 sheet is written
 (reference | candidate | difference x 8) around the 33 x 33 window with the most difference; review it by eye whatever the
 verdict: a global score never excuses a local defect. --diff writes the full difference x 8 as a grey PNG (a file for one
 pair, a directory for directory mode). --roi gives a region its own verdict (repeatable; every view in directory mode).
 Thresholds are fixed before the run and never loosened to pass a candidate.
 
-PNG support: 8-bit grey, grey+alpha, RGB and RGBA, non-interlaced, all five filter types; palette, 16-bit and interlaced
-files are rejected with a message (re-save them as 8-bit RGB/RGBA). Colour chunks (gAMA, iCCP) are ignored: codes compare.
+PNG support: 8-bit grey, grey+alpha, RGB and RGBA, non-interlaced, all five filter types; palette, 16-bit, interlaced
+and incomplete files (no IEND chunk) are rejected with a message (re-save them as 8-bit RGB/RGBA). Colour chunks (gAMA, iCCP) are ignored: codes compare.
 Exit 0 when every view passes, 1 when one fails, 2 on unreadable or unsupported input. Standard library only; a 1600 x 1200
 RGBA pair takes seconds (Paeth-filtered rows decode in pure Python).
 Ported from a case-study comparator (numpy and Pillow), whose metrics it reproduces on real capture pairs. Differences:
@@ -37,6 +41,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import random
 import struct
 import sys
@@ -45,7 +50,7 @@ import zlib
 from array import array
 from collections import Counter
 from itertools import accumulate, compress, repeat
-from operator import add, and_, sub
+from operator import add, and_, or_, sub
 from pathlib import Path
 
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -123,7 +128,7 @@ def png_scanlines(path, depths=(8,)):
     data = Path(path).read_bytes()
     if data[:8] != SIGNATURE:
         raise PNGError(f"{path}: not a PNG file")
-    pos, idat, header = 8, [], None
+    pos, idat, header, ended = 8, [], None, False
     while pos + 12 <= len(data):
         length, kind = struct.unpack_from(">I4s", data, pos)
         body = data[pos + 8:pos + 8 + length]
@@ -134,10 +139,13 @@ def png_scanlines(path, depths=(8,)):
         elif kind == b"IDAT":
             idat.append(body)
         elif kind == b"IEND":
+            ended = True
             break
         pos += 12 + length
     if header is None:
         raise PNGError(f"{path}: no IHDR chunk")
+    if not ended:
+        raise PNGError(f"{path}: incomplete PNG: no IEND chunk (the file was cut short or is still being written)")
     w, h, depth, ctype, _, _, interlace = header
     wanted = " or ".join(f"{d}-bit" for d in depths)
     if ctype == 3:
@@ -146,7 +154,10 @@ def png_scanlines(path, depths=(8,)):
         raise PNGError(f"{path}: bit depth {depth}, colour type {ctype} not supported; re-save as {wanted} grey, RGB or RGBA")
     if interlace:
         raise PNGError(f"{path}: interlaced (Adam7) PNGs are not supported; re-save without interlacing")
-    raw = zlib.decompress(b"".join(idat))
+    try:
+        raw = zlib.decompress(b"".join(idat))
+    except zlib.error as exc:
+        raise PNGError(f"{path}: image data cannot be decompressed ({exc})") from None
     bpp = CHANNELS[ctype] * depth // 8
     stride = w * bpp
     if len(raw) != h * (stride + 1):
@@ -197,12 +208,19 @@ def difference(a, b):
     return out
 
 
-def counted(ref, colour, tolerance):
-    """per row: bytes, 1 where the reference pixel is more than `tolerance` codes from `colour` (None: count all)"""
+def counted(ref, colour, tolerance, cand=None):
+    """per row: bytes, 1 where the pixel is more than `tolerance` codes from `colour` in the reference, or in the
+    candidate when one is given: content that appears over the background is counted (None: count all)"""
     if colour is None:
         return None
-    return [bytes(map(tolerance.__lt__, map(max, *(map(abs, map(sub, r[c::4], repeat(colour[c]))) for c in range(3)))))
-            for r in ref["rows"]]
+
+    def foreground(image):
+        return [bytes(map(tolerance.__lt__, map(max, *(map(abs, map(sub, r[c::4], repeat(colour[c]))) for c in range(3)))))
+                for r in image["rows"]]
+    m = foreground(ref)
+    if cand is None:
+        return m
+    return [a if ra == rb else bytes(map(or_, a, b)) for a, b, ra, rb in zip(m, foreground(cand), ref["rows"], cand["rows"])]
 
 
 def largest_patch(points):
@@ -259,6 +277,8 @@ def region(d, m, box, th, cls):
              largest_patch_px=largest_patch(over) if len(over) < PATCH_LIMIT else len(over))
     if cls == "A":
         r["passed"] = peak == 0
+    elif n == 0:
+        r.update(passed=False, failed_on=["empty"], error="no pixel evaluated: the mask excludes every pixel here")
     else:
         r["passed"] = r["share_over_pct"] <= th["max_share"] and r["largest_patch_px"] <= th["max_patch"] and r["p999"] <= th["max_p999"]
         r["failed_on"] = [k for k, bad in (("share", r["share_over_pct"] > th["max_share"]),
@@ -316,8 +336,11 @@ def compare_pair(ref_path, cand_path, a, cls, th, rois, diff_path=None, crops=No
         r.update(passed=False, error=f"size {ref['w']} x {ref['h']} vs {cand['w']} x {cand['h']}")
         return r
     d = difference(ref, cand)
-    m = counted(ref, a.mask_colour, a.mask_tolerance)
+    reference_only = getattr(a, "mask_reference_only", False)
+    m = counted(ref, a.mask_colour, a.mask_tolerance, None if reference_only else cand)
     r.update(region(d, m, (0, 0, ref["w"], ref["h"]), th, cls))
+    if not getattr(a, "mask_rois", False):
+        m = None                                               # a named region is judged whole: every pixel of it
     r["rois"] = {}
     for name, (x, y, w, h) in rois:
         if x < 0 or y < 0 or x + w > ref["w"] or y + h > ref["h"]:
@@ -363,6 +386,9 @@ def parser():
     ap.add_argument("--class", dest="cls", choices=("A", "B"), default="B")
     ap.add_argument("--mask-colour", "--mask-color", type=colour, help="#rrggbb background excluded from the counts")
     ap.add_argument("--mask-tolerance", type=int, default=3)
+    ap.add_argument("--mask-reference-only", action="store_true", help="mask from the reference alone: content that appears over "
+                    "its background is NOT counted. Only where the silhouette cannot change, and say why in the report")
+    ap.add_argument("--mask-rois", action="store_true", help="apply the mask inside --roi regions too (default: a region is judged whole)")
     ap.add_argument("--roi", type=roi, action="append", default=[], help="NAME:X,Y,W,H region with its own verdict")
     ap.add_argument("--max-share", type=float, default=0.1, help="max %% of counted pixels over --code (class B)")
     ap.add_argument("--code", type=int, default=8, help="per-pixel difference threshold, codes (class B)")
@@ -379,7 +405,12 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if "--self-test" in argv:
         return self_test()
-    a = parser().parse_args(argv)
+    ap = parser()
+    a = ap.parse_args(argv)
+    for name, top in (("max_share", 100), ("code", 255), ("max_patch", None), ("max_p999", 255), ("review", 255), ("mask_tolerance", 255)):
+        value = getattr(a, name)
+        if not math.isfinite(value) or value < 0 or (top is not None and value > top):
+            ap.error(f"--{name.replace('_', '-')} {value}: expected a number from 0{'' if top is None else f' to {top}'}")
     th = dict(max_share=a.max_share, code=a.code, max_patch=a.max_patch, max_p999=a.max_p999, review=a.review)
     views, extra = [], []
     try:
@@ -415,6 +446,7 @@ def main(argv=None):
     print(f"CLASS {a.cls}: {'PASS' if ok else 'FAIL'} ({sum(v['passed'] for v in views)}/{len(views)} views)")
     if a.json:
         report = {"class": a.cls, "thresholds": th, "mask_colour": a.mask_colour, "mask_tolerance": a.mask_tolerance,
+                  "mask_from": "reference" if a.mask_reference_only else "reference and candidate", "mask_rois": a.mask_rois,
                   "passed": ok, "views": views, "unmatched_candidates": extra}
         a.json.write_text(json.dumps(report, indent=1) + "\n")
     return 0 if ok else 1
@@ -520,7 +552,42 @@ def self_test():
         (t / "cand_bg.png").write_bytes(png_bytes(W, H, [bytes(r) for r in patched], 2))
         hexbg = "#" + bytes(bg).hex()
         check(quiet([str(t / "ref_bg.png"), str(t / "cand_bg.png")]) == 1, "unmasked background patch passed")
-        check(quiet([str(t / "ref_bg.png"), str(t / "cand_bg.png"), "--mask-colour", hexbg]) == 0, "masked background patch failed")
+        mask = [str(t / "ref_bg.png"), str(t / "cand_bg.png"), "--mask-colour", hexbg]
+        check(quiet(mask) == 1, "content that appeared over the reference's background was not counted")
+        check(quiet(mask + ["--mask-reference-only"]) == 0, "--mask-reference-only no longer masks from the reference alone")
+        # a region is judged whole unless --mask-rois; a mask that leaves nothing to count is not a pass
+        inside = "bg:96,96,3,3"                                     # background in both images, away from the patch
+        code = quiet(mask + ["--mask-reference-only", "--roi", inside, "--json", str(t / "roi.json")])
+        check(code == 0 and json.loads((t / "roi.json").read_text())["views"][0]["rois"]["bg"]["counted_pixels"] == 9, "a region is judged whole by default")
+        code = quiet(mask + ["--mask-reference-only", "--mask-rois", "--roi", inside, "--json", str(t / "roi.json")])
+        empty = json.loads((t / "roi.json").read_text())["views"][0]["rois"]["bg"]
+        check(code == 1 and empty["counted_pixels"] == 0 and empty["failed_on"] == ["empty"], f"a region with no counted pixel passed: {empty}")
+        flat = png_bytes(8, 8, [bytes(bg) * 8] * 8, 2)
+        (t / "flat_a.png").write_bytes(flat)
+        (t / "flat_b.png").write_bytes(flat)
+        check(quiet([str(t / "flat_a.png"), str(t / "flat_b.png"), "--mask-colour", hexbg]) == 1, "a view with no counted pixel passed class B")
+        check(quiet([str(t / "flat_a.png"), str(t / "flat_b.png"), "--mask-colour", hexbg, "--class", "A"]) == 0, "class A needs no counted pixel")
+        # incomplete and corrupt files are refused, not compared
+        whole = png_bytes(8, 8, [bytes(24)] * 8, 2)
+        idat = whole.index(b"IDAT") - 4
+        for label, body, want in (("no IEND chunk", whole[:-12], "incomplete PNG"), ("cut inside the image data", whole[:idat + 14], "corrupt IDAT chunk"),
+                                  ("image data that is not zlib", whole[:idat] + struct.pack(">I", 4) + b"IDATjunk"
+                                   + struct.pack(">I", zlib.crc32(b"IDATjunk")) + whole[-12:], "cannot be decompressed")):
+            (t / "bad.png").write_bytes(body)
+            try:
+                read_png(t / "bad.png")
+                problems.append(f"PNG with {label} accepted")
+            except PNGError as exc:
+                check(want in str(exc), f"{label}: {exc}")
+            with contextlib.redirect_stderr(io.StringIO()):
+                check(quiet([str(t / "bad.png"), str(t / "bad.png")]) == 2, f"PNG with {label}: exit status")
+        for option, value in (("--max-share", "nan"), ("--max-p999", "inf"), ("--max-share", "101"), ("--code", "256"), ("--code", "-1"), ("--max-patch", "-1")):
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    quiet([str(t / "flat_a.png"), str(t / "flat_b.png"), option, value])
+                problems.append(f"{option} {value} accepted")
+            except SystemExit as exc:
+                check(exc.code == 2, f"{option} {value}: exit {exc.code}")
         # directory mode: one pair matches by name, one reference has no candidate
         (t / "cand" / "view.png").write_bytes((t / "cand" / "one_code.png").read_bytes())
         (t / "ref" / "lonely.png").write_bytes(png_bytes(W, H, base, 2))

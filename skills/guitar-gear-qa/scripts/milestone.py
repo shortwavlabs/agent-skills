@@ -15,7 +15,7 @@ read against that same root.
   phase, title, date     "A".."D", text, YYYY-MM-DD
   identities             [{"role", "path", "sha256"}]  one has the role "asset" (the GLB); others: master, derivative,
                          page-bundle, scene-code ... The same role in a later phase means the same thing
-  oracles                [{"runtime": "browser-harness" | "target-webview", "runtime_version", "checksums", "sha256"}]
+  oracles                [{"runtime": "browser-harness" | "target-webview" | "real-host", "runtime_version", "checksums", "sha256"}]
                          `checksums` is a file of "<sha256>  <name>" lines beside the captures; `sha256` is its digest
   versions               {name: version}  tools and runtimes
   verification           [{"id", "check", "result", "evidence", "reason"}]
@@ -61,7 +61,7 @@ from pathlib import Path
 
 PHASES = "ABCD"
 RESULTS = ("PASS", "FAIL", "NOT CHECKED", "NOT APPLICABLE")
-RUNTIMES = ("browser-harness", "target-webview")
+RUNTIMES = ("browser-harness", "target-webview", "real-host")
 HEX = re.compile(r"^[0-9a-f]{64}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PLACEHOLDER = re.compile(r"^<[^<>]*>$")       # a whole value such as "<sha256>", not "p99.9 < 8, patch > 16"
@@ -333,7 +333,8 @@ def check(manifest: Path, root: Path, deep: bool, seen: tuple = ()) -> tuple[lis
             recorded.add(item["sha256"])
         check_oracle(item, f"{what} ({item['runtime']})", root, deep, invalid, incomplete, notes)
     if phase == "D" and "target-webview" not in runtimes:
-        invalid.append("phase D needs a target-webview oracle: a browser capture is not evidence for the plug-in")
+        invalid.append("phase D needs a target-webview oracle: a browser capture is not evidence for the plug-in, and a real-host capture is kept "
+                       "beside the repeatable target-webview one, not instead of it")
     if phase in ("A", "B", "C") and not runtimes:
         invalid.append(f"phase {phase} needs a frozen oracle")
 
@@ -472,6 +473,13 @@ def self_test() -> int:
         write(d, manifest("D", "target-webview", depends_on=[dep_c]))
         expect("phase D reaches A and B through C", status(d, root), 0)
         x = root / "x.json"
+        both = [{"runtime": r, "runtime_version": "fixture 1", "checksums": "oracle/SHA256SUMS", "sha256": sums} for r in ("target-webview", "real-host")]
+        write(x, manifest("D", depends_on=[dep_c], oracles=both))
+        expect("phase D with a real-host oracle beside the target-WebView one", status(x, root), 0)
+        write(x, manifest("D", "real-host", depends_on=[dep_c]))
+        expect("phase D with a real-host oracle alone", status(x, root), 2)
+        write(x, manifest("A", "in-a-host-somewhere"))
+        expect("an oracle runtime that is not a level", status(x, root), 2)
 
         # Review findings, each reproduced.
         write(x, manifest("A", verification=exit_checks("A", result="NOT CHECKED")))

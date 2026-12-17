@@ -1,103 +1,77 @@
 # Visual-first acceptance and the frozen visual oracle
 
-Where this sits in the order of work, and which oracle each phase uses, is in [the runtime pipeline](runtime-pipeline.md). The process lesson from one pedal editor (case study B; B2, B3 and B3-O are three successive stages of its runtime asset):
-- **B2** optimized against engineering gates first, passed them all, and was rejected by the owner on appearance.
-- **B3** established the appearance first and won the owner's acceptance.
-- **B3-O** then optimized under a frozen visual oracle without changing a pixel.
+Where this sits in the order of work, and which oracle each phase uses, is in [the runtime pipeline](runtime-pipeline.md). This reference owns the oracle and the comparison rules; [runtime QA](runtime-qa.md) owns the asset, host and candidate checks.
 
-This reference owns that process and the comparison rules. [Runtime QA](runtime-qa.md) owns the asset, host and candidate checks it relies on.
+Why appearance comes first: an asset optimized against engineering gates passed them all and was rejected by the owner on appearance; its successor established the appearance first, was accepted, and was then optimized under a frozen oracle without changing a pixel ([case study](oracle-case-study.md), optional reading).
 
-**Bundled tool.** [`scripts/image_compare.py`](../scripts/image_compare.py): standard-library PNG comparison.
-- Class A (identical) or class B, with configurable thresholds (defaults are the case study's), an optional background mask (`--mask-colour`) and named regions of interest (`--roi`).
-- It writes difference images ×8 and 1:1 crop sheets.
-- It compares a pair or two directories.
-- It matched the case study's own comparison tool on 55 real view pairs, with `--mask-colour #45484a`.
-
-**Evidence (historical; not needed to use the tool).** The case study's own project records, which are not published. The thresholds and counts are **case-study values**.
+**Tools** (standard library; `--help` gives each format):
+- `scripts/oracle_check.py`: `captures` judges one capture run against the plan, `freeze` makes the baseline once, `declare` writes a candidate's class and changes before it is captured, `compare` verifies the baseline and the declaration and then judges the candidate, whole view and region by region.
+- [`scripts/image_compare.py`](../scripts/image_compare.py): the comparison it uses, for one pair or two folders outside an oracle (difference images ×8, 1:1 crop sheets, a background mask).
 
 ## Contents
 
 - [The six steps inside the phases](#the-six-steps-inside-the-phases)
+- [The plan: views as data](#the-plan-views-as-data)
 - [What the oracle freezes](#what-the-oracle-freezes)
 - [Matched comparisons](#matched-comparisons)
 - [Comparison classes](#comparison-classes)
-- [Failure patterns this prevents](#failure-patterns-this-prevents)
 
 ## The six steps inside the phases
 
 Steps 1 to 3 belong to the pipeline's phase A (extended at B), 4 and 5 to phase C, and 6 to phase D.
 
-1. **High-fidelity reference.** Build the best runtime representation achievable, without optimizing yet: full geometry, adequate texel density, the master's own lighting intent, local reflections, and the signature details (wear, LED, engraving).
-2. **Owner approval of the runtime's look**, at the product's editor sizes and closest zoom.
-   - Say which runtime the owner saw. A look accepted in a browser harness is accepted for that harness; the plug-in itself is accepted in phase D, in the target host and WebView.
-   - A Blender Cycles render or a locked-screen run is neither.
-   - Approval covers the **runtime as a whole**: asset, lighting, probes and renderer settings.
-3. **Freeze the oracle** ([below](#what-the-oracle-freezes)) by hash, and treat it as read-only. An oracle belongs to one runtime: the browser harness's is not the target WebView's.
-4. **Profile.** Find the real costs before reducing anything: memory by process, load and first-frame time, frame time and per-pass cost on the target hardware and in the target WebView. Separate work eliminated from work moved ([attribution lessons](../../juce-plugin/references/webview-gpu-memory-and-context-recovery.md#rejected-approaches-and-attribution-lessons)).
-5. **Controlled optimization.** One hypothesis and one change at a time, each with its comparison class declared in advance, then measured, compared and accepted or rejected. Keep rejected candidates in a ledger with their evidence. Every change stays reversible to the oracle.
-6. **Qualification.** Runtime performance, functional contracts, visual equivalence to the oracle, and host compatibility, on the final binaries.
+1. **High-fidelity reference.** The best runtime representation achievable, unoptimized: full geometry, adequate texel density, the master's lighting intent, local reflections, the signature details (wear, LED, engraving).
+2. **Owner approval of the runtime's look** as a whole (asset, lighting, probes, renderer settings), at the product's editor sizes and closest zoom. Say which runtime the owner saw: a look accepted in a browser harness is accepted for that harness, and an offline render or a locked-screen run is neither.
+3. **Freeze the oracle** ([below](#what-the-oracle-freezes)). It is read-only and belongs to one runtime.
+4. **Profile** before reducing anything, on the target hardware and in the target WebView. Separate work eliminated from work moved ([attribution lessons](../../juce-plugin/references/webview-gpu-memory-and-context-recovery.md#rejected-approaches-and-attribution-lessons)).
+5. **Controlled optimization.** One change at a time, its comparison class declared in advance, then measured, compared and accepted or rejected. Rejected candidates stay in a ledger with their evidence; every change stays reversible to the oracle.
+6. **Qualification** on the final binaries: performance, functional contracts, visual equivalence to the oracle, host compatibility.
 
-**Case study.** Accepted B3 cost more than rejected B2:
-- 597,676 against 249,168 triangles;
-- about 232 against 102 MiB of decoded textures;
-- 1,048–1,161 against 572–587 MB of WebKit helper RSS per editor (the measure used before B3-O; its physical footprint was later measured at about 1.32–1.33 GB).
+## The plan: views as data
 
-B3-O then removed about 294 MB per editor (−22 %) with **all 45 oracle views byte-identical**. Fidelity first gave the optimization a fixed target; B2's gates had protected numbers that were not the product.
+Write the plan before anything is captured, from the product's cameras, controls and editor sizes (`oracle_check.py --example-plan`). The captures never define what was expected.
+
+- **Every view states its camera, every control and state, the editor size and the pixel ratio.** A view that leaves a control out inherits whatever the previous capture left.
+- **Cover** the camera presets at each editor size (the default control view, front and rear three-quarter, an underside or hidden-detail view where the product has one); every control at its limits and every state (toggles, footswitch, LED lit and bypassed); close-ups of the signature materials at the closest zoom and the largest size.
+- **Give regions their own verdict** where a whole-image figure hides a defect: chrome and nickel, spun metal, wear, the LED, engraving, paint boundaries, black plastic. Take each box from the projected bounds of its parts, not by eye.
+- **State the evidence level**: `browser-harness` (a desktop browser), `target-webview` (the product's WebView in a test host) or `real-host` (the plug-in in a host). One never stands for another, and captures of different levels are never compared: antialiasing, colour handling and image decoding differ.
+- **Declare the class-B thresholds in the plan**, or `null` when only identical comparisons will be made. They are frozen with the baseline.
+
+The harness writes `captures.json` beside the PNGs (`--example-run`): what it **read back from the page** at each capture, the page's errors during it, the runtime, the renderer, and the digest of every asset the rendering depends on. These are the harness's statements: the tool checks that they are complete and agree with the plan, the pixels and each other, not that they are true. Have the harness compute them from the running page and the files it served. `oracle_check.py captures` is INCOMPLETE on a missing view and fails:
+- a view captured twice, a capture the plan does not have, a PNG no record names;
+- a camera, control state, size or pixel ratio other than the plan's;
+- page errors, an unreadable or single-colour image, a hidden session, an unidentified runtime, renderer or asset;
+- two views that declare different states and have identical pixels: a switch that did not switch.
 
 ## What the oracle freezes
 
-The complete rendering configuration, not only the GLB. The case study's oracle recorded, by hash:
-- the GLB and its derivative `.blend`, build manifest, validation and texel-density reports, wear and look-development read-outs;
-- the HDRI;
-- camera presets;
-- the runtime scene code and the built page bundle;
-- the plug-in binaries;
-- the three.js and WebView-package versions;
-- the machine and OS;
-- a table of every rendering setting: lights, probes, environment, tone mapping, exposure, shadow maps, pixel ratio, MSAA.
+The complete rendering configuration, not only the GLB. List as the run's assets, by digest: the GLB, the environment maps, the built page bundle (scene code, camera presets and every rendering setting: lights, probes, tone mapping, exposure, shadow maps, MSAA), and the plug-in binary where there is one. Record the library and WebView versions, the machine and the OS.
 
-The frozen copies were 81 files under one digest.
-
-**Fix the views as data.**
-- The case study's 45 views:
-  - camera presets at two editor sizes;
-  - every control and state (knobs at their limits, toggles, footswitch, LED lit and bypassed);
-  - close-ups of the signature materials at the closest zoom.
-- Each view is captured in the runtime the oracle is for (for the plug-in's oracle, its own WebView), in a visible, unlocked session.
-- The capture must be **repeatable before it can be a reference**: the 45 views were byte-identical across 3 fresh host processes.
+- **Capture in the runtime the oracle is for**, in a visible, unlocked session.
+- **Repeatable before it is a reference.** `freeze` needs at least two runs from fresh processes, in separate folders, pixel-identical view by view. Find what varies (time, animation, load order) rather than freezing one of them.
+- **Frozen once.** `freeze` refuses an existing folder, writes the files read-only and prints the digest of its `SHA256SUMS`. Record that digest where the baseline cannot rewrite it: the [milestone manifest](runtime-pipeline.md#milestone-manifest)'s oracle entry and the owner's acceptance.
+- **Never regenerate or update an accepted baseline.** A changed look is a new folder, a new digest and the owner's acceptance again. A baseline whose digest no longer matches is not evidence: `compare` reports it INCOMPLETE and compares nothing.
 
 ## Matched comparisons
 
-A comparison is valid only when everything but the candidate is identical:
-- the same camera, canvas size and pixel ratio;
-- the same control states;
-- the same lighting, environment and probes;
-- the same WebView backend and session conditions.
+A comparison is valid only when everything but the candidate is identical. Before capturing, `declare` writes the candidate's class and the assets it changes (or that it is a repeat) and prints the declaration's digest. **Record that digest before the capture where the run cannot rewrite it**: as file evidence in the phase's [milestone manifest](runtime-pipeline.md#milestone-manifest), or in a commit. The harness copies it into `captures.json`. `compare` takes the declaration and that digest, refuses a run that cites another, holds the run to the frozen plan, and requires the same evidence level, runtime, renderer and assets, except those declared changed:
+- an asset that differs without being declared fails the comparison;
+- a declared asset that is identical fails too: the candidate was not applied.
 
-Cover the default view **and** the closest zoom at the largest editor size, plus regions of interest per material: chrome and nickel, spun metal, wear, the LED, engraving, paint boundaries, black plastic.
+Lighting, environment and probes are matched through the page bundle's digest; session conditions (visible, unlocked, the same display) are the harness's to hold.
 
 ## Comparison classes
 
-Declare the class before running the candidate:
+The class is the declaration's; there is no default. An edited declaration or an edited run record is detected or has no effect. The tool cannot know when a digest was recorded: a second declaration after a failed result is caught only by the place where the first was recorded, which is why it is recorded first:
 
 | Class | For | Rule |
 |---|---|---|
-| **A** | a change that must not touch pixels (resource release, instrumentation, scheduling) | every view byte-identical |
-| **B** | a change that may move pixels (texture size, shadow resolution, transmission resolution) | per view (the case study's thresholds): at most 0.1 % of pixels more than 8 codes off in any channel, the largest connected patch of such pixels at most 16 px, and the 99.9th percentile at most 8 codes. Any view with a difference above 2 codes gets a 1:1 crop sheet (oracle / candidate / difference × 8), which must be reviewed by eye |
+| **A** | a change that must not touch pixels (resource release, instrumentation, scheduling) | every view and region pixel-identical |
+| **B** | a change that may move pixels (texture size, shadow resolution, transmission resolution) | the plan's thresholds, for the whole view and for each region alone: share of pixels over a code difference, largest connected patch of them, 99.9th percentile. Any view over the review threshold gets a 1:1 crop sheet (oracle / candidate / difference × 8), reviewed by eye |
 
-- **A global score never excuses a local defect.** A class-B candidate that passes the numbers is still rejected if a crop shows any of: flatter chrome, a lost highlight, blurred wear, a flatter LED, shallower engraving, shifted colour or changed lighting.
-- **Never loosen a threshold to obtain a pass.**
-- **A materially visible change needs the owner**, however good the scores.
-- **Self-test the thresholds** with a known small, real change. The case study used a probe move that changed 0.96 % of pixels in a 630 px patch, which class B correctly rejects.
-- **Error against the master is a tuning aid, not acceptance.** The accepted refinement scored worse against the Cycles master than the unapproved checkpoint ([runtime lighting](../../guitar-product-render/references/runtime-lighting-and-probes.md#what-b3-changed)).
-
-## Failure patterns this prevents
-
-| Pattern | Case study |
-|---|---|
-| Structural gates read as quality | B2 passed the validator, re-import, an 11 µm position audit and host integration, and was rejected ([geometry fidelity](../../guitar-gear-modeling/references/runtime-derivative-and-geometry-fidelity.md#gates-are-necessary-not-sufficient)) |
-| Optimizing before the target exists | B2's 250,000-triangle target damaged knob shading while frames were not geometry-bound |
-| An engineering rating standing in for the owner | B2's LED was rated "Improved"; the owner saw a painted red circle |
-| A defect blamed on the wrong layer | B3's "missing wear" was lighting and probes, not the materials |
-| Evidence from the wrong runtime | Chromium or Cycles images presented as plug-in evidence; locked-screen captures |
-| A comparison that did not apply the candidate | see [performance candidates](runtime-qa.md#performance-candidates-that-can-change-appearance) |
+- **Thresholds are a project decision made before the run** (Heuristic starting point, from one product: 0.1 % of pixels over 8 codes, patch 16 px, 99.9th percentile 8, review above 2). **Never loosen one to obtain a pass.**
+- **A global score never excuses a local defect.** A class-B candidate inside its figures is still rejected if a crop shows flatter chrome, a lost highlight, blurred wear, a flatter LED, shallower engraving, shifted colour or changed lighting.
+- **The verdict is numerical.** REVIEW (exit 3) means inside the figures with crop sheets still to look at; PASS means no view over the review threshold. **A materially visible change needs the owner**, however good the scores.
+- **The background mask.** With `background` in the plan, the whole-view figures leave out pixels that are background in the baseline and in the candidate, so content that appears over the background is counted. Regions are judged whole, and a view with nothing left to count is INCOMPLETE. `"mask_from": "reference-only"` with a `reason` masks from the baseline alone and cannot see such content. Class A ignores the mask.
+- **Self-test the thresholds** with a known small, real change that must fail (a moved probe, a halved map), in the region it touches.
+- **Error against the master is a tuning aid, not acceptance.** An accepted refinement scored worse against the offline master than the unapproved checkpoint ([runtime lighting](../../guitar-product-render/references/runtime-lighting-and-probes.md#what-b3-changed)).

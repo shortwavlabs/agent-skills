@@ -39,11 +39,8 @@ Test the actual clean embedded build, not only the dev server. After a known vis
 Judge candidates against a frozen, owner-approved [visual oracle](visual-oracle.md) with a declared comparison class. Lower pixel ratio, smaller shadow maps, smaller textures, a lower redraw rate and merged meshes are hypotheses. Each one must show **both** a measured benefit and no unacceptable visual loss; a downgrade that merely sounds cheaper is not shipped. Run the study in the real system WebView with the production asset.
 
 1. Measure the candidate's benefit in the unit it claims, on the target hardware: frame time with the GPU forced to finish, draw calls and triangles per frame, decoded texture memory, load time, or CPU by process. Record which resource it actually saves.
-2. Capture matched snapshots of the current build and the candidate with the same camera, size, lighting and state:
-   - the default control view, a front three-quarter hero and a rear three-quarter;
-   - the closest supported zoom, a relevant macro (the surface the candidate touches), and a hidden-detail or underside view when the product has one;
-   - every critical editor-size tier. The largest tier at the closest zoom puts the most screen pixels on a texel and is where a smaller map fails first; a pass at the default tier alone proves nothing about it.
-3. Compare side by side at 1:1 device pixels as well as at delivery scale. Do not judge across sessions from memory.
+2. Capture the candidate with the oracle's plan and compare it with `oracle_check.py compare` ([matched comparisons](visual-oracle.md#matched-comparisons)). The plan must hold the view where the candidate fails first: for a smaller map, the largest editor size at the closest zoom, with a region on the surface it touches. A pass at the default size alone proves nothing about it.
+3. Review the crop sheets at 1:1 device pixels, and the views at delivery scale. Do not judge across sessions from memory.
 4. Record each candidate: benefit measured, views compared, **ACCEPT** or **REJECT**, and why. Keep rejected candidates in the report.
 
 A comparison is only valid when the candidate was actually applied. When a texture is swapped at runtime for the study, release the GPU texture first so storage is re-allocated at the new size, and confirm the result looks like a softer version of the original, not a displaced or tiled one. For a texture candidate, compare texel density with screen density before rendering anything ([budget from pixels](../../guitar-gear-materials/references/runtime-pbr.md#budget-from-pixels-then-profile)).
@@ -73,56 +70,4 @@ Exercise each state through pointer/keyboard edits, normalized host updates and 
 
 ## Reusable report
 
-Copy into the project's existing QA record; fill measured values and evidence, not preset PASS entries.
-
-```text
-Source revision/hash / derivative / GLB hash:
-Blender / Three.js / JUCE / frontend package versions:
-OS / WebView backend / DAW / plugin format:
-Editor pixels / DPR / camera / zoom:
-
-Asset metric                   Before   After   Measurement method
-GLB bytes:
-Nodes / mesh nodes:
-Unique mesh data / materials:
-Unique textures / image dimensions:
-Estimated decoded image memory:
-Unique / scene-expanded asset triangles:
-Interactive controls / hit targets:
-Camera presets:
-
-Frame/runtime metric           Before   After   Camera, size, DPR, passes
-Rendered triangles / draw calls:
-GLB load / editor open time:
-
-Instances   Visible editors   Audio callback   CPU visible/hidden   GPU idle   RSS/memory delta
-1:
-(each step of the ladder):
-(largest expected count):
-Repeated open/close cleanup evidence:
-
-Editor activity                Frames/s   Bridge msgs/s (in/out)   Main / content / GPU process CPU
-Idle:
-Audio playing:
-Direct manipulation:
-Host automation:
-
-Performance candidate          Benefit measured   Views and tiers compared   ACCEPT / REJECT and reason
-
-Criterion — PASS / FAIL / NOT CHECKED / NOT APPLICABLE — evidence
-Master preserved / final export provenance:
-Hierarchy / extras / no helper leakage:
-Pivot and 0 / 0.5 / 1 calibration:
-Switch / input / indicators:
-Hit targets / camera / orbit / zoom:
-Keyboard / visible focus / screen-reader state / no focus trap:
-Legal state-space / impossible combinations:
-Text / cloth / material parity:
-Idle rendering / cleanup / instance isolation:
-Offline embedded assets / target backend:
-Recorded automation and visual playback:
-Editor / plugin / DAW state restore:
-Remaining limitations and measured bottlenecks:
-```
-
-Compare like-for-like cameras/resolutions and explain legitimate count changes. `renderer.info` describes rendered work/resources, not necessarily asset totals or complete GPU memory. A saved screenshot proves nothing until inspected; record visual and numerical evidence separately.
+Use the [report template](runtime-qa-report.md). Compare like-for-like cameras/resolutions and explain legitimate count changes. `renderer.info` describes rendered work/resources, not necessarily asset totals or complete GPU memory. A saved screenshot proves nothing until inspected; record visual and numerical evidence separately.
