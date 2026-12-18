@@ -43,6 +43,6 @@ Its self-test builds a report from the reference interpreter, which must score c
 
 ## What has been run
 
-Only this session's own analyst, through `from_analyst.py`. Against the analyst as it stands, before it was changed to record status, the scorer gives 3 of 19 core images (the three that must be refused), 0 of 5 second-freeze fixtures and 0 of 21 vectors: the same picture as the repository's judge. That is a test of the scorer's plumbing. It is not evidence about an independent analyst.
+Only this session's own analyst, through `from_analyst.py`. Against the analyst as it stood before it was changed to record status (`6586e50`), the scorer gave 3 of 19 core images (the three that must be refused), 0 of 5 second-freeze fixtures and 0 of 21 vectors: the same picture as the repository's judge. Against the corrected analyst (`90149e8`) it gives 19 of 19, 5 of 5 and 21 of 21: every comparison reproduced, the verdict the judge reaches. Both are tests of the scorer's plumbing. Neither is evidence about an independent analyst. X-5 is 0 of 21 on both: `from_analyst.py` writes no models, because the repository's models are not standalone functions. The held-out prediction is first exercised by an independent session.
 
 Scores of evaluation sessions, when the owner approves them, go under `runs/<run>/` with the session record.

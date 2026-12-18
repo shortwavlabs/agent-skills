@@ -28,6 +28,10 @@ traces. Each comparison catches something the others miss:
 - **Outputs** show arithmetic, not decoding: an accumulator form rendered as a register write passed every sample.
 - **The listing** shows instruction boundaries and text, and nothing about behaviour.
 - **Trace facts** show structure: state, delay lines, tables, control periods.
+- **The status register and the accumulator's range** show arithmetic mode: every write and read of the status
+  register, every limit, wrap and overflow, and the accumulator and the status before each output. A first freeze
+  without them let nineteen programmes agree on every output while the emulator set no flags on a write of an output
+  register: each programme polled the frame flag before it tested one.
 
 Choose stimuli to expose rules. Amplitudes from 1 to full scale; a stimulus whose products are not integers, since an
 impulse and a step at 0.6 times 8000 cannot tell rounding from truncation; a stimulus with and one without a control
@@ -43,8 +47,18 @@ not code, and decline to separate what its evidence cannot separate.
 Then switch on one deliberate defect of the analyst at a time. It is noticed when a comparison fails that passes
 without it. In one campaign of eight defects, all were noticed, each only where a fixture could expose it: an
 endianness assumption by the one byte-swapped image; a missing saturation by the one saturating programme; rounding by
-the sine stimulus alone; a trusted header by the two broken containers. A defect no fixture exposes is a blind spot of
-the fixture set, not proof of the analyst.
+the sine stimulus alone; a trusted header by the two broken containers. Three defects added with the status trace
+were noticed too: no status event recorded; the inferred label written as a measurement; statements with no count of
+the frames they held on. A defect no fixture exposes is a blind spot of the fixture set, not proof of the analyst.
+
+## When a blind spot is mapped, freeze before you close it
+
+An analyst cannot describe what its evidence does not contain. When a comparison shows what the analyst does not
+record, do not repair the analyst first. Write the expectations for exactly that, and commit them, before the analyst
+is changed to record it: vectors and fixtures with hand-worked values from the manual, a traced reference interpreter
+to make them, and the criteria that will judge the result. Commit the judge for them as well, and keep its verdict on
+the analyst as it stands as the "before" picture. Then change the analyst. In F00 this turned 3 of 24 fixtures and 0 of
+21 vectors into 24 of 24 and 21 of 21, and found a defect in the emulator that every earlier comparison had passed.
 
 ## Does the description reproduce the behaviour?
 
@@ -55,7 +69,16 @@ identification stimulus, and compare every other stimulus sample by sample. Fix 
 A model that fails is a finding about the description, and the criterion stays.
 
 Expect the trace to have limits and say what they are. In one qualification no trace recorded a write of the status
-register, so a change of arithmetic mode was invisible in the evidence and the registered cutoff never came.
+register, so a change of arithmetic mode was invisible in the evidence and the registered cutoff never came. With the
+trace recorded, the description said which bit of which mailbox word selects saturation, and a model that took the
+selection from that statement, and from nothing assumed, was exact on every sample of every stimulus.
+
+Keep what an instruction does apart from what the programme is for. A report has one section of statements about
+instructions, each tied to an address, each checked against the emulator on every frame it is claimed for and carrying
+that count, and another for the inference, which names the statements it rests on and never appears among them. In
+that form a reader can tell "this write puts bit 0 of parameter 0 into the saturation flag", which was verified, from
+"this is a filter", which was inferred. A description in that form can be evaluated: given as data, it reproduced the
+outputs of five programmes the label alone had misnamed.
 
 ## For agent evaluation
 

@@ -24,6 +24,16 @@ switches saturation or rounding is otherwise invisible: in one qualification bot
 running every eighth frame and nothing more, the analyst called the programme a plain FIR filter, and a model built on
 that description first left the emulator at the tick that read the new mode.
 
+Recording the write is not enough. An emulator must leave in the flags what the manual says a write leaves: one
+analyst's emulator set no flags on a write of an output register, and nineteen programmes still agreed on every output
+and every memory access, because each read the frame flag before it tested any other. Two arithmetic vectors that
+write the status word to the output register exposed it, through the recorded source of a flag at the next read;
+nothing else did.
+
+Describe instructions as expressions of what a frame read, and check each expression against the emulator on every
+frame before reporting it. The checks are not a formality: in one such pass a negated word was evaluated as the word
+itself, and the flag derived from it was wrong for every non-zero input until a frame-by-frame check refused it.
+
 A static call graph is a hypothesis. Instructions actually executed, with original inputs through a validated model,
 are observations. Distinguish the two in every record.
 
