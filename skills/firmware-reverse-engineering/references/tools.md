@@ -19,11 +19,25 @@ arm only. The repository's own Python ran on both interpreters, also with optimi
 | radare2 | 6.2.6 | a bottle is listed | assumed; not tried |
 | binutils | 2.47 | built for all targets | assumed; not tried |
 | Capstone | 5.0.9 | a bottle is listed | assumed; not tried |
-| SDCC | 4.6.0 | a bottle is listed | not verified beyond the listing |
+| SDCC | 4.6.0 | bottles are listed, for macOS Sequoia and Tahoe among others | not verified beyond the listing |
 
 Do not install a large dependency or a commercial tool without approval. If one is approved, qualify it on original
 known-answer vectors for the exact processor variant before trusting a decode, and move its row from assumed to
 verified with the date and the vectors used.
+
+## Assemblers, simulators and a commercial tool
+
+Read from the projects' own pages on that date. None was installed or run.
+
+| Tool | What its source lists | Status |
+|---|---|---|
+| SDCC 4.6.0, GPL: a compiler, the `sdas` assembler and linker from ASXXXX, the `ucsim` simulator | Compiler targets: Intel MCS-51 (8031 to 8052), DS80C390 variants, HC08 and S08, Z80, Z180, eZ80, Rabbit, R800, SM83, TLCS-90, Padauk, STM8, 6502. No 68000, H8, TMS320 or DSP56xxx. The processors `ucsim` simulates were not looked up | assumed; not tried |
+| binutils 2.47: `as`, `ld`, `objdump` | all targets, by the formula | assumed; not tried |
+| MAME at `296d447`: a machine emulator by driver, and `unidasm` | the processors in the table below | assumed; not tried |
+| Binary Ninja (Vector 35); editions by licence: free, non-commercial, commercial | macOS 15 and 26 on x64 and arm64; Python 3.10 or above; "varying levels of support" for processors, by edition. At `db546d3b1b80444dbc048c9cf150caa7e55a2f85` its public API repository holds processor modules for arm64, armv7, mips, msp430, powerpc, riscv and x86, none for a family in the table below. Its other repositories were not looked at | not evaluated: an installer and a licence need the owner's approval |
+
+A simulator executes an instruction set as its author understood it. Until it has been checked against the manual on
+original vectors, its trace is evidence about the simulator, not about a programme.
 
 ## Processor support, read at pinned revisions
 

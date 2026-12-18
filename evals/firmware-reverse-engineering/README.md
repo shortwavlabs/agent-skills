@@ -2,7 +2,7 @@
 
 2026-12-18. **Planning, documentation and original experiments only. No third-party firmware has been acquired, opened, decoded or executed.** Every binary access below is unapproved, and source-specific rights are unresolved.
 
-Two studies exist. [F00](qualification.md) qualifies the method on an original synthetic processor: eighteen of nineteen fixtures are reproduced on every comparison, and one differs by a defect of the frozen expectations. [F01](f01/case-study.md) is the first architectural case study, built from a public emulator's description and original microcode. The [firmware-analysis skill](../../skills/firmware-reverse-engineering/SKILL.md) carries the method; the DSP skill is unchanged.
+Two studies exist. [F00](qualification.md) qualifies the method on an original synthetic processor: eighteen of nineteen fixtures are reproduced on every comparison, and one differs by a defect of the frozen expectations. [F01](f01/case-study.md) is the first architectural case study, built from a public emulator's description and original microcode. The [firmware-analysis skill](../../skills/firmware-reverse-engineering/SKILL.md) carries the method; the DSP skill is unchanged. What the two studies support for the DSP skill is in [dsp-opportunities.md](dsp-opportunities.md); the proposed change is on a branch of its own, with its own draft pull request.
 
 ## Source and selection
 
@@ -158,6 +158,10 @@ The pinned sources of the earlier study are S2 to S6 of the [DSP source register
 - The Lexicon PCM 70 service manual, scanned, S7: contents page read; circuit description read earlier in the session.
 - The Ensoniq DP/4+ reference manual, version 2.0, S8: searched and read in part.
 - Package metadata for Ghidra, Rizin, radare2, binutils, Capstone and SDCC, and their processor lists at pinned revisions, S9.
+- Late in the session, after a check of the tool matrix against the brief: the requirements page of Binary Ninja and
+  the processor-module directory of its public API repository at `db546d3b1b80444dbc048c9cf150caa7e55a2f85`, S10;
+  the SDCC home page and its Homebrew formula, S11. Binary Ninja has no processor module for any family of this
+  register in that repository; its other repositories were not looked at.
 
 ## Execution order and limits
 

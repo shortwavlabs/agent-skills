@@ -1,6 +1,6 @@
 # Opportunities for the DSP skill, from the firmware research
 
-2026-12-18. What [F00](qualification.md) and [F01](f01/case-study.md) support, checked against what the DSP skill already says. Nothing in the installed DSP skill was changed. The proposals marked *proposed* are on a separate branch with its own draft pull request, stacked on this one.
+2026-12-18. What [F00](qualification.md) and [F01](f01/case-study.md) support, checked against what the DSP skill already says. Nothing in the installed DSP skill was changed. The proposals marked *proposed* are on a separate branch, `research/dsp-integer-loops`, with its own draft pull request (#73), stacked on the branch of the research.
 
 ## Already covered: no change
 

@@ -19,6 +19,11 @@ instructions between two output writes as the per-frame kernel. The number of in
 A frame with more instructions at a fixed interval is a control-rate task; the interval is its period. Record the
 instruction count of every frame, the first frame of each count and the intervals between them.
 
+Record every write to a status, mode or configuration register in a trace, not only reads of data. A control task that
+switches saturation or rounding is otherwise invisible: in one qualification both traces showed the control task
+running every eighth frame and nothing more, the analyst called the programme a plain FIR filter, and a model built on
+that description first left the emulator at the tick that read the new mode.
+
 A static call graph is a hypothesis. Instructions actually executed, with original inputs through a validated model,
 are observations. Distinguish the two in every record.
 
