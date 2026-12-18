@@ -14,7 +14,7 @@ arm only. The repository's own Python ran on both interpreters, also with optimi
 
 | Package | Version listed | Build for arm64 macOS | Status |
 |---|---|---|---|
-| Ghidra | 12.2 | a bottle is listed | assumed to run; not installed, not tried |
+| Ghidra | 12.2 | a bottle is listed for arm64_tahoe and arm64_sequoia; the official release ships native binaries for Windows and Linux only, and on macOS they are built on the machine | assumed to run; not installed, not tried. Needs JDK 25 |
 | Rizin | 0.9.1 | a bottle is listed | assumed; not tried |
 | radare2 | 6.2.6 | a bottle is listed | assumed; not tried |
 | binutils | 2.47 | built for all targets | assumed; not tried |
@@ -58,6 +58,36 @@ A name in a supported-target list is a claim by the tool's authors. "Not checked
 
 A listed decoder is not a qualified one. Before relying on one for a study, check its revision against the processor
 manual and test endianness, word packing, accumulator forms, parallel moves and delay addressing on original vectors.
+
+## Ghidra, as the first general-purpose tool
+
+Read at `Ghidra_12.2_build` on 2026-12-18; nothing installed or run. The full review, with sizes, dependencies,
+security notes, a storage proposal and a five-stage qualification plan, is in
+`evals/firmware-reverse-engineering/ghidra-review.md`.
+
+- **What support means there.** Ghidra knows a processor when a processor module exists for it: a SLEIGH
+  specification of the instruction set, compiled, with a processor and a compiler specification. SLEIGH is "a
+  language for describing the instruction sets of general purpose microprocessors". An instruction set is supported
+  exactly as far as a specification of it exists and is right. **A custom DSP microinstruction format is not
+  covered by any general capability**: it runs in Ghidra only through a module written for it, which is a decoder
+  of this repository's own and is qualified like any other.
+- **Of the register's processors**, 12.2 lists language definitions for the 8051 family (`8051:BE:16:default`),
+  the Z80 family (`z80:LE:16:default`, `z8401x`, `z180`, `z182`) and the 68000 family (`68000:BE:32:default`,
+  `MC68020`, `MC68030`, `CPU32`, `Coldfire`). It lists nothing for TMS320, DSP56xxx, the ES5510 or any custom
+  microprogram. Ghidra is therefore a tool for the control firmware of a device, not for its audio-processing
+  programme.
+- **Three cautions on a language definition.** The default 68000 language decodes with the 68040 specification, so
+  a word that a base 68000 does not execute decodes as something valid and nothing flags it. The variant has to be
+  chosen for the exact part from the manual. And 12.2's own change log records corrections inside listed modules in
+  that release alone.
+- **On macOS arm64** the project lists the platform as supported with user-built native binaries, the decompiler
+  among them; the build takes Gradle 9.1 or its wrapper, which needs the network, and Xcode's tools. Homebrew lists
+  a prebuilt bottle of its `ghidra` formula, which depends on `openjdk@25`. A JDK on the `PATH` or in `JAVA_HOME`
+  is enough; no administrator privilege is needed, at installation or for the JDK.
+- **Qualify it in stages**: the platform, with the decompiler exercised on an original binary; then known-answer
+  vectors per family, 8051 first, frozen before the first run, compared by a scorer that classifies each
+  difference; then against the decoder written here, which must agree with it on the vectors and on any real
+  image. A row above moves from assumed to verified only with the date and the vectors.
 
 ## Machine drivers in MAME at `296d447`
 

@@ -2,7 +2,7 @@
 
 2026-12-18. **Planning, documentation and original experiments only. No third-party firmware has been acquired, opened, decoded or executed.** Every binary access below is unapproved, and source-specific rights are unresolved.
 
-Two studies exist. [F00](qualification.md) qualifies the method on an original synthetic processor: since amendment D1, nineteen of nineteen fixtures are reproduced on every comparison; against the original frozen file, eighteen of nineteen, the one a defect of the frozen listing. [F01](f01/case-study.md) is the first architectural case study, built from a public emulator's description and original microcode. The [firmware-analysis skill](../../skills/firmware-reverse-engineering/SKILL.md) carries the method; the DSP skill is unchanged. What the two studies support for the DSP skill is in [dsp-opportunities.md](dsp-opportunities.md); the proposed change is on a branch of its own, with its own draft pull request. The session's report, with what was verified and what was not, is [report.md](report.md).
+Two studies exist. [F00](qualification.md) qualifies the method on an original synthetic processor: since amendment D1, nineteen of nineteen fixtures are reproduced on every comparison; against the original frozen file, eighteen of nineteen, the one a defect of the frozen listing. [F01](f01/case-study.md) is the first architectural case study, built from a public emulator's description and original microcode. The [firmware-analysis skill](../../skills/firmware-reverse-engineering/SKILL.md) carries the method; the DSP skill is unchanged. What the two studies support for the DSP skill is in [dsp-opportunities.md](dsp-opportunities.md); the proposed change is on a branch of its own, with its own draft pull request. The session's report, with what was verified and what was not, is [report.md](report.md). [Ghidra](ghidra-review.md), the first general-purpose tool candidate, is reviewed from public sources and not installed.
 
 ## Source and selection
 
@@ -20,7 +20,7 @@ The [DBWBP index](https://dbwbp.com/index.php/9-misc/37-synth-eprom-dumps) state
 | Processor revisions | One driver for both units; the MIDIFEX is a MIDIverb with a different microcode ROM, by the driver's account. |
 | Manufacturer documentation | None obtained. |
 | ROM types and probable roles | Controller firmware, and one microcode ROM per unit holding sixty-three programmes and a silence programme. Which archive member is which is not established. |
-| Emulator and disassembler support | A machine driver exists. No disassembler lists the microcode; it is two fields and takes a decoder of a few lines. |
+| Emulator and disassembler support | A machine driver exists. No disassembler lists the microcode; it is two fields and takes a decoder of a few lines. The 80C31 is of the 8051 family, for which Ghidra 12.2 lists a language definition ([review](ghidra-review.md)), not qualified. |
 | Audio-processing instructions plausible? | Yes, by design: the microcode ROM is the audio processor's programme. |
 | DSP engineering question | What sixty-three programmes do with 125 instructions and 16K words per sample: how delay, coefficients made of halves and decay are allocated, and whether the driver's halving rule and wrap-around are what the microcode needs. |
 | Difficulty and benefit | Difficulty low to medium; benefit high for instruction-level resource budgeting. The machine model of F01 is verified against nothing but its own frozen predictions. |
@@ -140,6 +140,8 @@ No binary is examined until the owner approves one specific study. Each proposal
 
 Proposals for F03, F05 and F06 wait on a document that establishes which member holds the programme. None is made for P2 or P3.
 
+One proposal takes no archive at all. [Ghidra, reviewed without installing it](ghidra-review.md): Ghidra 12.2 lists language definitions for the 8051, Z80 and 68000 kinds of the register and for none of its signal processors or microprograms; it needs JDK 25, 570 MB to download and at least 1 GB installed; on macOS arm64 the official release needs native components built on the machine, and Homebrew lists a prebuilt bottle. The review proposes 3 GB of storage, 600 MB of downloads and a qualification in five stages, and asks the owner to decide.
+
 ## Sources examined for this register
 
 Before this session, for the ranking of P2 and P3:
@@ -162,6 +164,9 @@ The pinned sources of the earlier study are S2 to S6 of the [DSP source register
   the processor-module directory of its public API repository at `db546d3b1b80444dbc048c9cf150caa7e55a2f85`, S10;
   the SDCC home page and its Homebrew formula, S11. Binary Ninja has no processor module for any family of this
   register in that repository; its other repositories were not looked at.
+- Ghidra 12.2 for the tool review: its release record, README, Getting Started, What's New, the SLEIGH overview,
+  the language definitions of its 8051, Z80, 68000, DATA and Toy modules and the 30 most recent advisories, at
+  tag `Ghidra_12.2_build`; the Homebrew formulas `ghidra` and `openjdk@25`; Adoptium's JDK 25 record, S14.
 
 ## Execution order and limits
 
