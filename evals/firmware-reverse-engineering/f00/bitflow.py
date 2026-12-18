@@ -13,7 +13,9 @@ and V unknown from there on.
 A bit is one of: 0 or 1; ("x", k, j) bit k of the sample read at step j; ("p", sel, k, j) bit k of mailbox word sel
 read at step j; ("f", i, j) flag i as read from SR at step j; ("f0", i) flag i on entry to the frame; ("r0", r, k)
 bit k of register r as it was on entry to the frame (R0..R7, then X and Y);
-("w", k, op, a, b) bit k of the 16-bit word op(a, b) with op add, sub or neg; ("z", v) whether the word v is zero;
+("w", k, op, a, b) bit k of the 16-bit word op(a, b) with op add, sub or neg; ("m", k, op, a, mask) bit k of the word
+a ANDed or ORed with the constant mask, which needs that one bit of a only; ("b", k, op, x, y) bit k of two words
+ANDed or ORed where neither is a constant and no bit of either is a constant that decides; ("z", v) whether the word v is zero;
 ("or", a, b); ("ors", (a, b, ...)) any of a list, which is how a flag that only ever gets set is kept; ("not", a);
 a carry, an overflow or a comparison: ("c+", d, x), ("c-", d, x), ("v+", d, x), ("v-", d, x), ("v<<", a),
 ("v~", a), ("n<", d, x); or None. Standard library only.
@@ -50,6 +52,10 @@ def children(bit):
     kind = bit[0]
     if kind == "w":
         return list(bit[3]) + ([] if bit[4] is None else list(bit[4]))
+    if kind == "m":
+        return [bit[3][bit[1]]]
+    if kind == "b":
+        return [bit[3], bit[4]]
     if kind == "ors":
         return list(bit[1])
     if kind in ("z", "v<<", "v~"):
@@ -157,8 +163,19 @@ def value(bit, env):
         return env["f0"] >> bit[1] & 1
     if kind == "w":
         left = _word(bit[3], env)
-        made = -left if bit[2] == "neg" else left + _word(bit[4], env) if bit[2] == "add" else left - _word(bit[4], env)
+        if bit[2] == "neg":
+            made = -left
+        elif bit[2] == "add":
+            made = left + _word(bit[4], env)
+        else:
+            made = left - _word(bit[4], env)
         return (made & 0xFFFF) >> bit[1] & 1
+    if kind == "m":
+        own, other = value(bit[3][bit[1]], env), bit[4] >> bit[1] & 1
+        return own & other if bit[2] == "and" else own | other
+    if kind == "b":
+        own, other = value(bit[3], env), value(bit[4], env)
+        return own & other if bit[2] == "and" else own | other
     if kind == "z":
         return int(_word(bit[1], env) == 0)
     if kind == "or":
@@ -190,26 +207,6 @@ def fold(bit):
 
 
 # ---- building expressions ------------------------------------------------------------------------------------------
-def _and(x, y):
-    if x == 0 or y == 0:
-        return 0
-    if x == 1:
-        return y
-    if y == 1:
-        return x
-    return x if x == y else None
-
-
-def _or(x, y):
-    if x == 1 or y == 1:
-        return 1
-    if x == 0:
-        return y
-    if y == 0:
-        return x
-    return x if x == y else None
-
-
 def or_flag(old, overflow):
     """V after an operation that may set it: the V there was, or the new overflow. The alternatives are kept as a
     list without repeats, so that a loop adds none; the same list is what a later read of V shows."""
@@ -266,6 +263,43 @@ def neg(a):
     return bounded(tuple(("w", k, "neg", a, None) for k in range(16)))
 
 
+def both_words(a, b, op):
+    """AND or OR of two words. Constants are folded; a mask of all zeros or all ones is resolved; the rest is one
+    expression per bit, so that the mask is read in the description and not spread over sixteen bits."""
+    if stated(a) and stated(b) and all(isinstance(bit, int) for bit in a + b):
+        return const(_word(a, {}) & _word(b, {}) if op == "and" else _word(a, {}) | _word(b, {}))
+    mask = _word(b, {}) if all(isinstance(bit, int) for bit in b) else None
+    if mask == 0xFFFF:
+        return a if op == "and" else const(0xFFFF)
+    if mask == 0:
+        return const(0) if op == "and" else a
+    if mask is not None:
+        # where the mask decides a bit, it is that constant; where it leaves it, one expression on that one bit
+        decided = 0 if op == "and" else 1
+        made = tuple(decided if mask >> k & 1 == decided else ("m", k, op, a, mask) for k in range(16))
+        return bounded(made)
+    made = tuple(bit_logic(a[k], b[k], op, k) for k in range(16))    # bit by bit: a bit that is 0 or 1 decides its own
+    return const(_word(made, {})) if all(isinstance(bit, int) for bit in made) else bounded(made)
+
+
+def bit_logic(x, y, op, k):
+    """One bit of two words ANDed or ORed, each bit an expression or a constant."""
+    pick = {"and": (0, 1), "or": (1, 0)}[op]
+    if isinstance(x, int) and isinstance(y, int):
+        return x & y if op == "and" else x | y
+    if x == pick[0]:
+        return pick[0]
+    if y == pick[0]:
+        return pick[0]
+    if x == pick[1]:
+        return y
+    if y == pick[1]:
+        return x
+    if x == y:
+        return x
+    return ("b", k, op, x, y)
+
+
 def asl(a):
     return (0,) + a[:15]
 
@@ -290,15 +324,54 @@ def word_desc(vec):
     if all(isinstance(bit, tuple) and bit[0] == "r0" and bit[1] == vec[0][1] and bit[2] == k for k, bit in enumerate(vec)):
         return {"on_entry_register": vec[0][1]}
     if all(isinstance(bit, tuple) and bit[0] == "w" and bit[1] == k and bit[2:] == vec[0][2:] for k, bit in enumerate(vec)):
-        left = word_desc(vec[0][3])
-        right = None if vec[0][2] == "neg" else word_desc(vec[0][4])
-        if left is not None and (vec[0][2] == "neg" or right is not None):
-            return {"op": {"add": "ADD", "sub": "SUB", "neg": "NEG"}[vec[0][2]], "args": [left] if right is None else [left, right]}
+        return word_op_desc(vec[0])
+    masked = as_masked(vec)
+    if masked is not None:
+        whole = word_desc(masked[1])
+        if whole is not None:
+            return {"op": masked[0], "args": [whole, {"const": masked[2]}]}
     shifted = shifted_desc(vec)
     if shifted is not None:
         return shifted
     bits = [bit_desc(bit) for bit in vec]                # a word built bit by bit: each bit on its own
     return {"bits": bits} if all(bit is not None for bit in bits) else None
+
+
+def as_masked(vec):
+    """(op, the word, the mask) when a vector is one word ANDed or ORed with a constant mask: every bit is either the
+    constant the mask forces there or the one expression on that bit. None otherwise."""
+    kept = [bit for bit in vec if isinstance(bit, tuple)]
+    if not kept or not all(bit[0] == "m" and bit[2:] == kept[0][2:] and bit[1] == k for k, bit in enumerate(vec) if isinstance(bit, tuple)):
+        return None
+    op, word, mask = kept[0][2], kept[0][3], kept[0][4]
+    decided = 0 if op == "and" else 1
+    for k, bit in enumerate(vec):
+        if not isinstance(bit, tuple) and bit != decided:
+            return None
+    return {"and": "AND", "or": "OR"}[op], word, mask
+
+
+def word_op_desc(bit):
+    """A whole word that is one operation on two others (or on one, for NEG)."""
+    left = word_desc(bit[3])
+    right = None if bit[2] == "neg" else word_desc(bit[4])
+    if left is not None and (bit[2] == "neg" or right is not None):
+        return {"op": {"add": "ADD", "sub": "SUB", "neg": "NEG", "and": "AND", "or": "OR"}[bit[2]], "args": [left] if right is None else [left, right]}
+    return None
+
+
+def masked_desc(bit):
+    """Bit k of a word ANDed or ORed with a constant mask: where the mask's bit leaves the bit alone, it is a bit of
+    the word; where the mask decides it, it is that constant."""
+    k, mask = bit[1], bit[4]
+    whole = word_desc(bit[3])
+    if whole is None:
+        return None
+    if isinstance(whole.get("bits"), list):            # a word built bit by bit: its bit k is a description already
+        return whole["bits"][k]
+    if mask >> k & 1 == (1 if bit[2] == "and" else 0):
+        return {"bit": k, "of": whole}
+    return {"const": mask >> k & 1}
 
 
 def shifted_desc(vec):
@@ -335,6 +408,13 @@ def bit_desc(bit):
     if kind == "w":
         whole = word_desc(tuple(("w", k, bit[2], bit[3], bit[4]) for k in range(16)))
         return {"bit": bit[1], "of": whole} if whole is not None else None
+    if kind == "m":
+        return masked_desc(bit)
+    if kind == "b":
+        left, right = bit_desc(bit[3]), bit_desc(bit[4])
+        if left is None or right is None:
+            return None
+        return {"all_of": [left, right]} if bit[2] == "and" else {"any_of": [left, right]}
     if kind == "z":
         whole = word_desc(bit[1])
         return {"zero_of": whole} if whole is not None else None
@@ -374,12 +454,14 @@ def text(desc):
     if "op" in desc:
         if desc["op"] in ("ASL", "LSR"):
             return "%s(%s)" % (desc["op"], text(desc["args"][0]))
-        sign = {"ADD": "+", "SUB": "-", "NEG": "-", "CMP": "-"}[desc["op"]]
+        sign = {"ADD": "+", "SUB": "-", "NEG": "-", "CMP": "-", "AND": "&", "OR": "|"}[desc["op"]]
         return "(%s %s %s)" % (text(desc["args"][0]), sign, text(desc["args"][1])) if len(desc["args"]) > 1 else "(-%s)" % text(desc["args"][0])
     if "zero_of" in desc:
         return "whether %s is zero" % text(desc["zero_of"])
     if "any_of" in desc:
         return "either " + " or ".join(text(part) for part in desc["any_of"])
+    if "all_of" in desc:
+        return "both " + " and ".join(text(part) for part in desc["all_of"])
     if "not" in desc:
         return "not (%s)" % text(desc["not"])
     if "on_entry" in desc:
@@ -399,6 +481,8 @@ def has_flag(desc):
         return any(has_flag(arg) for arg in desc["args"])
     if "any_of" in desc:
         return any(has_flag(part) for part in desc["any_of"])
+    if "all_of" in desc:
+        return any(has_flag(part) for part in desc["all_of"])
     if "not" in desc:
         return has_flag(desc["not"])
     return False
@@ -442,11 +526,17 @@ def evaluate(desc, x, params, entry=0, registers=None):
             return args[0] << 1 & 0xFFFF
         if desc["op"] == "LSR":
             return args[0] >> 1
+        if desc["op"] == "AND":
+            return args[0] & args[1]
+        if desc["op"] == "OR":
+            return args[0] | args[1]
         return -args[0] & 0xFFFF                              # NEG
     if "zero_of" in desc:
         return int(evaluate(desc["zero_of"], x, params, entry, registers) == 0)
     if "any_of" in desc:
         return int(any(evaluate(part, x, params, entry, registers) for part in desc["any_of"]))
+    if "all_of" in desc:
+        return int(all(evaluate(part, x, params, entry, registers) for part in desc["all_of"]))
     if "not" in desc:
         return 1 - evaluate(desc["not"], x, params, entry, registers)
     if "on_entry" in desc:
@@ -486,11 +576,13 @@ class Pass:
         return self.actions[-1]
 
     def resolve(self, bit):
-        """A bit with every flag read replaced by what that flag was when it was read."""
+        """A bit with every flag read replaced by what that flag was when it was read, at every level: a flag at a
+        later read may itself be an expression in an earlier one. A read only ever rests on reads before it in the
+        frame, so this always ends."""
         if not isinstance(bit, tuple):
             return bit
         if bit[0] == "f":
-            return self.read_flags.get(bit[2], [None] * 5)[bit[1]]
+            return self.resolve(self.read_flags.get(bit[2], [None] * 5)[bit[1]])
         return tuple(self.resolve(part) for part in bit)
 
     def describe(self, vec):
@@ -648,9 +740,9 @@ class Pass:
                         (self.regs[index], index) if index is not None else (UNKNOWN, None)
                     self.ops[self.j] = (OPS[op], (dest, d_index), (source, s_index))
                     if op == 0x04:
-                        result, carry, overflow = tuple(_and(p, q) for p, q in zip(dest, source)), None, None
+                        result, carry, overflow = both_words(dest, source, "and"), None, None
                     elif op == 0x05:
-                        result, carry, overflow = tuple(_or(p, q) for p, q in zip(dest, source)), None, None
+                        result, carry, overflow = both_words(dest, source, "or"), None, None
                     else:
                         result = add(dest, source) if op == 0x02 else sub(dest, source)
                         carry, overflow = ("c+" if op == 0x02 else "c-", dest, source), ("v+" if op == 0x02 else "v-", dest, source)
@@ -707,6 +799,17 @@ def self_test():
         raise RuntimeError("the word operations: -8000 is 0xE0C0, 0x7FFF doubled is 0xFFFE, 1 halved is 0")
     if not complete(doubled) or complete(add(add(doubled, doubled), add(doubled, doubled))):
         raise RuntimeError("an expression too large to be followed with confidence is not followed")
+    # two words ORed where no bit of either is a constant mask: each bit is one, the other or both
+    together = both_words(doubled, add(x, const(2)), "or")
+    if word(together, {"x": 1}) != 3 or bit_desc(together[3]) != {"any_of": [{"bit": 3, "of": {"op": "ADD", "args": [{"input": True}, {"input": True}]}},
+                                                                                   {"bit": 3, "of": {"op": "ADD", "args": [{"input": True}, {"const": 2}]}}]}:
+        raise RuntimeError("a bit of two words ORed")
+    seven, counter = const(7), add(x, const(1))
+    masked = both_words(counter, seven, "and")
+    if word(masked, {"x": 6}) != 7 or word(masked, {"x": 7}) != 0 or bit_desc(masked[2]) != {"bit": 2, "of": {"op": "ADD", "args": [{"input": True}, {"const": 1}]}} \
+            or bit_desc(masked[3]) != {"const": 0} or text(word_desc(masked)) != "((x + 1) & 7)" \
+            or bit_desc(both_words(x, const(16), "and")[4]) != {"bit": 4, "of": {"input": True}}:
+        raise RuntimeError("a mask on a word: bit by bit where the mask is not constant, a bit of the word where it is")
     if text(bit_desc(("ors", (("f0", 4), ("v+", x, x))))) != "either V as it was on entry to the frame or the V flag of ADD(x, x)" \
             or text(bit_desc(("not", ("p", 3, 0, 2)))) != "not (bit 0 of parameter 3)":
         raise RuntimeError("a description in words")
