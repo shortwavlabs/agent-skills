@@ -414,6 +414,32 @@ halved_toward_zero_64_times = [0, 0, "implementation defect"]
 shifted_64_times_for_comparison = [-1, -1, "implementation defect"]   # rule 4: what the helper avoids
 smoother_largest_distance_from_target_in_steps = [0, 1, "implementation defect"]
 
+# Integer loops. Written before the check ran, each by hand for the code of the block; the same recurrences had been
+# measured in the firmware research (evals/firmware-reverse-engineering, F00 and F01). "misleading terminology": the
+# text of the section states this number. An impulse of 8192 gives fourteen echoes with a half in the loop and
+# twenty-eight with 3/4 made of two halvings. 30000 into a loop that wraps: 30000 + 15000 = 45000 is -20536 in
+# 16 bits, and the loop closes on 16310 and -27381 by the sixteenth sample, -27381 on even samples.
+["fixed-point.integer-loops-tails-overflow-and-saturation.1"]
+echoes_half = [14, 14, "misleading terminology"]
+last_echo_half = [1, 1, "misleading terminology"]
+tail_range_db = [78.2, 78.4, "misleading terminology"]                    # 20 log10(8192): thirteen bits of range
+tail_end_db = [-90.4, -90.2, "misleading terminology"]                    # 20 log10(1 / 32768)
+echoes_three_quarters = [28, 28, "misleading terminology"]
+echo_24_three_quarters = [6, 6, "misleading terminology"]                 # 8192 (3/4)^24 is 8.22 without truncation
+passes_to_60db_half = [9.9657, 9.9659, "numerical error"]                 # log2(1000)
+passes_to_60db_three_quarters = [24.0117, 24.0119, "numerical error"]     # ln(1000) / ln(4/3)
+lowest_reachable_db_from_512 = [-54.2, -54.1, "misleading terminology"]   # 20 log10(1 / 512)
+wrap_cycle_max = [16310, 16310, "misleading terminology"]
+wrap_cycle_min = [-27381, -27381, "misleading terminology"]
+wrap_settles_at = [60000, 60000, "misleading terminology"]
+wrap_passes_to_exact_zero = [15, 15, "misleading terminology"]            # after 300 samples of drive: state -27381
+wrap_state_64_passes_after_drive = [0, 0, "implementation defect"]
+limit_output = [32767, 32767, "misleading terminology"]
+limited_then_rounded = [-32768, -32768, "misleading terminology"]        # the accumulator at 1 - 2^-15
+limited_then_rounded_positive_inputs_that_go_negative = [1, 1, "misleading terminology"]
+rounded_then_limited = [32767, 32767, "implementation defect"]
+rounded_then_limited_positive_inputs_that_go_negative = [0, 0, "implementation defect"]
+
 ["skill.denormal-prevention.1"]
 subnormal_values_seen = [0, 0, "implementation defect"]
 settles_at_offset_over_one_minus_g = [0.99, 1.01, "implementation defect"]

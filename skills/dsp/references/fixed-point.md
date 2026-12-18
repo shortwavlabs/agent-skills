@@ -3,7 +3,7 @@
 For code that runs without floating point, or that meets integers anyway: a converter, a 16-bit file, a codec, a
 table. With a floating-point unit available, use `float` for the signal path and come here for the edges.
 
-Every rule below was measured in one experiment written for this skill ([what was measured, and how far it
+Every rule below was measured in experiments written for this skill ([what was measured, and how far it
 goes](#how-far-these-go)). A complete worked example is [`../examples/dc_blocker_q15.hpp`](../examples/dc_blocker_q15.hpp).
 
 ## Contents
@@ -12,8 +12,9 @@ goes](#how-far-these-go)). A complete worked example is [`../examples/dc_blocker
 2. [Five rules](#five-rules)
 3. [Helpers](#helpers)
 4. [Choosing a word length](#choosing-a-word-length)
-5. [How to verify fixed-point code](#how-to-verify-fixed-point-code)
-6. [How far these go](#how-far-these-go)
+5. [Integer loops: tails, overflow and saturation](#integer-loops-tails-overflow-and-saturation)
+6. [How to verify fixed-point code](#how-to-verify-fixed-point-code)
+7. [How far these go](#how-far-these-go)
 
 ## Formats
 
@@ -101,6 +102,55 @@ Left shifts of negative values are avoided (multiply instead): they were undefin
 | 16 or 32 bits of delay memory? | Memory against noise: each bit is 6 dB. In a recirculating structure the stored word is requantized at every pass, so the loop's gain multiplies the error. Measure the tail, not one pass. |
 | Scale the input down, or saturate inside? | Scaling down costs signal-to-noise always; saturating costs distortion sometimes. Internal nodes of all-pass and resonant structures clip before the output does. |
 
+## Integer loops: tails, overflow and saturation
+
+Three findings about a loop that stores integers, each measured on one comb, `y = x + g · y[n − L]`, with 16-bit stored
+values and halving toward zero (rule 4). They come from the firmware research in this repository
+(`evals/firmware-reverse-engineering`, studies F00 and F01); the check of the block below reproduces every number on its own.
+
+1. **The word length ends a tail; the gain decides when.** From an impulse of 8192, a gain of ½ gives fourteen echoes, 8192
+   down to 1, then exactly zero. A gain of ¾, made of two halvings, gives twenty-eight. Both end one step from silence, and
+   one step is −6.02 dB for every bit of the word: −90.3 dB for 16 bits, whatever the gain. The gain decides how many passes
+   that takes: −60 dB falls between the ninth and tenth echo with ½ and near the 24th with ¾ (9.97 and 24.01 passes). A
+   signal below 1000 steps has no −60 dB to reach: an impulse of 512 ends 54 dB down.
+2. **Overflow is a limit cycle, not a clipping.** Driven by a constant 30000, the comb with ½ should settle at 60000. Where the
+   accumulator wraps it settles into a cycle of 16310 and −27381 instead: a large oscillation from a small overdrive. When
+   the drive stops it is exactly zero within 15 passes. Limited to 32767 before each store, it gives 32767.
+3. **Limit after rounding, not before.** An accumulator limited to 1 − 2⁻¹⁵ and then stored rounded half up gives −32768:
+   the limit leaves 32767.99998, which rounds up to 32768 and wraps. Rounded first, the same value gives 32767.
+
+```cpp
+// #include <cstdint>
+// #include <algorithm>
+// One comb on 16-bit words, y = x + 1/2 y[n-L], the state halved toward zero (rule 4). limit = false: a sum past
+// full scale wraps, as an accumulator does. limit = true: it is held at +-(1 - 2^-15) before it is stored.
+static_assert((int16_t)(uint16_t)40000 == -25536, "a 16-bit store wraps in two's complement");
+
+inline int16_t combHalf(int32_t x, int32_t& state, bool limit) {
+    int32_t y = x + state / 2;
+    if (limit) y = std::max<int32_t>(-32767, std::min<int32_t>(32767, y));
+    return state = (int16_t)(uint16_t)y;            // reduced as unsigned, so the wrap is defined
+}
+
+// The same comb with a gain of 3/4, made of two halvings: y = x + s/2 + (s/2)/2. Each halving truncates.
+inline int16_t combThreeQuarters(int32_t x, int32_t& state) {
+    int32_t h = state / 2;
+    return state = (int16_t)(uint16_t)(x + h + h / 2);
+}
+
+// A 40-bit accumulator with 16 fraction bits, limited to +-(1 - 2^-15) and then stored rounded half up.
+inline int16_t limitedThenRounded(int64_t a) {
+    a = std::max<int64_t>(-(1LL << 31) + 1, std::min<int64_t>((1LL << 31) - 1, a));
+    return (int16_t)(uint16_t)((a + (1 << 15)) >> 16);    // 1 - 2^-15 rounds up to 32768: -32768 in 16 bits
+}
+
+// Rounded first, then limited: nothing positive comes out negative.
+inline int16_t roundedThenLimited(int64_t a) {
+    int64_t r = (a + (1 << 15)) >> 16;                  // an arithmetic shift, as the Helpers require
+    return (int16_t)std::max<int64_t>(-32768, std::min<int64_t>(32767, r));
+}
+```
+
 ## How to verify fixed-point code
 
 - **Against the same algorithm in double precision**, with an error bound worked out in advance from where bits are
@@ -110,6 +160,9 @@ Left shifts of negative values are avoided (multiply instead): they were undefin
   This is the test that finds rules 2 and 4.
 - **Silence after signal**: stored values must stop changing (rule 3), or the limit cycle must be known and accepted.
 - **The largest step the input can make**: nothing wraps.
+- **Against a second implementation that also works in integers**, where every rounding step of both is written down:
+  they must agree sample for sample. A model written from a description alone agreed with fourteen of fifteen small
+  programmes; the fifteenth differed exactly where the description was silent about a control task.
 - **Build with `-fsanitize=undefined`**: an overflow of a signed integer stops the run.
 - **On the target**: a shift, a multiply and a saturation do not behave or cost the same on every processor. Nothing
   here was measured on one.
@@ -123,5 +176,13 @@ to four halvings. Rule 5: one second-order lowpass at two cutoffs; the scaling l
 The experiments and their predictions are in this repository's `evals/dsp/case-studies.md`. Nothing here says how
 any of it sounds, and none of it was run on embedded hardware.
 
-Not covered: block floating point, saturating instruction sets, noise shaping inside filters (error feedback beyond
-the example's), and cascade ordering and scaling of higher-order filters.
+Integer loops: one comb with a gain of ½ and one of ¾ made of two halvings, 16-bit stored values, halving toward zero,
+driven by one impulse and by one constant; recovery from overflow was measured at that drive level only, and no
+second-order section was driven into overflow. The limit before rounding: one accumulator width. The second
+implementation: fifteen programmes of one synthetic processor, 6,896 samples. It shows that a complete description is
+enough to reproduce a programme; it does not show that a description is complete.
+
+Not covered: block floating point, noise shaping inside filters (error feedback beyond the example's), and cascade
+ordering and scaling of higher-order filters. Saturation is covered only as the comb and the accumulator above show
+it: a saturating multiply-accumulate instruction, saturation inside a filter's feedback, and the overflow oscillations
+of second-order sections are not.
