@@ -15,6 +15,7 @@ import sys
 
 sys.dont_write_bytecode = True          # no __pycache__ behind: the repository's validator scans the whole tree
 import analyze                          # noqa: E402
+import predict                          # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 JUMPS = {"JMP", "JSR", "BEQ", "BNE", "BLT", "BGE", "BVS", "BVC", "BCS", "BCC"}
@@ -120,13 +121,18 @@ def intact(raw):
     return None
 
 
-def run_all(mutations=()):
+def stimuli_of(entry):
+    """What the analyst runs: the frozen stimuli, then its own standard ones."""
+    return list(entry["stimuli"]) + [st for st in analyze.STANDARD if st["name"] not in {s["name"] for s in entry["stimuli"]}]
+
+
+def run_all(mutations=(), with_prediction=True):
     raw = (HERE / "frozen.json.txt").read_bytes()
     problem = intact(raw)
     if problem:
         raise SystemExit("frozen evidence: " + problem)      # nothing is judged against evidence that moved
     frozen = json.loads(raw)
-    results = {}
+    results, predictions = {}, {}
     try:
         for name, entry in sorted(frozen["fixtures"].items()):
             analyze.MUTATION = set(mutations)
@@ -135,9 +141,59 @@ def run_all(mutations=()):
                 results[name] = judge(name, entry, report)
             except Exception as exc:                   # a defect that breaks the analyst is noticed too
                 results[name] = ["analyst failed: %s: %s" % (type(exc).__name__, exc)]
+                predictions[name] = None
+            else:
+                if with_prediction:                   # the mutation campaign is about the judge's comparisons only
+                    predictions[name] = predict.check(report, stimuli_of(entry), report.get("runs", {}), report.get("facts", {}))
     finally:
         analyze.MUTATION = set()
-    return frozen, results
+    return frozen, results, predictions
+
+
+# The prediction criteria, as fixed in qualification.md before predict.py existed. Not adjusted after a failure.
+EXACT = {"gain", "gain_swap", "gain_table", "gain_raw", "idops", "onepole", "onepole_df", "onepole_padded", "comb",
+         "comb_trunc", "ctrlrate", "smooth"}
+UNTIL = {"circular", "echoff", "firsat"}          # exact up to the first write of the status register
+NO_MODEL = {"control_only", "comb_cut", "comb_short_header", "onepole_unknown"}
+
+
+def judge_prediction(name, found):
+    """(failures, one line to print)."""
+    if found is None:
+        return ([] if name in NO_MODEL else ["prediction: no model where the criteria require one"]), "prediction: no model"
+    if found.get("model") is None:
+        return ["prediction: no model from the description reproduces the identification stimulus; tried %s" % found["tried"]], \
+               "prediction: NONE of the models tried reproduces the identification stimulus"
+    entries = found["stimuli"]
+    compared = sum(e.get("compared", 0) for e in entries.values())
+    worst = max((e.get("max_error", 0) for e in entries.values()), default=0)
+    excluded = sorted(k for k, e in entries.items() if "excluded" in e)
+    line = "prediction: %s on %d stimuli, %d samples; model: %s" % (
+        "exact" if not worst else "DIFFERS by up to %d" % worst, sum(1 for e in entries.values() if "excluded" not in e), compared, found["model"])
+    if excluded:
+        line += "; excluded %s" % excluded
+    fails = []
+    if name in EXACT or name in UNTIL:
+        if worst:
+            fails.append("prediction: a model from the description differs from the emulator by up to %d" % worst)
+        if not compared:
+            fails.append("prediction: nothing was compared")
+    wrong = {k: e for k, e in entries.items() if "first_difference" in e}
+    if wrong:
+        first = min(e["first_difference"] for e in wrong.values())
+        line += "; the model differs first at frame %d of %s, by up to %d (PC-3, reported)" % (
+            first, ", ".join(sorted(wrong)), max(e["max_error_anywhere"] for e in wrong.values()))
+    unwritten = sorted(k for k, e in entries.items() if not e["status_register_written"])
+    if name in UNTIL and wrong and len(unwritten) == len(entries):
+        line += "; no trace shows a write of the status register, so the registered cutoff never comes"
+    guesses = {k: e["limit_hypothesis"] for k, e in entries.items() if "limit_hypothesis" in e}
+    if guesses:
+        k, g = sorted(guesses.items())[0]
+        line += "; after the fact: with the accumulator limited after each product while bit 0 of the value read at each control tick (%s) is 1, the %d samples of %s from the first tick are %s" % (
+            g["ticks"], g["samples"], k, "exact" if not g["max_error"] else "still off by up to %d" % g["max_error"])
+    if found.get("ambiguous"):
+        line += "; a second choice also reproduces the identification stimulus: %s" % found["ambiguous"]
+    return fails, line
 
 
 def verdict(name, fails):
@@ -151,11 +207,11 @@ def verdict(name, fails):
 
 def campaign():
     """Each deliberate defect switched on alone. Noticed when a comparison fails that passes without the defect."""
-    _, base = run_all()
+    _, base, _ = run_all()
     print("mutations: each defect switched on alone; noticed when a comparison fails that passes without it")
     undetected = []
     for mutation in MUTATIONS:
-        _, results = run_all((mutation,))
+        _, results, _ = run_all((mutation,), with_prediction=False)
         hit = {n: [f for f in fails if f not in base[n]] for n, fails in results.items()}
         hit = {n: f for n, f in hit.items() if f}
         print("  %-20s noticed by %2d of %d fixtures (%s); first: %s" % (
@@ -214,22 +270,30 @@ if __name__ == "__main__":
     if "--self-test" in sys.argv:
         self_test()
     else:
-        _, results = run_all()
-        recorded = []
+        _, results, predictions = run_all()
+        recorded, missed = [], 0
         for name, fails in sorted(results.items()):
             state = verdict(name, fails)
             if state == "agrees":
                 print("%-20s agrees with the frozen file" % name)
             elif state == "recorded":
                 recorded.append(name)
-                print("%-20s DIFFERS as recorded: %s. frozen.json.txt is not changed; an amendment needs the owner" % (name, RECORDED[name][1]))
+                print("%-20s DIFFERS as recorded: %s. The frozen file is not changed; an amendment needs the owner" % (name, RECORDED[name][1]))
             else:
                 print("%-20s DIFFERS" % name)
             for f in fails[:6]:
                 print("    " + f)
-        bad = sum(bool(f) for f in results.values())
-        print("%d of %d fixtures agree with frozen.json.txt%s" % (
-            len(results) - bad, len(results), "; %d differ%s only as a recorded frozen-side defect" % (len(recorded), "s" if len(recorded) != 1 else "") if recorded else ""))
+            extra, line = judge_prediction(name, predictions.get(name))
+            print("    " + line)
+            for f in extra:
+                print("    " + f)
+            missed += bool(extra)
+        bad = sum(bool(f) for f in results.values()) + missed
+        print("%d of %d fixtures agree with the frozen file%s" % (
+            len(results) - sum(bool(f) for f in results.values()), len(results),
+            "; %d differ%s only as a recorded frozen-side defect" % (len(recorded), "s" if len(recorded) != 1 else "") if recorded else ""))
+        print("prediction: %d fixture%s outside%s its criterion" % (missed, "s are" if missed != 1 else " is", "" if missed else "") if missed
+              else "prediction: every fixture meets its criterion")
         if "--mutate" in sys.argv:
             undetected = campaign()
             print("defects no comparison notices: %s" % (undetected or "none"))

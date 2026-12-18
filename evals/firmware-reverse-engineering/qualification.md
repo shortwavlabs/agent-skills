@@ -91,7 +91,7 @@ These rest on the kernel and the input-output behaviour. They agree with the des
 
 - **D1**, below: the frozen listing of `gain_raw`.
 - **Independence.** The programmes, the frozen expectations and the analyst were made in one research session by one agent. The commit order shows that the analyst was written after the expectations existed; it cannot show that the author had forgotten the design. F00 qualifies the procedure and its comparisons, not the independence of an analyst. A second session, given `isa.md`, the images and nothing else, remains to be done.
-- **Saturation is not described.** The analyst labels `firsat` `fir` and reports that a control task runs every eighth frame. It does not say that the mailbox selects saturation of the accumulator. The prediction check below measures what that leaves out.
+- **Saturation is not described.** The analyst labels `firsat` `fir` and reports that a control task runs every eighth frame. It does not say that the mailbox selects saturation of the accumulator; the prediction check measured what that leaves out, and its after-the-fact inference is not part of the analyst's output. Neither trace records writes of the status register, so the analyst cannot see a mode change in the evidence it collects. Recording them would give a better analyst; it would also depart from the frozen traces, so it belongs to a later revision.
 - **One clean manual and one synthetic processor.** 24-bit words, a complete manual, exact images. Not exercised: banked or overlapped images, checksums, packed or encrypted firmware, a processor whose manual is incomplete or wrong.
 - **Seven kinds of ambiguity, no more:** byte order, absence of a header, data that decodes as code, padded slots, truncation, a wrong header, an invalid opcode.
 - Real processor decoders are outside F00; see the skill's compatibility notes for what is verified and what is assumed.
@@ -146,7 +146,25 @@ For each runnable fixture a model is written from the description alone: the lab
 
 A model that fails its criterion is reported as a finding about the description. The criterion is not relaxed afterwards.
 
-Result: not yet run.
+#### Result
+
+The code is [f00/predict.py](f00/predict.py); the criteria above are unchanged.
+
+| Criterion | Fixtures | Result |
+|---|---|---|
+| PC-1, exact | 12 | 12 exact: 6,192 samples in 79 stimuli |
+| PC-2, exact until the description runs out | 3 | circular and echoff exact, 704 samples; **firsat fails as registered** |
+| PC-3, reported | 1 | the model is exact through frame 23, then differs by up to 16895 |
+| No model | 4 | as expected |
+
+- **PC-1.** Every sample of every stimulus is reproduced by a model that never touches the emulator. For `ctrlrate` and `smooth` the control period and phase were read from three other stimuli, and the 160-frame stimulus with two mailbox writes was then predicted exactly. The two data-ROM words of `onepole_df` were assigned to their coefficients on the identification stimulus, as were the two store rules of the combs.
+- **PC-2.** `circular` and `echoff` are exact. **`firsat` fails as registered.** The criterion cut the comparison at the first write of the status register shown by a trace. No trace shows one: neither the analyst's emulator nor the frozen reference interpreter records writes of the status register. The cutoff never comes, the whole stimulus is compared, and the model differs by up to 16895. The criterion stays as written and the fixture is reported as outside it.
+- **PC-3.** The plain FIR model is exact on frames 0 to 23 of `step_param` and on the four other stimuli, 352 samples in all. It first differs at frame 24, the first control tick that reads the parameter register after a mailbox write. The emulator gives −32768 where the model gives −15873: an accumulator limited to 1 − 2⁻¹⁵ and then rounded half up, against a sum that wraps.
+- **After the fact, an inference and not a criterion.** The same taps with the accumulator limited after each product while bit 0 of the value read at a control tick is 1 reproduce all 40 remaining samples. This took two guesses. The first, a limit that stays on from the first tick, is wrong for frames 40 to 63, where a second write sets the parameter back to 0. The second was right but looked wrong, because its implementation had a fault; a sample-by-sample table settled it.
+
+What this says about the description: the label `fir` does not describe `firsat` while a mailbox write is pending. A control task switches saturation of the accumulator, and the analyst's evidence stops at "PFLAG read, PARAM read", because its trace does not show the status register changing.
+
+How the run went, in order: the first version of the prediction code could not produce an FIR model at all (a unit error in its tap rule), corrected before any FIR prediction existed. A hand-worked constant in its self-test was wrong. PC-1 and PC-2 were then met or failed as stated above; no criterion was changed after a result was seen.
 
 ### Deviation report
 
