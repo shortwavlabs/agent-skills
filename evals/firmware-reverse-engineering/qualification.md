@@ -24,7 +24,8 @@ Use two independent reference implementations where practical (e.g. mathematical
 - [f00/isa.md](f00/isa.md): the manual of FX16, an original 24-bit Harvard fixed-point processor with a 40-bit accumulator, circular buffers on four address registers and frame-synchronous audio I/O. It is not the instruction set of any product.
 - [f00/fixtures/gain.asm](f00/fixtures/gain.asm) and eleven more in the same directory: original programmes covering the seven operations required: fixed-point gain (`gain`), one-pole filtering (`onepole`, `onepole_df`), a circular delay buffer (`circular`), feedback comb filtering (`comb`, `comb_trunc`), saturating multiply-accumulate (`firsat`), parameter smoothing (`smooth`) and control-rate against audio-rate processing (`ctrlrate`, `control_only`, `idops`, the last running every instruction once per frame with flags checked).
 - The grader side: an assembler ([f00/fx16.py](f00/fx16.py)), a reference interpreter that executes the listing's mnemonics ([f00/refsim.py](f00/refsim.py)), a mathematical oracle for each programme in plain integer arithmetic ([f00/oracles.py](f00/oracles.py)), and facts derived from a trace ([f00/tracefacts.py](f00/tracefacts.py)). Standard library only.
-- [f00/frozen.json.txt](f00/frozen.json.txt): the frozen expectations, made by [f00/freeze.py](f00/freeze.py): 72 decode vectors, 19 fixtures with image bytes, layout, listing, stimuli, every output sample, three full instruction traces and trace facts. 585,361 bytes, sha256 `5713174377cbf47d2045b85799c21d594649d371c06ec3ba660c63312af72701`, committed as `4beddb9` before any analysis code existed. It was committed under the name `frozen.json` and renamed with its bytes unchanged; see the deviation report.
+- The original frozen expectations, [f00/frozen.v1.json.txt](f00/frozen.v1.json.txt), made by [f00/freeze.py](f00/freeze.py): 72 decode vectors, 19 fixtures with image bytes, layout, listing, stimuli, every output sample, three full instruction traces and trace facts. 585,361 bytes, sha256 `5713174377cbf47d2045b85799c21d594649d371c06ec3ba660c63312af72701`, committed as `4beddb9` before any analysis code existed, with its bytes unchanged since. It was committed under the name `frozen.json` and renamed; see the deviation report.
+- [f00/frozen.json.txt](f00/frozen.json.txt): the same file with **amendment D1** applied, two entries of one listing and nothing else. 585,361 bytes, sha256 `ab05692c49ad06db50f2c0f0c73b96c74aae2384c9eecfd1609954f08dea2bcc`. The judge re-derives it from the original on every run; [f00/amend_d1.py](f00/amend_d1.py) is the only thing that writes it, and only with the owner's statement.
 - The analyst, [f00/analyze.py](f00/analyze.py): a byte-level decoder, disassembler, emulator and classifier written after the freeze from `isa.md` and the image bytes. It imports none of the grader side.
 - The judge, [f00/qualify.py](f00/qualify.py): the only file that reads the frozen file.
 
@@ -42,13 +43,15 @@ The container (entry, program and data sizes, slot width, byte order, header con
 
 ### Verdict
 
-**18 of 19 fixtures agree on every comparison.** 4,528 output samples and 5,605 trace events are equal. One fixture differs only in the text of two control transfers: a defect of the frozen side, recorded as D1 below and not corrected. The run takes 0.94 s for all nineteen fixtures.
+**After amendment D1: 19 of 19 fixtures agree on every comparison.** 4,528 output samples and 5,605 trace events are equal. The run takes about a second for all nineteen fixtures.
+
+**Before the amendment, the result of the first run: 18 of 19 fixtures agree.** One differed only in the text of two control transfers, a defect of the frozen side recorded as D1 below. The judge prints that verdict too on every run, against the original file, and it has not changed.
 
 | Fixture | Bytes | Program / data words | Stimuli | Designed as | Analyst's label |
 |---|---|---|---|---|---|
 | gain | 50 | 16 / 1 | 3 | gain | gain |
 | gain_swap (least significant byte first) | 50 | 16 / 1 | 3 | gain | gain |
-| gain_raw (no header) | 38 | 12 / 1 | 3 | gain | gain, differs as D1 |
+| gain_raw (no header) | 38 | 12 / 1 | 3 | gain | gain; differed as D1 before the amendment |
 | gain_table (16 unreachable words that decode as instructions) | 98 | 32 / 1 | 3 | gain | gain |
 | onepole | 74 | 24 / 1 | 13 | one_pole | one_pole |
 | onepole_df | 73 | 23 / 2 | 13 | one_pole | one_pole |
@@ -70,7 +73,7 @@ The container (entry, program and data sizes, slot width, byte order, header con
 
 Each is reproduced by `qualify.py`; each compares the analyst with expectations that three independent implementations agreed on before the freeze.
 
-1. **Instruction boundaries and text.** On the fifteen decodable fixtures the analyst's listing equals the assembler's, instruction for instruction. This holds with extension words that are never decoded as instructions, with a pad byte in every slot, with the least significant byte first, without a header, and in the presence of sixteen unreachable words that do decode as instructions. The one exception is the text of two control transfers in `gain_raw` (D1).
+1. **Instruction boundaries and text.** On the fifteen decodable fixtures the analyst's listing equals the assembler's, instruction for instruction. This holds with extension words that are never decoded as instructions, with a pad byte in every slot, with the least significant byte first, without a header, and in the presence of sixteen unreachable words that do decode as instructions. Against the original frozen file the one exception was the text of two control transfers in `gain_raw`, where the analyst was right and the frozen listing was not (D1).
 2. **Reachability.** Recursive descent from the entry reaches exactly the instructions the assembler placed. The sixteen words after the code in `gain_table` are reported as not reachable, with what they would decode to.
 3. **Refusal.** A file one byte short is called a truncated image: nothing is decoded or run. A header that understates program space by one word is called inconsistent. An invalid opcode in place of a multiply-accumulate is located at 0x0012, nothing is run, and the instructions after it are listed.
 4. **Arithmetic.** Every output sample is equal, including: round-half-up against truncate toward minus infinity (`comb` against `comb_trunc`); an accumulator limited to 1 − 2⁻¹⁵ whose rounded store gives −32768 (`firsat`); a 16-bit store that wraps while the accumulator is right (`firsat`); and two one-pole forms at ten amplitudes from 1 to 32000.
@@ -89,7 +92,7 @@ These rest on the kernel and the input-output behaviour. They agree with the des
 
 ### Unresolved questions and limits
 
-- **D1**, below: the frozen listing of `gain_raw`.
+- **D1**, below: amended on the owner's approval. Against the original frozen file the fixture still differs, as it should.
 - **Independence.** The programmes, the frozen expectations and the analyst were made in one research session by one agent. The commit order shows that the analyst was written after the expectations existed; it cannot show that the author had forgotten the design. F00 qualifies the procedure and its comparisons, not the independence of an analyst. A second session, given `isa.md`, the images and nothing else, remains to be done.
 - **Saturation is not described.** The analyst labels `firsat` `fir` and reports that a control task runs every eighth frame. It does not say that the mailbox selects saturation of the accumulator; the prediction check measured what that leaves out, and its after-the-fact inference is not part of the analyst's output. Neither trace records writes of the status register, so the analyst cannot see a mode change in the evidence it collects. Recording them would give a better analyst; it would also depart from the frozen traces, so it belongs to a later revision.
 - **One clean manual and one synthetic processor.** 24-bit words, a complete manual, exact images. Not exercised: banked or overlapped images, checksums, packed or encrypted firmware, a processor whose manual is incomplete or wrong.
@@ -177,11 +180,20 @@ How the run went, in order: the first version of the prediction code could not p
 
     python3 evals/firmware-reverse-engineering/f00/qualify.py
     python3 evals/firmware-reverse-engineering/f00/qualify.py --mutate
+    python3 evals/firmware-reverse-engineering/f00/amend_d1.py --self-test
 
-Each `f00/*.py` has a `--self-test`; all pass under Python 3.15.2 and 3.9.6 on macOS arm64, also with `-O`. The exit status is 1 while D1 is unamended. A full validator run takes about ten minutes on this machine.
+Each `f00/*.py` has a `--self-test`; all pass under Python 3.15.2 and 3.9.6 on macOS arm64, also with `-O`. The exit status is 1 while a fixture differs or a prediction is outside its criterion; after amendment D1 that is one prediction (`firsat`, below). A full validator run takes about ten minutes on this machine.
 
-### Amendment D1, which needs the owner
+### Amendment D1, applied 2026-12-18
 
-In `gain_raw`, the frozen listing says `BEQ 0x0007` and `JMP 0x0007`. The committed image holds `0x0003` in both extension words: the headerless variant was assembled four words lower and `freeze.py` shifted the instruction addresses but not the targets in the text. The frozen outputs of `gain_raw` are valid: the reference interpreter on the re-based programme reproduces them on all three stimuli. The analyst's listing is right.
+In `gain_raw`, the original frozen listing says `BEQ 0x0007` and `JMP 0x0007`. The committed image holds `0x0003` in both extension words: the headerless variant was assembled four words lower and `freeze.py` shifted the instruction addresses but not the targets in the text. The frozen outputs of `gain_raw` are valid: the reference interpreter on the re-based programme reproduces them on all three stimuli. The analyst's listing was right.
 
-Proposed: correct those two entries of `fixtures.gain_raw.truth.listing` in the frozen file, keep the previous file beside it with its sha256, update the digest in `qualify.py`, and record the approval in the commit. Until then the fixture is reported as differing and counts as not agreeing.
+**Approved by the owner** on 2026-12-18: "Correct D1 while preserving the original frozen listing and original results."
+
+What was done:
+
+- The original is kept beside the amended file as `frozen.v1.json.txt`, with its bytes and its sha256 unchanged.
+- `frozen.json.txt` is the original with those two listing entries changed to `0x0003`. Same length; two bytes differ; sha256 `ab05692c49ad06db50f2c0f0c73b96c74aae2384c9eecfd1609954f08dea2bcc`. No output, trace or fact was touched.
+- The judge does not trust the amended file's digest alone: it re-derives the amendment from the original on every run and refuses to judge if the two differ in anything else. Its self-test changes a listing entry D1 does not name, an output sample and the amended target itself, and each is refused.
+- Verdicts: against the amended file 19 of 19 fixtures agree; against the original, 18 of 19 with `gain_raw` differing only as D1. Both are printed on every run. The mutation campaign is unchanged: 8 of 8.
+- The generators and the fixture sources the frozen file names are checked to be those files, as they are now or as they were committed in `4beddb9`.

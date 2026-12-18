@@ -11,6 +11,7 @@ Standard library only.
 import hashlib
 import json
 import pathlib
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True          # no __pycache__ behind: the repository's validator scans the whole tree
@@ -94,31 +95,92 @@ def judge(name, entry, report):
     return fails
 
 
-# Differences traced to the frozen side, not to the analyst. Each stays a failure until the owner approves an
-# amendment of frozen.json.txt, and on that fixture the analyst must differ in nothing else.
+# One difference traced to the frozen side, not to the analyst: the verdict against the ORIGINAL frozen file. D1 was
+# amended with the owner's approval (below); against the original it is still what it was.
 RECORDED = {"gain_raw": ("listing", "D1: both control transfers are listed with the header-based target 0x0007; the image holds 0x0003")}
 
 
-# The frozen file as committed in 4beddb9, before any analysis code existed. It was committed as frozen.json and is
-# kept as frozen.json.txt with its bytes unchanged: every .json under evals/ is validated as an operational record.
-# An owner-approved amendment changes the file and this digest together, and says so in the commit.
-FROZEN_SHA256 = "5713174377cbf47d2045b85799c21d594649d371c06ec3ba660c63312af72701"
+# ---- the frozen evidence ------------------------------------------------------------------------------------------
+# The frozen file as committed in 4beddb9, before any analysis code existed, is kept as frozen.v1.json.txt with its
+# bytes unchanged (it was committed under the name frozen.json: every .json under evals/ is validated as an
+# operational record; see the deviation report).
+FROZEN_ORIGINAL = HERE / "frozen.v1.json.txt"
+FROZEN_ORIGINAL_SHA256 = "5713174377cbf47d2045b85799c21d594649d371c06ec3ba660c63312af72701"
+FREEZE_COMMIT = "4beddb9"
+
+# Amendment D1, approved by the owner on 2026-12-18 ("Correct D1 while preserving the original frozen listing and
+# original results"). In gain_raw the frozen listing carries the targets of the headered programme: freeze.py shifted
+# the instruction addresses of the headerless variant and not the targets in the text. The image holds 0x0003 in both
+# extension words and the analyst's listing was right. frozen.json.txt is the original with these two entries changed
+# and nothing else: the judge re-derives it on every run, and refuses to judge if it differs in anything.
+D1 = {"gain_raw": (("BEQ 0x0007", "BEQ 0x0003"), ("JMP 0x0007", "JMP 0x0003"))}
+FROZEN = HERE / "frozen.json.txt"
+FROZEN_SHA256 = "ab05692c49ad06db50f2c0f0c73b96c74aae2384c9eecfd1609954f08dea2bcc"    # the amended file as committed with D1
 
 
-def intact(raw):
-    """Is frozen.json.txt the committed file, made by the generators it names from the sources it names? None if so."""
-    if hashlib.sha256(raw).hexdigest() != FROZEN_SHA256:
-        return "frozen.json.txt is not the committed file: sha256 %s" % hashlib.sha256(raw).hexdigest()
+def amend(raw):
+    """Amendment D1 of the original frozen file, as bytes. ValueError when the original is not what D1 expects."""
     doc = json.loads(raw)
-    for name, digest in sorted(doc["frozen"]["generator"].items()):
-        if hashlib.sha256((HERE / name).read_bytes()).hexdigest() != digest:
-            return "generator %s is not the file frozen.json.txt was made with" % name
-    for name, digest in sorted(doc["frozen"]["sources"].items()):
-        if hashlib.sha256((HERE / "fixtures" / name).read_bytes()).hexdigest() != digest:
-            return "fixture source %s is not the file frozen.json.txt was made from" % name
+    if (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode() != raw:
+        raise ValueError("the original does not re-serialize to itself")
+    for name, changes in D1.items():
+        listing = doc["fixtures"][name]["truth"]["listing"]
+        found = [t for _, t in listing if t in {old for old, _ in changes}]
+        if found != [old for old, _ in changes]:
+            raise ValueError("%s: D1 expects the listings %r and finds %r" % (name, [old for old, _ in changes], found))
+        for entry in listing:
+            for old, new in changes:
+                if entry[1] == old:
+                    entry[1] = new
+    return (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode()
+
+
+def as_named(relative, digest):
+    """Is a file under f00/ the one of that digest: as it is now, or as it was committed in the freeze commit?"""
+    if hashlib.sha256((HERE / relative).read_bytes()).hexdigest() == digest:
+        return True
+    root = HERE.parent.parent
+    try:
+        out = subprocess.run(["git", "-C", str(root), "cat-file", "-p", "%s:%s" % (FREEZE_COMMIT, (HERE / relative).relative_to(root).as_posix())],
+                             capture_output=True)
+    except OSError:
+        return False
+    return out.returncode == 0 and hashlib.sha256(out.stdout).hexdigest() == digest
+
+
+def intact(original, amended):
+    """None when the frozen evidence is what it should be; else what is wrong.
+    Is the original the committed file; is the amended file exactly the original with D1 applied; is the manual the
+    one the expectations were frozen from; are the generators and sources those the file names, now or at the freeze?"""
+    if hashlib.sha256(original).hexdigest() != FROZEN_ORIGINAL_SHA256:
+        return "frozen.v1.json.txt is not the committed file: sha256 %s" % hashlib.sha256(original).hexdigest()
+    try:
+        want = amend(original)
+    except (ValueError, KeyError, TypeError) as trouble:
+        return "amendment D1 cannot be re-derived from the original: %s" % trouble
+    if amended != want:
+        return "frozen.json.txt is not the original with amendment D1 applied: sha256 %s" % hashlib.sha256(amended).hexdigest()
+    if hashlib.sha256(amended).hexdigest() != FROZEN_SHA256:
+        return "frozen.json.txt is not the amended file as committed: sha256 %s" % hashlib.sha256(amended).hexdigest()
+    doc = json.loads(original)
     if hashlib.sha256((HERE / "isa.md").read_bytes()).hexdigest() != doc["frozen"]["isa_md_sha256"]:
-        return "isa.md is not the manual frozen.json.txt was made from"
+        return "isa.md is not the manual the frozen file was made from"
+    for name, digest in sorted(doc["frozen"]["generator"].items()):
+        if not as_named(name, digest):
+            return "generator %s is neither the file the frozen file was made with nor the one committed in %s" % (name, FREEZE_COMMIT)
+    for name, digest in sorted(doc["frozen"]["sources"].items()):
+        if not as_named("fixtures/" + name, digest):
+            return "fixture source %s is neither the file the frozen file was made from nor the one committed in %s" % (name, FREEZE_COMMIT)
     return None
+
+
+def load(original=False):
+    """The frozen document to judge against: the amended file by default, the original when its verdict is asked for."""
+    first, amended = FROZEN_ORIGINAL.read_bytes(), FROZEN.read_bytes()
+    problem = intact(first, amended)
+    if problem:
+        raise SystemExit("frozen evidence: " + problem)      # nothing is judged against evidence that moved
+    return json.loads(first if original else amended)
 
 
 def stimuli_of(entry):
@@ -126,12 +188,8 @@ def stimuli_of(entry):
     return list(entry["stimuli"]) + [st for st in analyze.STANDARD if st["name"] not in {s["name"] for s in entry["stimuli"]}]
 
 
-def run_all(mutations=(), with_prediction=True):
-    raw = (HERE / "frozen.json.txt").read_bytes()
-    problem = intact(raw)
-    if problem:
-        raise SystemExit("frozen evidence: " + problem)      # nothing is judged against evidence that moved
-    frozen = json.loads(raw)
+def run_all(mutations=(), with_prediction=True, original=False):
+    frozen = load(original)
     results, predictions = {}, {}
     try:
         for name, entry in sorted(frozen["fixtures"].items()):
@@ -196,11 +254,11 @@ def judge_prediction(name, found):
     return fails, line
 
 
-def verdict(name, fails):
-    """"agrees", "recorded" (every failure is the recorded frozen-side difference) or "differs"."""
+def verdict(name, fails, original=False):
+    """"agrees", "recorded" (against the original frozen file: every failure is the recorded frozen-side difference) or "differs"."""
     if not fails:
         return "agrees"
-    if name in RECORDED and all(f.startswith(RECORDED[name][0] + ":") for f in fails):
+    if original and name in RECORDED and all(f.startswith(RECORDED[name][0] + ":") for f in fails):
         return "recorded"
     return "differs"
 
@@ -251,17 +309,30 @@ def self_test():
         change(bad)
         if not judge("made-up", entry, bad):
             raise RuntimeError("not noticed: " + what)
-    # the frozen evidence is checked before anything is judged: the committed file, its generators, its sources
-    if intact((HERE / "frozen.json.txt").read_bytes()) is not None:
-        raise RuntimeError("the committed frozen.json.txt must be intact")
-    if intact((HERE / "frozen.json.txt").read_bytes() + b"\n") is None:
-        raise RuntimeError("a changed frozen.json.txt must be refused")
-    if not (HERE / "frozen.json.txt").read_bytes().startswith(b"{"):
-        raise RuntimeError("the frozen file is missing")
-    # a recorded frozen-side difference is said as that, and only when nothing else differs
-    if verdict("gain_raw", ["listing: got BEQ 0x0003, frozen BEQ 0x0007"]) != "recorded" \
-            or verdict("gain_raw", ["listing: got BEQ 0x0003, frozen BEQ 0x0007", "outputs: got [1], frozen [2]"]) != "differs" \
-            or verdict("gain", []) != "agrees":
+    # the frozen evidence is checked before anything is judged: the committed original, the amendment, its manual, its sources
+    original, amended = FROZEN_ORIGINAL.read_bytes(), FROZEN.read_bytes()
+    if intact(original, amended) is not None:
+        raise RuntimeError("the committed frozen files must be intact: %s" % intact(original, amended))
+    if amend(original) != amended:
+        raise RuntimeError("frozen.json.txt must be the original with amendment D1 applied and nothing else")
+    if intact(original + b"\n", amended) is None:
+        raise RuntimeError("a changed original must be refused")
+    if intact(original, amended + b"\n") is None:
+        raise RuntimeError("a changed amended file must be refused")
+    for change in (lambda d: d["fixtures"]["gain"]["truth"]["listing"][0].__setitem__(1, "NOP"),
+                   lambda d: d["fixtures"]["gain"]["expected"]["impulse"]["outputs"].__setitem__(0, 1),
+                   lambda d: d["fixtures"]["gain_raw"]["truth"]["listing"][5].__setitem__(1, "BEQ 0x0005")):
+        doc = json.loads(amended)
+        change(doc)
+        if intact(original, (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode()) is None:
+            raise RuntimeError("an amended file that changes anything but D1 must be refused")
+    if [t for _, t in json.loads(original)["fixtures"]["gain_raw"]["truth"]["listing"] if t.endswith("0x0007")] != ["BEQ 0x0007", "JMP 0x0007"]:
+        raise RuntimeError("the original must still hold the two entries D1 corrects")
+    # the verdict on the recorded difference: against the original it is "recorded", against the amended file "differs"
+    if verdict("gain_raw", ["listing: got BEQ 0x0003, frozen BEQ 0x0007"], original=True) != "recorded" \
+            or verdict("gain_raw", ["listing: got BEQ 0x0003, frozen BEQ 0x0007", "outputs: got [1], frozen [2]"], original=True) != "differs" \
+            or verdict("gain_raw", ["listing: got BEQ 0x0003, frozen BEQ 0x0007"]) != "differs" \
+            or verdict("gain", [], original=True) != "agrees":
         raise RuntimeError("the verdict on a recorded difference")
     print("qualify: self-test passed")
 
@@ -271,29 +342,26 @@ if __name__ == "__main__":
         self_test()
     else:
         _, results, predictions = run_all()
-        recorded, missed = [], 0
         for name, fails in sorted(results.items()):
-            state = verdict(name, fails)
-            if state == "agrees":
-                print("%-20s agrees with the frozen file" % name)
-            elif state == "recorded":
-                recorded.append(name)
-                print("%-20s DIFFERS as recorded: %s. The frozen file is not changed; an amendment needs the owner" % (name, RECORDED[name][1]))
-            else:
-                print("%-20s DIFFERS" % name)
+            print("%-20s %s" % (name, "agrees with the frozen file" if not fails else "DIFFERS"))
             for f in fails[:6]:
                 print("    " + f)
             extra, line = judge_prediction(name, predictions.get(name))
             print("    " + line)
             for f in extra:
                 print("    " + f)
-            missed += bool(extra)
+        missed = sum(bool(judge_prediction(n, predictions.get(n))[0]) for n in results)
         bad = sum(bool(f) for f in results.values()) + missed
-        print("%d of %d fixtures agree with the frozen file%s" % (
-            len(results) - sum(bool(f) for f in results.values()), len(results),
-            "; %d differ%s only as a recorded frozen-side defect" % (len(recorded), "s" if len(recorded) != 1 else "") if recorded else ""))
+        print("%d of %d fixtures agree with the frozen file, amendment D1 applied" % (len(results) - sum(bool(f) for f in results.values()), len(results)))
         print("prediction: %d fixture%s outside%s its criterion" % (missed, "s are" if missed != 1 else " is", "" if missed else "") if missed
               else "prediction: every fixture meets its criterion")
+        # the verdict that stands for the original: the amendment corrects a listing, not a result
+        _, before, _ = run_all(original=True, with_prediction=False)
+        recorded = sorted(n for n, f in before.items() if verdict(n, f, original=True) == "recorded")
+        others = sorted(n for n, f in before.items() if f and verdict(n, f, original=True) != "recorded")
+        print("against the original frozen file: %d of %d fixtures agree; recorded frozen-side difference%s: %s%s" % (
+            len(before) - sum(bool(f) for f in before.values()), len(before), "s" if len(recorded) != 1 else "",
+            ", ".join(recorded) or "none", "; differing otherwise: " + ", ".join(others) if others else ""))
         if "--mutate" in sys.argv:
             undetected = campaign()
             print("defects no comparison notices: %s" % (undetected or "none"))
