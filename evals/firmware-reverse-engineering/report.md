@@ -31,7 +31,7 @@ What was run, on which revision, with what result. Labels are the skill's: VERIF
 | `scripts/validate_skills.py` | `e086a1c` | VERIFIED. ALL CHECKS PASSED: 23 skills, 2,112 relative links, 114 example records, 96 self-test runs. The revision that adds this report was validated after it was written; that result is in pull request #72 |
 | Self-tests | `c7d49d9` | VERIFIED. Twelve scripts, each in a normal and an optimised interpreter: 24 runs, none failed. The seven `f00` programs, `machine.py`, `microcode.py`, `inspect_rom.py`, the DSP harness, `security_check.py` |
 
-The F00 and F01 folders are unchanged since `c1c3613`, so the first four rows hold for every revision from there on.
+The F00 and F01 programs are unchanged since `c1c3613` (three saved run outputs were added under `f01/runs/` afterwards), so the first four rows hold for every revision from there on.
 
 ## What the evidence supports
 

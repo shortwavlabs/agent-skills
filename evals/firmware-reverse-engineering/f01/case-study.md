@@ -62,6 +62,11 @@ The criteria were worked out by hand and committed (`88fce42`) before [machine.p
 
 **The third run missed 24**, and that is the result.
 
+The table each run printed is kept as it was: [first-run.txt](runs/first-run.txt), [second-run.txt](runs/second-run.txt) and
+[third-run.txt](runs/third-run.txt), each of 86 values under the programmes of that run. The programmes of the first two are
+not those of [experiment-results.tsv](experiment-results.tsv); the criteria were the same file throughout. One value with no
+limit, `rebuild_mismatches`, was added after the third run and is reported as measured.
+
 | Why the 24 missed | Count |
 |---|---|
 | The misread instruction had inflated the frozen cost of three programmes | 5 |
