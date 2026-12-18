@@ -41,7 +41,7 @@ Each follows from the documented model. None was read from the device.
 
 ## Experiments
 
-The criteria were worked out by hand and committed (`88fce42`) before [machine.py](machine.py) had ever been run. [criteria.toml](criteria.toml) is unchanged since. The result is [experiment-results.tsv](experiment-results.tsv): **87 values, 62 inside their limits, 24 outside.**
+The criteria were worked out by hand and committed (`88fce42`) before [machine.py](machine.py) had ever been run. [criteria.toml](criteria.toml) is unchanged since. The result is [experiment-results.tsv](experiment-results.tsv): **86 values with limits frozen beforehand, 62 inside and 24 outside**, and one value with no limit (below).
 
 | Experiment | What it shows |
 |---|---|
@@ -64,8 +64,10 @@ The criteria were worked out by hand and committed (`88fce42`) before [machine.p
 
 The table each run printed is kept as it was: [first-run.txt](runs/first-run.txt), [second-run.txt](runs/second-run.txt) and
 [third-run.txt](runs/third-run.txt), each of 86 values under the programmes of that run. The programmes of the first two are
-not those of [experiment-results.tsv](experiment-results.tsv); the criteria were the same file throughout. One value with no
-limit, `rebuild_mismatches`, was added after the third run and is reported as measured.
+not those of [experiment-results.tsv](experiment-results.tsv); the criteria were the same file throughout. The committed
+table has one row more than the third run's: `rebuild_mismatches`, with no limit. It was added to the experiment after
+the third run to test why the negated comb missed, so it confirms an explanation and is not a prediction; it cannot
+fail, and it is counted with neither the 62 nor the 24. The two tables agree on the 86 values they share.
 
 | Why the 24 missed | Count |
 |---|---|
@@ -73,6 +75,9 @@ limit, `rebuild_mismatches`, was added after the third run and is reported as me
 | The frozen ideal for the negated comb assumed an exact complement; the instruction set cannot store one | 9 |
 | Arithmetic slips in my criteria: a logarithm, a division, a conversion, a sum, and the asymmetric rule applied to the input path as well | 7 |
 | A truncating loop settles one step below its exact fixed point: 3999 for 4000 | 3 |
+
+[failure-analysis.md](failure-analysis.md) accounts for each of the 24 with the rule that gives the measured value,
+derived after the fact and labelled so; [failures.py](failures.py) holds every rule to the committed table.
 
 Three findings came out of the misses:
 
@@ -104,11 +109,12 @@ General statements, each demonstrated here on the model and each to be checked b
 - **One construction per structure.** The instruction counts here are what these programmes use, not a minimum.
 - **No multi-branch structure was built.** Summing several combs is awkward on this machine because every store changes the accumulator; what it costs is an open question.
 - **No allpass, no measurement of hardware, no listening.**
-- The three arithmetic slips and the three assumptions that were wrong are in the frozen file and stay there.
+- The wrong limits are in the frozen file and stay there. [failure-analysis.md](failure-analysis.md) says what each should have been and why it was not.
 
 ## How to run
 
     python3 evals/firmware-reverse-engineering/f01/experiments.py
     python3 evals/firmware-reverse-engineering/f01/experiments.py --check
+    python3 evals/firmware-reverse-engineering/f01/failures.py --check
 
 Each of `machine.py` and `microcode.py` has a `--self-test`. Python 3.11 or later is needed for the criteria file. Standard library only.

@@ -4,7 +4,9 @@
   experiments.py --check   the same, and exit 1 if a verdict differs from the committed table
 
 Each value is printed as "experiment key value least most verdict". The criteria were written by hand and committed
-before this file produced a result; a value outside its limits is a miss and stays one.
+before this file produced a result; a value outside its limits is a miss and stays one. One value has no limit: it
+was added after the third run to test an explanation, so it is reported as measured and cannot fail
+(failure-analysis.md, the 87th value).
 Standard library only.
 """
 import math
@@ -137,7 +139,7 @@ def experiments():
     put("negated_comb", nonzero_echoes=nonzero(e), echo_1=e[1], echo_2=e[2], echo_3=e[3], echo_8=e[8], echo_12=e[12],
         echo_13=e[13], echo_14=e[14], ideal_max_error=max(abs(a - b) for a, b in zip(e, ideal)),
         oracle_mismatches=mismatches(got, negated_recurrence(xs, L, tz)), slots=p.used, state_cells=p.state_cells,
-        rebuild_mismatches=mismatches(got, rebuild_recurrence(xs, L, tz)))
+        rebuild_mismatches=mismatches(got, rebuild_recurrence(xs, L, tz)))    # added after the third run: no limit
 
     p = microcode.comb(L)
     xs = impulse(-8192, 100)
@@ -216,8 +218,10 @@ def main():
     text = table(results, criteria)
     for line in text.splitlines()[1:]:
         print(line.replace("\t", "  "))
-    missed = text.count("\tFAIL")
-    print("%d values, %d outside their limits" % (len(text.splitlines()) - 1, missed))
+    lines = text.splitlines()[1:]
+    missed, unlimited = text.count("\tFAIL"), sum(1 for line in lines if line.endswith("\tmeasured"))
+    print("%d values: %d inside limits frozen beforehand, %d outside, %d with no limit" % (
+        len(lines), len(lines) - missed - unlimited, missed, unlimited))
     if "--check" in sys.argv:
         same = [l.split("\t") for l in text.splitlines()] == [l.split("\t") for l in RESULTS.read_text().splitlines()]
         print("the table is the committed one" if same else "the table DIFFERS from experiment-results.tsv")
