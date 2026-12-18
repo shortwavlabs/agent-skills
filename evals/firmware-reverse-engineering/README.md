@@ -2,7 +2,7 @@
 
 2026-12-18. **Planning, documentation and original experiments only. No third-party firmware has been acquired, opened, decoded or executed.** Every binary access below is unapproved, and source-specific rights are unresolved.
 
-Two studies exist. [F00](qualification.md) qualifies the method on an original synthetic processor: eighteen of nineteen fixtures are reproduced on every comparison, and one differs by a defect of the frozen expectations. [F01](f01/case-study.md) is the first architectural case study, built from a public emulator's description and original microcode. The [firmware-analysis skill](../../skills/firmware-reverse-engineering/SKILL.md) carries the method; the DSP skill is unchanged. What the two studies support for the DSP skill is in [dsp-opportunities.md](dsp-opportunities.md); the proposed change is on a branch of its own, with its own draft pull request.
+Two studies exist. [F00](qualification.md) qualifies the method on an original synthetic processor: eighteen of nineteen fixtures are reproduced on every comparison, and one differs by a defect of the frozen expectations. [F01](f01/case-study.md) is the first architectural case study, built from a public emulator's description and original microcode. The [firmware-analysis skill](../../skills/firmware-reverse-engineering/SKILL.md) carries the method; the DSP skill is unchanged. What the two studies support for the DSP skill is in [dsp-opportunities.md](dsp-opportunities.md); the proposed change is on a branch of its own, with its own draft pull request. The session's report, with what was verified and what was not, is [report.md](report.md).
 
 ## Source and selection
 
