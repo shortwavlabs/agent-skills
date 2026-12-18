@@ -64,12 +64,27 @@ tools, isolation and actual skill consultation. Use the owner's established agen
 transcripts private; do not ask for distinct sign-ins or add paid inference without authorization. Report chance,
 limitations and ceiling effects rather than a universal claim from a few tasks.
 
+**Model target.** The owner decided on 2026-12-18 that this skill, and the forthcoming `vintage-dsp-modeling`, target
+GLM 5.4 as the primary development and qualification model. Do not use Claude for firmware reverse-engineering
+tasks, and do not begin an adaptation to other model families. The repository's Claude-first strategy for unrelated
+skills is unchanged.
+
+Prefer deterministic verification to an agent's assessment: compare files with expectations frozen beforehand, and
+test a description by a model written from it on stimuli the analyst never saw. Run independent evaluations in
+fresh, isolated sessions of the target model, and record model version, reasoning level, sampling, tools offered and
+refused, token consumption, execution time and what was summarised; write "not exposed" for anything the harness
+does not give, never an estimate. A session sampled at the vendor's recommended temperature is one run, not a
+distribution: repeat and report each.
+
 ## Independence
 
 Fixtures, expectations and analyst written in one session by one author qualify the procedure and its comparisons,
 not the independence of an analyst. The commit order shows that the expectations existed first; it cannot show that
-the author had forgotten the design. A second session, given the manual, the images and nothing else, remains to be
-done before any claim about analysts.
+the author had forgotten the design. A second session, given the manual, the images and nothing else, is required
+before any claim about analysts. The package for it is in `evals/firmware-reverse-engineering/independent`: the
+task, the contract, the images and the stimuli, a manifest frozen by digest, held-out stimuli the analyst never
+sees, and a deterministic scorer. Its runbook has the isolation rules, the session settings and the pass rule. No
+such session had been run when this was written.
 
 ## From documentation: freeze the predictions too
 

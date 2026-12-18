@@ -242,3 +242,22 @@ The criteria of the first freeze (PC-1 to PC-3) stay as written and are still re
   - No model, because nothing runs: the three broken images and `control_only`. The vectors are judged by B-2 and are not predicted.
 
 Nothing in B is relaxed after a result is seen. A model that fails is a finding about the description.
+
+## Model target and independent qualification, revised 2026-12-18
+
+**Decision of the owner.** `firmware-reverse-engineering` and the forthcoming `vintage-dsp-modeling` target GLM 5.4 as their primary development and qualification model. Claude is not used for firmware reverse-engineering tasks. The repository's Claude-first strategy for other skills is unchanged, and no other model family is being adapted.
+
+**What it changes.** The first checkpoint left the independent evaluation as "a second session, given `isa.md`, the images and nothing else", for the owner to arrange. It is now specified, in [independent/RUNBOOK.md](independent/RUNBOOK.md):
+
+1. **Frozen first.** Tasks, reference solutions and scoring criteria are fixed before any evaluation: the expectations (`4beddb9`, `42b7478`), the criteria (PC-1 to PC-3, B-1 to B-4), the judge (`040ab81`), and the package itself. [independent/package.json.txt](independent/package.json.txt) carries the digest of the task, the contract, the manual, the 45 images and the stimuli, and of the held-out stimuli with their expected outputs.
+2. **Fresh, isolated GLM sessions.** One model identifier, reasoning level `max`, four tools, one first message and nothing more; the package materialised into a directory with no path into this repository; an isolation checklist; three sessions, each scored on its own.
+3. **Deterministic verification.** [independent/score.py](independent/score.py) compares files with the frozen expectations and executes one thing: each analyst's model, on stimuli it never saw. An analyst's own label is compared with nothing; what is compared is what it rests on and whether a model written from its description predicts. No agent is asked to assess another.
+4. **Written for the model.** The task puts its binding constraints at the top and again at the end, divides the work into stages each written to disk before the next, and has the analyst's program write the large files. That is for what the vendor documents about GLM 5.4 (thinking always on, a stated tendency to long thinking loops, a 128K output limit) and for what this harness does (it summarises a long session's context: this session was continued from a summary).
+5. **Recorded.** Model version, reasoning level, sampling, tools offered and refused, token consumption, execution time, context summaries, stop reason, package digest, operator, authorization. A field the harness does not expose is written as not exposed, never estimated.
+6. **Under authorization.** Each session draws on the owner's plan. Launching needs the owner's approval; the plan's terms are the operator's to check. This session has read neither the terms nor launched a session.
+
+**What is known of the target** is tabled in the runbook with the research's labels. Verified on this host: GLM 5.4 is offered under one provider only, and not on the idle plan. Reported by the vendor: a 1M context, 128K maximum output, temperature 1 and top-p 0.95 recommended, so that sessions are stochastic and a scoring can be deterministic while a single run is not a distribution. Not verified: the sampling of a session here, the token accounting, and what memory and other sessions' transcripts a new session can see.
+
+**What has not happened.** No evaluation session has been launched. The skill is not qualified on GLM 5.4, or on any model, by an independent session.
+
+**What this session is.** It ran on GLM 5.4, as the harness identifies the model. The analyst, the package and the frozen data are its work: the development model is the one decided. That does nothing for the independence of the analyst.

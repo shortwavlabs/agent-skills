@@ -54,7 +54,7 @@ The F00 and F01 programs are unchanged since `c1c3613` (three saved run outputs 
 
 ## Limitations
 
-- **Independence.** Programmes, frozen expectations and analyst were made in one session by one agent. The commit order shows that the analyst was written after the expectations existed; it cannot show that their author had forgotten the design. The same holds for the DSP proposal: limits, block, check and description from one hand.
+- **Independence.** Programmes, frozen expectations and analyst were made in one session by one agent. The commit order shows that the analyst was written after the expectations existed; it cannot show that their author had forgotten the design. The same holds for the DSP proposal: limits, block, check and description from one hand. **The model (2026-12-18).** The owner has decided that this skill targets GLM 5.4 as its primary development and qualification model. This session ran on GLM 5.4, so the development model is the one decided; that does nothing for the independence of the analyst. No session has been run on any model, and Claude is not used for firmware reverse-engineering tasks.
 - **One synthetic processor, one secondary source, one construction per structure.** Banked, packed or encrypted images, incomplete or wrong manuals and multi-branch structures were not exercised.
 - **Nothing measured on hardware; no listening.** Every criterion is numerical.
 
@@ -83,10 +83,12 @@ None of these was changed; each is for the owner.
 3. **One decoder to qualify.** Installing one free tool (radare2, Rizin or Ghidra) would move a row of the matrix from assumed to verified. Not done: no approval to install.
 4. **The DSP proposal**: review #73, and #72 under it.
 5. **Housekeeping**: a scratch folder of 1.8 GB from a session of 2026-12-12 (`session-83bec3740724`) is not this session's and was not deleted; the private records of this session (24 MB: three manufacturer manuals and public source files, with digests in [sources.tsv](sources.tsv)) have no backup.
+6. **Evaluation sessions on GLM 5.4.** Three independent sessions are prepared ([runbook](independent/RUNBOOK.md)). Each draws on the owner's plan, so they wait for a word. The operator checks the plan's terms first.
+7. **`vintage-dsp-modeling`.** A [proposal](../vintage-dsp-modeling/proposal.md): what the evidence supports (little), its boundaries, how it would be qualified, and what it would and would not do for the Furman PQ-3 project.
 
 ## Recommended next steps
 
-1. An **independent analyst session** for F00: given `isa.md` and the images and nothing else, with the present analyst withheld. It is the one qualification this session cannot give.
+1. An **independent analyst session** for F00: given the manual, the images and nothing else, with the present analyst withheld. It is the one qualification this session cannot give. **Revised on 2026-12-18: it will be run in fresh, isolated sessions of GLM 5.4, the primary model the owner has decided on for this skill.** The package, the scorer and the runbook are in [independent/](independent/README.md); three sessions are prepared and none has been launched. [qualification.md](qualification.md) has the method.
 2. **A real decoder on original vectors**, starting with the 68000 or the 8051, whose manuals are public: known-answer vectors written from the manual, then the tool's decode compared with them.
 3. **F02 from documentation**: the H3000 service manual is in the private records; its processing elements are described there well enough to derive scheduling questions before any binary is considered.
 4. **F01 follow-ups that need no firmware**: a multi-branch structure (several combs summed) on the restated model.
