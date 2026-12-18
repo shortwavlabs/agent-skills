@@ -331,7 +331,7 @@ def prediction_of(name, entry, report):
     """The prediction result, or a model that is none because the prediction code itself failed: that is reported
     as a failure of the prediction side, never hidden by stopping the run."""
     try:
-        return predict.check(report, stimuli_of(entry), report.get("runs", {}), report.get("facts", {}))
+        return predict.check(report, stimuli_of(entry), report.get("runs", {}), report.get("facts", {}), until_write=name in UNTIL)
     except Exception as exc:
         return {"model": None, "tried": ["the prediction code failed: %s: %s" % (type(exc).__name__, exc)], "stimuli": {}, "failed": True}
 

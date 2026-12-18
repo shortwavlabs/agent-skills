@@ -1,10 +1,18 @@
 """FX16 analyst: container, decoder, emulator and analysis, written from isa.md alone.
 
-It imports nothing of the grader. What it is given is a ROM file and the manual; everything below is derived from
-the bytes, as a first analysis of an unfamiliar processor would be: intake, hypotheses about the container, a
-memory map, a listing of what is reachable, an emulator built from the instruction definitions, stimuli, and
-statements labelled as measured, inferred or unresolved. tracefacts.py, which reads a trace, is shared with the
-grader on purpose.
+What it is given is a ROM file and the manual; everything below is derived from the bytes, as a first analysis of
+an unfamiliar processor would be: intake, hypotheses about the container, a memory map, a listing of what is
+reachable, an emulator built from the instruction definitions, stimuli, and statements labelled as measured,
+inferred or unresolved. Two modules that read a trace are shared with the grader on purpose: tracefacts.py (memory
+and special-register events) and statusfacts.py (the status register and the accumulator's range). bitflow.py is
+the analyst's own: a symbolic pass over the instructions of a frame.
+
+The emulator writes down what it does to the status register and to the accumulator's range, and the accumulator
+and the status before every output. From that trace come the status facts. From the pass come the measured
+statements of the report's `semantics` section: one item for every status event at every address, and for every
+conditional branch and every output; where an item says what a value is, it carries [frames on which that held
+against the emulator, frames compared]. The `classification` is marked as an inference and names the items it
+rests on. The two are never mixed: the label does not appear among the statements.
 
 MUTATION holds defects that qualify.py switches on one at a time, to show that the grader notices them. With it
 empty, this file behaves as its method says. Standard library only.
@@ -17,9 +25,12 @@ import sys
 from collections import Counter
 from fractions import Fraction
 
+import bitflow
+import statusfacts
 import tracefacts
 
-LIMIT = 500000
+LIMIT = 500000                              # instructions per output before a run is given up
+PASS_LIMIT = 5000                          # instructions per frame beyond which the symbolic pass does not follow
 MUTATION = set()
 SFR = ["ADC", "DAC", "FRAME", "PARAM", "PARAMSEL", "PFLAG", "X", "Y", "B0", "B1", "B2", "B3", "M0", "M1", "M2", "M3"]
 NAME = {0x01: "MOVE", 0x02: "ADD", 0x03: "SUB", 0x04: "AND", 0x05: "OR", 0x06: "LSR", 0x07: "ASL", 0x08: "NEG",
@@ -305,6 +316,12 @@ class Machine:
         self.pending, self.sample = True, self.inputs[0] if self.inputs else 0
         self.mailbox, self.flag = {}, False
         self.writes = {}
+        self.pc, self.recorded = None, False
+        self.status_events, self.event_steps = [], []     # what changed the status register and the accumulator's range
+        self.setters = [-1] * 5                           # where each flag last changed: SA, C, Z, N, V
+        self.at_output = []                               # [accumulator, status] before each write of DAC
+        self.rows, self.reads = [], {}                    # the symbolic pass's record: one row per instruction
+        self.closing = None                               # the output that ends the frame being run, once it is written
         for frame, sel, value in params:
             self.writes.setdefault(frame, []).append((sel, value))
         self.mail(0)
@@ -344,7 +361,11 @@ class Machine:
                 if update:
                     self.advance(reg, mode)
                 return value
-            return (self.a >> 16) & 0xFFFF if reg == 8 else self.sa | self.c << 1 | self.z << 2 | self.n << 3 | self.v << 4
+            if reg == 8:
+                return (self.a >> 16) & 0xFFFF
+            self.reads.setdefault(len(self.rows), {})["SR"] = self.status()
+            self.note(["R SR", self.pc, list(self.setters)])
+            return self.status()
         if top == 1:
             return code & 63
         if top == 2:
@@ -367,15 +388,22 @@ class Machine:
                 self.accumulate(s16(value) << 16)
                 return
             else:
+                self.note(["W SR", self.pc, value & 31])
+                self.recorded = True                      # a rise of V here is this write's doing, written down once
                 self.sa, self.c, self.z, self.n, self.v = [(value >> k) & 1 for k in range(5)]
                 return
         elif top == 2:
-            self.special(code & 63, "W", value)
-            return
+            self.special(code & 63, "W", value)          # then Z and N follow the word written, as after any MOVE
         if flags:
             self.z, self.n = int(value == 0), value >> 15 & 1
 
     def special(self, index, kind, value=0):
+        out = self._special(index, kind, value)
+        if kind == "R" and SFR[index] in ("ADC", "PARAM", "PARAMSEL"):
+            self.reads.setdefault(len(self.rows), {})[SFR[index]] = out
+        return out
+
+    def _special(self, index, kind, value=0):
         name = SFR[index]
         self.events.append([kind, name])
         if kind == "R":
@@ -394,9 +422,9 @@ class Machine:
             if name == "DAC":
                 return 0
         elif name == "DAC":
+            self.at_output.append([self.a, self.status()])
             self.outputs.append(value)
-            self.frames.append({"count": self.count, "events": self.events, "pcs": self.pcs})
-            self.count, self.events, self.pcs = 0, [], []
+            self.closing = value                          # the frame is closed by step(), once this instruction is recorded
             if len(self.outputs) < len(self.inputs):
                 self.sample, self.pending = self.inputs[len(self.outputs)], True
                 self.mail(len(self.outputs))
@@ -423,12 +451,14 @@ class Machine:
 
     def accumulate(self, value):
         if self.sa and "no_saturation" not in MUTATION:
-            if value > TOP:
-                value, self.v = TOP, 1
-            elif value < LOW:
-                value, self.v = LOW, 1
+            if value > TOP or value < LOW:
+                self.note(["LIMIT", self.pc])
+                self.recorded = True                     # the limit sets V: the limit's doing, written down once
+                value, self.v = (TOP if value > TOP else LOW), 1
         else:
             if value > BIG or value < SMALL:
+                self.note(["WRAP", self.pc])
+                self.recorded = True
                 self.v = 1
             value = ((value + (1 << 39)) % (1 << 40)) - (1 << 39)
         self.a = value
@@ -452,13 +482,56 @@ class Machine:
                 pc = self.step(pc, ins)
                 steps += 1
         except Fault as fault:
-            return {"status": "error", "problem": str(fault), "outputs": [s16(v) for v in self.outputs],
-                    "frames": self.frames + [{"count": self.count, "events": self.events, "pcs": self.pcs}]}
+            return self.result("error", str(fault), True)
         done = len(self.outputs) == len(self.inputs)
-        return {"status": "ok" if done else "budget exhausted", "problem": None,
-                "outputs": [s16(v) for v in self.outputs], "frames": self.frames}
+        return self.result("ok" if done else "budget exhausted", None, not done)
+
+    def close(self, output):
+        """The frame that ends here, with all it recorded. A frame cut short has no output."""
+        return {"count": self.count, "events": self.events, "pcs": self.pcs, "status": self.status_events,
+                "event_steps": self.event_steps, "rows": self.rows, "reads": self.reads, "output": output}
+
+    def result(self, status, problem, unfinished):
+        """A run is its closed frames: each ended in a write of DAC. The work after the last one, when the run
+        stopped without writing, is `unfinished`: it is reported apart and is in no fact."""
+        if "no_status_events" in MUTATION:               # a deliberate defect: no status event is recorded at all
+            for frame in self.frames:
+                frame["status"], frame["event_steps"] = [], []
+        return {"status": status, "problem": problem, "outputs": [s16(v) for v in self.outputs],
+                "frames": self.frames, "at_output": self.at_output, "unfinished": self.close(None) if unfinished else None}
+
+    def note(self, event):
+        """One status event of the frame, with the number of the instruction that caused it."""
+        self.status_events.append(event)
+        self.event_steps.append(len(self.rows))
+
+    def status(self):
+        return self.sa | self.c << 1 | self.z << 2 | self.n << 3 | self.v << 4
 
     def step(self, pc, ins):
+        """One instruction, watched: what it did to the status register and to the accumulator's range is written
+        down, and its registers, flags and accumulator are kept for the symbolic pass."""
+        self.pc, self.recorded = pc, False
+        was_v, was_a, before = self.v, self.a, self.status()
+        taken = self.execute(pc, ins)
+        if ins[0] == 0x12:
+            self.note(["SAT", pc, int(self.a != was_a)])
+            self.recorded = self.a != was_a
+        after = self.status()
+        for k in range(5):
+            if after >> k & 1 != before >> k & 1:
+                self.setters[k] = pc
+        if self.v and not was_v and not self.recorded:
+            self.note(["V", pc])
+        self.rows.append((tuple(self.r) + (self.x, self.y), after, tuple(self.setters), self.sel, self.a))
+        if self.closing is not None:                      # a write of DAC ends the frame; this instruction is its last
+            self.frames.append(self.close(self.closing))
+            self.closing = None
+            self.count, self.events, self.pcs = 0, [], []
+            self.status_events, self.event_steps, self.rows, self.reads = [], [], [], {}
+        return taken
+
+    def execute(self, pc, ins):
         op, a, x, d, ext, size = ins
         self.count += 1
         self.pcs.append(pc)
@@ -586,8 +659,64 @@ def fed_back(texts):
     return None
 
 
-def classify(stimuli, facts_by_stimulus, outputs_by_stimulus, kernel_texts, rom_reads):
-    """One label, the evidence it rests on, and what remains open. Measured facts first; the label is an inference."""
+def outputs_with(items, key):
+    return [item for item in items if item["what"] == "output" and isinstance(item.get("value"), dict) and key in item["value"]]
+
+
+def reproduces(desc, stimuli, outputs_by_stimulus):
+    """[samples on which evaluating a described output on its input gives the emulator's output, samples compared]
+    over every stimulus. The direct evidence that an output depends on the current input and on nothing else: the
+    shape of the impulse response is not, since an output need not be zero for a zero input."""
+    held, compared = 0, 0
+    for st in stimuli:
+        out = outputs_by_stimulus.get(st["name"])
+        if not out or len(out) != len(st["inputs"]):
+            continue
+        for x, y in zip(st["inputs"], out):
+            compared += 1
+            try:
+                held += int(s16(bitflow.evaluate(desc, x & 0xFFFF, {})) == y)
+            except ValueError:
+                return [0, compared]                        # a description that needs what a frame carries into it
+    return [held, compared]
+
+
+def flag_from_parameter(items):
+    """(item, flag, bit, parameter): a write of the status register that takes one flag from one bit of one mailbox word."""
+    for item in items:
+        for name, desc in (item.get("writes") or {}).items() if item["what"] == "sr_write" else ():
+            if isinstance(desc, dict) and isinstance(desc.get("of"), dict) and "param" in desc["of"] and "bit" in desc:
+                return item, name, desc["bit"], desc["of"]["param"]
+    return None
+
+
+def latch(items):
+    """(branch, fire, output): a branch on a flag that no instruction writes, whose condition is that flag as it was on
+    entry to the frame or the overflow of one operation on the input; and an output that differs with the outcome."""
+    if any(item["what"] == "sr_write" and "V" in (item.get("writes") or {}) for item in items):
+        return None
+    for branch in (item for item in items if item["what"] == "branch" and item.get("flag") == "V" and item.get("conditions")):
+        fires = []
+        for row in branch["conditions"]:
+            cond = row["condition"]
+            terms = cond["any_of"] if "any_of" in cond else [cond]
+            if {"on_entry": "V"} not in terms:
+                continue
+            rest = [term for term in terms if term != {"on_entry": "V"}]
+            if rest and all(isinstance(term, dict) and term.get("flag_of") == "V" for term in rest):
+                fires += rest
+        if not fires or len({json.dumps(f, sort_keys=True) for f in fires}) != 1:
+            continue
+        for output in outputs_with(items, "by_branch"):
+            first, second = output["value"]["by_branch"]
+            if first["branch"] == branch["id"] and first["value"] != second["value"]:
+                return branch, fires[0], output
+    return None
+
+
+def classify(stimuli, facts_by_stimulus, outputs_by_stimulus, kernel_texts, rom_reads, items=None):
+    """One label, the evidence it rests on, and what remains open. Measured facts first; the label is an inference.
+    items are the measured statements about instructions (Semantics.items); a label that rests on them says so."""
     source = next((st for st in stimuli if st["name"] == "impulse" and st["inputs"]), None)
     amp = source["inputs"][0] if source else 1
     imp = outputs_by_stimulus.get("impulse")
@@ -607,6 +736,54 @@ def classify(stimuli, facts_by_stimulus, outputs_by_stimulus, kernel_texts, rom_
     if control:
         parameters["control_period_frames"] = max(periods) if periods else "unknown"
         evidence.append("PFLAG read %d times; a longer frame comes every %s frames" % (control, parameters["control_period_frames"]))
+    items = items or []
+    # four labels that the measured statements decide; each is an inference from them and names them as its basis
+    if every.get("R ADC", 0) == 0:
+        for item in outputs_with(items, "const"):
+            value = item["value"]["const"]
+            if all(not out or all(s16(sample) == value for sample in out) for out in outputs_by_stimulus.values()):
+                evidence.append("no frame of any stimulus reads ADC: the input is never read")
+                evidence.append("the word written to DAC at 0x%04X is %d in each of %d frames; the accumulator before the store is the same each time"
+                                % (item["pc"], value, item["checked"][1]))
+                return {"label": "constant_output", "evidence": evidence, "parameters": {"value": value}}
+    for item in outputs_with(items, "bits"):
+        if not any(bitflow.has_flag(bit) for bit in item["value"]["bits"]):
+            continue
+        held = reproduces(item["value"], stimuli, outputs_by_stimulus)
+        if not held[1] or held[0] != held[1]:
+            continue
+        evidence.append("each bit of the word written at 0x%04X is a status flag of a 16-bit operation on the input, or a bit of one, read back through the status register: %s"
+                        % (item["pc"], "; ".join("bit %d is %s" % (k, bitflow.text(bit)) for k, bit in enumerate(item["value"]["bits"]) if not (isinstance(bit, dict) and bit.get("const") == 0))))
+        evidence.append("evaluating those bits on each input sample gives the emulator's output on all %d samples of every stimulus: the output depends on the current input and on nothing else" % held[1])
+        for write in (i for i in items if i["what"] == "sr_write" and isinstance(i.get("writes"), dict)):
+            evidence.append("the status register is written at 0x%04X before the operations: %s" % (write["pc"], "; ".join("%s := %s" % (f, bitflow.text(d)) for f, d in write["writes"].items())))
+        return {"label": "flags_of_input", "evidence": evidence, "parameters": {"output": item["id"], "bits": [bitflow.text(bit) for bit in item["value"]["bits"]], "samples": held}}
+    found = latch(items)
+    if found:
+        branch, fire, output = found
+        first, second = output["value"]["by_branch"]
+        evidence.append("the branch at 0x%04X tests V: %s" % (branch["pc"], bitflow.text(branch["conditions"][0]["condition"])))
+        evidence.append("no instruction writes the status register, and V is only ever set: once set, it stays set")
+        evidence.append("the word written to DAC at 0x%04X is %s while that branch is taken and %s while it is not" % (
+            output["pc"], bitflow.text(first["value"]), bitflow.text(second["value"])))
+        return {"label": "overflow_latched", "evidence": evidence,
+                "parameters": {"branch": branch["pc"], "overflow_of": bitflow.text(fire), "while_set": bitflow.text(first["value"]), "while_clear": bitflow.text(second["value"])}, "basis": [branch["id"], output["id"]]}
+    taken = flag_from_parameter(items)
+    if taken:
+        write, flag, bit, sel = taken
+        for branch in (i for i in items if i["what"] == "branch" and i.get("flag") == flag):
+            for output in outputs_with(items, "by_branch"):
+                first, second = output["value"]["by_branch"]
+                pair = sorted(json.dumps(part["value"], sort_keys=True) for part in (first, second))
+                if first["branch"] == branch["id"] and pair == sorted(json.dumps(p, sort_keys=True) for p in ({"input": True}, {"op": "NEG", "args": [{"input": True}]})):
+                    evidence.append("the status register is written at 0x%04X: %s" % (write["pc"], "; ".join("%s := %s" % (f, bitflow.text(d)) for f, d in write["writes"].items())))
+                    evidence.append("the branch at 0x%04X tests %s" % (branch["pc"], flag))
+                    evidence.append("the word written to DAC at 0x%04X is %s while that branch is taken and %s while it is not" % (
+                        output["pc"], bitflow.text(first["value"]), bitflow.text(second["value"])))
+                    if control:
+                        evidence.append("the write comes in the longer frame that comes every %s frames: a control task" % parameters["control_period_frames"])
+                    return {"label": "stepped_polarity", "evidence": evidence, "parameters": {"bit": bit, "parameter": sel},
+                            "basis": [write["id"], branch["id"], output["id"]]}
     if len(h) <= 1:
         if h:
             parameters["gain"] = str(h[0])
@@ -666,6 +843,243 @@ def classify(stimuli, facts_by_stimulus, outputs_by_stimulus, kernel_texts, rom_
     return {"label": "fir", "evidence": evidence, "parameters": parameters}
 
 
+# ---- what the instructions do: statements that are measured --------------------------------------------------------
+# A site is one kind of status event at one address (statusfacts.py's kinds). The analyst's own trace counts it; the
+# symbolic pass says what the values were, and every such statement carries [frames on which it held against the
+# emulator, frames compared]. A statement that was compared on no frame is not made.
+KIND_OF = {"W SR": "sr_write", "R SR": "sr_read", "LIMIT": "limit", "WRAP": "wrap", "SAT": "sat", "V": "v_set"}
+ORDER = ("sr_write", "sr_read", "limit", "wrap", "sat", "v_set", "branch", "output")
+LIMIT_TEXT = {TOP: "1 - 2^-15 (2147483647)", LOW: "-1 (-2147483648)"}
+
+
+def one_of(values):
+    """The values that differ, in order of first appearance, each with how many times it comes."""
+    out = []
+    for value in values:
+        hit = next((row for row in out if row[2] == json.dumps(value, sort_keys=True)), None)
+        if hit is None:
+            out.append([value, 1, json.dumps(value, sort_keys=True)])
+        else:
+            hit[1] += 1
+    return [[value, n] for value, n, _ in out]
+
+
+def stored(store, a):
+    """What a store of the accumulator writes."""
+    return s16((a + 0x8000) >> 16) if store == "STR" else s16(a >> 16)
+
+
+class Semantics:
+    """Every statement about instructions, gathered over the frames of every stimulus."""
+
+    def __init__(self, code):
+        self.code, self.sites, self.long_frames = code, {}, 0
+
+    def site(self, kind, pc):
+        return self.sites.setdefault((kind, pc), {"count": 0, "checked": [0, 0], "records": []})
+
+    def watch(self, run):
+        """One stimulus: every closed frame's status events are counted, and each frame is followed by the pass."""
+        entry, regs = 0, (0,) * 10
+        for k, frame in enumerate(run["frames"]):
+            for event in frame["status"]:
+                self.site(KIND_OF[event[0]], event[1])["count"] += 1
+            if len(frame["rows"]) <= PASS_LIMIT:
+                self.follow(run, k, frame, entry, regs)
+            else:
+                self.long_frames += 1
+            if frame["rows"]:
+                entry, regs = frame["rows"][-1][1], frame["rows"][-1][0]
+
+    def follow(self, run, k, frame, entry, regs):
+        """One frame through the pass. env is what the frame read; the pass is checked against the emulator's rows."""
+        pcs, rows, reads = frame["pcs"], frame["rows"], frame["reads"]
+        done = k < len(run["outputs"])
+        env = {"x": next((seen["ADC"] for seen in reads.values() if "ADC" in seen), 0) & 0xFFFF, "p": {}, "f": {},
+               "f0": entry, "y": run["outputs"][k] & 0xFFFF if done else None}
+        for j, seen in reads.items():
+            if "PARAM" in seen:
+                env["p"][(seen.get("PARAMSEL", 0), j)] = seen["PARAM"] & 0xFFFF
+            if "SR" in seen:
+                env["f"][j] = seen["SR"]
+        pas = bitflow.Pass(pcs, self.code, SFR)
+        pas.entry = regs
+        for action in pas.run(env, rows):
+            site = self.site(action["kind"], action["pc"])
+            site["checked"] = [a + b for a, b in zip(site["checked"], action["check"])]
+            record = {"check": action["check"]}
+            if action["kind"] == "sr_write":
+                record.update(bits=[pas.resolve(bit) for bit in action["bits"]], after=action["after"][-1] if action["after"] else None)
+            elif action["kind"] == "sr_read":
+                record["flags"] = [[pas.resolve(flag), pc] for flag, pc in action["read"]]
+            elif action["kind"] == "branch":
+                record.update(flag=bitflow.NAMES[action["flag"]], condition=bitflow.bit_desc(pas.resolve(action["condition"])),
+                              set_by=action["set_by"], taken=action["taken"])
+            elif action["kind"] == "output":
+                record.update(value=pas.describe(action["vec"]), store=action["store"], after=action["after"], y=env["y"],
+                              a=run["at_output"][k][0] if k < len(run["at_output"]) else None)
+            site["records"].append(record)
+        for event, j in zip(frame["status"], frame["event_steps"]):
+            site, row = self.site(KIND_OF[event[0]], event[1]), rows[j] if j < len(rows) else None
+            if event[0] in ("LIMIT", "WRAP"):
+                site["records"].append({"value": None if row is None else row[4]})
+            elif event[0] == "SAT":
+                site["records"].append({"changed": bool(event[2])})
+            elif event[0] == "V":
+                site["records"].append(self.operands(pas, j, row, regs))
+
+    def operands(self, pas, j, row, regs):
+        """The operands of the instruction at step j as data, and whether each register operand was the emulator's."""
+        op = pas.ops.get(j)
+        if op is None or row is None:
+            return {"value": None, "check": [0, 0]}
+        before = pas.concrete[j - 1][0] if j else regs
+        made, held, compared = [], 0, 0
+        for operand in op[1:]:
+            if operand is None:
+                continue
+            vec, index = operand
+            if index is not None and bitflow.stated(vec):
+                compared += 1
+                held += int(bitflow.word(vec, pas.env) == before[index])
+            made.append(pas.describe(vec))
+        return {"op": op[0], "value": made if made and all(part is not None for part in made) else None, "check": [held, compared]}
+
+    def items(self):
+        """The measured section: one item per site, in a fixed order."""
+        out = []
+        for kind, pc in sorted(self.sites, key=lambda site: (ORDER.index(site[0]), site[1])):
+            if pc in self.code:
+                site = self.sites[(kind, pc)]
+                item = {"id": "%s:%d" % (kind, pc), "what": kind, "pc": pc, "instruction": show(self.code[pc]),
+                        "count": len(site["records"]) if kind in ("branch", "output") else site["count"]}
+                getattr(self, "_" + kind)(item, site)
+                out.append(item)
+        return out
+
+    def _sr_write(self, item, site):
+        records, writes = site["records"], {}
+        for i, name in enumerate(bitflow.NAMES):
+            known = [bitflow.bit_desc(record["bits"][i]) for record in records]
+            known = [desc for desc in known if desc is not None]
+            if known:
+                writes[name] = known[0] if all(json.dumps(d, sort_keys=True) == json.dumps(known[0], sort_keys=True) for d in known) \
+                    else {"varies": [desc for desc, _ in one_of(known)]}
+        if writes and site["checked"][1]:
+            item["writes"], item["checked"] = writes, site["checked"]
+        after = one_of(record["after"] for record in records)
+        if len(after) == 1 and after[0][0]:
+            item["after"] = {"branch": "branch:%d" % after[0][0][0], "taken": bool(after[0][0][1])}
+        said = ["%s := %s" % (name, bitflow.text(writes.get(name))) for name in bitflow.NAMES] if writes else ["a word the pass does not follow"]
+        item["text"] = "writes the status register: " + "; ".join(said)
+
+    def _sr_read(self, item, site):
+        flags, setters = {}, {}
+        for i, name in enumerate(bitflow.NAMES):
+            known = [bitflow.bit_desc(record["flags"][i][0]) for record in site["records"]]
+            known = [desc for desc in known if desc is not None]
+            if known and all(json.dumps(d, sort_keys=True) == json.dumps(known[0], sort_keys=True) for d in known):
+                flags[name] = known[0]
+            where = sorted({record["flags"][i][1] for record in site["records"]}, key=lambda pc: (pc is None, pc))
+            if len(where) == 1:
+                setters[name] = where[0]
+        if flags and site["checked"][1]:
+            item["flags"], item["set_by"], item["checked"] = flags, setters, site["checked"]
+        item["text"] = "reads the status register: " + "; ".join(
+            "%s is %s%s" % (name, bitflow.text(flags[name]), "" if setters.get(name) is None else " (last changed at 0x%04X in this frame)" % setters[name])
+            if name in flags else "%s is not followed" % name for name in bitflow.NAMES)
+
+    def _limit(self, item, site):
+        leaves = one_of(record["value"] for record in site["records"])
+        item["leaves"] = leaves
+        item["text"] = "with SA 1, leaves the accumulator at %s, in %s" % (
+            " or ".join(LIMIT_TEXT.get(value, str(value)) for value, _ in leaves), ", ".join("%d frame%s" % (n, "s" if n != 1 else "") for _, n in leaves))
+
+    def _wrap(self, item, site):
+        item["text"] = "with SA 0, wraps the accumulator modulo 2^40 in %d frame%s" % (site["count"], "s" if site["count"] != 1 else "")
+
+    def _sat(self, item, site):
+        changed = sum(1 for record in site["records"] if record["changed"])
+        item["changed"] = [changed, site["count"] - changed]
+        item["text"] = "SAT ran in %d frame%s and altered the accumulator in %d of them" % (site["count"], "s" if site["count"] != 1 else "", changed)
+
+    def _v_set(self, item, site):
+        checked = [sum(record["check"][i] for record in site["records"]) for i in range(2)]
+        made = [record["value"] for record in site["records"]]
+        if checked[1] and made and all(part is not None for part in made) and len(one_of(made)) == 1:
+            item["operands"], item["checked"] = made[0], checked
+        ops = sorted({record["op"] for record in site["records"] if record["op"]})
+        item["text"] = "sets V by a signed overflow of 16-bit %s, in %d frame%s" % ("/".join(ops), site["count"], "s" if site["count"] != 1 else "")
+
+    def _branch(self, item, site):
+        records = site["records"]
+        item["flag"] = one_of(record["flag"] for record in records)[0][0]
+        item["taken"] = [sum(1 for record in records if record["taken"]), sum(1 for record in records if not record["taken"])]
+        conditions = [[desc, n] for desc, n in one_of(record["condition"] for record in records) if desc is not None]
+        item["conditions"] = [{"condition": desc, "frames": n} for desc, n in conditions]
+        if site["checked"][1]:
+            item["checked"] = site["checked"]
+        where = sorted({record["set_by"] for record in records if record["set_by"] is not None})
+        if len(where) == 1:
+            item["set_by"] = where[0]
+        item["text"] = "branches on %s: %s; taken in %d frame%s, not in %d" % (
+            item["flag"], "; ".join("%s in %d frame%s" % (bitflow.text(desc), n, "s" if n != 1 else "") for desc, n in conditions) or "the flag is not followed",
+            item["taken"][0], "s" if item["taken"][0] != 1 else "", item["taken"][1])
+
+    def _output(self, item, site):
+        records, compared = site["records"], site["checked"][1]
+        stores = {record["store"] for record in records}
+        if None not in stores:                       # a stored accumulator, which the pass does not follow
+            done = [record for record in records if record["y"] is not None]
+            words = one_of([stored(record["store"], record["a"])] for record in records)
+            item["stores"] = sorted(stores)
+            if len(words) == 1:
+                item["value"] = {"const": words[0][0][0]}
+                accumulators = one_of(record["a"] for record in records)
+                if len(accumulators) == 1:
+                    item["accumulator"] = {"const": accumulators[0][0]}
+                item["checked"] = [sum(1 for r in done if stored(r["store"], r["a"]) == s16(r["y"])), len(done)]
+            item["text"] = "%s stores the accumulator %s: %s" % (
+                " and ".join(sorted(stores)), "rounded half up at bit 15" if stores == {"STR"} else "truncated at bit 15" if stores == {"STA"} else "as STR or STA says",
+                self.said(item, "it takes %d distinct values before the store" % len(one_of(record["a"] for record in records))))
+        elif compared:
+            values = one_of(record["value"] for record in records)
+            if len(values) == 1 and values[0][0] is not None:
+                item["value"], item["checked"] = values[0][0], site["checked"]
+            else:
+                split = self.by_branch(records)
+                if split:
+                    item.update(split)
+                    item["checked"] = site["checked"]
+            item["text"] = "the word written to DAC is " + self.said(item)
+        else:
+            item["text"] = "the word written to DAC is a value the pass does not follow"
+
+    def by_branch(self, records):
+        """Two values, one for each outcome of the nearest branch whose outcome tells them apart."""
+        paths = [{pc: taken for pc, taken in record["after"]} for record in records]
+        order = [pc for pc, _ in records[0]["after"]] + sorted(pc for pc in paths[0] if pc not in [p for p, _ in records[0]["after"]])
+        for pc in reversed(order):
+            if not all(pc in path for path in paths):
+                continue
+            groups = {True: [], False: []}
+            for record, path in zip(records, paths):
+                groups[path[pc]].append(record["value"])
+            if all(groups[taken] and all(v is not None for v in groups[taken]) and len(one_of(groups[taken])) == 1 for taken in (True, False)):
+                return {"value": {"by_branch": [{"branch": "branch:%d" % pc, "taken": taken, "value": groups[taken][0]} for taken in (True, False)]}}
+        return {}
+
+    def said(self, item, otherwise="a value the pass does not follow"):
+        if "const" in item.get("value", {}):
+            word = str(item["value"]["const"])
+            return "%s in each of %d frame%s" % (word, item["checked"][1], "s" if item["checked"][1] != 1 else "")
+        if "by_branch" in item.get("value", {}):
+            first, second = item["value"]["by_branch"]
+            return "%s while the branch at 0x%04X is taken, and %s while it is not" % (
+                bitflow.text(first["value"]), int(first["branch"].split(":")[1]), bitflow.text(second["value"]))
+        return bitflow.text(item["value"]) if "value" in item else otherwise
+
+
 # ---- the whole analysis -----------------------------------------------------------------------------------------
 SINE = [0, 12539, 23170, 30273, 32768, 30273, 23170, 12539, 0, -12539, -23170, -30273, -32768, -30273, -23170, -12539]
 STANDARD = [{"name": "impulse", "inputs": [8000] + [0] * 63, "params": []},
@@ -713,18 +1127,37 @@ def analyse(data, stimuli=STANDARD, keep_frames=False):
         report["runs"] = {st["name"]: {"status": "error", "problem": problem, "outputs": []} for st in chosen}
         report["classification"] = {"label": "unresolved(" + problem + ")", "evidence": [problem], "parameters": {}}
         return report
-    runs, facts = {}, {}
+    runs, facts, status, measured = {}, {}, {}, Semantics(machine.code)
     for st in chosen:
         run = machine.run(st["inputs"], st["params"])
-        runs[st["name"]] = {"status": run["status"], "problem": run.get("problem"), "outputs": run["outputs"]}
+        runs[st["name"]] = {"status": run["status"], "problem": run.get("problem"), "outputs": run["outputs"],
+                            "at_output": run["at_output"], "status_events": [f["status"] for f in run["frames"]]}
+        if run["unfinished"]:
+            runs[st["name"]]["unfinished"] = {"count": run["unfinished"]["count"], "status": run["unfinished"]["status"]}
         if keep_frames:
             runs[st["name"]]["frames"] = [[f["count"], f["events"]] for f in run["frames"]]
         facts[st["name"]] = tracefacts.facts(run["frames"], layout["n_d"])
-    report["runs"], report["facts"] = runs, facts
+        status[st["name"]] = statusfacts.facts(run["frames"], run["at_output"])
+        measured.watch(run)
+    report["runs"], report["facts"], report["status"] = runs, facts, status
     rom_reads = sorted({a for f in facts.values() for a in f["rom_read"]})
     report["kernel"] = kernel(machine)
     report["rom_values"] = {str(a): s16(machine.mem[a]) for a in rom_reads if machine.mem[a] is not None}
-    report["classification"] = classify(chosen, facts, {k: v["outputs"] for k, v in runs.items()}, report["kernel"], rom_reads)
+    items = measured.items()
+    report["semantics"] = {"class": "measured", "items": items, "frames_not_followed": measured.long_frames}
+    found = classify(chosen, facts, {k: v["outputs"] for k, v in runs.items()}, report["kernel"], rom_reads, items)
+    label = found["label"]
+    # the label is an inference; what it rests on is named. An image on which nothing ran to completion has no semantics to mark.
+    found["class"] = "unresolved" if label.startswith("unresolved(") else "measured" if label == "no_audio_path" else "inferred"
+    found["basis"] = sorted(set(found.get("basis", [])) | {i["id"] for i in items if i["what"] == "output"} | set(found.get("basis", [])),
+                            key=lambda i: (ORDER.index(i.split(":")[0]), int(i.split(":")[1])))
+    if "label_as_semantics" in MUTATION and items:  # a deliberate defect: the inference written as a measurement
+        items.append({"id": "purpose", "what": items[-1]["what"], "pc": items[-1]["pc"], "instruction": items[-1]["instruction"],
+                      "count": items[-1]["count"], "text": "the programme is a %s" % label})
+    if "unchecked_semantics" in MUTATION:           # a deliberate defect: statements without the frames they held on
+        for item in items:
+            item.pop("checked", None)
+    report["classification"] = found
     return report
 
 
@@ -795,6 +1228,75 @@ def self_test():
     decay = [2399, 1679, 1175, 822] + [0] * 60
     if classify(one, two, {"impulse": decay}, loop_kernel, [])["label"] != "recursive_filter":
         raise RuntimeError("two words of state are not one pole")
+    # Found by the second freeze: a write of a special register set no flags in this emulator, where the manual says
+    # Z and N follow the 16-bit result of MOVE. Nineteen fixtures agreed on outputs and traces all the same, because
+    # each polls FRAME before it tests a flag. Here the output is a constant and the next frame branches on what
+    # the write of DAC left: three instructions a frame while the flags are wrong, four while they are right.
+    global STANDARD
+    saved, STANDARD = STANDARD, []                    # the standard stimuli would add to every count below
+    try:
+        poll = bytes.fromhex("024005" "024781" "48ffff" "000004" "40ffff" "000000" "1234")
+        found = analyse(poll, [{"name": "impulse", "inputs": [1, 2, 3], "params": []}], keep_frames=True)   # named as the classifier looks for
+        if found["runs"]["impulse"]["outputs"] != [7, 7, 7] or found["runs"]["impulse"]["frames"] != [[2, [["W", "DAC"]]], [4, [["W", "DAC"]]], [4, [["W", "DAC"]]]]:
+            raise RuntimeError("Z and N follow the word written to DAC, as after any MOVE: %r" % found["runs"]["impulse"])
+        if found["classification"]["label"] != "constant_output" or found["classification"]["class"] != "inferred" \
+                or found["classification"]["basis"] != ["output:1"]:
+            raise RuntimeError("a constant output is inferred from the measured statement about the output: %r" % found["classification"])
+        # the status trace on a made-up programme: each value is the one statusref.py's self-test works out from
+        # isa.md section 5 for the same instructions. A write, a limit and a read with the source of each flag; then
+        # the accumulator and the status before each output.
+        words = [0, 0, 0, 0, 0x10FF09, 0x024109, 0x028004, 0x020408, 0x050400, 0x020907, 0x020781, 0x40FFFF, 0x0005]
+        run = Machine(words, 13, 0, [], 5).run([32767, 1], [])
+        if [f["status"] for f in run["frames"]] != [[["W SR", 5, 1], ["LIMIT", 8], ["R SR", 9, [5, -1, -1, -1, 8]]],
+                                                     [["W SR", 5, 1], ["R SR", 9, [5, -1, -1, -1, 5]]]] \
+                or run["at_output"] != [[TOP, 17], [131072, 1]] or run["outputs"] != [17, 1]:
+            raise RuntimeError("a write of SR, a limit and a read: %r %r" % ([f["status"] for f in run["frames"]], run["at_output"]))
+        # the flags of the input, read back through the status register: a write of SR, a 16-bit overflow, a read
+        # with the source of each flag, and the output. The values are worked out from isa.md section 5 and were
+        # cross-checked against the reference interpreter's own trace on 2026-12-18. The hand work had N's source
+        # wrong in the later frames: it is the read instruction of the first frame, which stores a positive word.
+        flags = bytes.fromhex("024009" "028004" "0eff04" "020907" "020781" "40ffff" "000000" "1234")
+        one = [{"name": "impulse", "inputs": [16384, 1, 1], "params": []}]
+        report = analyse(flags, one, keep_frames=True)
+        run = report["runs"]["impulse"]
+        if run["status_events"] != [[["W SR", 0, 0], ["V", 2], ["R SR", 3, [-1, -1, -1, 2, 2]]], [["W SR", 0, 0], ["R SR", 3, [-1, -1, -1, 3, 0]]],
+                                    [["W SR", 0, 0], ["R SR", 3, [-1, -1, 0, 3, 0]]]] or run["at_output"] != [[0, 16], [0, 4], [0, 4]] \
+                or run["outputs"] != [24, 0, 0] or "unfinished" in run:
+            raise RuntimeError("the status trace of a write, an overflow and a read: %r %r" % (run["status_events"], run["at_output"]))
+        # what the instructions do, measured apart from what the programme is for: one item per event, each with the
+        # frames its statement held on, and the label not among them
+        items = {item["id"]: item for item in report["semantics"]["items"]}
+        if sorted(items) != ["output:4", "sr_read:3", "sr_write:0", "v_set:2"] or items["v_set:2"]["checked"] != [1, 1] \
+                or items["sr_write:0"]["checked"] != [15, 15] or items["sr_read:3"]["checked"] != [18, 18] or items["output:4"]["checked"] != [3, 3] \
+                or [items[k]["count"] for k in sorted(items)] != [3, 3, 3, 1]:
+            raise RuntimeError("every event has one item, with the frames its statement held on: %r" % list(items.values()))
+        if items["sr_write:0"]["writes"] != {name: {"const": 0} for name in bitflow.NAMES} \
+                or items["sr_read:3"]["flags"] != {"SA": {"const": 0}, "C": {"bit": 15, "of": {"input": True}}, "Z": {"zero_of": {"op": "ASL", "args": [{"input": True}]}},
+                                                   "N": {"bit": 14, "of": {"input": True}}, "V": {"flag_of": "V", "op": "ASL", "args": [{"input": True}]}} \
+                or items["sr_read:3"]["set_by"] != {"SA": 0, "C": 2, "Z": 2, "N": 2, "V": 2} or items["v_set:2"]["operands"] != [{"input": True}] \
+                or items["output:4"]["value"]["bits"][4] != {"flag_of": "V", "op": "ASL", "args": [{"input": True}]}:
+            raise RuntimeError("what is written to and read from the status register, and what the output is: %r" % list(items.values()))
+        if report["classification"]["label"] != "flags_of_input" or report["classification"]["basis"] != ["output:4"] \
+                or report["classification"]["parameters"]["samples"] != [3, 3] or report["semantics"]["class"] != "measured" \
+                or report["classification"]["class"] != "inferred" or "flags_of_input" in json.dumps(report["semantics"]):
+            raise RuntimeError("the output is the flags of the input, inferred from the measured output and checked on every sample: %r" % report["classification"])
+        # the same without the write that clears V each frame: the overflow flag latches, the output depends on the
+        # frame before, and the label is not given on the shape of an impulse response
+        latching = analyse(bytes.fromhex("028004" "0eff04" "020907" "020781" "40ffff" "000000" "1234"), one)
+        if latching["classification"]["label"] == "flags_of_input" or latching["runs"]["impulse"]["outputs"] != [24, 16, 16]:
+            raise RuntimeError("a latched flag is not a function of the current input alone")
+        for mutation, defect in (("no_status_events", lambda r: not any(r["runs"]["impulse"]["status_events"])),
+                                 ("label_as_semantics", lambda r: "flags_of_input" in json.dumps(r["semantics"])),
+                                 ("unchecked_semantics", lambda r: all("checked" not in item for item in r["semantics"]["items"]))):
+            MUTATION.add(mutation)
+            try:
+                broken = analyse(flags, one)
+            finally:
+                MUTATION.discard(mutation)
+            if not defect(broken):
+                raise RuntimeError("the deliberate defect %s is not what it says" % mutation)
+    finally:
+        STANDARD = saved
     print("analyze: self-test passed")
 
 
