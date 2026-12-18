@@ -197,3 +197,48 @@ What was done:
 - The judge does not trust the amended file's digest alone: it re-derives the amendment from the original on every run and refuses to judge if the two differ in anything else. Its self-test changes a listing entry D1 does not name, an output sample and the amended target itself, and each is refused.
 - Verdicts: against the amended file 19 of 19 fixtures agree; against the original, 18 of 19 with `gain_raw` differing only as D1. Both are printed on every run. The mutation campaign is unchanged: 8 of 8.
 - The generators and the fixture sources the frozen file names are checked to be those files, as they are now or as they were committed in `4beddb9`.
+
+## Second freeze (F00-B): the status register and the accumulator's range
+
+### Why the analyst could not describe saturation
+
+The first study left a question open: the analyst labels `firsat` `fir` and reports a control task every eighth frame, but never says that the mailbox selects saturation. The cause is in what the analyst records, not in how it reasons:
+
+- `Machine.write()` to the status register sets the five bits and returns **before any event is appended**; a read of `SR` leaves no event either. The frozen reference interpreter does the same, so the frozen traces cannot show a mode change either.
+- `tracefacts.py` reads only memory and special-register events. No fact it derives can mention a flag.
+- The prediction check waits for a `["W", "SR"]` event to cut its comparison off. Neither machine ever produces one, so the cutoff never came.
+
+An analyst cannot describe what its evidence does not contain. The remedy is a second freeze: expectations for the status register and the accumulator's range, fixed before the analyst is changed to record them.
+
+### What is frozen
+
+[f00/frozen-b.json.txt](f00/frozen-b.json.txt), made by [f00/freeze_b.py](f00/freeze_b.py). 699,341 bytes, sha256 `907bc76113fb7a0527f70bb05497d7f196498d5f3a8a114e7a87948fc47a6121`. Its generators are not those of the first freeze: [f00/statusref.py](f00/statusref.py) is a subclass of the reference interpreter that watches it and writes down what it applies; [f00/statusfacts.py](f00/statusfacts.py) derives facts from that trace and is shared with the analyst on purpose, as `tracefacts.py` is. The first freeze's generators are unchanged.
+
+- **21 arithmetic vectors** ([f00/arithvectors.py](f00/arithvectors.py)): headerless programmes of five to eighteen words, each with the output, the accumulator and the status register before every output, worked out by hand from the manual. They cover rounding (`STR`, `STA`, `RND`, a read of `A`), the accumulator's width and guard bits, the wrap at 2³⁹ and the limit at 1 − 2⁻¹⁵, `SAT` and what a store makes of it, the flags of `ADD`, `SUB`, `ASL`, `LSR`, `NEG` and `CMP`, a write of `SR`, `V` staying set until it is written, and a branch on `V`.
+- **Five fixtures**, each with a mathematical oracle in [f00/oracles_b.py](f00/oracles_b.py): `accwrap` (300 products that wrap at 2³⁹), `accsat` (the same, limited at every product), `flags16` (five status bits of operations on the input, moved to the output through `SR`), `vclip` (a branch on `V` that latches) and `sawrite` (a control task that writes `SR` from bit 4 of the mailbox).
+- **The status trace of everything**: for the sixteen runnable images of the first freeze and the five new fixtures, on every frozen stimulus, the status facts, the accumulator and status register before each output, and for some stimuli the per-frame status events.
+
+Before anything was written the hand work was checked against the interpreter, and it was wrong eleven times: a quotient taken by hand, a multiplication, eight flag words, two fixtures that did not do what their headers said, and four status facts. Every one was re-derived from the manual; in each the interpreter was right. The corrections are named in the frozen file itself, so that it does not suggest the hand work was right the first time.
+
+`freeze_b.py` writes nothing unless asked, never over a file that exists, and by default re-derives the document and compares it with the committed bytes.
+
+### Criteria, fixed before the analyst and the prediction code were changed
+
+The criteria of the first freeze (PC-1 to PC-3) stay as written and are still reported. These are added.
+
+- **B-1, the status trace: exact on every fixture and stimulus of both freezes.** The analyst's status facts, derived by the shared `statusfacts.py` from the analyst's own trace, equal the frozen ones: every write of `SR` with its value and count; every read, with the address of the last instruction that changed each flag; every limit, wrap, `SAT` and overflow; the frames in which `SR` is written; the status before each output. Where per-frame status events are frozen, they are equal. Before each write of `DAC`, the accumulator and the status register are equal.
+- **B-2, the arithmetic vectors: exact.** For each of the 21 images the output, the accumulator and the status register before every output are the hand-worked values.
+- **B-3, semantics and intent kept apart.**
+  - The report's `semantics` section is marked `measured`. Every item names an instruction address, and the instruction there is the one the item says it is. Every address at which the analyst's own trace shows a write or a read of `SR`, a limit, a wrap, a `SAT` or an overflow has an item, and no item names an address without one. Where an item says what a value is in terms of the input and the mailbox, it says on how many frames that was checked against the emulator, and it held on all of them.
+  - The `classification` is marked `inferred` for every label that is not `unresolved(...)`, and its `basis` names an item of `semantics` whenever the trace has a status event.
+  - The label does not appear in `semantics`.
+  - Two deliberate defects must be noticed: the inferred label written as a semantics item, and no status events recorded at all.
+- **B-4, prediction from the description: exact on every sample of every stimulus.** Control period and phase are read as under PC-1.
+  - `flags16`: each output bit is the described flag of the described operation on the described operands.
+  - `vclip`: the model doubles the input until the first frame whose sum does not fit in 16 bits, and gives the input from that frame on.
+  - `sawrite`: at each control tick the described bit of the mailbox value selects −x, otherwise x.
+  - `accwrap` and `accsat`: the constant the description names, on every stimulus.
+  - `firsat`: PC-2 and PC-3 are still reported as written. In addition, with the selection of saturation taken from the analyst's description of the writes of the status register, and not assumed, the model is exact on every sample of every stimulus. This is stricter than PC-2. It relaxes nothing.
+  - No model, because nothing runs: the three broken images and `control_only`. The vectors are judged by B-2 and are not predicted.
+
+Nothing in B is relaxed after a result is seen. A model that fails is a finding about the description.
