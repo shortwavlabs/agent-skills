@@ -4,12 +4,13 @@ Each sample executes all 128 instructions, whether or not they do useful work. T
 stored at slot 0, the right output is taken at 0x60 and the left at 0x70. Two properties of the instruction set
 shape every programme written here:
 
-  - Every instruction that is not at a converter slot changes A and R. A value therefore cannot be kept across
-    instructions that do something else: a computation is a run of consecutive instructions that ends at the slot
-    that uses its result, and it starts with a clear (LDHF at a cell whose content no longer matters).
-  - The address of each instruction is the address of the previous one plus that instruction's delta. An
-    instruction that does something useful at address X also carries the delta that brings the next instruction
-    to where it needs to be. Instructions that do nothing useful keep the address they are at.
+  - A is zero only immediately after the input slot, and no later instruction clears it without loading a half
+    into it. A computation therefore starts at slot 1 and ends in a store; nothing is carried from there to the
+    output slots 95 instructions later.
+  - An output slot with a read emits the memory word at its address, so the outputs read back what was stored.
+
+The first version of these programmes assumed that LDHF writes a zero and used it as a clear away from slot 0.
+It reads. The frozen predictions caught that in the first run; case-study.md says what it cost.
 
 Addresses are written relative to this sample's input cell, 0; negative offsets are cells written earlier.
 A programme declares how many instructions it uses and how many cells of state it keeps.
@@ -64,51 +65,51 @@ def delay(length):
 
 
 def comb(length):
-    """y = x + 1/2 y[n-length]: x added to itself in halves, the old output added in a half."""
-    m = Microcode(length + 1)
+    """y = x + 1/2 y[n-length]: x added to itself in halves, the old output added in a half, the result stored."""
+    m = Microcode(length)
     m.at(IN, LDHF, 0)
-    m.at(OUT_R - 4, LDHF, -length - 1)        # A = 0, at a cell no instruction stores anything else into
-    m.at(OUT_R - 3, ADDHF, 0)
-    m.at(OUT_R - 2, ADDHF, 0)
-    m.at(OUT_R - 1, ADDHF, -length)
-    m.at(OUT_R, STPOS, 0)                     # the right output is R, which is also the new state
-    m.at(OUT_L, ADDHF, 0)                     # the left output reads the stored state back
+    m.at(1, ADDHF, 0)
+    m.at(2, ADDHF, 0)
+    m.at(3, ADDHF, -length)
+    m.at(4, STPOS, 0)                       # the state replaces the input in its own cell
+    m.at(OUT_R, ADDHF, 0)                   # both outputs read the stored state
+    m.at(OUT_L, ADDHF, 0)
     return m
 
 
 def comb_three_quarters(length):
     """y = x + 3/4 y[n-length]: a half and the half of a stored half. The half of each output is kept for
     `length` samples in a second ring, in the cell the old output has just been read from."""
-    m = Microcode(2 * length + 1)
+    m = Microcode(2 * length)
     m.at(IN, LDHF, 0)
-    m.at(OUT_R - 5, LDHF, -2 * length - 1)
-    m.at(OUT_R - 4, ADDHF, 0)
-    m.at(OUT_R - 3, ADDHF, 0)
-    m.at(OUT_R - 2, ADDHF, -length)
-    m.at(OUT_R - 1, ADDHF, -2 * length)
-    m.at(OUT_R, STPOS, 0)
+    m.at(1, ADDHF, 0)
+    m.at(2, ADDHF, 0)
+    m.at(3, ADDHF, -length)
+    m.at(4, ADDHF, -2 * length)
+    m.at(5, STPOS, 0)
+    m.at(6, LDHF, 0)                        # LDHF loads half: R = half of the new output
+    m.at(7, STPOS, -length)                 # kept where it is read, two lengths later
+    m.at(OUT_R, ADDHF, 0)
     m.at(OUT_L, ADDHF, 0)
-    m.at(OUT_L + 1, LDHF, -length)            # the old output has been read: its cell is free
-    m.at(OUT_L + 2, ADDHF, 0)                 # R = half of the new output
-    m.at(OUT_L + 3, STPOS, -length)           # kept where it is read, two lengths later
     return m
 
 
 def negated_comb(length):
     """y = x + half(complement of y[n-length]): subtraction is a store of the complement of R, which is
-    one less than the negation, so this is not y = x - 1/2 y[n-length]."""
-    m = Microcode(length + 1)
+    one less than the negation, so this is not y = x - 1/2 y[n-length]. The complement is stored only
+    after the output slots have read the output: a second version stored it into the same cell first and
+    the converters emitted the complement."""
+    m = Microcode(length)
     m.at(IN, LDHF, 0)
-    m.at(OUT_R - 4, LDHF, -length - 1)
-    m.at(OUT_R - 3, ADDHF, 0)
-    m.at(OUT_R - 2, ADDHF, 0)
-    m.at(OUT_R - 1, ADDHF, -length)
-    m.at(OUT_R, STPOS, 0)
+    m.at(1, ADDHF, 0)
+    m.at(2, ADDHF, 0)
+    m.at(3, ADDHF, -length)
+    m.at(4, STPOS, 0)
+    m.at(OUT_R, ADDHF, 0)
     m.at(OUT_L, ADDHF, 0)
-    m.at(OUT_L + 1, LDHF, -length)
+    m.at(OUT_L + 1, LDHF, 0)                # the output, in halves, back into R
     m.at(OUT_L + 2, ADDHF, 0)
-    m.at(OUT_L + 3, ADDHF, 0)
-    m.at(OUT_L + 4, STNEG, 0)                 # the complement of the new output replaces it in its own cell
+    m.at(OUT_L + 3, STNEG, 0)               # its complement replaces it in its own cell
     return m
 
 
@@ -122,15 +123,23 @@ def self_test():
     words = m.words()
     if len(words) != SLOTS or m.used != 7:
         raise RuntimeError("a comb uses seven of the 128 slots")
-    # slot 0x5C sits at -8, 0x5D to 0x5F at 0, 0, -7 and 0x60 back at 0: each delta is the difference
-    if [words[s][1] for s in (0, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x7F)] != [0, -8, 8, 0, -7, 7, 1]:
-        raise RuntimeError("deltas carry the address from one placed slot to the next: %r" % [words[s] for s in (0x5B, 0x5C, 0x5E, 0x5F, 0x7F)])
+    # slots 0 to 2 at 0, slot 3 at -7, slot 4 back at 0, and the sample ends one cell on
+    if [words[s][1] for s in (0, 1, 2, 3, 4, 0x7F)] != [0, 0, -7, 7, 0, 1]:
+        raise RuntimeError("deltas carry the address from one placed slot to the next: %r" % [words[s] for s in (2, 3, 4, 0x7F)])
+    if [words[s][0] for s in (0, 1, 2, 3, 4, OUT_R, OUT_L)] != [LDHF, ADDHF, ADDHF, ADDHF, STPOS, ADDHF, ADDHF]:
+        raise RuntimeError("a comb: a load, three half-adds, a store, two reads")
     if sum(d for _, d in words) % SIZE != 1:
         raise RuntimeError("over a sample the address advances by exactly one cell")
-    if any(not -8192 <= d <= 8191 for _, d in comb(16000).words()):
-        raise RuntimeError("a delta is 14 bits in two's complement, whatever the length")
-    if sum(d for _, d in comb(16000).words()) % SIZE != 1:
-        raise RuntimeError("a length near the memory size still advances by one cell")
+    for length in (1, 8000, 16000):
+        if any(not -8192 <= d <= 8191 for _, d in comb(length).words()) or sum(d for _, d in comb(length).words()) % SIZE != 1:
+            raise RuntimeError("a delta is 14 bits in two's complement, and a sample still advances by one cell, at length %d" % length)
+    m = comb_three_quarters(7)
+    if m.used != 10 or m.state_cells != 14 or [m.words()[s][1] for s in (2, 3, 4, 6, 0x5F)] != [-7, -7, 14, -7, 7]:
+        raise RuntimeError("three quarters: ten slots, two rings, the chain 0, -7, -14, 0, 0, -7: %r" % [m.words()[s] for s in (2, 3, 4, 5, 6, 7, 0x5F)])
+    m = negated_comb(7)
+    if m.used != 10 or m.state_cells != 7 or [m.words()[s][0] for s in (OUT_L + 1, OUT_L + 2, OUT_L + 3)] != [LDHF, ADDHF, STNEG] \
+            or [m.words()[s][0] for s in (OUT_R, OUT_L)] != [ADDHF, ADDHF]:
+        raise RuntimeError("the negated comb reads its output at both output slots, then rebuilds it and stores its complement")
     print("microcode: self-test passed")
 
 

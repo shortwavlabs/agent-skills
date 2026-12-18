@@ -10,8 +10,9 @@ What the driver models, as this file restates it:
   - A 16-bit accumulator A, a 16-bit register R and 16384 words of 16-bit delay memory.
   - One value is on the bus at each instruction: the input sample at instruction 0, R for STPOS, the complement of
     R for STNEG, otherwise the memory word at the current address; a write with nothing driving the bus writes 0.
-  - ADDHF (0) reads memory and adds half of what it read; LDHF (1) clears A and writes the bus to memory;
-    STPOS (2) writes R to memory; STNEG (3) writes the complement of R.
+  - ADDHF (0) adds half of a memory word to A; LDHF (1) clears A and loads half of a memory word into it;
+    STPOS (2) writes R to memory; STNEG (3) writes the complement of R and then, like the others outside the
+    converter slots, loads half of what is on the bus. Only STPOS, STNEG and the input slot write memory.
   - Outside the three converter slots every instruction also does A = A + half(bus), R = A, modulo 2^16.
   - The right converter is written at instruction 0x60, the left at 0x70.
   - After each instruction its delta is added to the memory address, modulo 16384.
@@ -85,20 +86,32 @@ def run(words, inputs, half="documented"):
 
 def self_test():
     """The restated model against values worked out from the driver's code by hand."""
-    if (half_toward_zero(0xFFFC), half_toward_zero(0xFFFD), half_toward_zero(7)) != (0xFFFE, 0xFFFE, 3):
-        raise RuntimeError("toward zero: -4 -> -2, -3 -> -1, 7 -> 3")
+    if (half_toward_zero(0xFFFC), half_toward_zero(0xFFFD), half_toward_zero(7), half_toward_zero(0x8000)) != (0xFFFE, 0xFFFF, 3, 0xC000):
+        raise RuntimeError("toward zero: -4 -> -2, -3 -> -1, 7 -> 3, -32768 -> -16384")
     # the driver's rule halves odd negative values toward zero and even negative values one further
-    if (half_as_documented(0xFFFC), half_as_documented(0xFFFD), half_as_documented(0xFFFE), half_as_documented(0x8000)) != (0xFFFF, 0xFFFF, 0, 0xFFFF):
-        raise RuntimeError("documented: -4 -> -1, -3 -> -1, -2 -> 0, -32768 -> -1")
+    if (half_as_documented(0xFFFC), half_as_documented(0xFFFD), half_as_documented(0xFFFE), half_as_documented(0x8000)) != (0xFFFF, 0xFFFF, 0, 0xC001):
+        raise RuntimeError("documented: -4 -> -1, -3 -> -1, -2 -> 0, -32768 -> -16383")
     if (half_floor(0xFFFF), half_floor(0xFFFC)) != (0xFFFF, 0xFFFE):
         raise RuntimeError("floor: -1 -> -1, -4 -> -2")
-    # slot 0 stores the input; slots 1 to 0x5F are 95 reads of it, each adding half; 0x60 outputs R.
-    # 95 x 4096 = 389120, which is 61440 modulo 2^16, or -4096. The left output reads the stored word.
+    # slot 0 stores the input; slots 1 to 0x5F are 95 reads of it, each adding half; 0x60 outputs R with STPOS.
+    # 95 x 4096 = 389120, which is 61440 modulo 2^16, or -4096. STPOS also writes R into the cell it addresses,
+    # so the left output, which reads that cell, gives -4096 as well.
     words = [(ADDHF, 0)] * SLOTS
     words[IN], words[OUT_R] = (LDHF, 0), (STPOS, 0)
     out = run(words, [8192, 8192], "toward_zero")
-    if out["right"] != [-4096, -4096] or out["left"] != [8192, 8192]:
-        raise RuntimeError("95 half-adds of 8192 give -4096 at a STPOS output slot: %r" % out)
+    if out["right"] != [-4096, -4096] or out["left"] != [-4096, -4096]:
+        raise RuntimeError("95 half-adds of 8192 give -4096, which STPOS leaves in the cell: %r" % out)
+    # found by the first run of the case study: LDHF does not write. It clears A and loads half of the cell.
+    words = [(ADDHF, 0)] * SLOTS
+    words[IN], words[1] = (LDHF, 0), (LDHF, 0)
+    out = run(words, [8192], "toward_zero")
+    if out["cells"] != 1:
+        raise RuntimeError("only slot 0 writes: %d cells" % out["cells"])
+    words = [(ADDHF, 0)] * SLOTS
+    words[IN], words[1], words[2], words[OUT_R] = (LDHF, 0), (LDHF, 0), (STPOS, 0), (ADDHF, 0)
+    out = run(words, [8192], "toward_zero")
+    if out["left"] != [4096]:
+        raise RuntimeError("a cell loaded in half and stored reads back as 4096: %r" % out)
     print("machine: self-test passed")
 
 

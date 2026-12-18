@@ -72,10 +72,22 @@ def three_quarters_recurrence(xs, length, halve):
 
 
 def negated_recurrence(xs, length, halve):
+    """The design: the complement of each output, exactly. The instruction set cannot store that: R gets an
+    output back only through two halves, which clear the last bit of an odd value."""
     w, out = [0] * length, []
     for n, x in enumerate(xs):
         a = (2 * halve(x & 0xFFFF) + halve(w[n % length])) & 0xFFFF
         w[n % length] = ~a & 0xFFFF
+        out.append(machine.s16(a))
+    return out
+
+
+def rebuild_recurrence(xs, length, halve):
+    """What the instruction set allows: the complement of the output as it can be rebuilt, in two halves."""
+    w, out = [0] * length, []
+    for n, x in enumerate(xs):
+        a = (2 * halve(x & 0xFFFF) + halve(w[n % length])) & 0xFFFF
+        w[n % length] = ~(2 * halve(a)) & 0xFFFF
         out.append(machine.s16(a))
     return out
 
@@ -124,7 +136,8 @@ def experiments():
         ideal.append(y)
     put("negated_comb", nonzero_echoes=nonzero(e), echo_1=e[1], echo_2=e[2], echo_3=e[3], echo_8=e[8], echo_12=e[12],
         echo_13=e[13], echo_14=e[14], ideal_max_error=max(abs(a - b) for a, b in zip(e, ideal)),
-        oracle_mismatches=mismatches(got, negated_recurrence(xs, L, tz)), slots=p.used, state_cells=p.state_cells)
+        oracle_mismatches=mismatches(got, negated_recurrence(xs, L, tz)), slots=p.used, state_cells=p.state_cells,
+        rebuild_mismatches=mismatches(got, rebuild_recurrence(xs, L, tz)))
 
     p = microcode.comb(L)
     xs = impulse(-8192, 100)
