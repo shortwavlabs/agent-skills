@@ -90,22 +90,48 @@ in `evals/firmware-reverse-engineering/ghidra-review.md`; the candidates that we
   difference; then against the decoder written here, which must agree with it on the vectors and on any real
   image. A row above moves from assumed to verified only with the date and the vectors.
 
-## Lightweight candidates, read without installing
+## Lightweight candidates
 
 The general-purpose tools have little of the register's set. Two source-only projects have most of it, and one
 emulator has all but the custom microcode. `evals/firmware-reverse-engineering/tool-qualification.md` has the
-sizes, licences, decoder files, fixtures and history, with nothing installed or run.
+sizes, licences, decoder files, fixtures and history. One of them has been built and run; the rest have not.
 
 | Need | Candidate | Why it comes first | Fixtures it ships |
 |---|---|---|---|
-| 8051, TMS32010, Z80, 68000: an assembler and a decoder for each | `libasm` at `ce9ae2c`, Apache-2.0, C++14, "Linux, macOS" and embedded hosts | four of the priority families in one source tree of under 43 MB on GitHub | a test file per decoder, `make test` |
+| 8051, TMS32010, Z80, 68000: an assembler and a decoder for each | `libasm` at `ce9ae2c`, Apache-2.0, C++14, "Linux, macOS" and embedded hosts | four of the priority families in one source tree; **built, and qualified on the TMS32010 alone** | a test file per decoder, `make test`; not run |
 | DSP56300 | the Rust toolkit at `f1b9fcd`, MIT | its disassembler was round-tripped against Motorola's assembler over the whole encoding space; its emulator against a simulator and a processor | disassembler tests; emulator goldens |
 | ES5510, and the widest coverage at once | MAME's `unidasm` at `296d447` | the only public ES5510 decoder, new in November 2026 | none for decoder output; the Homebrew formula installs the emulator only |
 
 Three findings from the files: Capstone has no Z80 decoder; the TMS320 decoders of radare2 and Rizin are for the
-C55x, not the TMS32010; binutils has the TMS320C3x, C4x, C54x and C6x and no C1x. Building any of these is an
-installation: it waits for the owner's word, in a private directory, and the decoder is still qualified on vectors
+C55x, not the TMS32010; binutils has the TMS320C3x, C4x, C54x and C6x and no C1x. Building any of the others is
+an installation: it waits for the owner's word, in a private directory, and the decoder is still qualified on vectors
 from the manual before a decode is trusted.
+
+### `libasm` on the TMS32010: verified, and not
+
+Built at `ce9ae2cd` in a private directory on macOS arm64, on 2026-12-19, and run against vectors composed from
+Table 3 of Texas Instruments' datasheet SPRS009C and against each of the 65,536 words. **No other architecture of
+the tool was exercised**: its 68000, Z80 and 8051 decoders are listed, not verified.
+
+| Verified | Found not to hold |
+|---|---|
+| 70 of 71 vectors encode to the datasheet's words | `SST` with a direct address is refused by the assembler, though the table gives it a 7-bit address like every other memory instruction |
+| a word is two bytes, least significant first, at twice its word address | the disassembler prints SST's direct words with the address offset by 128, flags 112 of the 128 as its own overflow, and they are lost on reassembly |
+| those 70 give their words again through disassembly and assembly | 119 of the 128 indirect codes of each instruction are "Unknown instruction" and dropped |
+| none of the 31,431 words outside the table is named as an instruction | `SACH` with a shift other than 0, 1 or 4, and `LDPK` above 1, are not named |
+| an unknown mnemonic is refused, with no output file | a round trip of a whole image loses words, and every later instruction moves to a lower address |
+| | the disassembler exits 0 whatever it reports |
+
+How to use it, then:
+
+1. **Never take its disassembly as a listing.** Each dropped word is in the text as two comment lines, an error and
+   `* <address> : <word>`. Put them back, by a program, before anything is read from an address.
+2. **Check the assembler's exit status, never the disassembler's.**
+3. **Decode by hand** any word that uses `SST` with a direct address or an indirect form, from the TMS320C1x User's
+   Guide, until a decoder written from that guide is qualified. The datasheet does not give the indirect field's
+   layout.
+4. **The ranges the assembler accepts are the tool's own**: `LDPK` 0 and 1, `MPYK` -4096 to 4095, `SACH` shifts 0, 1
+   and 4. The datasheet gives widths, and the output shifter's "0, 1 or 4" in prose. The rest is not verified.
 
 ## Machine drivers in MAME at `296d447`
 
@@ -121,5 +147,5 @@ E-mu SP-1200; DigiTech Studio Quad.
 For a processor with no listed decoder, write one from the manufacturer's documentation and qualify it as
 [qualification](qualification.md) says; a synthetic instruction set first, the real one only with vectors from the
 manual. For one with a listed decoder, still write the vectors: the cost is an afternoon and a wrong decode costs the
-study. On macOS arm64, treat every package above as unverified until it has been run on the machine where it will be
-used.
+study. On the TMS32010 that afternoon found that a listed tool drops words. On macOS arm64, treat every package above
+as unverified until it has been run on the machine where it will be used; `libasm` is the one that has been.
