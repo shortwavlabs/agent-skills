@@ -1,11 +1,13 @@
 # Q-2: which choices change the output
 
-Built on 2026-12-19, in a session on GLM 5.4. **Not run.** No analyst session has taken it.
+Built on 2026-12-19, in a session on GLM 5.4. **No analyst session has taken it.** Its deterministic experiments were
+run in the closing phase, on 2026-12-19: [RESULTS.md](RESULTS.md).
 
 Q-2 asks, in [qualification](../../../skills/vintage-dsp-modeling/references/qualification.md): given a machine's
 arithmetic and programmes written for it, say which choices change the output, and by how much. The machine here is
-the arithmetic of the TMS32010 family as its datasheet states it, SPRS009C, which is in the research record and is
-the one manufacturer document for a processor of the register that is there.
+the arithmetic of the TMS32010 family as its datasheet states it, SPRS009C. The package stays as built: an analyst
+receives the datasheet alone. The First-Generation TMS320 User's Guide, SPRU013, was found later the same day; it
+states what the datasheet leaves open, and the closing-phase experiments were written from it.
 
 ## What an analyst receives
 
@@ -18,6 +20,21 @@ the one manufacturer document for a processor of the register that is there.
 | `FORMAT.md` | the two JSON files to hand back |
 
 They receive nothing else: not this file, not `frozen/`.
+
+## The closing phase, beside `frozen/`
+
+| File | What it is |
+|---|---|
+| `PREDICTIONS.json.txt` | every prediction of the experiments below, worked out by hand before their first run, with the reading each rests on |
+| `experiments.py` | a second interpreter written from `machine.md` and from the User's Guide, sharing no code with the reference; each reading of the overflow mode, of rounding and of a parameter's update run apart; five sessions given to the scorer |
+| `results.json.txt` | what the first run got, beside what was predicted, as the program wrote it |
+| `RESULTS.md` | the record: every verdict, the three failed predictions with their causes, and what each reading does |
+
+    python3 -B evals/vintage-dsp-modeling/q2/experiments.py --self-test
+    python3 -B evals/vintage-dsp-modeling/q2/experiments.py --run --out <somewhere>/results.json.txt
+
+The run takes under a second on this machine and writes nothing in `frozen/`. It exits 1 when a prediction fails, as
+the first run did on three of twenty-four; a second run gave the first run's results exactly.
 
 ## What is frozen, in `frozen/`
 
@@ -59,8 +76,13 @@ finish is a result, and is recorded as one. `choices.md` is kept and not scored.
   wrote the task. Eleven vectors by hand guard the arithmetic; the reading of the document is the risk, and it is the
   same for a session that takes the task, which is also on GLM 5.4.
 - **The machine is an idealisation.** One page of memory, no converters, no interrupts, no pipeline. It is a model
-  DERIVED from a document, and nothing here says what a TMS32010 does with a result beyond its accumulator's range:
-  the document does not.
-- **Rounding is not a choice here.** The document settles it: the high-order word is taken after a left shift. A
-  model that rounds is a different machine.
+  DERIVED from a document. What a TMS32010 does with a result beyond its accumulator's range is in the User's Guide:
+  the task's two conditions are the two settings of its overflow mode. What no document in the record says is which
+  setting a programme runs under, or when a written parameter takes effect: each reading of that is run apart in
+  `RESULTS.md`, and none is established for any device.
+- **Rounding is the programme's.** The machine takes the high-order word after a left shift, and the User's Guide
+  shows a programme that rounds adding one at shift 14 first. The five programmes do not, and the experiments measure
+  what it would change if they did: nothing in three of them, up to four in the filter.
+- **The loud noise saturates downwards only.** Every saturation in the loud stimuli is negative; the step stimulus
+  alone exercises the positive direction.
 - **The programmes are not any device's.** They were written for this exercise.

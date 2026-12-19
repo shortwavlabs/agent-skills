@@ -77,10 +77,10 @@ as a measurement on the named hardware. A figure from a desktop is reported as a
 nothing.
 
 **What this research adds to it.** The MIDIverb's counting sheet, from its documented schedule, is one worked
-example of section 2 of the embedded assessment. The datasheet of the TMS32010 family and the pages of the H3000
-service manual that were read on 2026-12-19 give a second, for a machine of three such elements: REPORTED figures,
-in `evals/vintage-dsp-modeling/q3/element.md`. If EPROM's machine is ever a TMS32010, `libasm`'s decoder is
-qualified for that processor alone, with four findings where it does not hold, in the research record's
+example of section 2 of the embedded assessment. The TMS32010's User's Guide and the pages of the H3000 service
+manual that were read on 2026-12-19 give a second, for a machine of three such elements: REPORTED figures, and a
+clock the manual gives two ways, in `evals/vintage-dsp-modeling/q3/element.md`. If EPROM's machine is ever a
+TMS32010, `libasm` is qualified for that processor alone, within limits that are stated: in the research record's
 `tool-qualification.md`. None of this is a measurement, and none of it is a budget for the Seed.
 
 **If a session is given the work.** The same discipline: the reference and the vectors frozen first, the session's

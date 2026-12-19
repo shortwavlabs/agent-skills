@@ -1,0 +1,68 @@
+{
+ "note": "Worked out by hand on 2026-12-19, before experiments.py was run for the first time. Premises: machine.md, the datasheet's statements; the First-Generation TMS320 User's Guide, SPRU013, pages 3-8, 3-20 and 3-25 (the overflow mode), page 4-59 (SACH shifts by 0, 1 or 4) and pages 5-35 to 5-48 (rounding is programmed: ADD ONE,14, then SACH ANS,1); and, as data only, stimuli.json.txt and the baseline outputs of frozen.json.txt. No experiment was run to make them. A value that could not be worked out by hand is null. One prediction was corrected by hand before the first run: C-latency3 for the gain programme first said one sample, and deriving the rule again gave two.",
+ "reading": {
+  "overflow": "With OVM reset the accumulator wraps within 32 bits; with OVM set a result beyond the range is held at 7FFFFFFF or 80000000. SACH with a shift of 1 shifts the whole accumulator: FFFFFFFE gives FFFF, which is -1, and 80000000 shifted gives 0000. The two conditions of the task are the two settings of one documented bit.",
+  "onepole": "y[n] = word(x[n] + floor(c . y[n-1] / 32768)), with c = 8192 until sample 20 and 28000 from the sample the write takes effect. Under rounding, floor(v + 1/2) replaces floor(v).",
+  "gain": "y[n] = floor(c . x[n] / 32768) with the same c. floor(x/4) differs from floor(x/4 + 1/2) exactly when x is 2 or 3 modulo 4, by 1. The old and the new coefficient give different outputs wherever |x| is 2 or more: x = 1 gives 0 under both and x = -1 gives -1 under both.",
+  "rates": "A rate with effective sample T differs from the baseline (T = 21) exactly over the samples between 21 and T, excluding T. Latency L takes effect at sample 20 + L. A block of B takes effect at the first multiple of B after 20: 2 gives 22; 4 and 8 give 24; 16 and 32 give 32; 64 and 128 never, within 48 samples. The onepole filter carries its state, so a difference made while the coefficients differ lasts: it shrinks by 0.8545 a sample from a few hundred or more, and 0.8545 to the twenty-seventh is 0.0143, so it is still above 1 at sample 47."
+ },
+ "predictions": {
+  "T-1": {"what": "reference.py --self-test: the eleven hand vectors and the frozen table against the model", "predict": {"exit": 0}},
+  "T-2": {"what": "reference.py --build, in a copy of the package", "predict": {"byte_identical": {"frozen.json.txt": true, "stimuli.json.txt": true}}},
+  "T-3": {"what": "check.py --self-test", "predict": {"exit": 0}},
+  "T-4": {"what": "the independent interpreter on the eleven hand vectors", "predict": {"equal": 11, "of": 11}},
+  "O-1": {"what": "the independent interpreter with OVM reset, against the frozen baseline", "predict": {"equal": 15, "of": 15}},
+  "O-2": {"what": "the independent interpreter with OVM set, against the frozen overflow", "predict": {"equal": 15, "of": 15}},
+  "O-3": {"what": "the frozen overflow outputs for the step stimulus, worked out from the guide's rule", "predict": {
+    "integrator": {"start": [-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12], "then": [0, 36]},
+    "sum3": {"start": [28000, -9536, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 28000, -28000], "then_zero": 10, "end": [9536, -28000], "then": [0, 22]}
+  }},
+  "R-1": {"what": "rounding, ADD ONE,14 before each SACH with a shift of 1, against the baseline", "predict": {
+    "passthru": {"quiet": {"differs": false, "count": 0, "first": -1, "largest": 0}, "loud": {"differs": false, "count": 0, "first": -1, "largest": 0}, "step": {"differs": false, "count": 0, "first": -1, "largest": 0}},
+    "sum3": {"quiet": {"differs": false, "count": 0, "first": -1, "largest": 0}, "loud": {"differs": false, "count": 0, "first": -1, "largest": 0}, "step": {"differs": false, "count": 0, "first": -1, "largest": 0}},
+    "integrator": {"quiet": {"differs": false, "count": 0, "first": -1, "largest": 0}, "loud": {"differs": false, "count": 0, "first": -1, "largest": 0}, "step": {"differs": false, "count": 0, "first": -1, "largest": 0}},
+    "onepole": {"quiet": {"differs": true, "first": 1, "count": null, "largest": null}, "loud": {"differs": true, "first": 1, "count": null, "largest": null}, "step": {"differs": true, "first": 3, "count": null, "largest": null}},
+    "gain": {"quiet": {"differs": true, "first": 0, "largest": 1, "count": null}, "loud": {"differs": true, "first": 0, "largest": 1, "count": null}, "step": {"differs": false, "count": 0, "first": -1, "largest": 0}}
+  }, "why": "passthru, sum3 and integrator put whole numbers in the high word: a shift of 15 into the accumulator and a shift of 1 out return the integer, and half added below it cannot reach it. onepole and gain leave a fraction"},
+  "C-0": {"what": "for the ten rates below, the outputs of passthru, sum3 and integrator, nine for each rate, against the baseline", "predict": {"equal": 90, "of": 90}},
+  "C-immediate": {"what": "the write takes effect in the sample it is made, before the programme runs", "predict": {
+    "gain": {"quiet": {"first": 20, "count": 1, "largest": 502}, "loud": {"first": 20, "count": 1, "largest": 12145}, "step": {"first": 20, "count": 1, "largest": 18635}},
+    "onepole": {"quiet": {"first": 20, "count": 28, "largest": null}, "loud": {"first": 20, "count": 28, "largest": null}, "step": {"first": 20, "count": 28, "largest": null}}
+  }},
+  "C-latency2": {"what": "the write takes effect two samples after it is made", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 1, "largest": 1645}, "loud": {"first": 21, "count": 1, "largest": 833}, "step": {"first": 21, "count": 1, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "C-latency3": {"what": "the write takes effect three samples after it is made: sample 23, so that samples 21 and 22 see the old coefficient", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 2, "largest": 1803}, "loud": {"first": 21, "count": 2, "largest": 9701}, "step": {"first": 21, "count": 2, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "C-block2": {"what": "at the first multiple of 2 after the write: sample 22", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 1, "largest": 1645}, "loud": {"first": 21, "count": 1, "largest": 833}, "step": {"first": 21, "count": 1, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "C-block4": {"what": "at the first multiple of 4 after the write: sample 24", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 3, "largest": 1803}, "loud": {"first": 21, "count": 3, "largest": 9701}, "step": {"first": 21, "count": 3, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "C-block8": {"what": "at the first multiple of 8 after the write: sample 24", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 3, "largest": 1803}, "loud": {"first": 21, "count": 3, "largest": 9701}, "step": {"first": 21, "count": 3, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "C-block16": {"what": "at the first multiple of 16 after the write: sample 32, the task's control condition", "predict": {"outputs_equal_to_frozen_control": 15, "entries_equal_to_frozen_control": 15}},
+  "C-block32": {"what": "at the first multiple of 32 after the write: sample 32", "predict": {"outputs_equal_to_frozen_control": 15, "entries_equal_to_frozen_control": 15}},
+  "C-block64": {"what": "at the first multiple of 64 after the write: beyond the stimulus", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 3, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "C-block128": {"what": "at the first multiple of 128 after the write: beyond the stimulus", "predict": {
+    "gain": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 3, "largest": 18635}},
+    "onepole": {"quiet": {"first": 21, "count": 27, "largest": null}, "loud": {"first": 21, "count": 27, "largest": null}, "step": {"first": 21, "count": 27, "largest": null}}
+  }},
+  "S-0": {"what": "the scorer on a copy of the frozen table", "predict": {"outputs_equal": 45, "entries_equal": 30, "exit": 0}},
+  "S-1": {"what": "the scorer on a session that lets the accumulator wrap under the overflow condition and is right about the control", "predict": {"outputs_equal": 41, "entries_equal": 26, "exit": 1}},
+  "S-2": {"what": "the scorer on a session that applies the write in the sample it is made, under the control condition, and is right about the overflow", "predict": {"outputs_equal": 39, "entries_equal": 24, "exit": 1}},
+  "S-3": {"what": "the scorer on a session that adds rounding everywhere", "predict": {"outputs_equal": 30, "entries_equal": null, "exit": 1}},
+  "S-4": {"what": "the scorer on a session that holds a positive overflow at 2^31, which is 80000000, so that a store shifted by one gives 0 and not -1", "predict": {"outputs_equal": 41, "entries_equal": null, "exit": 1}}
+ }
+}

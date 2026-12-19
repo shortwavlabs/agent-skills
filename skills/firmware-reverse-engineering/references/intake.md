@@ -37,6 +37,10 @@ Register original and derived artifacts outside Git. Use the applicable storage 
 
 Do not turn private binary observations into equivalent copied routines or include them in public skill material. If a finding cannot be described and supported independently of restricted material, stop at the private record. A clean-room process, if needed, requires a separate plan and authorization; a paraphrase or translation is not automatically independent.
 
-## Evidence labels
+## Evidence classes and labels
 
-Use documented (primary or secondary named source), measured (reproducible run), inferred (listed premises), hypothetical (unresolved). Separately state the checking label, source identity, confidence and scope. Record contradictions and failed hypotheses. No match between an archive filename and chip label is proof of contents.
+Give each finding a class and a label, as `research-provenance` defines them. The class says what kind of basis it
+has: documented (a primary or secondary named source), measured (a reproducible run), inferred (listed premises),
+hypothetical (unresolved). The label says whether it was checked: VERIFIED, OBSERVED, REPORTED, INFERRED, UNKNOWN.
+Separately state the source identity, confidence and scope. Record contradictions and failed hypotheses. No match
+between an archive filename and chip label is proof of contents.

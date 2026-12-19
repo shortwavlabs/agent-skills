@@ -1,9 +1,10 @@
 # Tools and compatibility
 
-Status as observed on 2026-12-18. **No third-party disassembler or emulator was installed or run.** "Listed" means read
-from a pinned source file or from package metadata; "assumed" means a build for this machine exists but was not tried.
-What is verified on this machine is the standard-library workflow: an assembler, interpreters, a decoder and an
-emulator written for original fixtures.
+Status as observed on 2026-12-18 and 2026-12-19. **No third-party disassembler or emulator was installed.** One,
+`libasm`, was built in a private directory outside Git and run, on the TMS32010 alone; it is the one candidate below
+that is verified. "Listed" means read from a pinned source file or from package metadata; "assumed" means a build for
+this machine exists but was not tried. Also verified on this machine: the standard-library workflow, an assembler,
+interpreters, a decoder and an emulator written for original fixtures.
 
 ## Environment, observed
 
@@ -59,6 +60,9 @@ A name in a supported-target list is a claim by the tool's authors. "Not checked
 
 A listed decoder is not a qualified one. Before relying on one for a study, check its revision against the processor
 manual and test endianness, word packing, accumulator forms, parallel moves and delay addressing on original vectors.
+Compose the vectors from the processor's manual, not from a summary table: a table's field can be wider than the
+device. On the TMS32010 the one vector composed from the datasheet's table beyond what the device has, `SST 100`, was
+refused by the tool, and the User's Guide showed the refusal to be right.
 
 ## Ghidra, as the first general-purpose tool
 
@@ -107,31 +111,46 @@ C55x, not the TMS32010; binutils has the TMS320C3x, C4x, C54x and C6x and no C1x
 an installation: it waits for the owner's word, in a private directory, and the decoder is still qualified on vectors
 from the manual before a decode is trusted.
 
-### `libasm` on the TMS32010: verified, and not
+### `libasm` on the TMS32010: what is verified, and its limits
 
-Built at `ce9ae2cd` in a private directory on macOS arm64, on 2026-12-19, and run against vectors composed from
-Table 3 of Texas Instruments' datasheet SPRS009C and against each of the 65,536 words. **No other architecture of
-the tool was exercised**: its 68000, Z80 and 8051 decoders are listed, not verified.
+Built at `ce9ae2cd` in a private directory on macOS arm64, on 2026-12-19; run in its TMS32010 mode against 71
+vectors composed from Table 3 of Texas Instruments' datasheet SPRS009C, against each of the 65,536 words, and
+against the First-Generation TMS320 User's Guide SPRU013: its five examples of the indirect field, and its operand
+ranges over 2,848 words. **Only the TMS32010 is qualified.** The tool's 68000, Z80, Z8000 and 8051 decoders are
+listed, not run, and so are its modes for the other TMS320 processors.
 
-| Verified | Found not to hold |
-|---|---|
-| 70 of 71 vectors encode to the datasheet's words | `SST` with a direct address is refused by the assembler, though the table gives it a 7-bit address like every other memory instruction |
-| a word is two bytes, least significant first, at twice its word address | the disassembler prints SST's direct words with the address offset by 128, flags 112 of the 128 as its own overflow, and they are lost on reassembly |
-| those 70 give their words again through disassembly and assembly | 119 of the 128 indirect codes of each instruction are "Unknown instruction" and dropped |
-| none of the 31,431 words outside the table is named as an instruction | `SACH` with a shift other than 0, 1 or 4, and `LDPK` above 1, are not named |
-| an unknown mnemonic is refused, with no output file | a round trip of a whole image loses words, and every later instruction moves to a lower address |
-| | the disassembler exits 0 whatever it reports |
+| Verified on the TMS32010 |
+|---|
+| 70 of 71 vectors encode to the datasheet's words; the seventy-first, `SST 100`, is not an instruction of the device by the User's Guide |
+| the guide's five examples of the indirect field assemble to the guide's words, and each decodes to text that assembles back to itself |
+| of 21,895 words the guide admits, 21,616 are named with the right mnemonic and assemble back to themselves; in five ranges no word the guide refuses is accepted |
+| a word is two bytes, least significant first, at twice its word address; an unknown mnemonic is refused with no output file |
+
+The limits, each measured, in the record named above:
+
+1. **It encodes canonically; it does not reconstruct.** The assembler writes the manufacturer's word for what it
+   accepts. A disassembly assembled again is not the image: 54,882 of 65,536 words are not where they were.
+2. **Three indirect codes are lost.** The guide admits twelve; bits 6, 2 and 1 are reserved, and increment and
+   decrement never come together. `09`, `19` and `29`, which hold the current pointer and set the new-pointer bit
+   to no effect, are printed without a mnemonic: 279 words. The other nine decode and assemble back.
+3. **SST is numbered by its place in page 1.** The assembler takes the TMS32010's sixteen forms as `SST 128` to
+   `143`; the guide writes `SST 0` to `15`, and that form is refused. `7C10` to `7C7F`, SST forms of the
+   TMS320C15 and C17 only, are printed in comment lines and assemble to nothing.
+4. **Addresses move on reconstruction.** A word written as a comment leaves no place, so each later instruction
+   stands lower than in the image, and a branch's absolute target no longer names its instruction.
+5. **Only the assembler's exit status means anything.** The disassembler exits 0 for an unknown word, for 43,920
+   errors in one sweep, and for a two-word instruction cut short.
 
 How to use it, then:
 
-1. **Never take its disassembly as a listing.** Each dropped word is in the text as two comment lines, an error and
+1. **Never take its disassembly as a listing.** Each dropped word is in the text as comment lines, an error and
    `* <address> : <word>`. Put them back, by a program, before anything is read from an address.
-2. **Check the assembler's exit status, never the disassembler's.**
-3. **Decode by hand** any word that uses `SST` with a direct address or an indirect form, from the TMS320C1x User's
-   Guide, until a decoder written from that guide is qualified. The datasheet does not give the indirect field's
-   layout.
-4. **The ranges the assembler accepts are the tool's own**: `LDPK` 0 and 1, `MPYK` -4096 to 4095, `SACH` shifts 0, 1
-   and 4. The datasheet gives widths, and the output shifter's "0, 1 or 4" in prose. The rest is not verified.
+2. **Compare words at addresses** after any round trip, and read the error lines. Check the assembler's exit status;
+   never the disassembler's.
+3. **Decode by hand** a word whose seven address bits are `09`, `19` or `29`, from page 4-4 of the guide. **Write
+   SST** as the tool numbers it, and **read `sst 80H` to `sst 8FH`** as the guide's 0 to 15.
+4. **Its ranges are the device's** where the guide states them: `LDPK` 0 and 1, `MPYK` -4096 to 4095, `SACH`
+   shifts 0, 1 and 4. The tool was not run on a firmware image, and on no processor but this one.
 
 ## Machine drivers in MAME at `296d447`
 
@@ -147,5 +166,6 @@ E-mu SP-1200; DigiTech Studio Quad.
 For a processor with no listed decoder, write one from the manufacturer's documentation and qualify it as
 [qualification](qualification.md) says; a synthetic instruction set first, the real one only with vectors from the
 manual. For one with a listed decoder, still write the vectors: the cost is an afternoon and a wrong decode costs the
-study. On the TMS32010 that afternoon found that a listed tool drops words. On macOS arm64, treat every package above
-as unverified until it has been run on the machine where it will be used; `libasm` is the one that has been.
+study. On the TMS32010 that afternoon found that a listed tool drops words, and the manufacturer's User's Guide then
+said which of those drops are the device's own. On macOS arm64, treat every package above as unverified until it has
+been run on the machine where it will be used; `libasm` is the one that has been.

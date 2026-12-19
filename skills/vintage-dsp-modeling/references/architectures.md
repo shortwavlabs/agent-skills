@@ -24,7 +24,7 @@ recovered from the chip.
 | Machine | Processors | Schedule and rate | Delay memory | Control |
 |---|---|---|---|---|
 | Alesis MIDIverb, MIDIFEX | An 80C31 controller; a processor of discrete logic running custom microcode | 128 instructions per sample, the same for every programme; each two bytes, a 2-bit opcode and a 14-bit offset delta. A 6 MHz clock, two cycles per instruction: 23,437.5 samples per second. Instruction 0 reads the converter; 0x60 writes the right output and 0x70 the left | 16,384 words of 16 bits, addressed by deltas modulo the size | The controller selects the programme, the top six bits of the microcode address. The 64th programme is silence, and it runs temporarily while effects are switched |
-| Eventide H3000 | Three processing elements of the TMS32010 family; a brain processor | The processing elements share the bus in slots | Bulk memory, addressed through address registers that increment | They pass work through mailboxes. One converter is written asynchronously for pitch shifting |
+| Eventide H3000 | Three processing elements, each a TMS32010 with a pair of PROMs that fix its number; a brain processor | The sample clock is 44.1 kHz. An element's clock is given as about 18.6 MHz on one page of the manual and 18.35 MHz on another, divided by four into instruction cycles; the two disagree | A "64 K word array" of 64K by 4 DRAMs, a delay of up to 1.5 s, addressed through address registers that increment | Three 16-bit mailboxes, each a pair of octal latches, among the brain and the elements; a reset is asserted in an element whenever the brain loads a programme. One converter is written asynchronously for pitch shifting |
 | Lexicon PCM 70 | A master processor, a slave processor, a high-speed processor | The high-speed processor runs a 32-bit microprogram in 128 steps of 230 ns, with 18 three-bit multiply-accumulates per cycle | Addressed by position minus offset | The low 24 bits of each control-store word are writable; the slave processor loads them |
 | Access Virus B, C | Virus B: an 8051-type controller at 12 MHz and a DSP56311. Virus C: an 8051-type controller at 24 MHz and a DSP56362 at 120 MHz | Not read | Three SRAM parts of about 128 kwords, with program, X and Y spaces mapped to the same memory | The controller uploads the DSP code and data at start |
 | Ensoniq VFX, VFX-SD, EPS, SD-1, SQ-1; ASR-10 | An ES5505 for voices and an ES5510 for effects; the ASR-10 has a 68302, an ES5506 and an ES5510 | Not read | Not read. The effects processor's registers are in the memory map | Not read |
@@ -35,8 +35,10 @@ Sources and their standing:
 
 - **MIDIverb.** The MAME project's driver at a pinned revision. Secondary; an educational tool by its author's
   description. Its schedule is reproduced on the restated model.
-- **H3000.** The manufacturer's service manual, primary: Processing Elements p. 30, Brain Processor p. 28, Bulk
-  Memory p. 37, Output Section p. 42. The page attribution is by section title.
+- **H3000.** The manufacturer's service manual, primary: Clock generator and PEL synchronization p. 26 and 27,
+  Processing Elements p. 30, Global Control Circuitry p. 36 and 37, Brain Processor p. 28, Bulk Memory p. 37, Output
+  Section p. 42. The attribution of p. 28 and p. 42 is by section title; the others were read. For the instruction
+  cycle, the TMS32010's User's Guide, primary.
 - **PCM 70.** The manufacturer's service manual, primary: circuit description §4.3 and Writable Control Store §5.3.4.
 - **Virus.** A MAME driver, secondary, for the board; the DSP56300 family manual, primary, an excerpt, for the
   arithmetic: 24-bit operands, 56-bit accumulators, separate address generation for X and Y.
@@ -47,8 +49,9 @@ Sources and their standing:
   its statements are not carried to the DP/4 or the DP/2 without their manuals.
 - **DEP-5.** Secondary.
 
-The ES5510 has no document in the research record, and the TMS32010 manual was not read. Arithmetic of those two is
-not stated in this skill.
+The ES5510 has no document in the research record: its arithmetic is not stated in this skill. The TMS32010's is,
+from its User's Guide, in [machine arithmetic](machine-arithmetic.md). What the H3000's own programmes do with it is not
+known: they were not read.
 
 ## Three constraints, and what they did to the designs
 
