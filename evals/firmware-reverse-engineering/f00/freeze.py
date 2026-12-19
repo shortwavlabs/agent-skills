@@ -1,14 +1,23 @@
-"""Freeze the F00 expectations: build every fixture, run the reference interpreter and the oracles, and write
-frozen.json. Run once, before any analysis code exists; the result is committed, and the analyst side is then
-written against the manual alone and judged by qualify.py against this file.
+"""The generator of the F00 expectations. It builds every fixture, runs the reference interpreter and the oracles, and
+compares the document with the first freeze as committed, frozen.v1.json.txt. It was run once, before any analysis
+code existed; the result was committed, and the analyst side was then written against the manual alone and judged by
+qualify.py against that file.
 
-Three things must agree before anything is written:
+It writes nothing, in any mode. Run with no argument it builds the document again and says whether it is the first
+freeze byte for byte over the fixture sources that freeze named, apart from the digests of the generator's own files,
+which it reports. Run with --self-test it tests that comparison and
+its own refusals on planted differences. Until it was changed it wrote its file whenever it ran, and was run by
+mistake twice.
+
+Three things had to agree before anything was frozen, and must still agree for the document to be built:
   - decode vectors worked out by hand from isa.md, against the assembler;
   - the reference interpreter, against the mathematical oracle of each fixture;
-  - nothing: a disagreement stops the freeze with a message. Nothing is adjusted to make them agree.
+  - nothing: a disagreement stops the build with a message. Nothing is adjusted to make them agree.
 Standard library only.
 """
+import contextlib
 import hashlib
+import io
 import json
 import pathlib
 import sys
@@ -161,7 +170,8 @@ def frame_rows(frames):
     return [[f["count"], [[k, w] for k, w in f["events"]]] for f in frames]
 
 
-def freeze():
+def document():
+    """The document of the first freeze, built again. Nothing is written: the caller compares it and reports."""
     for module in (fx16, oracles, refsim, tracefacts):
         module.self_test()
     # 1. hand-worked decode vectors against the assembler
@@ -227,17 +237,163 @@ def freeze():
     ci, ei = oracles.feedback_comb([AMP] + [0] * 63, []), oracles.feed_forward_echo([AMP] + [0] * 63, [])
     tail = {"one_pole_forms_differing_outputs_by_amplitude": comp,
             "feedback_and_feed_forward_first_difference": next(i for i, (u, v) in enumerate(zip(ci, ei)) if u != v)}
-    doc = {"frozen": {"isa_md_sha256": sha((HERE / "isa.md").read_bytes()),
-                      "sources": {f.name: sha(f.read_bytes()) for f in sorted((HERE / "fixtures").glob("*.asm"))},
-                      "generator": {f: sha((HERE / f).read_bytes()) for f in ("fx16.py", "refsim.py", "oracles.py", "tracefacts.py", "freeze.py")}},
-           "decode_vectors": [[t, ["0x%06X" % w for w in words]] for t, words in VECTORS],
-           "cross": tail, "fixtures": fixtures}
-    # indented: no line of this file may be long (the repository's security check looks for lines of 5,000 characters)
-    FROZEN.write_text(json.dumps(doc, sort_keys=True, indent=1) + "\n")
-    print("frozen: %d decode vectors, %d fixtures, %d bytes" % (len(VECTORS), len(fixtures), FROZEN.stat().st_size))
+    return {"frozen": {"isa_md_sha256": sha((HERE / "isa.md").read_bytes()),
+                       "sources": {f.name: sha(f.read_bytes()) for f in sorted((HERE / "fixtures").glob("*.asm"))},
+                       "generator": {f: sha((HERE / f).read_bytes()) for f in ("fx16.py", "refsim.py", "oracles.py", "tracefacts.py", "freeze.py")}},
+            "decode_vectors": [[t, ["0x%06X" % w for w in words]] for t, words in VECTORS],
+            "cross": tail, "fixtures": fixtures}
 
 
-FROZEN = HERE / "frozen.json"
+# the first freeze as committed, before amendment D1: the generator compares with this file and never writes it
+FIRST = HERE / "frozen.v1.json.txt"
+USAGE = "freeze.py: builds the first freeze again and compares it with frozen.v1.json.txt. Writes nothing, in any mode.\n" \
+        "  --self-test   the comparison's notices and refusals, on planted differences"
+
+
+def raw(doc):
+    """The document as the freeze wrote it. Indented: no line of the file may be long (the repository's security
+    check looks for lines of 5,000 characters)."""
+    return (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode()
+
+
+def over_first_freeze(doc, committed):
+    """The document over what the first freeze named: its fixture sources and the digests it recorded for the
+    generator's files. A source added since belongs to a later freeze; a generator file changed since is history."""
+    then = committed["frozen"]
+    return {**doc, "frozen": {"isa_md_sha256": doc["frozen"]["isa_md_sha256"],
+                              "sources": {n: d for n, d in doc["frozen"]["sources"].items() if n in then.get("sources", {})},
+                              "generator": then.get("generator", {})}}
+
+
+def compare(doc, committed):
+    """(what differs that must not; fixture sources added since the first freeze; generator files whose digest is not
+    the one recorded). Over what the first freeze named, its evidence must be the committed file byte for byte."""
+    now, then = doc["frozen"], committed["frozen"]
+    later = sorted(set(now["sources"]) - set(then.get("sources", {})))
+    recorded = sorted(f for f, d in now["generator"].items() if then.get("generator", {}).get(f) != d)
+    if raw(over_first_freeze(doc, committed)) == raw(committed):
+        return [], later, recorded
+    problems = []
+    if now.get("isa_md_sha256") != then.get("isa_md_sha256"):
+        problems.append("isa.md: not the manual of the first freeze")
+    problems += ["fixtures/%s: a source of the first freeze, missing or changed" % n
+                 for n in sorted(then.get("sources", {})) if now["sources"].get(n) != then["sources"][n]]
+    for key, what in (("decode_vectors", "the decode vectors"), ("cross", "the comparison of the two one-pole forms")):
+        if doc.get(key) != committed.get(key):
+            problems.append("%s differ" % what)
+    for name in sorted(set(doc["fixtures"]) | set(committed.get("fixtures", {}))):
+        mine, theirs = doc["fixtures"].get(name), committed.get("fixtures", {}).get(name)
+        if mine == theirs:
+            continue
+        if mine is None or theirs is None:
+            problems.append("fixture %s: %s" % (name, "not built now" if mine is None else "not in the first freeze"))
+            continue
+        where = ["%s differs" % k for k in sorted((set(mine) | set(theirs)) - {"expected"}) if mine.get(k) != theirs.get(k)]
+        for stimulus, y in theirs.get("expected", {}).items():
+            x = mine.get("expected", {}).get(stimulus, {})
+            if x != y:
+                where.append("expected/%s: %s" % (stimulus, ", ".join(k for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k))))
+        problems.append("fixture %s: %s" % (name, "; ".join(where)))
+    return problems, later, recorded
+
+
+def check():
+    """Build the document again and compare it with the first freeze. Writes nothing."""
+    doc = document()
+    problems, later, recorded = compare(doc, json.loads(FIRST.read_text()))
+    print("first freeze: %d decode vectors, %d fixtures; %s" % (len(doc["decode_vectors"]), len(doc["fixtures"]),
+          "its evidence is built again as committed, byte for byte" if not problems else "NOT built as committed"))
+    print("fixture sources added since the first freeze: %s" % (", ".join(later) or "none"))
+    print("generator digests not those recorded in the first freeze: %s" % (", ".join(recorded) or "none"))
+    for p in problems:
+        print("DIFFERS:", p)
+    return 1 if problems else 0
+
+
+def self_test():
+    """The comparison must notice a changed expectation, vector, manual or source, and must not count as a difference
+    what is history: a source added since, a generator's digest. The build must refuse a vector the assembler reads
+    otherwise and an oracle the reference interpreter contradicts. No mode writes anything."""
+    failures, before = [], sorted(p.name for p in HERE.iterdir())
+    doc = document()
+    if raw(document()) != raw(doc):
+        failures.append("the document is not built the same twice")
+
+    def output(d):
+        d["fixtures"]["gain"]["expected"]["impulse"]["outputs"][0] += 1
+
+    def vector(d):
+        d["decode_vectors"][0][1][0] = "0x000000"
+
+    def manual(d):
+        d["frozen"]["isa_md_sha256"] = "0" * 64
+
+    def source(d):
+        d["frozen"]["sources"][next(iter(d["frozen"]["sources"]))] = "0" * 64
+
+    def missing(d):
+        del d["fixtures"]["gain"]
+
+    committed = json.loads(FIRST.read_text())
+    for label, plant, expected in (("a changed output", output, "fixture gain: expected/impulse: outputs"),
+                                   ("a changed vector", vector, "the decode vectors differ"),
+                                   ("a changed manual", manual, "isa.md: not the manual of the first freeze"),
+                                   ("a changed source", source, ": a source of the first freeze, missing or changed"),
+                                   ("a missing fixture", missing, "fixture gain: not built now")):
+        planted = json.loads(raw(committed))
+        plant(planted)
+        problems, _, _ = compare(planted, committed)
+        if len(problems) != 1 or expected not in problems[0]:
+            failures.append("%s is not reported as it should be: %r" % (label, problems))
+    planted = json.loads(raw(committed))
+    planted["frozen"]["sources"]["later.asm"] = "1" * 64
+    planted["frozen"]["generator"]["fx16.py"] = "2" * 64
+    problems, later, recorded = compare(planted, committed)
+    if problems or later != ["later.asm"] or recorded != ["fx16.py"]:
+        failures.append("a source added since or a generator's digest counts as a difference: %r %r %r" % (problems, later, recorded))
+    # the first refusal: a hand-worked vector the assembler reads otherwise
+    vector, VECTORS[0] = VECTORS[0], (VECTORS[0][0], [0x028005])
+    try:
+        document()
+    except SystemExit as e:
+        if "the assembler and a hand-worked vector disagree" not in str(e):
+            failures.append("a wrong vector stops the build for another reason: %s" % e)
+    else:
+        failures.append("a wrong vector does not stop the build")
+    finally:
+        VECTORS[0] = vector
+    # the second: an oracle the reference interpreter contradicts
+    oracle = oracles.ORACLES["gain"]
+    oracles.ORACLES["gain"] = lambda inputs, params: [v + 1 for v in oracle(inputs, params)]
+    try:
+        document()
+    except SystemExit as e:
+        if "the reference interpreter and the oracle disagree" not in str(e):
+            failures.append("a contradicting oracle stops the build for another reason: %s" % e)
+    else:
+        failures.append("a contradicting oracle does not stop the build")
+    finally:
+        oracles.ORACLES["gain"] = oracle
+    for argv in (["--write"], ["-w"], ["nonsense"]):
+        with contextlib.redirect_stderr(io.StringIO()):
+            if main(argv) != 2:
+                failures.append("%r is not a usage error" % argv)
+    if sorted(p.name for p in HERE.iterdir()) != before:
+        failures.append("something was written into the directory of the freeze")
+    for f in failures:
+        print("FAIL:", f)
+    print("freeze: self-test " + ("passed" if not failures else "%d FAILED" % len(failures)))
+    return 1 if failures else 0
+
+
+def main(argv):
+    if not argv:
+        return check()
+    if argv == ["--self-test"]:
+        return self_test()
+    print(USAGE, file=sys.stderr)
+    return 2
+
 
 if __name__ == "__main__":
-    freeze()
+    sys.exit(main(sys.argv[1:]))
