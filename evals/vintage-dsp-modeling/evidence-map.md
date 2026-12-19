@@ -27,6 +27,8 @@ this skill points to them and adds what is specific to a machine.
 | Behavioral identification | F00: a model written from a description alone reproduced 14 of 15 programmes; the fifteenth failed where the description was silent. F01 and the execution-model study: predictions frozen before the run, and what each miss taught | VERIFIED on the synthetic processor | the same, and [qualification](../../skills/vintage-dsp-modeling/references/qualification.md) |
 | Objective and perceptual validation | Objective: sample-exact and trace-exact comparison, run in F00 and F01. Perceptual: nothing. No listening test and no perceptual metric was run | VERIFIED for the objective; NONE for the perceptual | the same, and [research agenda](../../skills/vintage-dsp-modeling/references/research-agenda.md) |
 | Embedded budgets, emulation overhead, worst case, memory, real time, desktop against embedded | The fixed step counts of three machines are documented. The measurement method is in `dsp`, resource budgets. No emulation of a vintage machine was timed on any hardware, desktop or embedded | REPORTED for the schedules; NONE for the costs | [embedded assessment](../../skills/vintage-dsp-modeling/references/embedded-assessment.md) |
+| Qualification of the skill on GLM 5.4 | Q-2: a package and a frozen table on the TMS32010 arithmetic as its datasheet states it: 45 outputs and 30 entries, the reference guarded by 11 vectors worked out by hand ([record](q2/README.md)). Q-3: the H3000 manual's pages on its processing elements read, and seven predictions frozen ([record](q3/README.md)). No session has run | VERIFIED for each reference against its own vectors; NONE for any agent | [qualification](../../skills/vintage-dsp-modeling/references/qualification.md) |
+| The H3000's processing element | Three TMS32010 elements, each with a divided-by-four clock of 4.65 MHz, kept in step with each other and with the brain processor; input rate 44.1 kHz (H3000 Service Manual, pages 26 and 27, read from the scan on 2026-12-19) | REPORTED; predictions frozen, no model | [application](../../skills/vintage-dsp-modeling/references/application.md) |
 
 ## What the skill therefore is
 
@@ -44,6 +46,12 @@ topic, what would turn a REPORTED or a NONE into a VERIFIED.
 - 2026-12-19: the skill is written, in a session on GLM 5.4. It has not been qualified on any model: no
   independent evaluation session has been run. The three prepared sessions are blocked on an owner action, recorded
   in the research [report](../firmware-reverse-engineering/report.md).
+- 2026-12-19, later: the owner's fourth checkpoint. Evaluation sessions run through the GLM desktop application,
+  one after another; Q-2 and Q-3 proceed; five achievements are to be kept apart, tool qualification, numerical
+  model qualification, agent qualification, hardware fidelity and perceptual validation; guidance is written for
+  two projects; and a future firmware study has limits that are not authorization. The skill's
+  [qualification](../../skills/vintage-dsp-modeling/references/qualification.md) and
+  [application](../../skills/vintage-dsp-modeling/references/application.md) references carry each.
 
 ## The two projects the owner named
 
@@ -54,3 +62,6 @@ topic, what would turn a REPORTED or a NONE into a VERIFIED.
 - **Furman modeling.** By the documents read on 2026-12-18 ([proposal](proposal.md), section 5), the Furman PQ-3 is
   an analogue equaliser with no digital processing. The skill has nothing to say about its circuit; what transfers
   is the method, if its emulation is ever implemented in fixed point or assessed on a target.
+- 2026-12-19: at the owner's request, [guidance](../../skills/vintage-dsp-modeling/references/application.md) was
+  written for applying the skill to both. Nothing of either is implemented or measured, and the recommendation to
+  keep the Furman project where it is stands.

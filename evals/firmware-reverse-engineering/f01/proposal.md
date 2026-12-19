@@ -149,6 +149,32 @@ method and its tools are ready; what is not done needs an image.
 6. **Redistribution and use.** None: not into a product, not into a model that is presented as the device, not to a third party.
 7. **The model's terms.** The session that does the analysis runs on GLM 5.4, by the owner's decision, and states its purpose accurately: research on a firmware image under the owner's authorization.
 
+### The owner's limits, stated on 2026-12-19
+
+On 2026-12-19 the owner set the shape a future study of third-party firmware is to have. They are recorded here as
+**limits on a study that does not yet have authorization to begin**. They are not that authorization: the rights basis
+and the authorized source are still to be established, separately, before an image is acquired. Nothing has been
+acquired.
+
+1. **Scope.** Public technical documentation, appropriately licensed source material and original synthetic
+   fixtures, for now. A binary study is kept apart from the qualification of the two skills, and neither waits on it.
+2. **If a study is authorized, it is limited to:**
+   - a specifically authorized image, and its source;
+   - static examination of the DSP microcode only;
+   - no examination of unrelated controller firmware;
+   - no proprietary binary-derived artifacts in Git;
+   - private records with defined retention and access rules;
+   - no redistribution, and no incorporation of proprietary material into any product;
+   - a transparent research purpose, and compliance with the model service's applicable policies.
+3. **Not to be read as permission to acquire.** The existence of these limits does not establish that an image may be
+   obtained. Section 9's questions stand as they were.
+
+What this changes in the proposal above: section 7's method already limits itself to a static decode of the DSP
+microcode and to aggregate counts in Git, and section 9 asks for the rights and the source to be resolved first. The
+limits confirm both, add retention and access rules for the private record, and make explicit what was implied: that
+the controller's firmware is not opened even when it is in the same archive. The expected value of the study to the
+skills is unchanged, and it is not a step of their qualification: Q-4 waits on it, and Q-1 to Q-3 do not.
+
 ## 10. Storage budget
 
 | Item | Size | Where |

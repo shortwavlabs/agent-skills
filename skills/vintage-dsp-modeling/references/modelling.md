@@ -129,12 +129,9 @@ size, not as audible or inaudible.
 
 ## Two projects
 
-- **EPROM**, an experimental programmable pedal for the Electro-Smith Seed3 kit, discussed outside the research
-  repository. No product code is in this skill. What it can use is the [embedded assessment](embedded-assessment.md):
-  what to count, what to measure on the target, and what may be said before a measurement exists.
-- **Furman.** By the documents read on 2026-12-18, the Furman PQ-3 is an analog equaliser without digital
-  processing. This skill has nothing to say about its circuit. What transfers, if its emulation is ever implemented in
-  fixed point or assessed on a target, is the method: the `dsp` skill's fixed-point rules and the embedded assessment.
+Two projects outside this research, the Furman modeling project and EPROM on the Daisy Seed, have
+[guidance of their own](application.md): what transfers to each, and that nothing of either is implemented or
+measured.
 
 ## How far this goes
 

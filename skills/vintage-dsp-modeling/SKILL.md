@@ -85,6 +85,7 @@ No model in the research record is EXACT: none was built from a recovered progra
 | [Architectures](references/architectures.md) | What a documented machine's schedule, memory and control path were; what an emulator's description is worth |
 | [Modeling](references/modelling.md) | Building and grading a model: rates, converters, control, comparison, naming |
 | [Embedded assessment](references/embedded-assessment.md) | Counting and measuring an emulation on a target; what a desktop run can and cannot establish |
+| [Applying the skill](references/application.md) | Guidance for the Furman project's emulation and for EPROM on the Daisy Seed: what transfers, and what is not claimed |
 | [Qualification](references/qualification.md) | What has and has not been tested of this skill, and of GLM 5.4 on it; how a modelling task is scored |
 | [Research agenda](references/research-agenda.md) | What evidence would turn a reported or a missing topic into a verified one |
 
