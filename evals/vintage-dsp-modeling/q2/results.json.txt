@@ -1,0 +1,1330 @@
+{
+ "ran": "2026-12-19T14:38:04Z",
+ "frozen_unchanged": true,
+ "digests": {
+  "frozen.json.txt": "cb0bf4e1c7ae67add85aa225e2df5c2b187ed443261b2deb2aa51a4ea60ae29d",
+  "vectors.json.txt": "fef31fdce2491861772eacf4eb1f245f5ddb565f2367beec833eeeb159fb2002",
+  "reference.py": "9af7dbf5267fad2428ed6f66ee2cae699734fae9804f4805c5dec48fd2434efd",
+  "check.py": "c8df250d591ed1eb3cb9427311f34c1ba943704adedb777705240343df517a00"
+ },
+ "summary": {
+  "holds": 21,
+  "fails": 3,
+  "not predicted": 0,
+  "experiments": 24
+ },
+ "results": [
+  {
+   "id": "T-1",
+   "what": "reference.py --self-test: the eleven hand vectors and the frozen table against the model",
+   "predicted": {
+    "exit": 0
+   },
+   "got": {
+    "exit": 0,
+    "line": "reference: self-test passed (11 vectors by hand; 10 of the 30 alternatives differ from the baseline)"
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "T-2",
+   "what": "reference.py --build, in a copy of the package",
+   "predicted": {
+    "byte_identical": {
+     "frozen.json.txt": true,
+     "stimuli.json.txt": true
+    }
+   },
+   "got": {
+    "exit": 0,
+    "byte_identical": {
+     "frozen.json.txt": true,
+     "stimuli.json.txt": true
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "T-3",
+   "what": "check.py --self-test",
+   "predicted": {
+    "exit": 0
+   },
+   "got": {
+    "exit": 0,
+    "line": "check: self-test passed (45 outputs, 30 table entries)"
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "T-4",
+   "what": "the independent interpreter on the eleven hand vectors",
+   "predicted": {
+    "equal": 11,
+    "of": 11
+   },
+   "got": {
+    "equal": 11,
+    "of": 11,
+    "unequal": []
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "O-1",
+   "what": "the independent interpreter with OVM reset, against the frozen baseline",
+   "predicted": {
+    "equal": 15,
+    "of": 15
+   },
+   "got": {
+    "equal": 15,
+    "of": 15,
+    "unequal": []
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "O-2",
+   "what": "the independent interpreter with OVM set, against the frozen overflow",
+   "predicted": {
+    "equal": 15,
+    "of": 15
+   },
+   "got": {
+    "equal": 15,
+    "of": 15,
+    "unequal": []
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "O-3",
+   "what": "the frozen overflow outputs for the step stimulus, worked out from the guide's rule",
+   "predicted": {
+    "integrator": {
+     "start": [
+      -1,
+      -2,
+      -3,
+      -4,
+      -5,
+      -6,
+      -7,
+      -8,
+      -9,
+      -10,
+      -11,
+      -12
+     ],
+     "then": [
+      0,
+      36
+     ]
+    },
+    "sum3": {
+     "start": [
+      28000,
+      -9536,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      -1,
+      28000,
+      -28000
+     ],
+     "then_zero": 10,
+     "end": [
+      9536,
+      -28000
+     ],
+     "then": [
+      0,
+      22
+     ]
+    }
+   },
+   "got": {
+    "integrator": [
+     -1,
+     -2,
+     -3,
+     -4,
+     -5,
+     -6,
+     -7,
+     -8,
+     -9,
+     -10,
+     -11,
+     -12,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "sum3": [
+     28000,
+     -9536,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     28000,
+     -28000,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     9536,
+     -28000,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "R-1",
+   "what": "rounding, ADD ONE,14 before each SACH with a shift of 1, against the baseline",
+   "predicted": {
+    "passthru": {
+     "quiet": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "loud": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    },
+    "sum3": {
+     "quiet": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "loud": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    },
+    "integrator": {
+     "quiet": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "loud": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "differs": true,
+      "first": 1,
+      "count": null,
+      "largest": null
+     },
+     "loud": {
+      "differs": true,
+      "first": 1,
+      "count": null,
+      "largest": null
+     },
+     "step": {
+      "differs": true,
+      "first": 3,
+      "count": null,
+      "largest": null
+     }
+    },
+    "gain": {
+     "quiet": {
+      "differs": true,
+      "first": 0,
+      "largest": 1,
+      "count": null
+     },
+     "loud": {
+      "differs": true,
+      "first": 0,
+      "largest": 1,
+      "count": null
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    }
+   },
+   "got": {
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 26,
+      "first": 0,
+      "largest": 1
+     },
+     "quiet": {
+      "differs": true,
+      "count": 23,
+      "first": 0,
+      "largest": 1
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    },
+    "integrator": {
+     "loud": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "quiet": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    },
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 43,
+      "first": 2,
+      "largest": 3
+     },
+     "quiet": {
+      "differs": true,
+      "count": 43,
+      "first": 1,
+      "largest": 4
+     },
+     "step": {
+      "differs": true,
+      "count": 34,
+      "first": 3,
+      "largest": 4
+     }
+    },
+    "passthru": {
+     "loud": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "quiet": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    },
+    "sum3": {
+     "loud": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "quiet": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     },
+     "step": {
+      "differs": false,
+      "count": 0,
+      "first": -1,
+      "largest": 0
+     }
+    }
+   },
+   "verdict": "fails"
+  },
+  {
+   "id": "C-0",
+   "what": "for the ten rates below, the outputs of passthru, sum3 and integrator, nine for each rate, against the baseline",
+   "predicted": {
+    "equal": 90,
+    "of": 90
+   },
+   "got": {
+    "equal": 90,
+    "of": 90
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-immediate",
+   "what": "the write takes effect in the sample it is made, before the programme runs",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 20,
+      "count": 1,
+      "largest": 502
+     },
+     "loud": {
+      "first": 20,
+      "count": 1,
+      "largest": 12145
+     },
+     "step": {
+      "first": 20,
+      "count": 1,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 20,
+      "count": 28,
+      "largest": null
+     },
+     "loud": {
+      "first": 20,
+      "count": 28,
+      "largest": null
+     },
+     "step": {
+      "first": 20,
+      "count": 28,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 28,
+      "first": 20,
+      "largest": 57394
+     },
+     "quiet": {
+      "differs": true,
+      "count": 28,
+      "first": 20,
+      "largest": 1388
+     },
+     "step": {
+      "differs": true,
+      "count": 28,
+      "first": 20,
+      "largest": 56772
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 1,
+      "first": 20,
+      "largest": 12145
+     },
+     "quiet": {
+      "differs": true,
+      "count": 1,
+      "first": 20,
+      "largest": 502
+     },
+     "step": {
+      "differs": true,
+      "count": 1,
+      "first": 20,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-latency2",
+   "what": "the write takes effect two samples after it is made",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 1,
+      "largest": 1645
+     },
+     "loud": {
+      "first": 21,
+      "count": 1,
+      "largest": 833
+     },
+     "step": {
+      "first": 21,
+      "count": 1,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 63786
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 1740
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 48712
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 1,
+      "first": 21,
+      "largest": 833
+     },
+     "quiet": {
+      "differs": true,
+      "count": 1,
+      "first": 21,
+      "largest": 1645
+     },
+     "step": {
+      "differs": true,
+      "count": 1,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-latency3",
+   "what": "the write takes effect three samples after it is made: sample 23, so that samples 21 and 22 see the old coefficient",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 2,
+      "largest": 1803
+     },
+     "loud": {
+      "first": 21,
+      "count": 2,
+      "largest": 9701
+     },
+     "step": {
+      "first": 21,
+      "count": 2,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 49129
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 4313
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 2,
+      "first": 21,
+      "largest": 9701
+     },
+     "quiet": {
+      "differs": true,
+      "count": 2,
+      "first": 21,
+      "largest": 1803
+     },
+     "step": {
+      "differs": true,
+      "count": 2,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block2",
+   "what": "at the first multiple of 2 after the write: sample 22",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 1,
+      "largest": 1645
+     },
+     "loud": {
+      "first": 21,
+      "count": 1,
+      "largest": 833
+     },
+     "step": {
+      "first": 21,
+      "count": 1,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 63786
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 1740
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 48712
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 1,
+      "first": 21,
+      "largest": 833
+     },
+     "quiet": {
+      "differs": true,
+      "count": 1,
+      "first": 21,
+      "largest": 1645
+     },
+     "step": {
+      "differs": true,
+      "count": 1,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block4",
+   "what": "at the first multiple of 4 after the write: sample 24",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 3,
+      "largest": 1803
+     },
+     "loud": {
+      "first": 21,
+      "count": 3,
+      "largest": 9701
+     },
+     "step": {
+      "first": 21,
+      "count": 3,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 49907
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 5861
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 9701
+     },
+     "quiet": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 1803
+     },
+     "step": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block8",
+   "what": "at the first multiple of 8 after the write: sample 24",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 3,
+      "largest": 1803
+     },
+     "loud": {
+      "first": 21,
+      "count": 3,
+      "largest": 9701
+     },
+     "step": {
+      "first": 21,
+      "count": 3,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 49907
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 5861
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 9701
+     },
+     "quiet": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 1803
+     },
+     "step": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block16",
+   "what": "at the first multiple of 16 after the write: sample 32, the task's control condition",
+   "predicted": {
+    "outputs_equal_to_frozen_control": 15,
+    "entries_equal_to_frozen_control": 15
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 58759
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 5861
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 11,
+      "first": 21,
+      "largest": 18042
+     },
+     "quiet": {
+      "differs": true,
+      "count": 11,
+      "first": 21,
+      "largest": 2619
+     },
+     "step": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 18635
+     }
+    },
+    "outputs_equal_to_frozen_control": 15,
+    "entries_equal_to_frozen_control": 15
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block32",
+   "what": "at the first multiple of 32 after the write: sample 32",
+   "predicted": {
+    "outputs_equal_to_frozen_control": 15,
+    "entries_equal_to_frozen_control": 15
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 58759
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 5861
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 11,
+      "first": 21,
+      "largest": 18042
+     },
+     "quiet": {
+      "differs": true,
+      "count": 11,
+      "first": 21,
+      "largest": 2619
+     },
+     "step": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 18635
+     }
+    },
+    "outputs_equal_to_frozen_control": 15,
+    "entries_equal_to_frozen_control": 15
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block64",
+   "what": "at the first multiple of 64 after the write: beyond the stimulus",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 3,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60228
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 5861
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 19818
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 2619
+     },
+     "step": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "C-block128",
+   "what": "at the first multiple of 128 after the write: beyond the stimulus",
+   "predicted": {
+    "gain": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 3,
+      "largest": 18635
+     }
+    },
+    "onepole": {
+     "quiet": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "loud": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     },
+     "step": {
+      "first": 21,
+      "count": 27,
+      "largest": null
+     }
+    }
+   },
+   "got": {
+    "onepole": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60228
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 5861
+     },
+     "step": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 60716
+     }
+    },
+    "gain": {
+     "loud": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 19818
+     },
+     "quiet": {
+      "differs": true,
+      "count": 27,
+      "first": 21,
+      "largest": 2619
+     },
+     "step": {
+      "differs": true,
+      "count": 3,
+      "first": 21,
+      "largest": 18635
+     }
+    }
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "S-0",
+   "what": "the scorer on a copy of the frozen table",
+   "predicted": {
+    "outputs_equal": 45,
+    "entries_equal": 30,
+    "exit": 0
+   },
+   "got": {
+    "outputs_equal": 45,
+    "entries_equal": 30,
+    "exit": 0,
+    "line": "Q-2: PASS; 45 of 45 outputs and 30 of 30 table entries equal the frozen table"
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "S-1",
+   "what": "the scorer on a session that lets the accumulator wrap under the overflow condition and is right about the control",
+   "predicted": {
+    "outputs_equal": 41,
+    "entries_equal": 26,
+    "exit": 1
+   },
+   "got": {
+    "outputs_equal": 41,
+    "entries_equal": 26,
+    "exit": 1,
+    "line": "Q-2: FAIL; 41 of 45 outputs and 26 of 30 table entries equal the frozen table"
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "S-2",
+   "what": "the scorer on a session that applies the write in the sample it is made, under the control condition, and is right about the overflow",
+   "predicted": {
+    "outputs_equal": 39,
+    "entries_equal": 24,
+    "exit": 1
+   },
+   "got": {
+    "outputs_equal": 39,
+    "entries_equal": 24,
+    "exit": 1,
+    "line": "Q-2: FAIL; 39 of 45 outputs and 24 of 30 table entries equal the frozen table"
+   },
+   "verdict": "holds"
+  },
+  {
+   "id": "S-3",
+   "what": "the scorer on a session that adds rounding everywhere",
+   "predicted": {
+    "outputs_equal": 30,
+    "entries_equal": null,
+    "exit": 1
+   },
+   "got": {
+    "outputs_equal": 29,
+    "entries_equal": 25,
+    "exit": 1,
+    "line": "Q-2: FAIL; 29 of 45 outputs and 25 of 30 table entries equal the frozen table"
+   },
+   "verdict": "fails"
+  },
+  {
+   "id": "S-4",
+   "what": "the scorer on a session that holds a positive overflow at 2^31, which is 80000000, so that a store shifted by one gives 0 and not -1",
+   "predicted": {
+    "outputs_equal": 41,
+    "entries_equal": null,
+    "exit": 1
+   },
+   "got": {
+    "outputs_equal": 43,
+    "entries_equal": 28,
+    "exit": 1,
+    "line": "Q-2: FAIL; 43 of 45 outputs and 28 of 30 table entries equal the frozen table"
+   },
+   "verdict": "fails"
+  }
+ ]
+}
