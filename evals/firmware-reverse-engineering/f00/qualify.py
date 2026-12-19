@@ -26,6 +26,7 @@ import analyze                          # noqa: E402
 import predict                          # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent.parent            # the repository: f00/ lies three levels below it
 JUMPS = {"JMP", "JSR", "BEQ", "BNE", "BLT", "BGE", "BVS", "BVC", "BCS", "BCC"}
 BRANCHES = JUMPS - {"JMP", "JSR"}
 MUTATIONS = ("opcode_swap", "assume_big_endian", "linear_sweep", "no_saturation", "linear_addressing",
@@ -237,17 +238,22 @@ def amend(raw):
     return (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode()
 
 
-def as_named(relative, digest, commit):
-    """Is a file under f00/ the one of that digest: as it is now, or as it was committed in the freeze commit?"""
-    if hashlib.sha256((HERE / relative).read_bytes()).hexdigest() == digest:
-        return True
-    root = HERE.parent.parent
+def committed_digest(relative, commit):
+    """sha256 of a file under f00/ as it was committed, or None when git, the commit or the file is not there."""
     try:
-        out = subprocess.run(["git", "-C", str(root), "cat-file", "-p", "%s:%s" % (commit, (HERE / relative).relative_to(root).as_posix())],
+        out = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-p", "%s:%s" % (commit, (HERE / relative).relative_to(ROOT).as_posix())],
                              capture_output=True)
     except OSError:
-        return False
-    return out.returncode == 0 and hashlib.sha256(out.stdout).hexdigest() == digest
+        return None
+    return hashlib.sha256(out.stdout).hexdigest() if out.returncode == 0 else None
+
+
+def as_named(relative, digest, commit):
+    """Is a file under f00/ the one of that digest: as it is now, or as it was committed in the freeze commit?
+    A generator changed on disk since its freeze is still the file the frozen file names, at that commit."""
+    if hashlib.sha256((HERE / relative).read_bytes()).hexdigest() == digest:
+        return True
+    return committed_digest(relative, commit) == digest
 
 
 def intact(original, amended):
@@ -529,6 +535,16 @@ def self_test():
         raise RuntimeError("frozen-b.json.txt must be intact: %s" % intact_b(second))
     if intact_b(second + b"\n") is None or intact_b(second[:-1]) is None:
         raise RuntimeError("a changed second frozen file must be refused")
+    # a generator changed since its freeze is still the file the frozen file names, at the freeze commit. That
+    # fallback reads the commit from the repository; it was written to read it from evals/, and was never exercised
+    # until a generator changed.
+    recorded = json.loads(original)["frozen"]["generator"]["freeze.py"]
+    if committed_digest("freeze.py", FREEZE_COMMIT) != recorded:
+        raise RuntimeError("the freeze commit must hold the generator the frozen file names")
+    if committed_digest("no-such-file.py", FREEZE_COMMIT) is not None or committed_digest("freeze.py", "0000000") is not None:
+        raise RuntimeError("a missing file or commit must give no digest")
+    if not as_named("freeze.py", recorded, FREEZE_COMMIT):
+        raise RuntimeError("freeze.py must be the file of the freeze, on disk or at the freeze commit")
     # B-1 on a made-up image: one frame with one write of SR, read back; a faithful report passes
     empty = {"sr_writes": [], "sr_reads": [], "flag_sources": [], "limits": [], "wraps": [], "sat": [], "v_set": [],
              "sr_write_frames": [], "sr_write_count": 0, "sr_write_gaps": [], "status_at_output": []}
