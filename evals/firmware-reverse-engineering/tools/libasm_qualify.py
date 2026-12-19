@@ -1,16 +1,16 @@
 """Qualify libasm's assembler and disassembler on known-answer vectors worked out from a manufacturer's document.
 
     python3 -B evals/firmware-reverse-engineering/tools/libasm_qualify.py --self-test
-    python3 -B evals/firmware-reverse-engineering/tools/libasm_qualify.py --libasm DIR [--keep]
+    python3 -B evals/firmware-reverse-engineering/tools/libasm_qualify.py --libasm DIR [--keep DIR]
 
 --self-test checks the tables and the parsers without libasm. --libasm runs the two command-line tools built at the
 pinned revision: DIR is the extracted source tree, holding cli/asm and cli/dis. The tools are run on files written to
 a temporary directory, removed afterwards unless --keep names a directory to copy them to. Nothing is installed.
 
 The known answers come from Texas Instruments' TMS320C1x datasheet, SPRS009C (January 1987, revised July 1991),
-Table 3, the instruction set summary. Each row of that table was read from the PDF's text layer with its cell
-positions: a 16-character pattern over the bits 15 to 0, with a letter where the table shows a named field (Table 2).
-Every expected word below is composed from those patterns; none was taken from libasm's own tests.
+Table 3, the instruction set summary, read from the PDF's text layer with its cell positions. Each row is a
+16-character pattern over the bits 15 to 0, with a letter where the table shows a named field (Table 2). Every
+expected word below is composed from those patterns; none was taken from libasm's own tests.
 
 Criteria, written before the qualification was run:
   K-1  Instruction encoding. Every vector assembles to its words from the table, at word addresses in order.
@@ -22,18 +22,27 @@ Criteria, written before the qualification was run:
   K-5  Unsupported instruction. A mnemonic outside the table is refused, with no output file written.
   K-6  Address units and endianness. In the S-record a word is two bytes, least significant first, at byte address
        twice its word address; in the listing, addresses count words.
+  K-7  Decoding, each word alone. Every one of the 65536 words, alone at address 0 with a zero word after it: a word
+       the table covers is named with the table's mnemonic and assembles back to itself; a word no row covers is
+       not named as an instruction of the table; a named word assembles back to itself.
 
-The first run, at commit 03d1931, failed on three faults of this file, not of the tool: the listing prints word
-addresses in hexadecimal and they were read as decimal; the whole opcode space was put in one image, which the
-device's 4096 words of program memory cannot hold; and one vector, MPYK 8191, was outside the signed range the
-assembler gives a 13-bit immediate, which the table does not state. It is MPYK 4095 now. The log of that run is kept
-in the private record. The criteria themselves are unchanged.
+What changed in this file between runs, and why. K-1 to K-6 are as first written.
+  After the first run, at 03d1931, three faults of this file, not of the tool. The listing prints word addresses
+  in hexadecimal and they were read as decimal. The whole opcode space was put in one image, which the device's 4096
+  words of program memory cannot hold. One vector, MPYK 8191, was outside the signed range the assembler gives a
+  13-bit immediate; it is MPYK 4095 now.
+  After the second run, at 2fd1124: one vector, SST 100, was refused, and because one file held every vector, its
+  refusal hid the rest. K-1 assembles each vector in a file of its own now, and K-2 takes each vector's file. LARP's
+  row of the table, left out at a first reading, was read with its cell positions and is in the table and the
+  vectors. K-3 failed because the disassembler writes a word it cannot decode as a comment, which assembles to
+  nothing. Its criterion is unchanged; the report says what became of the words. K-7 was added after that was seen.
+The logs of all the runs are kept in the private record.
 
 Standard library only. Exit status 0 when every criterion holds and 1 otherwise; a failure is a result and is printed.
 """
 
+import itertools
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
@@ -52,11 +61,11 @@ TABLE = {
     "SACL": "01010000MDDDDDDD", "SUB":  "0001SSSSMDDDDDDD", "SUBC": "01100100MDDDDDDD",
     "SUBH": "01100010MDDDDDDD", "SUBS": "01100011MDDDDDDD", "XOR":  "01111000MDDDDDDD",
     "ZAC":  "0111111110001001", "ZALH": "01100101MDDDDDDD", "ZALS": "01100110MDDDDDDD",
-    "LAR":  "0011100RMDDDDDDD", "LARK": "0111000RKKKKKKKK", "LDP":  "01101111MDDDDDDD",
-    "LDPK": "01101110000KKKKK", "MAR":  "01101000MDDDDDDD", "SAR":  "0011000RMDDDDDDD",
-    "APAC": "0111111110001111", "LT":   "01101010MDDDDDDD", "LTA":  "01101100MDDDDDDD",
-    "LTD":  "01101011MDDDDDDD", "MPY":  "01101101MDDDDDDD", "MPYK": "100KKKKKKKKKKKKK",
-    "PAC":  "0111111110001110", "SPAC": "0111111110010000",
+    "LAR":  "0011100RMDDDDDDD", "LARK": "0111000RKKKKKKKK", "LARP": "011010001000000K",
+    "LDP":  "01101111MDDDDDDD", "LDPK": "01101110000KKKKK", "MAR":  "01101000MDDDDDDD",
+    "SAR":  "0011000RMDDDDDDD", "APAC": "0111111110001111", "LT":   "01101010MDDDDDDD",
+    "LTA":  "01101100MDDDDDDD", "LTD":  "01101011MDDDDDDD", "MPY":  "01101101MDDDDDDD",
+    "MPYK": "100KKKKKKKKKKKKK", "PAC":  "0111111110001110", "SPAC": "0111111110010000",
     "CALA": "0111111110001100", "RET":  "0111111110001101",
     "DINT": "0111111110000001", "EINT": "0111111110000010", "LST":  "01111011MDDDDDDD",
     "NOP":  "0111111110000000", "POP":  "0111111110011101", "PUSH": "0111111110011100",
@@ -64,17 +73,20 @@ TABLE = {
     "DMOV": "01101001MDDDDDDD", "IN":   "01000PPPMDDDDDDD", "OUT":  "01001PPPMDDDDDDD",
     "TBLR": "01100111MDDDDDDD", "TBLW": "01111101MDDDDDDD",
 }
-# Two-word instructions: the first word as a pattern, the second word carrying the 12-bit branch address.
+# Two-word instructions: the first word as a pattern, the second word carrying the 12-bit branch address. The table
+# lists one first word for each; LARP's two words are also MAR's indirect forms 6880 and 6881.
 BRANCH = {"B": "1111100100000000", "BANZ": "1111010000000000", "BGEZ": "1111110100000000",
           "BGZ": "1111110000000000", "BIOZ": "1111011000000000", "BLEZ": "1111101100000000",
           "BLZ": "1111101000000000", "BNZ": "1111111000000000", "BV": "1111010100000000",
           "BZ": "1111111100000000", "CALL": "1111100000000000"}
 SECOND = "0000AAAAAAAAAAAA"
-WORDS = {"CALA": 1, "RET": 1, "TBLW": 1, **{name: 2 for name in BRANCH}}     # the table's "no. words" column
+WORDS = {"CALA": 1, "RET": 1, "TBLW": 1, "LARP": 1, **{name: 2 for name in BRANCH}}   # the table's "no. words" column
 WIDTH = {"D": 7, "M": 1, "S": 4, "X": 3, "K": None, "R": 1, "P": 3, "A": 12}    # P spells the 3-bit port address PA
+NAMES = {name.lower() for name in list(TABLE) + list(BRANCH)}
 
-# LARP is left out: its row of the table could not be read unambiguously from the text layer.
-# The vectors: source text as the assembler takes it, and the fields that compose the expected words.
+# The vectors: source text as the assembler takes it, and the fields that compose the expected words. The table
+# gives each field a width and no range of values; where the assembler takes a field as signed, MPYK's, the vector's
+# value is within what it accepts, so that one refusal does not hide the rest. SST 100 is as the table composes it.
 VECTORS = [
     ("ABS", "ABS", {}), ("ZAC", "ZAC", {}), ("NOP", "NOP", {}), ("DINT", "DINT", {}), ("EINT", "EINT", {}),
     ("ROVM", "ROVM", {}), ("SOVM", "SOVM", {}), ("APAC", "APAC", {}), ("PAC", "PAC", {}), ("SPAC", "SPAC", {}),
@@ -90,7 +102,8 @@ VECTORS = [
     ("XOR", "XOR 100", {"D": 100}), ("AND", "AND 100", {"D": 100}), ("OR", "OR 100", {"D": 100}),
     ("LST", "LST 100", {"D": 100}), ("SST", "SST 100", {"D": 100}), ("TBLW", "TBLW 100", {"D": 100}),
     ("LACK", "LACK 170", {"K": 170}), ("LARK", "LARK AR0,170", {"R": 0, "K": 170}),
-    ("LARK", "LARK AR1,170", {"R": 1, "K": 170}), ("LDPK", "LDPK 0", {"K": 0}),
+    ("LARK", "LARK AR1,100", {"R": 1, "K": 100}), ("LARP", "LARP 0", {"K": 0}), ("LARP", "LARP 1", {"K": 1}),
+    ("LDPK", "LDPK 0", {"K": 0}),
     ("MPYK", "MPYK 1234", {"K": 1234}), ("MPYK", "MPYK 4095", {"K": 4095}), ("MPYK", "MPYK 0", {"K": 0}),
     ("LAR", "LAR AR1,100", {"R": 1, "D": 100}), ("LAR", "LAR AR0,127", {"R": 0, "D": 127}),
     ("SAR", "SAR AR0,100", {"R": 0, "D": 100}), ("SAR", "SAR AR1,100", {"R": 1, "D": 100}),
@@ -101,7 +114,7 @@ VECTORS = [
     ("BLEZ", "BLEZ 4", {"A": 4}), ("BLZ", "BLZ 5", {"A": 5}), ("BNZ", "BNZ 6", {"A": 6}),
     ("BV", "BV 7", {"A": 7}), ("BZ", "BZ 8", {"A": 8}), ("CALL", "CALL 2048", {"A": 2048}),
 ]
-# Words outside every row of the table, whatever LARP's row says.
+# Words outside every row of the table.
 UNDEFINED = [0xA000, 0xBFFF, 0xC000, 0xD555, 0xE000, 0xEFFF, 0xF000, 0xF100, 0xF200, 0xF300, 0xF700,
              0x5100, 0x51FF, 0x6E20, 0x7F83, 0x7F87]
 # Mnemonics outside the table's sixty: the TMS32010 assembler is to refuse them.
@@ -147,27 +160,28 @@ def words_of(mnemonic, fields):
     return [compose(TABLE[mnemonic], fields)]
 
 
-def covered():
-    """The set of 16-bit words that some row of the table covers."""
-    out = set()
-    for pattern in list(TABLE.values()) + list(BRANCH.values()) + [SECOND]:
+def owners():
+    """Word to the mnemonics whose row of the table covers it as a first word. LARP and MAR share two words."""
+    out = {}
+    for name, pattern in list(TABLE.items()) + list(BRANCH.items()):
         letters = sorted(set(pattern) - set("01"))
-        spans = []
-        for letter in letters:
-            width = WIDTH[letter] if WIDTH[letter] is not None else pattern.count(letter)
-            spans.append(range(1 << width))
-        counts = [0] * len(letters)
-        while True:
-            fields = {letter: count for letter, count in zip(letters, counts)}
-            out.add(compose(pattern, fields))
-            for i in range(len(counts)):
-                counts[i] += 1
-                if counts[i] < len(spans[i]):
-                    break
-            else:
-                break
-            counts[:i] = [0] * i
+        spans = [1 << (WIDTH[letter] if WIDTH[letter] is not None else pattern.count(letter)) for letter in letters]
+        for counts in itertools.product(*(range(span) for span in spans)):
+            out.setdefault(compose(pattern, dict(zip(letters, counts))), []).append(name)
     return out
+
+
+def covered():
+    """The set of 16-bit words that some row of the table covers, as a first word or as a second one."""
+    out = set(owners())
+    out.update(compose(SECOND, {"A": address}) for address in range(1 << WIDTH["A"]))
+    return out
+
+
+def indirect(name, word):
+    """Whether a word has the M bit of its row set: the indirect form, where the row has one."""
+    pattern = TABLE.get(name, "")
+    return "M" in pattern and (word >> (15 - pattern.index("M"))) & 1 == 1
 
 
 def srecord(words, address=0):
@@ -213,7 +227,8 @@ def run(tool, args, cwd):
 
 
 def parse_lines(text):
-    """Word address to the words and the text of each listing line."""
+    """Word address to the words and the text of each listing line. A line with a word and no text is a word the
+    disassembler could not decode."""
     out = {}
     for line in text.splitlines():
         if " : " not in line:
@@ -240,111 +255,141 @@ def tail(output, count=3):
     return " | ".join(line.strip() for line in output.strip().splitlines()[-count:])
 
 
+def hexes(words):
+    return " ".join("%04X" % word if word is not None else "--" for word in words)
+
+
+def alone(work, dis, word):
+    """Disassemble one word at address 0 with a zero word after it, so that a two-word instruction is whole: the
+    exit status, the listing's line for address 0 as (words, text), and the console's output."""
+    (work / "one.s").write_text(srecord([word, 0]), encoding="utf-8")
+    (work / "one.dlst").unlink(missing_ok=True)
+    code, output = run(dis, ["-C", "TMS32010", "-l", "one.dlst", "-o", "one.dis", "one.s"], work)
+    entry = parse_lines((work / "one.dlst").read_text()).get(0) if (work / "one.dlst").exists() else None
+    return code, entry, output
+
+
+def assemble(work, asm, source, stem):
+    """Assemble a file: the exit status, the console's output, the S-record's bytes and the listing's lines."""
+    record, listing_file = work / (stem + ".s"), work / (stem + ".lst")
+    record.unlink(missing_ok=True)
+    listing_file.unlink(missing_ok=True)
+    code, output = run(asm, ["-C", "TMS32010", "-S", "-o", record.name, "-l", listing_file.name, source], work)
+    memory = parse_srecord(record.read_text()) if record.exists() else {}
+    listing = parse_lines(listing_file.read_text()) if listing_file.exists() else {}
+    return code, output, memory, listing
+
+
 def qualify(tree, keep=None):
     """Run the criteria against the tools built in `tree`. Returns the lines of the report and whether all hold."""
     asm, dis = tree / "cli" / "asm", tree / "cli" / "dis"
     hold, lines = [], []
     with tempfile.TemporaryDirectory() as folder:
         work = pathlib.Path(folder)
-        expected = [words_of(name, fields) for name, _, fields in VECTORS]
-        layout, where = [], 0                                         # (word address, word) in order
-        for words in expected:
-            layout.extend((where + i, word) for i, word in enumerate(words))
-            where += len(words)
 
-        # K-1 encoding; K-6 address units and endianness
-        (work / "vectors.asm").write_text("".join("        %s\n" % text for _, text, _ in VECTORS), encoding="utf-8")
-        code, output = run(asm, ["-C", "TMS32010", "-S", "-o", "vectors.s", "-l", "vectors.lst", "vectors.asm"], work)
-        listing = parse_listing((work / "vectors.lst").read_text()) if (work / "vectors.lst").exists() else {}
-        memory = parse_srecord((work / "vectors.s").read_text()) if (work / "vectors.s").exists() else {}
-        from_srecord = words_from(memory)
-        wrong = []
-        start = 0
+        # K-1 encoding and K-6 address units, each vector in a file of its own; K-2 takes each file's S-record apart
+        # and back
+        wrong, units, trips = [], [], []
         for name, text, fields in VECTORS:
             want = words_of(name, fields)
-            have_l, have_s = listing.get(start, []), [from_srecord.get(start + i) for i in range(len(want))]
-            start += len(want)
-            if have_l != want or have_s != want:
-                wrong.append("%s: expected %s; listing %s; S-record %s" % (
-                    text, ["%04X" % w for w in want], ["%04X" % w if w is not None else "--" for w in have_l],
-                    ["%04X" % w if w is not None else "--" for w in have_s]))
-        k1 = code == 0 and not wrong
+            (work / "vector.asm").write_text("        %s\n" % text, encoding="utf-8")
+            code, output, memory, listing = assemble(work, asm, "vector.asm", "vector")
+            from_srecord = words_from(memory)
+            have_l = [listing[i][0] if i in listing else None for i in range(len(want))]
+            have_s = [from_srecord.get(i) for i in range(len(want))]
+            if code != 0 or have_l != want or have_s != want:
+                wrong.append("%s: expected %s; listing %s; S-record %s; exit %d%s" % (
+                    text, hexes(want), hexes(have_l), hexes(have_s), code, "" if code == 0 else "; " + tail(output, 1)))
+            if memory != {2 * i + b: word >> (8 * b) & 0xFF for i, word in enumerate(want) for b in range(2)} \
+                    or set(listing) != set(range(len(want))):
+                units.append(text)
+            if (work / "vector.s").exists():
+                (work / "vector.dis").unlink(missing_ok=True)
+                code_dis, _ = run(dis, ["-C", "TMS32010", "-o", "vector.dis", "vector.s"], work)
+                code2, _, again, _ = assemble(work, asm, "vector.dis", "again") if (work / "vector.dis").exists() else (None, "", {}, {})
+                if code_dis != 0 or code2 != 0 or again != memory:
+                    trips.append("%s: disassembler exit %s, assembler exit %s, the second S-record gives %s" % (
+                        text, code_dis, code2, hexes(again.get(2 * i, -1) | again.get(2 * i + 1, -1) << 8
+                                                     for i in range(len(want)))))
+        k1 = not wrong
         hold.append(k1)
-        lines.append("K-1 encoding: %s; %d of %d vectors give the table's words; assembler exit %d%s" % (
-            "holds" if k1 else "FAILS", len(VECTORS) - len(wrong), len(VECTORS), code, "" if code == 0 else "; " + tail(output)))
+        lines.append("K-1 encoding: %s; %d of %d vectors give the table's words, each in a file of its own" % (
+            "holds" if k1 else "FAILS", len(VECTORS) - len(wrong), len(VECTORS)))
         lines.extend("      " + item for item in wrong[:12])
-        low_first = all(memory.get(2 * i) == word & 0xFF and memory.get(2 * i + 1) == word >> 8 for i, word in layout)
-        k6 = low_first and set(listing) == {i for i, _ in layout}
+        k6 = not units
         hold.append(k6)
         lines.append("K-6 address units and endianness: %s; %s; the listing numbers words" % (
             "holds" if k6 else "FAILS", "each word is two bytes, least significant first, at twice its word address"
-            if low_first else "the byte order or the address step differs from that"))
-
-        # K-2 round trip of the vectors
-        code, output = run(dis, ["-C", "TMS32010", "-o", "vectors.dis", "vectors.s"], work)
-        code2, output2 = run(asm, ["-C", "TMS32010", "-S", "-o", "vectors2.s", "vectors.dis"], work)
-        same = (work / "vectors2.s").exists() and (work / "vectors2.s").read_text() == (work / "vectors.s").read_text()
-        k2 = code == 0 and code2 == 0 and same
+            if k6 else "differently placed in %d vectors, first %s" % (len(units), units[:3])))
+        k2 = not trips
         hold.append(k2)
-        lines.append("K-2 round trip of the vectors: %s; disassembler exit %d, assembler exit %d, the second S-record %s" % (
-            "holds" if k2 else "FAILS", code, code2, "equals the first" if same else "differs or is missing"))
+        lines.append("K-2 round trip of the vectors, each alone: %s; %d of the %d assembled give their S-record again" % (
+            "holds" if k2 else "FAILS", len(VECTORS) - len(wrong) - len(trips), len(VECTORS) - len(wrong)))
+        lines.extend("      " + item for item in trips[:8])
 
         # K-3 round trip of the whole opcode space, linearly disassembled. The TMS32010 addresses 4096 words of
         # program memory, so the 65536 words are disassembled in chunks of 2048, each from address 0.
-        chunk, diff, exits, listing_text = 2048, [], [], []
+        chunk, diff, exits, kept, lost, reported, again_words, changed, mismatches = 2048, [], [], 0, 0, 0, 0, 0, []
         for base in range(0, 65536, chunk):
             (work / "all.s").write_text(srecord(range(base, base + chunk)), encoding="utf-8")
-            (work / "all2.s").unlink(missing_ok=True)
             (work / "all.dlst").unlink(missing_ok=True)
+            (work / "all.dis").unlink(missing_ok=True)
             code, output = run(dis, ["-C", "TMS32010", "-l", "all.dlst", "-o", "all.dis", "all.s"], work)
-            code2, output2 = run(asm, ["-C", "TMS32010", "-S", "-o", "all2.s", "all.dis"], work)
+            code2, output2, memory, listing = assemble(work, asm, "all.dis", "again")
             exits.append((code, code2))
-            if code2 != 0 and len(exits) == 1:
-                lines.append("      assembler: " + tail(output2))
-            again = words_from(parse_srecord((work / "all2.s").read_text())) if (work / "all2.s").exists() else {}
+            rows = parse_lines((work / "all.dlst").read_text()) if (work / "all.dlst").exists() else {}
+            decoded = [entry[0] for _, entry in sorted(rows.items()) if entry[1]]
+            kept += len(decoded)
+            lost += sum(1 for entry in rows.values() if not entry[1])
+            reported += output.count("Unknown instruction")
+            again = words_from(memory)
+            again_words += len(again)
             diff.extend(base + where for where in range(chunk) if again.get(where) != base + where)
-            if (work / "all.dlst").exists():
-                listing_text.append((work / "all.dlst").read_text())
+            chain = [entry[0] for _, entry in sorted(listing.items()) if entry[1]]
+            for i, words in enumerate(decoded):
+                if i >= len(chain) or chain[i] != words:
+                    changed += 1
+                    if len(mismatches) < 8:
+                        mismatches.append("%s became %s" % (hexes(words), hexes(chain[i]) if i < len(chain) else []))
         k3 = all(a == 0 for a, _ in exits) and all(b == 0 for _, b in exits) and not diff
         hold.append(k3)
-        lines.append("K-3 round trip of 65536 words, in %d chunks: %s; disassembler exits 0 in %d, assembler exits 0 in %d; words that differ %d%s" % (
-            len(exits), "holds" if k3 else "FAILS", sum(a == 0 for a, _ in exits), sum(b == 0 for _, b in exits), len(diff),
-            "" if not diff else " (first: %s)" % ", ".join("%04X" % w for w in diff[:16])))
-        rows = {}
-        for text in listing_text:
-            for where, (words, rest) in parse_lines(text).items():
-                rows.setdefault(" ".join("%04X" % w for w in words), []).append((where, rest))
-        names = {name.lower() for name in list(TABLE) + list(BRANCH)}
-        instruction_lines = sum(len(places) for key, places in rows.items()
-                                for where, rest in places[:1] if rest.split()[:1] and rest.split()[0].lower() in names)
-        lines.append("      listing lines that name an instruction of the table: %d" % instruction_lines)
+        lines.append("K-3 round trip of 65536 words, in %d chunks: %s; disassembler exits 0 in %d, assembler exits 0 in "
+                     "%d; words that differ %d%s" % (
+                         len(exits), "holds" if k3 else "FAILS", sum(a == 0 for a, _ in exits),
+                         sum(b == 0 for _, b in exits), len(diff),
+                         "" if not diff else " (first: %s)" % ", ".join("%04X" % w for w in diff[:16])))
+        lines.append("      what became of the words: %d named as instructions; %d printed with their word and no "
+                     "mnemonic, %d of them reported 'Unknown instruction' on the console; %d taken as second words; "
+                     "the reassembled images hold %d words" % (kept, lost, reported, 65536 - kept - lost, again_words))
+        lines.append("      the named instructions, assembled again one after another: %d of %d give their words%s" % (
+            kept - changed, kept, "" if not mismatches else "; first differences: " + "; ".join(mismatches)))
 
         # K-4 words that no row covers: each one alone in memory, so that no other word can change its reading
-        claims, forms = [], {}
+        claims, exits4, console4 = [], [], 0
         for word in UNDEFINED:
-            (work / "one.s").write_text(srecord([word]), encoding="utf-8")
-            (work / "one.dlst").unlink(missing_ok=True)
-            code, output = run(dis, ["-C", "TMS32010", "-l", "one.dlst", "-o", "one.dis", "one.s"], work)
-            entry = parse_lines((work / "one.dlst").read_text()).get(0) if (work / "one.dlst").exists() else None
+            code, entry, output = alone(work, dis, word)
+            exits4.append(code)
+            console4 += "Unknown instruction" in output
             if entry is None:
                 claims.append("%04X: no line; disassembler exit %d; %s" % (word, code, tail(output, 1)))
-                continue
-            key = entry[1].split()[0] if entry[1].split() else ""
-            forms.setdefault(key, []).append("%04X" % word)
-            if key.lower() in names or entry[0] != [word] or code != 0:
-                claims.append("%04X: printed as %r with words %s, exit %d" % (word, entry[1], ["%04X" % w for w in entry[0]], code))
+            elif entry[1] or entry[0] != [word]:
+                claims.append("%04X: printed as %r with words %s, exit %d" % (word, entry[1], hexes(entry[0]), code))
         k4 = not claims
         hold.append(k4)
-        lines.append("K-4 invalid instructions: %s; the table covers %d of the 65536 words; the %d listed undefined words, each alone in memory, are printed as: %s" % (
-            "holds" if k4 else "FAILS", len(covered()), len(UNDEFINED),
-            "; ".join("%r for %s" % (key, " ".join(words)) for key, words in forms.items()) or "nothing"))
+        lines.append("K-4 invalid instructions: %s; the table covers %d of the 65536 words; the %d listed undefined "
+                     "words, each alone in memory, are printed with their word and no mnemonic; disassembler exit %s; "
+                     "%d reported 'Unknown instruction' on the console" % (
+                         "holds" if k4 else "FAILS", len(covered()), len(UNDEFINED),
+                         ", ".join(sorted({str(c) for c in exits4})), console4))
         lines.extend("      " + item for item in claims[:12])
 
         # an observation: a two-word instruction with no second word
         (work / "cut.s").write_text(srecord([0xF900]), encoding="utf-8")
+        (work / "cut.dis").unlink(missing_ok=True)
         code, output = run(dis, ["-C", "TMS32010", "-o", "cut.dis", "cut.s"], work)
-        lines.append("      a lone branch word at the end of memory: disassembler exit %d; %s" % (
-            code, " ".join((work / "cut.dis").read_text().split()) if (work / "cut.dis").exists() else tail(output)))
+        lines.append("      a lone branch word at the end of memory: disassembler exit %d; the disassembly %s; %s" % (
+            code, "written" if (work / "cut.dis").exists() else "not written",
+            " ".join((work / "cut.dis").read_text().split())[-80:] if (work / "cut.dis").exists() else tail(output)))
 
         # K-5 a mnemonic outside the table
         refused = []
@@ -360,9 +405,53 @@ def qualify(tree, keep=None):
         for (ok_code, ok_file, ok_message, message), text_line in zip(refused, UNSUPPORTED):
             lines.append("      %-8s exit %s, output file %s, %s" % (text_line, "refused" if ok_code else "0",
                                                                        "written" if not ok_file else "none", message[:90]))
+
+        # K-7 each word alone: named with the table's mnemonic, and assembling back to itself
+        who = owners()
+        named = unnamed = other_exits = console = 0
+        agree, renamed, altered, outside, missing = 0, [], [], [], []
+        for word in range(65536):
+            code, entry, output = alone(work, dis, word)
+            other_exits += code != 0
+            console += "Unknown instruction" in output
+            text = entry[1] if entry else ""
+            if not text:
+                unnamed += 1
+                if word in who:
+                    missing.append(word)
+                continue
+            named += 1
+            code2, _, memory, _ = assemble(work, asm, "one.dis", "again")
+            got = [words_from(memory).get(i) for i in range(len(entry[0]))]
+            if code2 != 0 or got != entry[0] or entry[0][0] != word:
+                altered.append("%04X %r became %s" % (word, text, hexes(got)))
+            if word not in who:
+                outside.append((word, text))
+            elif text.split()[0].lower() not in {name.lower() for name in who[word]}:
+                renamed.append("%04X is %s's and is printed %r" % (word, " and ".join(who[word]), text))
+            else:
+                agree += 1
+        by_row = {}
+        for word in missing:
+            key = (" or ".join(who[word]), "indirect" if any(indirect(name, word) for name in who[word]) else "other")
+            by_row[key] = by_row.get(key, 0) + 1
+        k7 = not missing and not renamed and not altered and not [item for item in outside if item[1].split()[0].lower() in NAMES]
+        hold.append(k7)
+        lines.append("K-7 each of the 65536 words alone: %s; named %d, not named %d; disassembler exit other than 0 "
+                     "for %d; 'Unknown instruction' on the console for %d" % (
+                         "holds" if k7 else "FAILS", named, unnamed, other_exits, console))
+        lines.append("      of the %d words the table covers: named with the table's mnemonic %d, with another "
+                     "mnemonic %d, not named %d; named words that assemble back to other words %d" % (
+                         len(who), agree, len(renamed), len(missing), len(altered)))
+        lines.append("      the words of the table not named, by instruction: %s" % (
+            ", ".join("%s %d (%s)" % (row, count, form) for (row, form), count in sorted(by_row.items())) or "none"))
+        lines.append("      of the %d words no row covers: named %d%s" % (
+            65536 - len(who), len(outside),
+            "" if not outside else "; " + "; ".join("%04X %r" % item for item in outside[:6])))
+        lines.extend("      " + item for item in (renamed + altered)[:8])
         if keep:
             pathlib.Path(keep).mkdir(parents=True, exist_ok=True)
-            for name in ("vectors.asm", "vectors.lst", "vectors.s", "vectors.dis", "all.dlst", "all.dis"):
+            for name in ("all.s", "all.dlst", "all.dis", "again.lst", "again.s", "cut.s", "cut.dis"):
                 if (work / name).exists():
                     shutil.copy(work / name, pathlib.Path(keep) / name)
     lines.append("libasm qualification: %s" % ("every criterion holds" if all(hold) else "at least one criterion does not hold"))
@@ -376,7 +465,8 @@ def self_test():
             raise RuntimeError("a pattern is 16 characters over bits and field letters: %s" % pattern)
     if compose(TABLE["ABS"], {}) != 0x7F88 or compose(TABLE["LAC"], {"S": 1, "D": 5}) != 0x2105 \
             or compose(TABLE["OUT"], {"P": 7, "D": 9}) != 0x4F09 or compose(BRANCH["B"], {}) != 0xF900 \
-            or compose(SECOND, {"A": 4095}) != 0x0FFF:
+            or compose(SECOND, {"A": 4095}) != 0x0FFF or compose(TABLE["LARP"], {"K": 1}) != 0x6881 \
+            or compose(TABLE["MAR"], {"M": 1, "D": 1}) != 0x6881:
         raise RuntimeError("a word composed from a pattern of the table")
     if words_of("CALL", {"A": 5}) != [0xF800, 0x0005] or words_of("RET", {}) != [0x7F8D] \
             or words_of("LAR", {"R": 1, "D": 100}) != [0x3964]:
@@ -387,23 +477,31 @@ def self_test():
         pass
     else:
         raise RuntimeError("a field refuses a value beyond its width")
+    who = owners()
+    if len(TABLE) != 49 or len(BRANCH) != 11 or len(who) != 34105 or set(who[0x6881]) != {"LARP", "MAR"} \
+            or who[0x7F88] != ["ABS"] or who[0xF900] != ["B"] or 0x6882 not in who or who[0x0082] != ["ADD"] \
+            or any(word in who for word in UNDEFINED):
+        raise RuntimeError("every word has the mnemonic of the row that covers it: %d words" % len(who))
     space = covered()
-    if len(space) != 65536 - len(set(range(65536)) - space) or any(word in space for word in UNDEFINED) \
-            or 0x7F80 not in space or 0xA000 in space or 0x4F09 not in space or 0x5100 in space:
+    if len(space) != 34105 or any(word in space for word in UNDEFINED) or 0x7F80 not in space or 0xA000 in space \
+            or 0x4F09 not in space or 0x5100 in space or 0x0FFF not in space or not set(who) <= space:
         raise RuntimeError("the table covers its instructions and none of the listed undefined words: %d covered" % len(space))
+    if not indirect("ADD", 0x0080) or indirect("ADD", 0x007F) or not indirect("SACH", 0x58FF) or indirect("NOP", 0x7F80):
+        raise RuntimeError("the M bit of a row's pattern")
     names = {name for name, _, _ in VECTORS}
-    if not names <= set(TABLE) | set(BRANCH) or "LARP" in names or len(set(names)) != len(names):
-        raise RuntimeError("every vector names an instruction of the table")
+    if names != set(TABLE) | set(BRANCH) or len(names) != len(set(names)):
+        raise RuntimeError("every instruction of the table has its vectors, and only they")
     text = srecord([0x7F88, 0xF900, 0x0FFF])
     if parse_srecord(text) == {} or words_from(parse_srecord(text)) != {0: 0x7F88, 1: 0xF900, 2: 0x0FFF} \
             or srecord(range(40)) != srecord(range(40)) or len(srecord(range(65536)).splitlines()) != 4098:
         raise RuntimeError("an S-record of little-endian words parses back to the words")
     if parse_listing("          0 : 7F88                       ABS\n          3 : F800 0005                  CALL    5\n") \
             != {0: [0x7F88], 3: [0xF800, 0x0005]} or parse_listing("        1:17: error: x\n") != {} \
-            or parse_listing("          A : 7F9C                       PUSH\n") != {10: [0x7F9C]}:
-        raise RuntimeError("a listing gives each word address, in hexadecimal, its words")
-    print("libasm qualification: self-test passed (%d patterns, %d vectors, %d words covered by the table)" % (
-        len(TABLE) + len(BRANCH) + 1, len(VECTORS), len(space)))
+            or parse_listing("          A : 7F9C                       PUSH\n") != {10: [0x7F9C]} \
+            or parse_lines("      82 : 0082\n").get(0x82) != ([0x82], ""):
+        raise RuntimeError("a listing gives each word address, in hexadecimal, its words and text or none")
+    print("libasm qualification: self-test passed (%d patterns, %d vectors, %d words covered by the table, %d as first words)" % (
+        len(TABLE) + len(BRANCH) + 1, len(VECTORS), len(space), len(who)))
 
 
 def main(argv):
