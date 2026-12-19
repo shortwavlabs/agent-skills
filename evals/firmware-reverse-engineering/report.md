@@ -102,10 +102,10 @@ Ten branches stand on `main` in one chain, and one fix stands apart.
 | Harness and scorers' self-tests | `libasm_qualify.py`, `reference.py` and `check.py` pass on Python 3.15 and 3.9; `libasm_qualify.py` also under `-O` |
 | The independent package | `package.py` re-derives `package.json.txt` and `heldout.json.txt` from the committed bytes; its self-test passes; the three staged copies equal the committed package, file by file |
 | Private manifests | `firmware-research-sources` 106 of 106, `vintage-dsp-sources` 21 of 21, `firmware-research-session-notes` 59 of 59, `tool-builds` 25 of 25 |
-| Full repository validator | **First run, at `75231bf`: 3 problems, all of one rule**, the repository's refusal of a home directory in its documents: the three project paths in the runbook's table of sessions. They are written as paths beside the repository now, and the absolute paths are given to the owner outside it. Second run: below |
+| Full repository validator | **First run, at `75231bf`: 3 problems, all of one rule**, the repository's refusal of a home directory in its documents: the three project paths in the runbook's table of sessions. They are written as paths beside the repository now, and the absolute paths are given to the owner outside it. **Second run, at `c87233e`: ALL CHECKS PASSED.** 24 skills, 2,299 relative links with 73 cross-skill pairs baselined, 114 example records, 98 self-test runs. This sentence was added after that run, in the commit that records it: it changes one table of this report and nothing else |
 | Secrets in the chain's changes against `main` | 115 files; no credential pattern in any added line. The hits were the words "secrets scan" and the three project paths, since rewritten |
 
-VALIDATOR_RESULT_PLACEHOLDER
+Both logs are in the private records, `firmware-research-session-notes/run-logs-fourth-checkpoint/`, with the scan's result. The run is the lineage's own validator, which is the one before #74's fix: it leaves bytecode in two skills' script directories, removed after each run, as the third checkpoint's note says. The research lineage was validated with it at `c87233e`; #74's fixed validator was validated on its own branch at the third checkpoint and is not in this lineage.
 
 ### Negative results of this checkpoint
 
