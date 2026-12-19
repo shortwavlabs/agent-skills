@@ -1,7 +1,7 @@
 # Activity check
 
-`python3 scripts/coordination.py check [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH...
-| --destructive] [--own-preexisting PATH]... [--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. It answers
+`python3 scripts/coordination.py check [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH [--own PATH]...
+| --destructive] [--own-preexisting PATH]... [--all]` is read-only: it creates no registry, runs git without optional locks and writes no bytecode. `--own` takes one path per flag: repeat it for each path. It answers
 **idle**, **busy** or **unknown**, and says whether coordination is available, what visibility it had and what it
 found.
 

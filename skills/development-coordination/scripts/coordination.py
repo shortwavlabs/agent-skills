@@ -8,7 +8,7 @@
     coordination.py accept   --id ID [--agent NAME]                    (request the offer; take over once addressed)
     coordination.py adopt    --id ID [--agent NAME]                    (recovery once the holder has provably died)
     coordination.py status
-    coordination.py check    [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH... |
+    coordination.py check    [--scope S] [--claim ID] [--disruptive [--own PATH]... | --commit --own PATH [--own PATH]... |
                              --destructive] [--own-preexisting PATH]... [--all]
     coordination.py guard    [the options of check] -- COMMAND...      (runs COMMAND only when the check is idle)
     coordination.py gate     [--kind ref|destructive] [--branch NAME]...   (claims only, fast: what the hooks ask)
@@ -1436,7 +1436,7 @@ def activity_check(repo, scope: dict | None = None, *, claim: str | None = None,
     if commit and (destructive or disruptive):
         raise Usage("--commit is its own kind of check: not with --disruptive or --destructive")
     if commit and not declared:
-        raise Usage("--commit needs the paths this session changed: --own PATH...")
+        raise Usage("--commit needs the paths this session changed: --own PATH, the flag repeated for each path")
     if declared and (destructive or not (disruptive or commit)):
         raise Usage("--own applies to --disruptive and --commit checks only: it never covers a destructive operation")
     if not all(safe_relpath(o) and o != "." for o in declared):
@@ -1768,8 +1768,10 @@ def main(argv: list[str]) -> int:
             group.add_argument("--disruptive", action="store_true")
             group.add_argument("--commit", action="store_true")
             group.add_argument("--destructive", action="store_true")
-            p.add_argument("--own", action="append", default=[], metavar="PATH")
-            p.add_argument("--own-preexisting", action="append", default=[], metavar="PATH")
+            p.add_argument("--own", action="append", default=[], metavar="PATH",
+                           help="a path this session changed and is committing or carrying: one path per --own; repeat the flag for each path")
+            p.add_argument("--own-preexisting", action="append", default=[], metavar="PATH",
+                           help="a path changed before the claim was taken that the assignment covers: one path per flag")
             p.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     ok = {"acquire": {"granted": 0, "conflict": 1}, "renew": {"renewed": 0}, "release": {"released": 0},

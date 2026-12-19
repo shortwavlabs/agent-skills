@@ -93,8 +93,8 @@ See [what a matching process is](references/activity-check.md#what-a-matching-pr
 **Commit your own work without asking.** A check cannot tell on its own whose uncommitted work it sees:
 - **Acquire before editing.** The claim records the uncommitted paths already present, and keeps that record through
   `renew` and `transfer`/`accept`. Renew; never re-acquire mid-task, or your own edits are recorded as earlier work.
-- **Commit:** stage exactly the paths this session changed, then `check --commit --own PATH...`, then a plain
-  `git commit` of the index, chained. The check verifies what is staged. It preserves changes recorded when the claim
+- **Commit:** stage exactly the paths this session changed, then `check --commit --own PATH` with `--own` repeated
+  for each path (one path per flag), then a plain `git commit` of the index, chained. The check verifies what is staged. It preserves changes recorded when the claim
   was taken, refuses to count them as yours, and is not delayed by processes that work without writing. Any other
   uncommitted path still blocks.
   An exclusive claim on the checkout, on the current branch or on the declared paths covers it: no second claim.
@@ -111,7 +111,7 @@ wait and no non-conflicting work remains ([when the checkout is busy](references
 
 | Command | Purpose | Exit status |
 |---|---|---|
-| `check [--scope S] [--claim ID] [--disruptive [--own PATH]... \| --commit --own PATH... \| --destructive] [--own-preexisting PATH]... [--all]` | Read-only activity check | 0 idle, 1 busy, 2 unknown |
+| `check [--scope S] [--claim ID] [--disruptive [--own PATH]... \| --commit --own PATH [--own PATH]... \| --destructive] [--own-preexisting PATH]... [--all]` | Read-only activity check. `--own` takes one path per flag, repeated for each path | 0 idle, 1 busy, 2 unknown |
 | `acquire --scope S --intent TEXT [--mode shared] [--ttl M]` | Serialized conflict check and claim | 0 granted, 1 conflict, 2 unknown |
 | `renew --id I [--ttl M]` / `release --id I` | Extend or end your claim (the holder's process only) | 0 done, 2 otherwise |
 | `transfer --id I [--to R]` / `accept --id I` | Offer a claim, addressed to the requesting successor R; the successor requests, then takes it over atomically | 0 done, 1 requested (accept), 2 otherwise |
