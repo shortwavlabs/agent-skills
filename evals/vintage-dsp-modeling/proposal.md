@@ -4,6 +4,8 @@ A proposal for the owner, 2026-12-18. No such skill exists yet: nothing under `s
 
 Labels are the research's: VERIFIED is reproduced by a program in this repository; INFERRED is argued from evidence; REPORTED is what a source says.
 
+**Status, 2026-12-19.** The owner decided on 2026-12-19 to create the skill, with its topics and the rule that no reference carries speculative material, without waiting for step 1 of section 6. It is written: `skills/vintage-dsp-modeling`, in a session on GLM 5.4. What it says for each topic, and the evidence and label behind it, is in [evidence-map.md](evidence-map.md). Sections 6 to 8 below are as written on 2026-12-18: the skill was not preceded by Q-2, and it has not been qualified on any model.
+
 ## 1. What it would be for
 
 A skill for **modelling digital signal processing as a vintage machine implemented it**, and for saying exactly how much of the machine each part of the model reproduces.
