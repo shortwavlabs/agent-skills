@@ -79,22 +79,17 @@ Write down, from the manual, and test each on an original vector:
 - Every rounding rule and every saturating rule, and which flag selects them.
 - Flag rules for each instruction, including the one write that sets none.
 
-Small rules have audible consequences. An accumulator limited to 1 − 2⁻¹⁵ and then rounded half up stores −32768. A
-16-bit store wraps while the accumulator is still right. A negation by a one's-complement store is off by one, and a
-value rebuilt from two halves has lost its last bit, so the complement of a rebuilt odd value is off by two.
+Small rules have audible consequences: a limit applied before a store, a store narrower than the accumulator, a
+one's-complement negation, an accumulator saturated and then shifted. The ones the research met are in the
+`vintage-dsp-modeling` skill's reference on machine arithmetic, each with the machine that has it.
 
 ## Fixed-point arithmetic in loops
 
 State the arithmetic of a loop as an integer recurrence before measuring it. Then compare the programme with that
-recurrence, and the recurrence with the ideal real-number filter. Three behaviours to expect:
+recurrence, and the recurrence with the ideal real-number filter. The behaviours to expect of an integer recurrence,
+a tail that ends or sticks, a fixed point a step away, overflow as a limit cycle, are general DSP: they are in the
+`dsp` skill's reference on fixed-point arithmetic, and are not restated here.
 
-- **The tail.** A rule that rounds toward zero ends every tail at exact silence. One that rounds toward minus
-  infinity keeps a residue of −1 forever, and a loop with a one's-complement negation can alternate between 0 and −1.
-- **The fixed point.** A truncating recurrence approaches its own fixed point from one side and can settle a step
-  away: 2000 + half of 3999 is 3999, where the ideal is 4000.
-- **Overflow.** An accumulator that wraps turns overdrive into a large limit cycle. Where saturation is wanted it has
-  to be built, and a saturating accumulator that is then rounded can wrap in the store.
-
-Coefficients built from shifts give a grid of decay times: each halving of the loop gain costs instructions and memory.
-When every instruction changes the accumulator, a programme has to compute, store and read back, and every store is a
-cost. Address arithmetic that wraps modulo the memory size makes delay length free in instructions.
+Two things about a firmware loop are worth knowing before its listing is read. When every instruction changes the
+accumulator, a programme has to compute, store and read back, and every store is a cost. Address arithmetic that
+wraps modulo the memory size makes delay length free in instructions.
