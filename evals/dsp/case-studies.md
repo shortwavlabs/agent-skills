@@ -96,6 +96,13 @@ gives 32767. The sixth, the unsigned reduction of the sum replaced by a signed r
 same: it differs in what the language defines, not on this compiler. That run is not in the repository; this
 description is what there is to repeat it by.
 
+**Rebased on 2026-12-19**, onto the corrected research branch (`research/f01-execution-models`). Three of the rows were
+measured on the restated model of F01. That model was shown on the same day to be the emulator's machine under an
+exact re-encoding (`evals/firmware-reverse-engineering/f01/execution-models.md`): the numbers above are unchanged,
+and they are still properties of the programmes, not a measurement of hardware. On the rebased revision the skill's
+harness was run again: 90 blocks, 0 with a value outside its limit; `--check`, `--strict` and `--self-test` passed;
+the block ran clean under the sanitizers.
+
 **How far it goes.** One comb, 16-bit stored values, halving toward zero, one impulse and one constant. No second-order
 section was driven into overflow, so nothing here says whether one recovers. Nothing was measured on hardware.
 
