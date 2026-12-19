@@ -1,14 +1,19 @@
 """Freeze the F00-B expectations: arithmetic vectors, five fixtures, and the status trace of everything.
 
-  freeze_b.py              re-derive frozen-b.json.txt in memory and compare it with the committed bytes; write nothing
+  freeze_b.py              re-derive frozen-b.json.txt in memory and compare it with the committed file; write nothing
   freeze_b.py --write      the same, and write the file if it does not exist (never over one that does)
-  freeze_b.py --self-test  the freeze's own refusals, on made-up data
+  freeze_b.py --self-test  the freeze's own refusals and its comparison, on made-up data
 
-This is the second freeze of F00. The first (freeze.py) froze outputs and traces before any analysis code existed,
-and its generators are not changed. What it did not freeze is the subject of the second: what the status register
-and the accumulator's range do. The analyst already runs, so the order that keeps this honest is the same as the
-first time: everything here is fixed and committed before the analyst is changed to record any of it, and the
-analyst is then judged against this file and against nothing else.
+This is the second freeze of F00. The first (freeze.py) froze outputs and traces before any analysis code existed.
+What it did not freeze is the subject of the second: what the status register and the accumulator's range do. The
+analyst already runs, so the order that keeps this honest is the same as the first time: everything here is fixed
+and committed before the analyst is changed to record any of it, and the analyst is then judged against this file and
+against nothing else.
+
+The comparison does not count as a difference what is history. The document records the digest of each generator as
+it was at the freeze; a generator changed since then is named in the output, and the evidence is compared without
+those digests. The judge reads such a generator as it was at the freeze commit (qualify.py, intact_b). What must be
+equal is everything else: every expectation, every hand value, the manual and the fixture sources.
 
 Before anything is written, three things must agree, and a disagreement stops the freeze:
   - the hand-worked arithmetic vectors (arithvectors.py) and the reference interpreter;
@@ -242,6 +247,31 @@ def serialise(doc):
     return (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode()      # indented: no long lines in the repository
 
 
+def differences(made, want, path=()):
+    """Where two documents differ, as paths: a missing key, another value, another length."""
+    if isinstance(made, dict) and isinstance(want, dict):
+        out = []
+        for key in sorted(set(made) | set(want)):
+            if key not in made or key not in want:
+                out.append(path + (key,))
+            else:
+                out.extend(differences(made[key], want[key], path + (key,)))
+        return out
+    if isinstance(made, list) and isinstance(want, list) and len(made) == len(want):
+        return [where for i, (a, b) in enumerate(zip(made, want)) for where in differences(a, b, path + (i,))]
+    return [] if made == want else [path]
+
+
+def compare(made, want):
+    """(paths, recorded): where the derived document differs from the committed one, and the generators whose digests
+    are not those the freeze recorded. A generator changed since the freeze is history, not a difference in the
+    evidence; the digests are taken out before anything else is compared."""
+    made, want = plain(made), plain(want)
+    now, was = made["frozen_b"].pop("generators"), want["frozen_b"].pop("generators")
+    recorded = sorted(name for name in set(now) | set(was) if now.get(name) != was.get(name))
+    return differences(made, want), recorded
+
+
 def self_test():
     """The freeze's refusals: anything that must agree and does not stops it, and nothing else does."""
     refuse("agrees", [[1, 2], (3, 4)], [[1, 2], [3, 4]])
@@ -265,21 +295,46 @@ def self_test():
         raise RuntimeError("the status facts of the made-up programme: %r" % kept["facts_status"])
     if truth_of(fx16.assemble("start:  MOVE #0x0200, R2\n        JMP start\n"))["listing"] != [[4, "MOVE #0x0200, R2"], [6, "JMP 0x0004"]]:
         raise RuntimeError("a listing with the addresses of its instructions")
+    # the comparison: a changed expectation, hand value, manual or source is a difference; a generator's digest is not
+    made = {"frozen_b": {"isa_md_sha256": "a", "generators": {"x.py": "1", "y.py": "2"}, "sources": {"a.asm": "s"}},
+            "vectors": {"v": {"expected": {"outputs": [1, 2]}}}, "hand": {"h / s": {"limits": [[3, 4]]}}, "status": []}
+    if compare(made, made) != ([], []):
+        raise RuntimeError("a document equals itself")
+
+    def changed(where):
+        other = plain(made)
+        where(other)
+        return compare(made, other)
+
+    if changed(lambda d: d["vectors"]["v"]["expected"]["outputs"].__setitem__(1, 3)) != ([("vectors", "v", "expected", "outputs", 1)], []) \
+            or changed(lambda d: d["hand"]["h / s"]["limits"][0].__setitem__(0, 5)) != ([("hand", "h / s", "limits", 0, 0)], []) \
+            or changed(lambda d: d["frozen_b"].__setitem__("isa_md_sha256", "b")) != ([("frozen_b", "isa_md_sha256")], []) \
+            or changed(lambda d: d["frozen_b"]["sources"].__setitem__("a.asm", "t")) != ([("frozen_b", "sources", "a.asm")], []) \
+            or changed(lambda d: d["status"].append(1)) != ([("status",)], []) \
+            or changed(lambda d: d["frozen_b"]["generators"].__setitem__("x.py", "9")) != ([], ["x.py"]) \
+            or changed(lambda d: d["frozen_b"]["generators"].pop("y.py")) != ([], ["y.py"]):
+        raise RuntimeError("the comparison must find a changed expectation, hand value, manual or source, and name a "
+                           "generator's digest without counting it")
     print("freeze_b: self-test passed")
 
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         self_test()
-    else:
+    elif not OUT.exists():
+        if "--write" not in sys.argv:
+            raise SystemExit("frozen-b.json.txt does not exist: --write creates it")
         raw = serialise(derive())
-        if not OUT.exists():
-            if "--write" not in sys.argv:
-                raise SystemExit("frozen-b.json.txt does not exist: --write creates it")
-            OUT.write_bytes(raw)
-            print("frozen-b: written, %d bytes" % len(raw))
-        elif OUT.read_bytes() == raw:
-            print("frozen-b: the committed file is what the generators produce, %d bytes" % len(raw))
-        else:
-            raise SystemExit("frozen-b.json.txt is not what the generators produce now: sha256 of the file %s, of the derivation %s"
-                             % (sha(OUT.read_bytes()), sha(raw)))
+        OUT.write_bytes(raw)
+        print("freeze_b: written, %d bytes" % len(raw))
+    else:
+        made = derive()
+        paths, recorded = compare(made, json.loads(OUT.read_bytes()))
+        for path in paths[:12]:
+            print("DIFFERS: %s" % "/".join(str(part) for part in path))
+        print("second freeze: %d vectors, %d fixtures; its evidence is built again as committed%s" % (
+            len(made["vectors"]), len(made["fixtures"]), ", apart from the recorded digests of generators" if not paths else " NOT"))
+        print("generator digests not those recorded in the second freeze: %s" % (", ".join(recorded) or "none"))
+        if paths:
+            raise SystemExit("frozen-b.json.txt is not what the generators produce now: %d paths differ; sha256 of the file %s"
+                             % (len(paths), sha(OUT.read_bytes())))
