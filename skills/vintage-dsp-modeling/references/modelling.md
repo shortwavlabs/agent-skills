@@ -51,6 +51,7 @@ What to do:
 | Alesis MIDIverb | 6 MHz clock, two cycles per instruction, 128 instructions per sample: 23,437.5 samples per second | The MAME driver. REPORTED |
 | Lexicon PCM 70 | 128 microprogram steps of 230 ns in the high-speed processor | The service manual. REPORTED |
 | Roland DEP-5 | 160 steps per 32 kHz frame in the reverb processor | Secondary. REPORTED |
+| Eventide H3000 | A 44.1 kHz sample clock. An element's clock divided by four is its instruction cycle: about 18.6 MHz on page 27 of the service manual, 18.35 MHz on page 30. On one, 105 cycles fit a sample; on the other, 104 | The service manual, and the TMS32010's User's Guide for the cycle. REPORTED; the two clocks disagree |
 
 A model runs at the machine's own rate. Moving between that rate and the host's is resampling in general, which the
 `dsp` skill covers. **No experiment tested what a rate does to a model's output.** The rates are REPORTED; the effect
@@ -85,6 +86,12 @@ different machine.
 - **On the synthetic processor.** Control tasks run every so many frames: every eighth in one programme, every
   sixteenth in two others. The control period and phase were read from the traces of stimuli without a mailbox write,
   and a 160-frame stimulus with two mailbox writes was then predicted exactly. VERIFIED.
+- **On the TMS32010 programmes, each rate apart.** A coefficient written in one sample was applied at ten rates:
+  in that sample, one, two and three samples later, and at the next multiple of 2 to 128 samples. A one-pole filter
+  gave the same count of differing samples for every rate but the first, because its state carries a difference past
+  the change: it cannot time a control rate. A gain without state gave the exact samples on which the old coefficient
+  was in use. Three programmes with no parameter were the same under every rate. VERIFIED. None of the rates is a
+  machine's: no document read states the H3000's.
 
 What to do: find where the document or the description says a parameter reaches the signal path, and at what rate.
 Model that path, not a continuous one. Where the source does not show a mode changing, the model can be exact only
@@ -129,16 +136,15 @@ size, not as audible or inaudible.
 
 ## Two projects
 
-- **EPROM**, an experimental programmable pedal for the Electro-Smith Seed3 kit, discussed outside the research
-  repository. No product code is in this skill. What it can use is the [embedded assessment](embedded-assessment.md):
-  what to count, what to measure on the target, and what may be said before a measurement exists.
-- **Furman.** By the documents read on 2026-12-18, the Furman PQ-3 is an analog equaliser without digital
-  processing. This skill has nothing to say about its circuit. What transfers, if its emulation is ever implemented in
-  fixed point or assessed on a target, is the method: the `dsp` skill's fixed-point rules and the embedded assessment.
+Two projects outside this research, the Furman modeling project and EPROM on the Daisy Seed, have
+[guidance of their own](application.md): what transfers to each, and that nothing of either is implemented or
+measured.
 
 ## How far this goes
 
-- Two machines: one synthetic processor, described completely, and the MIDIverb, described by a secondary source.
+- Two machines: one synthetic processor, described completely, and the MIDIverb, described by a secondary source; and
+  the arithmetic of a third, the TMS32010, described by its User's Guide and run on five programmes that are no
+  device's.
 - No pitch shifting, modulation, fractional delay or multirate structure was modelled. The documents report that the
   H3000 writes one converter asynchronously for pitch shifting and that the DP/4+ gives a chip to zero-crossing
   detection for splice synchronization, 55 to 555 Hz. What either does to a signal is not modelled here; the general

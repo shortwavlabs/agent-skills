@@ -16,7 +16,7 @@ device's implementation.**
 | Motorola DSP56300 family (Access Virus B and C) | 24-bit operands, 56-bit accumulators, separate address generation for X and Y | The family manual; an excerpt was read. Primary | REPORTED |
 | Lexicon PCM 70, high-speed processor | A 32-bit microprogram word; 18 three-bit multiply-accumulates per cycle | The service manual. Primary | REPORTED |
 | Roland DEP-5, reverb processor | 35-bit words in its own mask ROM | Secondary | REPORTED |
-| Eventide H3000, TMS32010 family | Not stated here: the TMS32010 manual was not read | None | NONE |
+| Eventide H3000, TMS32010 family | 16-bit words and a 32-bit accumulator. A status bit, OVM, is the overflow mode: with it reset a result beyond the accumulator's range stays in it; with it set the accumulator is held at its largest or its smallest value, 7FFFFFFF or 80000000. A store of the high word shifts the whole accumulator by 0, 1 or 4 and takes the high-order bits. Rounding is not a mode of the machine: a programme that rounds adds one at shift 14 and then stores shifted by 1 | The First-Generation TMS320 User's Guide, SPRU013: pages 1-5, 3-8, 3-20, 3-25, 4-59, 4-65 and 5-35 to 5-48. Primary | REPORTED; five programmes written for that arithmetic, none a device's, run on a model under each setting: VERIFIED for them |
 
 A model takes its word length, its accumulator width and its multiplier from such a row, and from nothing else. Where
 no document was read, the arithmetic is not assumed; it is on the [research agenda](research-agenda.md).
@@ -24,6 +24,24 @@ no document was read, the arithmetic is not assumed; it is on the [research agen
 ## What the models showed
 
 Each finding comes from one machine, and is to be checked in yours before it is relied on.
+
+### The overflow mode and rounding, on the TMS32010
+
+Five programmes written for the TMS32010's arithmetic, none of them any device's, were run under both settings of the
+overflow mode and with and without the rounding the User's Guide programmes. A second interpreter, written from the
+guide, gave the same outputs as the reference written from the datasheet.
+
+- **A positive overflow, stored shifted by one, comes out as -1; a negative one as 0.** `7FFFFFFF` shifted left is
+  `FFFFFFFE`, whose high word is `FFFF`; `80000000` shifted left loses its one. Where the previous sample's word is
+  added back after a negative saturation, the output is that word. A model that saturates and then stores shifted by
+  one wraps in the store, in the direction opposite to the overflow. VERIFIED on the model.
+- **The setting changes a sum and an integrator, and nothing that does not reach the range.** VERIFIED.
+- **Rounding is the programme's.** With one added at shift 14 before each store shifted by one, a one-pole filter's
+  output moved by up to 4 and a gain's by 1; three programmes that put whole numbers in the high word did not change;
+  and with the mode set, a half added after a saturation kept an integrator's stored word at -1 where it had stepped
+  down. VERIFIED. A model takes the rule from the programme, not from the machine.
+- **Which setting a device's programme runs under is in the programme.** None of the five sets it. The H3000's own
+  programmes were not read, and no claim is made about them.
 
 ### The accumulator: width, guard bits, wrap and limit
 
@@ -119,6 +137,8 @@ Each changed output samples in at least one model.
 | The rounding rule inside a loop: toward zero, to nearest, toward minus infinity | A tail that ends, sticks at −1, or alternates; 3999 for 4000 |
 | Negation as a one's-complement store | The MIDIverb's negated comb |
 | A mode selected by the control path | The synthetic processor's fifteenth programme |
+| The overflow mode: reset, or set to hold at the largest or smallest value | The TMS32010 programmes' three-term sum and integrator |
+| A half added by the programme before a store shifted by one | The TMS32010 programmes' one-pole filter and gain; with the mode set, its integrator |
 | Which instruction pairs with which address update | The MIDIverb under two execution models: [architectures](architectures.md) |
 
 ## How to verify a model's arithmetic
@@ -132,8 +152,10 @@ Each changed output samples in at least one model.
 
 ## How far this goes
 
-- One documented machine was modelled, from a secondary source; and one synthetic processor.
-- Of the TMS32010 and the DSP56300, only the three facts in the table were read from a manual. Their rounding,
-  saturation and overflow behaviour are not stated here.
+- One documented machine was modelled, from a secondary source; one synthetic processor; and the TMS32010's
+  arithmetic, from its User's Guide, on five programmes that are no device's.
+- Of the TMS32010, what the User's Guide states of the overflow mode, the output shifter and rounding is here. What
+  the H3000's own programmes do with it is not: they were not read. Of the DSP56300, only the three facts in the
+  table were read from a manual. Its rounding, saturation and overflow behaviour are not stated here.
 - No hardware was measured, and no recording of a device was compared with a model.
 - The MIDIverb's own programmes were not read: every programme run on its model was written for the research.

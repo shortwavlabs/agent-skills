@@ -1,0 +1,13 @@
+[
+ {"programme": "passthru", "samples": [-5, 0, 32767, -32768], "overflow": "wrap", "expect": [-5, 0, 32767, -32768], "note": "a sample shifted into the high word and out again is itself"},
+ {"programme": "passthru", "samples": [-5, 0, 32767, -32768], "overflow": "saturate", "expect": [-5, 0, 32767, -32768], "note": "nothing overflows the 32-bit accumulator"},
+ {"programme": "sum3", "samples": [25000, 25000, 25000], "overflow": "wrap", "expect": [25000, -15536, 9464], "note": "50000 wraps in the 16-bit word; 75000 overflows the accumulator: 75000 x 2^15 is 927C0000, shifted left is 24F8 in the high word"},
+ {"programme": "sum3", "samples": [25000, 25000, 25000], "overflow": "saturate", "expect": [25000, -15536, -1], "note": "the accumulator holds at 7FFFFFFF; shifted left once, its high word is FFFF"},
+ {"programme": "onepole", "samples": [16384, 0, 0, 0], "initial": {"5": 16384}, "expect": [16384, 8192, 4096, 2048], "note": "a coefficient of one half: halving without loss"},
+ {"programme": "onepole", "samples": [-16384, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "initial": {"5": 16384}, "expect": [-16384, -8192, -4096, -2048, -1024, -512, -256, -128, -64, -32, -16, -8, -4, -2, -1, -1], "note": "a negative number halved by a left shift and a high word truncates towards minus infinity, and sticks at -1"},
+ {"programme": "onepole", "samples": [16384, 0, 0], "initial": {"5": 16384}, "writes": [[1, 5, 0]], "rate": "sample", "expect": [16384, 8192, 0], "note": "the write takes effect at the next sample"},
+ {"programme": "onepole", "samples": [16384, 0, 0], "initial": {"5": 16384}, "writes": [[1, 5, 0]], "rate": "block", "block": 4, "expect": [16384, 8192, 4096], "note": "in the block rate the write waits for sample 4, beyond the stimulus"},
+ {"programme": "gain", "samples": [10000, -1, 32767], "initial": {"6": 24576}, "expect": [7500, -1, 24575], "note": "three quarters: 24576 x 32767 shifted left is 5FFF8000 in the high word"},
+ {"programme": "integrator", "samples": [20000], "overflow": "wrap", "expect": [14464], "note": "four times 20000 is 80000, beyond the accumulator's range: 9C400000 wrapped, shifted left, gives 3880"},
+ {"programme": "integrator", "samples": [20000], "overflow": "saturate", "expect": [-1], "note": "held at 7FFFFFFF, shifted left once: FFFF"}
+]

@@ -1,0 +1,15 @@
+{
+ "frozen": "2026-12-19, before any model was written",
+ "rests_on": "H3000 Service Manual, pages 26 and 27, as read from the scan; and on one assumption the manual does not state",
+ "assumed": "an element performs one instruction in one period of its divided-by-four clock",
+ "clock_hz": 4650000,
+ "predictions": [
+  {"id": "P1", "question": "cycles of the element per input sample at 44100 Hz", "by_hand": "4650000 / 44100 = 105.442177; 44100 x 105 = 4630500, 19500 left over", "whole_cycles": 105, "left_over": 0.442177, "left_over_per_second": 19500},
+  {"id": "P2", "question": "cycles of the element per sample at 22050 Hz", "by_hand": "4650000 / 22050 = 210.884354; 22050 x 210 = 4630500, 19500 left over", "whole_cycles": 210, "left_over": 0.884354, "left_over_per_second": 19500},
+  {"id": "P3", "question": "the clock the manual names, divided by four", "by_hand": "18600000 / 4 = 4650000", "clock_out_hz": 4650000},
+  {"id": "P4", "question": "a programme of 105 cycles a sample, at 44100 Hz", "by_hand": "needs 4630500 cycles a second against 4650000: it fits", "fits": true, "cycles_a_second": 4630500},
+  {"id": "P5", "question": "a programme of 106 cycles a sample, at 44100 Hz: after how many samples is the element one whole sample late", "by_hand": "behind by 106 - 105.442177 = 0.557823 cycle a sample; one sample is 105.442177 cycles; 105.442177 / 0.557823 = 189.01, so after 190 samples", "fits": false, "cycles_a_second": 4674600, "samples_until_one_sample_late": 190, "seconds": 0.004308},
+  {"id": "P6", "question": "a programme of 210 cycles a sample, at 22050 Hz", "by_hand": "22050 x 210 = 4630500 against 4650000: it fits, with the same 19500 cycles a second to spare", "fits": true, "cycles_a_second": 4630500},
+  {"id": "P7", "question": "a programme of 211 cycles a sample, at 22050 Hz: after how many samples is the element one whole sample late", "by_hand": "behind by 211 - 210.884354 = 0.115646 cycle a sample; one sample is 210.884354 cycles; 210.884354 / 0.115646 = 1823.6, so after 1824 samples", "fits": false, "cycles_a_second": 4652550, "samples_until_one_sample_late": 1824, "seconds": 0.082721}
+ ]
+}

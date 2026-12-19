@@ -1,0 +1,9 @@
+{
+ "programmes": {
+  "passthru": {"steps": [["LAC", 0, 15], ["SACH", 3, 1], ["OUT", 3]]},
+  "sum3": {"steps": [["ZAC"], ["ADD", 0, 15], ["ADD", 1, 15], ["ADD", 2, 15], ["SACH", 3, 1], ["DMOV", 1], ["LAC", 0, 0], ["SACL", 1], ["OUT", 3]]},
+  "onepole": {"steps": [["ZAC"], ["LT", 5], ["MPY", 4], ["APAC"], ["ADD", 0, 15], ["SACH", 4, 1], ["OUT", 4]]},
+  "integrator": {"steps": [["ZAC"], ["ADD", 0, 15], ["ADD", 0, 15], ["ADD", 0, 15], ["ADD", 0, 15], ["ADD", 4, 15], ["SACH", 4, 1], ["OUT", 4]]},
+  "gain": {"steps": [["LT", 6], ["MPY", 0], ["PAC"], ["SACH", 3, 1], ["OUT", 3]]}
+ }
+}

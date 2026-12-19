@@ -11,17 +11,18 @@ the machine it reproduces. An approximation is never presented as a device's imp
 ## Standing of this skill
 
 Written on 2026-12-19 in a session on GLM 5.4, the model named for its development and qualification. **It has not
-been qualified on any model**: no independent evaluation session has been run.
+been qualified on any model**: no independent evaluation session has been run. Its deterministic experiments have
+been run: [qualification](references/qualification.md) keeps the two apart.
 
 **No model is a device's implementation.** No firmware was opened and nothing was measured on hardware. Each
 statement in the references carries an evidence label:
 
-| Label | Means |
-|---|---|
-| VERIFIED | Reproduced by a program on a model in the research record: a restated model of one documented machine, the Alesis MIDIverb, or a synthetic processor. Never on a device |
-| REPORTED | What a named source says: a service manual, a reference manual, an emulator's driver |
-| INFERRED | Argued from evidence |
-| NONE | No evidence was found. The topic is on the [research agenda](references/research-agenda.md) and in no model |
+| Label | Class, as `research-provenance` names it | Means |
+|---|---|---|
+| VERIFIED | measured | Reproduced by a program on a model in the research record: a restated model of one documented machine, the Alesis MIDIverb; a synthetic processor; five programmes written for the TMS32010's arithmetic. Never on a device |
+| REPORTED | documented | What a named source says, and the page was read: a service manual, a reference manual, an emulator's driver. In the provenance skill's terms it is documented and checked; the source may still be wrong |
+| INFERRED | inferred | Argued from evidence |
+| NONE | unknown | No evidence was found. The topic is on the [research agenda](references/research-agenda.md) and in no model |
 
 The topic-by-topic record of the evidence is `evals/vintage-dsp-modeling/evidence-map.md` in the research
 repository. Nothing here was judged by ear and nothing was measured on a target.
@@ -53,8 +54,10 @@ the method of measurement to `dsp-engineer`.
 2. **Write the expectations before the model.** Predictions worked out by hand, with their criteria and stimuli,
    committed before any model runs. Keep held-out stimuli that the model never sees.
 3. **Build at the machine's level.** Its internal sample rate, word lengths, accumulator, rounding, overflow,
-   converters and control rate, each as documented or recovered. Where the source is silent, say so, choose, and
-   record the choice as an assumption.
+   converters and control rate, each as documented or recovered. Where the source is silent, say so, and run each
+   plausible reading apart instead of choosing one and calling it the machine: report what each changes. On the
+   TMS32010 the two settings of the overflow mode and ten rates of one written coefficient were run that way, and
+   each changed some programmes and left others alone.
 4. **Grade against something independent.** Sample for sample against an implementation the model does not share
    code with, on the frozen stimuli; against the device only where a recording exists. Report every miss with its
    cause. A criterion is not moved to meet a result.
@@ -85,6 +88,7 @@ No model in the research record is EXACT: none was built from a recovered progra
 | [Architectures](references/architectures.md) | What a documented machine's schedule, memory and control path were; what an emulator's description is worth |
 | [Modeling](references/modelling.md) | Building and grading a model: rates, converters, control, comparison, naming |
 | [Embedded assessment](references/embedded-assessment.md) | Counting and measuring an emulation on a target; what a desktop run can and cannot establish |
+| [Applying the skill](references/application.md) | Guidance for the Furman project's emulation and for EPROM on the Daisy Seed: what transfers, and what is not claimed |
 | [Qualification](references/qualification.md) | What has and has not been tested of this skill, and of GLM 5.4 on it; how a modelling task is scored |
 | [Research agenda](references/research-agenda.md) | What evidence would turn a reported or a missing topic into a verified one |
 
