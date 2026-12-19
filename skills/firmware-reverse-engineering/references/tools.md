@@ -1,9 +1,10 @@
 # Tools and compatibility
 
-Status as observed on 2026-12-18. **No third-party disassembler or emulator was installed or run.** "Listed" means read
-from a pinned source file or from package metadata; "assumed" means a build for this machine exists but was not tried.
-What is verified on this machine is the standard-library workflow: an assembler, interpreters, a decoder and an
-emulator written for original fixtures.
+Status as observed on 2026-12-18 and 2026-12-19. **No third-party disassembler or emulator was installed.** One,
+`libasm`, was built in a private directory outside Git and run, on the TMS32010 alone; it is the one candidate below
+that is verified. "Listed" means read from a pinned source file or from package metadata; "assumed" means a build for
+this machine exists but was not tried. Also verified on this machine: the standard-library workflow, an assembler,
+interpreters, a decoder and an emulator written for original fixtures.
 
 ## Environment, observed
 
@@ -59,6 +60,9 @@ A name in a supported-target list is a claim by the tool's authors. "Not checked
 
 A listed decoder is not a qualified one. Before relying on one for a study, check its revision against the processor
 manual and test endianness, word packing, accumulator forms, parallel moves and delay addressing on original vectors.
+Compose the vectors from the processor's manual, not from a summary table: a table's field can be wider than the
+device. On the TMS32010 the one vector composed from the datasheet's table beyond what the device has, `SST 100`, was
+refused by the tool, and the User's Guide showed the refusal to be right.
 
 ## Ghidra, as the first general-purpose tool
 
