@@ -141,7 +141,9 @@ No binary is examined until the owner approves one specific study. Each proposal
 
 Proposals for F03, F05 and F06 wait on a document that establishes which member holds the programme. None is made for P2 or P3.
 
-One proposal takes no archive at all. [Ghidra, reviewed without installing it](ghidra-review.md): Ghidra 12.2 lists language definitions for the 8051, Z80 and 68000 kinds of the register and for none of its signal processors or microprograms; it needs JDK 25, 570 MB to download and at least 1 GB installed; on macOS arm64 the official release needs native components built on the machine, and Homebrew lists a prebuilt bottle. The review proposes 3 GB of storage, 600 MB of downloads and a qualification in five stages, and asks the owner to decide.
+One proposal takes no archive at all. [Ghidra, reviewed without installing it](ghidra-review.md): Ghidra 12.2 lists language definitions for the 8051, Z80 and 68000 kinds of the register and for none of its signal processors or microprograms; it needs JDK 25, 570 MB to download and at least 1 GB installed; on macOS arm64 the official release needs native components built on the machine, and Homebrew lists a prebuilt bottle. The review proposes 3 GB of storage, 600 MB of downloads and a qualification in five stages, and asks the owner to decide. The owner has deferred that installation.
+
+With Ghidra deferred, [the lightweight candidates were read without installing anything](tool-qualification.md): two source-only projects cover most of the register's processors, `libasm` (8051, TMS32010 and its family, Z80, 68000; Apache-2.0; a test file per decoder) and the DSP56300 toolkit in Rust (a disassembler round-tripped against Motorola's assembler over the whole encoding space; MIT). The ES5510 has one public decoder, MAME's, which Homebrew does not install as a tool. Sizes are compressed bottles read from registry headers, coverage is decoder files at pinned revisions, and nothing was built or run. Building one is proposed, with its budget, and waits for the owner's word.
 
 ## Sources examined for this register
 
@@ -166,6 +168,7 @@ The pinned sources of the earlier study are S2 to S6 of the [DSP source register
   the SDCC home page and its Homebrew formula, S11. Binary Ninja has no processor module for any family of this
   register in that repository; its other repositories were not looked at.
 - The discussion of MAME pull request #13283 and three earlier revisions of the MIDIverb driver, for the pipeline of F01: the author's account of the circuit and the lines that choose the opcode and the delta, S15.
+- Homebrew formulae and their bottle sizes, and the decoder files, tests and licences of the lightweight tool candidates, S16.
 - Ghidra 12.2 for the tool review: its release record, README, Getting Started, What's New, the SLEIGH overview,
   the language definitions of its 8051, Z80, 68000, DATA and Toy modules and the 30 most recent advisories, at
   tag `Ghidra_12.2_build`; the Homebrew formulas `ghidra` and `openjdk@25`; Adoptium's JDK 25 record, S14.
