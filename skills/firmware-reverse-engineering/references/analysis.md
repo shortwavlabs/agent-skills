@@ -79,9 +79,9 @@ Write down, from the manual, and test each on an original vector:
 - Every rounding rule and every saturating rule, and which flag selects them.
 - Flag rules for each instruction, including the one write that sets none.
 
-Small rules have audible consequences. An accumulator limited to 1 − 2⁻¹⁵ and then rounded half up stores −32768. A
-16-bit store wraps while the accumulator is still right. A negation by a one's-complement store is off by one, and a
-value rebuilt from two halves has lost its last bit, so the complement of a rebuilt odd value is off by two.
+Small rules have audible consequences: a limit applied before a store, a store narrower than the accumulator, a
+one's-complement negation, an accumulator saturated and then shifted. The ones the research met are in the
+`vintage-dsp-modeling` skill's reference on machine arithmetic, each with the machine that has it.
 
 ## Fixed-point arithmetic in loops
 
