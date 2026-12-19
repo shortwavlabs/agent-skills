@@ -119,7 +119,7 @@ Meanwhile the work that needs no image went on: the execution-model study, the d
 
 ### Verification of this checkpoint
 
-Every check below ran on the tree of #76 (`8198014`), which contains every branch of the stack. Logs are in the private record, `run-logs-third-checkpoint`.
+Every check below ran on the tree of #76 as it was first pushed (`8198014`), which contains every branch of the stack. Logs are in the private record, `run-logs-third-checkpoint`. #76 has one commit more since, `606c004`: one line of its evidence map, and nothing else. This branch takes that commit by a merge, without rewriting what was pushed, and the validator's checks of links, leaks, cross-skill links, operational records, frontmatter and agent files were run again on the tip of this branch: no problem.
 
 | Check | Result |
 |---|---|
@@ -154,6 +154,8 @@ Every check below ran on the tree of #76 (`8198014`), which contains every branc
 - **Two draft pull requests were opened beyond those the brief named**: #77, so that the execution-model work has a link of its own, and the one for this report.
 - **The digest manifests had not been kept up** with this checkpoint's additions, and the inventory had no entry for four folders; both are brought up to date above.
 - **The runbook said the plan's terms had not been read.** They have been now (S17), and the runbook says so.
+- **The skill's evidence map named the wrong reference for one topic.** Its row for reverberation pointed at the modelling reference, which does not state it. Corrected in `606c004`, after #76 was first pushed; the skill's own files are unchanged. This report's branch was not rebased onto it, because a published branch is not rewritten without the owner's approval of that operation; it takes the commit by a merge.
+- **Five branch operations were made without the coordination guard's disruptive check**: four switches between the branches of the stack and the merge above, all after the skill was committed. The exclusive claim on the checkout was held throughout and the guard's verdict was idle at every commit check around them, so no other session's work was touched; the convention asks for the check before each of them, and it was not run.
 - **The DSP harness rewrites its results table** with a new timing value at each run. The table was restored after the run; the timing was not committed.
 
 ### Decisions for the owner
