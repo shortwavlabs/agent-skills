@@ -67,6 +67,45 @@ would hide it; the memory still holds it, and a larger network recirculates it.
 **Contemporary relevance, not demonstrated.** A current microcontroller with a floating-point unit meets these rules
 in its converters and in any 16- or 32-bit integer path; that is reasoning, not a measurement.
 
+## 1b. Follow-up: integer loops, from the firmware research
+
+**Added 2026-12-18, on a branch of its own with a draft pull request.** A second research initiative, into vintage digital
+audio firmware (`evals/firmware-reverse-engineering`), measured three things about integer loops that the skill did
+not say. Its evidence stays there: study F00 (nineteen original programmes of a synthetic processor, expectations
+frozen before analysis) and study F01 (a comb on a restated model of a documented architecture, criteria frozen
+before the run). No firmware was read for any of it. This entry records what the skill took, and what the skill's own
+check reproduces.
+
+| Finding | Where it was measured | What the check of the block reproduces |
+|---|---|---|
+| The stored word ends a tail; the gain decides when | F01: fourteen echoes with ½ in the loop, twenty-eight with ¾ | The same, from the block's comb in C++: 8192 down to 1, then exactly zero; 78.27 dB of range; −90.3 dB at the last step |
+| −60 dB comes at 9.97 passes with ½ and 24.01 with ¾ | F01. The frozen limit for the second did not hold (24.0111 to 24.0114 was written) | 9.9658 and 24.0118: arithmetic, not a measurement |
+| Overflow is a limit cycle | F01: 16310 and −27381 from a drive of 30000 | The same two values; exact zero 15 passes after the drive stops; 32767 with a limit at the store |
+| A limit before rounding wraps | F00: the frozen output of `firsat`, where −32768 comes out where a wrapping sum gives −15873 | −32768 from an accumulator limited to 1 − 2⁻¹⁵ and stored rounded half up; 32767 rounded first |
+| A second integer implementation agrees sample for sample | F00: the prediction check, fourteen programmes of fifteen | Nothing: a statement about method, with its one exception named in the reference |
+
+**Predictions.** The nineteen limits of the block's check were written before it ran, each by hand for the code of the
+block (`checks/criteria.toml`, the entry `fixed-point.integer-loops-tails-overflow-and-saturation.1`). All nineteen
+held on the first run, and the block was clean under the sanitizers.
+
+**Can the check fail?** The block was changed six ways in a scratch copy, each a mistake a programmer could make, and
+the check was run on each. Five were reported: `>>` for `/` in the loop moves the cycle to 16309 and −27382 and
+leaves the state at −1 for ever (rule 4); ¾ as one truncation gives twenty-nine echoes, not twenty-eight; a limit
+applied after the store gives −27381; a limit at 32768 gives −32768; an accumulator rounded before it is limited
+gives 32767. The sixth, the unsigned reduction of the sum replaced by a signed remainder, gave every number the
+same: it differs in what the language defines, not on this compiler. That run is not in the repository; this
+description is what there is to repeat it by.
+
+**Rebased on 2026-12-19**, onto the corrected research branch (`research/f01-execution-models`). Three of the rows were
+measured on the restated model of F01. That model was shown on the same day to be the emulator's machine under an
+exact re-encoding (`evals/firmware-reverse-engineering/f01/execution-models.md`): the numbers above are unchanged,
+and they are still properties of the programmes, not a measurement of hardware. On the rebased revision the skill's
+harness was run again: 90 blocks, 0 with a value outside its limit; `--check`, `--strict` and `--self-test` passed;
+the block ran clean under the sanitizers.
+
+**How far it goes.** One comb, 16-bit stored values, halving toward zero, one impulse and one constant. No second-order
+section was driven into overflow, so nothing here says whether one recovers. Nothing was measured on hardware.
+
 ## 2. Reverberation without a multiplier
 
 **Problem.** What can be built when the only arithmetic is adding and halving, and what does it teach about cost?
@@ -243,6 +282,8 @@ much in this case. The guidance names the trade and the case it was measured in.
 ## What was not done
 
 - The interpolators in a loop whose length moves, or in fixed point, were not studied.
+- In integer loops (1b): no second-order section was driven into overflow, and no saturating instruction of a
+  processor was exercised.
 
 - No manufacturer manual of a processor family was read, only an application note.
 - Schroeder, Moorer, Jot, Laakso, Lipshitz, Jackson and Smith (L2 to L7, L11) remain unread; nothing is cited to them.
