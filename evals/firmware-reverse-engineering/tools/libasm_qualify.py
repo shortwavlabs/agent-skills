@@ -37,7 +37,8 @@ What changed in this file between runs, and why. K-1 to K-6 are as first written
   vectors. K-3 failed because the disassembler writes a word it cannot decode as a comment, which assembles to
   nothing. Its criterion is unchanged; the report says what became of the words. K-7 was added after that was seen.
   A third run, at 2090f69, stopped on a fault of this file, a listing line's words read as one word, before any
-  criterion was measured; it is fixed in `spread`.
+  criterion was measured; it is fixed in `spread`. After the fourth run, at 85f5e0e, the report lines of K-3, K-6
+  and K-7 were made to say what became of each word; no criterion moved.
 The logs of all the runs are kept in the private record.
 
 Standard library only. Exit status 0 when every criterion holds and 1 otherwise; a failure is a result and is printed.
@@ -266,6 +267,17 @@ def hexes(words):
     return " ".join("%04X" % word if word is not None else "--" for word in words)
 
 
+def spans(words):
+    """A list of words as its runs: 7C00-7C0F, 7C88."""
+    out, rest = [], sorted(words)
+    while rest:
+        start = last = rest.pop(0)
+        while rest and rest[0] == last + 1:
+            last = rest.pop(0)
+        out.append("%04X-%04X" % (start, last) if last > start else "%04X" % start)
+    return ", ".join(out)
+
+
 def alone(work, dis, word):
     """Disassemble one word at address 0 with a zero word after it, so that a two-word instruction is whole: the
     exit status, the listing's line for address 0 as (words, text), and the console's output."""
@@ -296,19 +308,20 @@ def qualify(tree, keep=None):
 
         # K-1 encoding and K-6 address units, each vector in a file of its own; K-2 takes each file's S-record apart
         # and back
-        wrong, units, trips = [], [], []
+        wrong, units, trips, built = [], [], [], 0
         for name, text, fields in VECTORS:
             want = words_of(name, fields)
             (work / "vector.asm").write_text("        %s\n" % text, encoding="utf-8")
             code, output, memory, listing = assemble(work, asm, "vector.asm", "vector")
+            built += bool(memory)
             from_srecord = words_from(memory)
             have_l = [spread(listing).get(i) for i in range(len(want))]
             have_s = [from_srecord.get(i) for i in range(len(want))]
             if code != 0 or have_l != want or have_s != want:
                 wrong.append("%s: expected %s; listing %s; S-record %s; exit %d%s" % (
                     text, hexes(want), hexes(have_l), hexes(have_s), code, "" if code == 0 else "; " + tail(output, 1)))
-            if memory != {2 * i + b: word >> (8 * b) & 0xFF for i, word in enumerate(want) for b in range(2)} \
-                    or set(spread(listing)) != set(range(len(want))):
+            if memory and (memory != {2 * i + b: word >> (8 * b) & 0xFF for i, word in enumerate(want) for b in range(2)}
+                           or set(spread(listing)) != set(range(len(want)))):
                 units.append(text)
             if (work / "vector.s").exists():
                 (work / "vector.dis").unlink(missing_ok=True)
@@ -325,18 +338,18 @@ def qualify(tree, keep=None):
         lines.extend("      " + item for item in wrong[:12])
         k6 = not units
         hold.append(k6)
-        lines.append("K-6 address units and endianness: %s; %s; the listing numbers words" % (
-            "holds" if k6 else "FAILS", "each word is two bytes, least significant first, at twice its word address"
-            if k6 else "differently placed in %d vectors, first %s" % (len(units), units[:3])))
+        lines.append("K-6 address units and endianness: %s; %d of the %d vectors assembled place their words so: "
+                     "each word is two bytes, least significant first, at twice its word address; the listing "
+                     "numbers words" % ("holds" if k6 else "FAILS", built - len(units), built))
         k2 = not trips
         hold.append(k2)
         lines.append("K-2 round trip of the vectors, each alone: %s; %d of the %d assembled give their S-record again" % (
-            "holds" if k2 else "FAILS", len(VECTORS) - len(wrong) - len(trips), len(VECTORS) - len(wrong)))
+            "holds" if k2 else "FAILS", built - len(trips), built))
         lines.extend("      " + item for item in trips[:8])
 
         # K-3 round trip of the whole opcode space, linearly disassembled. The TMS32010 addresses 4096 words of
         # program memory, so the 65536 words are disassembled in chunks of 2048, each from address 0.
-        chunk, diff, exits, kept, lost, reported, again_words, changed, mismatches = 2048, [], [], 0, 0, 0, 0, 0, []
+        chunk, diff, exits, kept, lost, reported, again_words = 2048, [], [], 0, 0, 0, 0
         for base in range(0, 65536, chunk):
             (work / "all.s").write_text(srecord(range(base, base + chunk)), encoding="utf-8")
             (work / "all.dlst").unlink(missing_ok=True)
@@ -345,19 +358,12 @@ def qualify(tree, keep=None):
             code2, output2, memory, listing = assemble(work, asm, "all.dis", "again")
             exits.append((code, code2))
             rows = parse_lines((work / "all.dlst").read_text()) if (work / "all.dlst").exists() else {}
-            decoded = [entry[0] for _, entry in sorted(rows.items()) if entry[1]]
-            kept += len(decoded)
+            kept += sum(1 for entry in rows.values() if entry[1])
             lost += sum(1 for entry in rows.values() if not entry[1])
-            reported += output.count("Unknown instruction")
+            reported += output.count("error:")
             again = words_from(memory)
             again_words += len(again)
             diff.extend(base + where for where in range(chunk) if again.get(where) != base + where)
-            chain = [entry[0] for _, entry in sorted(listing.items()) if entry[1]]
-            for i, words in enumerate(decoded):
-                if i >= len(chain) or chain[i] != words:
-                    changed += 1
-                    if len(mismatches) < 8:
-                        mismatches.append("%s became %s" % (hexes(words), hexes(chain[i]) if i < len(chain) else []))
         k3 = all(a == 0 for a, _ in exits) and all(b == 0 for _, b in exits) and not diff
         hold.append(k3)
         lines.append("K-3 round trip of 65536 words, in %d chunks: %s; disassembler exits 0 in %d, assembler exits 0 in "
@@ -365,11 +371,10 @@ def qualify(tree, keep=None):
                          len(exits), "holds" if k3 else "FAILS", sum(a == 0 for a, _ in exits),
                          sum(b == 0 for _, b in exits), len(diff),
                          "" if not diff else " (first: %s)" % ", ".join("%04X" % w for w in diff[:16])))
-        lines.append("      what became of the words: %d named as instructions; %d printed with their word and no "
-                     "mnemonic, %d of them reported 'Unknown instruction' on the console; %d taken as second words; "
-                     "the reassembled images hold %d words" % (kept, lost, reported, 65536 - kept - lost, again_words))
-        lines.append("      the named instructions, assembled again one after another: %d of %d give their words%s" % (
-            kept - changed, kept, "" if not mismatches else "; first differences: " + "; ".join(mismatches)))
+        lines.append("      what became of the words: %d named as instructions and %d taken as their second words; %d "
+                     "printed with their word and no mnemonic; the disassembler printed %d errors; the "
+                     "reassembled images hold %d words, so %d named words were written as comments and assemble to "
+                     "nothing" % (kept, 65536 - kept - lost, lost, reported, again_words, kept + 65536 - kept - lost - again_words))
 
         # K-4 words that no row covers: each one alone in memory, so that no other word can change its reading
         claims, exits4, console4 = [], [], 0
@@ -416,7 +421,7 @@ def qualify(tree, keep=None):
         # K-7 each word alone: named with the table's mnemonic, and assembling back to itself
         who = owners()
         named = unnamed = other_exits = console = 0
-        agree, renamed, altered, outside, missing = 0, [], [], [], []
+        agree, renamed, altered, outside, missing, named_words = 0, [], [], [], [], set()
         for word in range(65536):
             code, entry, output = alone(work, dis, word)
             other_exits += code != 0
@@ -428,20 +433,27 @@ def qualify(tree, keep=None):
                     missing.append(word)
                 continue
             named += 1
+            named_words.add(word)
             code2, _, memory, _ = assemble(work, asm, "one.dis", "again")
             got = [words_from(memory).get(i) for i in range(len(entry[0]))]
             if code2 != 0 or got != entry[0] or entry[0][0] != word:
-                altered.append("%04X %r became %s" % (word, text, hexes(got)))
+                altered.append((word, text, got))
             if word not in who:
                 outside.append((word, text))
             elif text.split()[0].lower() not in {name.lower() for name in who[word]}:
                 renamed.append("%04X is %s's and is printed %r" % (word, " and ".join(who[word]), text))
             else:
                 agree += 1
-        by_row = {}
+        by_row, codes = {}, set()
         for word in missing:
             key = (" or ".join(who[word]), "indirect" if any(indirect(name, word) for name in who[word]) else "other")
             by_row[key] = by_row.get(key, 0) + 1
+        for word in named_words:
+            if any(indirect(name, word) for name in who.get(word, []) if name in TABLE):
+                codes.add(word & 0x7F)
+        lost_texts = {}
+        for word, text, got in altered:
+            lost_texts.setdefault((text, hexes(got)), []).append(word)
         k7 = not missing and not renamed and not altered and not [item for item in outside if item[1].split()[0].lower() in NAMES]
         hold.append(k7)
         lines.append("K-7 each of the 65536 words alone: %s; named %d, not named %d; disassembler exit other than 0 "
@@ -452,10 +464,14 @@ def qualify(tree, keep=None):
                          len(who), agree, len(renamed), len(missing), len(altered)))
         lines.append("      the words of the table not named, by instruction: %s" % (
             ", ".join("%s %d (%s)" % (row, count, form) for (row, form), count in sorted(by_row.items())) or "none"))
+        lines.append("      the low seven bits named in an indirect form: %s" % (
+            ", ".join("%02X" % code for code in sorted(codes)) or "none"))
         lines.append("      of the %d words no row covers: named %d%s" % (
             65536 - len(who), len(outside),
             "" if not outside else "; " + "; ".join("%04X %r" % item for item in outside[:6])))
-        lines.extend("      " + item for item in (renamed + altered)[:8])
+        lines.extend("      " + item for item in renamed[:8])
+        for (text, got), words in sorted(lost_texts.items())[:6]:
+            lines.append("      %s: printed as %r, assembles to %s" % (spans(words), text, got))
         if keep:
             pathlib.Path(keep).mkdir(parents=True, exist_ok=True)
             for name in ("all.s", "all.dlst", "all.dis", "again.lst", "again.s", "cut.s", "cut.dis"):
@@ -493,8 +509,9 @@ def self_test():
     if len(space) != 34105 or any(word in space for word in UNDEFINED) or 0x7F80 not in space or 0xA000 in space \
             or 0x4F09 not in space or 0x5100 in space or 0x0FFF not in space or not set(who) <= space:
         raise RuntimeError("the table covers its instructions and none of the listed undefined words: %d covered" % len(space))
-    if not indirect("ADD", 0x0080) or indirect("ADD", 0x007F) or not indirect("SACH", 0x58FF) or indirect("NOP", 0x7F80):
-        raise RuntimeError("the M bit of a row's pattern")
+    if not indirect("ADD", 0x0080) or indirect("ADD", 0x007F) or not indirect("SACH", 0x58FF) or indirect("NOP", 0x7F80) \
+            or spans([0x7C11, 0x7C10, 0x7C12, 0x88, 0x7C7F]) != "0088, 7C10-7C12, 7C7F" or spans([]):
+        raise RuntimeError("the M bit of a row's pattern, and the runs of a list of words")
     names = {name for name, _, _ in VECTORS}
     if names != set(TABLE) | set(BRANCH) or len(names) != len(set(names)):
         raise RuntimeError("every instruction of the table has its vectors, and only they")
