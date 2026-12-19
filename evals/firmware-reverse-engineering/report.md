@@ -21,7 +21,7 @@ Written on 2026-12-19 (UTC) after the first checkpoint was accepted as a researc
 | 2 | Ghidra reviewed before any installation | [ghidra-review.md](ghidra-review.md) | done from public sources, `5d08ddc`. Nothing installed |
 | 3 | An independent qualification exercise | [independent/](independent/README.md): task, output contract, manual, 45 images and stimuli for the analyst; frozen expectations, generators and the reference interpreter withheld; a deterministic scorer and a runbook | prepared before this checkpoint, `08dd6c3`. **No session has been launched** |
 | 4 | The next MIDIverb research proposal | [f01/proposal.md](f01/proposal.md) | done, `29f1f88`. Nothing acquired |
-| 5 | The three tooling defects | two branches, each fix its own commit, each tested: see below | prepared; no pull request opened |
+| 5 | The tooling defects: three reported, a fourth found | two branches, each fix its own commit, each tested: see below | prepared; no pull request opened |
 | 6 | Verification and the pull requests | this section; the bodies of #72 and #73 | done at the revision named in the pull requests |
 
 ### F00 before and after
@@ -49,7 +49,7 @@ Reviewed from the project's own files at tag `Ghidra_12.2_build`, its release re
 
 ### The MIDIverb proposal
 
-The device has two stores, and the proposal keeps them apart: the controller's firmware, 8,192 bytes of 8051 code in a 2764, which selects the DSP's programme on six port pins; and the DSP microcode, 16,384 bytes in use, of which 64 programmes of 128 instructions. The driver records a CRC-32 for each, so the members of an archive can be told apart from its directory with nothing extracted. The proposal lists ten questions the microcode would answer, four the controller would answer, three that neither store answers; the one image proposed; the authorization to be resolved before anything is acquired; and a budget of under 1 MB to download and 5 MB outside Git.
+The device has two stores, and the proposal keeps them apart: the controller's firmware, 8,192 bytes of 8051 code in a 2764, which selects the DSP's programme on six port pins; and the DSP microcode, 16,384 bytes in use: 64 programmes of 128 two-byte instructions. The driver records a CRC-32 for each, so the members of an archive can be told apart from its directory with nothing extracted. The proposal lists ten questions the microcode would answer, four the controller would answer, three that neither store answers; the one image proposed; the authorization to be resolved before anything is acquired; and a budget of under 1 MB to download and 5 MB outside Git.
 
 ### Tooling
 
@@ -102,7 +102,7 @@ The three reported defects are confirmed, and a fourth was found while fixing on
 
 ### Resources of this checkpoint
 
-Network: Ghidra's own documents at a pinned tag, its release record and advisories, two Homebrew formula records and Adoptium's JDK record, under half a megabyte in all, stored outside Git with digests ([S14](sources.tsv)); the pushes of four branches; the edits of two pull request bodies. No paid or metered service, no additional inference session, no subagent, no tool installed, no firmware acquired. Session scratch: under 30 MB, removed on close.
+Network: Ghidra's own documents at a pinned tag, its release record and advisories, two Homebrew formula records and Adoptium's JDK record, under half a megabyte in all, stored outside Git with digests ([S14](sources.tsv)); the pushes of three branches; the edits of two pull request bodies. No paid or metered service, no additional inference session, no subagent, no tool installed, no firmware acquired. Session scratch: under 30 MB, removed on close.
 
 ## First checkpoint
 
