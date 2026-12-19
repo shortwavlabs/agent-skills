@@ -36,6 +36,8 @@ What changed in this file between runs, and why. K-1 to K-6 are as first written
   row of the table, left out at a first reading, was read with its cell positions and is in the table and the
   vectors. K-3 failed because the disassembler writes a word it cannot decode as a comment, which assembles to
   nothing. Its criterion is unchanged; the report says what became of the words. K-7 was added after that was seen.
+  A third run, at 2090f69, stopped on a fault of this file, a listing line's words read as one word, before any
+  criterion was measured; it is fixed in `spread`.
 The logs of all the runs are kept in the private record.
 
 Standard library only. Exit status 0 when every criterion holds and 1 otherwise; a failure is a result and is printed.
@@ -251,6 +253,11 @@ def parse_listing(text):
     return {where: words for where, (words, _) in parse_lines(text).items()}
 
 
+def spread(listing):
+    """Word address to word, from the lines of a listing: a line's words fill its address and those after it."""
+    return {where + i: word for where, (words, _) in listing.items() for i, word in enumerate(words)}
+
+
 def tail(output, count=3):
     return " | ".join(line.strip() for line in output.strip().splitlines()[-count:])
 
@@ -295,13 +302,13 @@ def qualify(tree, keep=None):
             (work / "vector.asm").write_text("        %s\n" % text, encoding="utf-8")
             code, output, memory, listing = assemble(work, asm, "vector.asm", "vector")
             from_srecord = words_from(memory)
-            have_l = [listing[i][0] if i in listing else None for i in range(len(want))]
+            have_l = [spread(listing).get(i) for i in range(len(want))]
             have_s = [from_srecord.get(i) for i in range(len(want))]
             if code != 0 or have_l != want or have_s != want:
                 wrong.append("%s: expected %s; listing %s; S-record %s; exit %d%s" % (
                     text, hexes(want), hexes(have_l), hexes(have_s), code, "" if code == 0 else "; " + tail(output, 1)))
             if memory != {2 * i + b: word >> (8 * b) & 0xFF for i, word in enumerate(want) for b in range(2)} \
-                    or set(listing) != set(range(len(want))):
+                    or set(spread(listing)) != set(range(len(want))):
                 units.append(text)
             if (work / "vector.s").exists():
                 (work / "vector.dis").unlink(missing_ok=True)
@@ -498,7 +505,8 @@ def self_test():
     if parse_listing("          0 : 7F88                       ABS\n          3 : F800 0005                  CALL    5\n") \
             != {0: [0x7F88], 3: [0xF800, 0x0005]} or parse_listing("        1:17: error: x\n") != {} \
             or parse_listing("          A : 7F9C                       PUSH\n") != {10: [0x7F9C]} \
-            or parse_lines("      82 : 0082\n").get(0x82) != ([0x82], ""):
+            or parse_lines("      82 : 0082\n").get(0x82) != ([0x82], "") \
+            or spread({0: ([0x7F88], "ABS"), 3: ([0xF800, 0x0005], "CALL 5")}) != {0: 0x7F88, 3: 0xF800, 4: 0x0005}:
         raise RuntimeError("a listing gives each word address, in hexadecimal, its words and text or none")
     print("libasm qualification: self-test passed (%d patterns, %d vectors, %d words covered by the table, %d as first words)" % (
         len(TABLE) + len(BRANCH) + 1, len(VECTORS), len(space), len(who)))
