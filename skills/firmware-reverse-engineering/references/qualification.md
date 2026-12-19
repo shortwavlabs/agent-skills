@@ -120,6 +120,13 @@ before the model ever runs, and leave the criteria file untouched afterwards. Re
 that missed 46 of 86 values found a misread instruction in seconds; three arithmetic slips and three wrong assumptions
 in the same file were worth more than a passing table.
 
+A restated model and the code it was restated from can disagree on an execution detail. Do not call either wrong
+first. State the alternatives as one family with the difference as parameters, freeze programmes that give every
+member a different result, and test whether an exact re-encoding relates them. For the MIDIverb's pipeline six
+programmes separated five models, 45 of 45 predictions held, and a re-encoding made the emulator's machine and the
+model one machine, so the case study's numbers stood. Predictions about what a ROM image says under each convention
+missed 13 of 36, for three causes of the hand, and one of them corrected an expectation.
+
 ## Before proposing skill updates
 
 Run repository validation and a security review of the exact revision; verify each script's self-test. A passing

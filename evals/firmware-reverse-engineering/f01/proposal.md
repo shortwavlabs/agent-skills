@@ -1,6 +1,6 @@
 # Proposal: a binary study of the MIDIverb's microcode
 
-2026-12-18. A proposal for the owner's decision. **Nothing has been acquired.** No archive was opened, listed, downloaded or extracted, and no firmware was decoded or run. Everything below comes from the emulator driver that the [case study](case-study.md) already cites, read in full this time ([S1](../sources.tsv)), and from the case study's own experiments.
+2026-12-18, updated 2026-12-19. A proposal for the owner's decision. **Nothing has been acquired.** No archive was opened, listed, downloaded or extracted, and no firmware was decoded or run. Everything below comes from the emulator driver that the [case study](case-study.md) already cites, read in full this time ([S1](../sources.tsv)), and from the case study's own experiments.
 
 ## Summary
 
@@ -16,7 +16,7 @@ F01 established, for original microcode on a restated model of the documented ma
 
 It stopped at the model. **Whether the model is the machine is untested**, and reading the rest of the driver shows three places where the two differ or the driver says more:
 
-1. **The pipeline.** The restated model executes instruction i at slot i, with its own opcode and its own delta, and applies the delta after it. The driver's loop, as its code has it, executes at every slot the opcode of instruction i−2 and applies the delta of instruction i−1, so each opcode runs at the address its own delta has already reached. The loop's comment says the opcode "comes from the previous instruction", which the code does not do. Which pairing the hardware has is not known. **For any real microcode this decides what every instruction means**, and it is the first thing a binary study would settle.
+1. **The pipeline.** The restated model executes instruction i at slot i, with its own opcode and its own delta, and applies the delta after it. The driver's loop, as its code has it, executes at every slot the opcode of instruction i−2 and applies the delta of instruction i−1, so each opcode runs at the address its own delta has already reached. The loop's comment says the opcode "comes from the previous instruction", which the code does not do. Which pairing the hardware has is not known. **For any real microcode this decides what every instruction means**, and it is the first thing a binary study would settle. Resolved on 2026-12-19 as far as documentation and original programmes can: [execution-models.md](execution-models.md).
 2. **Saturation.** The driver clamps the output at the converter to ±4095 and says the hardware has saturation logic there. The case study's fifth consequence, that overdrive becomes a cycle, is true of the accumulator and of the model, and is softened at the output of the device.
 3. **The input.** The driver quantizes each input sample to a 13-bit odd number. The least significant bit is always one, which is where a halving rule that is asymmetric on odd values would show.
 
@@ -104,12 +104,12 @@ A finding of this initiative is that the two must be kept apart in publication a
 
 ## 7. Method and tools
 
-1. **First, with no firmware: qualify the model under the driver's pairing.** Give the F01 model a second convention, write original microcode for it, freeze the expectations, and run. Until then the model is qualified for one pairing only, and that one may not be the hardware's.
-2. **First also: qualify the decoder on original bytes.** The case study's builder turns a programme into bytes; the decoder must return that programme from them, instruction for instruction, for every original programme, with a frozen expectation before it is first run. It is a few lines, and the few lines are still qualified.
-3. **List the archive's directory, extracting nothing.** Member names, sizes and CRC-32 values are read from the central directory by this repository's own code, in a bounded private directory.
+1. **First, with no firmware: qualify the model under the driver's pairing.** Give the F01 model a second convention, write original microcode for it, freeze the expectations, and run. **Done on 2026-12-19, with no firmware:** [pipeline.py](pipeline.py) runs five models of the pipeline, the predictions in [pipeline-criteria.toml](pipeline-criteria.toml) were committed first, and six original programmes separate all five (45 of 45). The two machines are one under an exact re-encoding, so the case study's numbers stand for the re-encoded programmes. What three pages say under each convention is the table in [execution-models.md](execution-models.md): 23 of 36 predictions held, and the thirteen misses are recorded by cause.
+2. **First also: qualify the decoder on original bytes.** The case study's builder turns a programme into bytes; the decoder must return that programme from them, instruction for instruction, for every original programme, with a frozen expectation before it is first run. **Done on 2026-12-19:** [rom_image.py](rom_image.py) packs and unpacks a programme as the driver's three lines read it, lays 64 programmes into an image, reads the upper half of a 32,768-byte file, decodes a page under either convention, and lists an archive's entries. Its vectors are worked out from those lines; the first run of its self-test found one of them wrong and it was corrected before the file was committed.
+3. **List the archive's directory, extracting nothing.** Member names, sizes and CRC-32 values are read from the central directory by this repository's own code, in a bounded private directory. `list_archive` and `identified` in [rom_image.py](rom_image.py) do this; they are tested on an archive built here and have never been run on one from outside.
 4. **Identify the members** by size and CRC-32, as in section 4. Stop if the microcode is not there or is not the named image.
 5. **Extract one member.** Record its digests and byte count before anything else is done with it.
-6. **Settle the pairing** (U1) under both conventions against the structural tests, and record which passes and which fails.
+6. **Settle the pairing** (U1) under both conventions against the structural tests, and record which passes and which fails. The tests are those of [execution-models.md](execution-models.md): which pages are silent under a convention, which keep a memory of the input, whether the sixty-fourth programme is silence and the others are effects. The author of the driver states that the hardware pairs as the driver's loop does; the image would test that statement.
 7. **Decode and analyze statically**, per programme: deltas, their sum over a sample, opcodes per slot, stores, loops and their lengths and gains, the cells read at the output slots. No code of the device is executed: neither in the model nor in an emulator. That is a separate authorization.
 8. **Report aggregates.** Per programme a structure class and counts; across programmes the ranges of loop count, length and gain.
 
@@ -124,7 +124,22 @@ Ghidra is not a tool for this: the [review](../ghidra-review.md) found no proces
 
 ## 9. Authorization to be resolved before anything is acquired
 
-Each is the owner's to decide. The agent makes no judgement of law.
+Each is the owner's to decide, each on its own. The agent makes no judgement of law. A word on each, in this form, is
+what the study waits for:
+
+| # | Point | What is asked | An answer that lets the study start | An answer that stops or narrows it |
+|---|---|---|---|---|
+| 1 | Rights | On what basis may the image be downloaded and examined: a permission, an exception for private study that applies where the owner is, or none? | a stated basis, in the owner's words | "none": the study does not start; the case study from documentation stands |
+| 2 | The source | Which host may the archive be taken from? | a host the owner names | no host: nothing is downloaded |
+| 3 | Scope | Is it the static decode of the microcode image only? | "static decode only": the controller's firmware stays closed and nothing is run | wider (the controller, or running the image in the model or an emulator): needs its own words, and the storage budget may change |
+| 4 | Publication | May aggregate counts and ranges go into Git, and nothing else? | "aggregates, and nothing else": each report is shown before it is committed | a narrower limit, or none: findings stay in the private record |
+| 5 | The private record | Is the listing kept or destroyed after the study, and who may read it meanwhile? | "keep" or "destroy", and who | undecided: the record is kept, unread, until decided |
+| 6 | Redistribution and use | Is it confirmed that nothing derived from the image goes into a product, a model presented as the device, or to a third party? | "confirmed" | anything else ends the study |
+| 7 | The model's terms | Is the analysis to run on GLM 5.4, stating its purpose as research on a firmware image under the owner's authorization? | "yes" | "no": say which model, and why |
+
+Points 1 to 3 decide whether, from where, and what may be acquired; points 4 to 7 decide what may be done with it
+and said about it. All seven are asked before anything is acquired, as the sequence in section 11 has it. The
+method and its tools are ready; what is not done needs an image.
 
 1. **Rights.** The firmware is a manufacturer's work. What is the basis for downloading and examining it: a permission, an exception for private study that applies where the owner is, or none? If none, the study does not start, and the case study from documentation stands.
 2. **The source.** Is the host of the archive one the owner will take a file from? The file is untrusted from the moment it arrives: it is opened only by this repository's own code, in its own empty directory, and nothing in it is run.
