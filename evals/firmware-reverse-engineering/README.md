@@ -20,10 +20,11 @@ The [DBWBP index](https://dbwbp.com/index.php/9-misc/37-synth-eprom-dumps) state
 | Processor revisions | One driver for both units; the MIDIFEX is a MIDIverb with a different microcode ROM, by the driver's account. |
 | Manufacturer documentation | None obtained. |
 | ROM types and probable roles | Controller firmware (U54, a 2764 of 8,192 bytes) and one microcode ROM per unit (U51, 16,384 bytes used) holding sixty-three programmes and a silence programme. The driver records a CRC-32 for each image, by which the members of an archive can be told apart from its directory. No archive has been listed |
-| Emulator and disassembler support | A machine driver exists. No disassembler lists the microcode; it is two fields and takes a decoder of a few lines. The 80C31 is of the 8051 family, for which Ghidra 12.2 lists a language definition ([review](ghidra-review.md)), not qualified. |
+| Emulator and disassembler support | A machine driver exists. No disassembler lists the microcode; it is two fields and take a decoder of a few lines, written and qualified on original bytes ([rom_image.py](f01/rom_image.py)). The 80C31 is of the 8051 family, for which Ghidra 12.2 lists a language definition ([review](ghidra-review.md)), not qualified. |
 | Audio-processing instructions plausible? | Yes, by design: the microcode ROM is the audio processor's programme. |
+| Pipeline | The F01 model and the driver's loop differ in two ways: which word's opcode is in force at a slot, and whether an opcode acts before or after its own delta is added. Six original programmes separate five models of it. The two machines are one under an exact re-encoding, so the case study's numbers are what the driver's machine gives the re-encoded programmes. The author of the driver states that the hardware delays the instruction and its address as the loop has it: REPORTED, since no microcode has been read. [Execution models](f01/execution-models.md) |
 | DSP engineering question | What sixty-three programmes do with 125 instructions and 16K words per sample: how delay, coefficients made of halves and decay are allocated, and whether the driver's halving rule and wrap-around are what the microcode needs. |
-| Difficulty and benefit | Difficulty low to medium; benefit high for instruction-level resource budgeting. The machine model of F01 is verified against nothing but its own frozen predictions. |
+| Difficulty and benefit | Difficulty low to medium; benefit high for instruction-level resource budgeting. The machine model of F01 is verified against its own frozen predictions and, since 2026-12-19, against the driver's loop under an exact re-encoding; against no hardware. |
 | Provenance and authorization | Archive names only: `ALESIS_MIDIVERB1_04-07-1986.zip`, `Alesis MIDIFEX EPROM.zip`. Rights unresolved. Not authorized. |
 | Tools and storage | Standard library and the F01 model; under 1 MB. |
 
@@ -140,7 +141,9 @@ No binary is examined until the owner approves one specific study. Each proposal
 
 Proposals for F03, F05 and F06 wait on a document that establishes which member holds the programme. None is made for P2 or P3.
 
-One proposal takes no archive at all. [Ghidra, reviewed without installing it](ghidra-review.md): Ghidra 12.2 lists language definitions for the 8051, Z80 and 68000 kinds of the register and for none of its signal processors or microprograms; it needs JDK 25, 570 MB to download and at least 1 GB installed; on macOS arm64 the official release needs native components built on the machine, and Homebrew lists a prebuilt bottle. The review proposes 3 GB of storage, 600 MB of downloads and a qualification in five stages, and asks the owner to decide.
+One proposal takes no archive at all. [Ghidra, reviewed without installing it](ghidra-review.md): Ghidra 12.2 lists language definitions for the 8051, Z80 and 68000 kinds of the register and for none of its signal processors or microprograms; it needs JDK 25, 570 MB to download and at least 1 GB installed; on macOS arm64 the official release needs native components built on the machine, and Homebrew lists a prebuilt bottle. The review proposes 3 GB of storage, 600 MB of downloads and a qualification in five stages, and asks the owner to decide. The owner has deferred that installation.
+
+With Ghidra deferred, [the lightweight candidates were read without installing anything](tool-qualification.md): two source-only projects cover most of the register's processors, `libasm` (8051, TMS32010 and its family, Z80, 68000; Apache-2.0; a test file per decoder) and the DSP56300 toolkit in Rust (a disassembler round-tripped against Motorola's assembler over the whole encoding space; MIT). The ES5510 has one public decoder, MAME's, which Homebrew does not install as a tool. Sizes are compressed bottles read from registry headers, coverage is decoder files at pinned revisions, and nothing was built or run. Building one is proposed, with its budget, and waits for the owner's word.
 
 ## Sources examined for this register
 
@@ -164,6 +167,8 @@ The pinned sources of the earlier study are S2 to S6 of the [DSP source register
   the processor-module directory of its public API repository at `db546d3b1b80444dbc048c9cf150caa7e55a2f85`, S10;
   the SDCC home page and its Homebrew formula, S11. Binary Ninja has no processor module for any family of this
   register in that repository; its other repositories were not looked at.
+- The discussion of MAME pull request #13283 and three earlier revisions of the MIDIverb driver, for the pipeline of F01: the author's account of the circuit and the lines that choose the opcode and the delta, S15.
+- Homebrew formulae and their bottle sizes, and the decoder files, tests and licences of the lightweight tool candidates, S16.
 - Ghidra 12.2 for the tool review: its release record, README, Getting Started, What's New, the SLEIGH overview,
   the language definitions of its 8051, Z80, 68000, DATA and Toy modules and the 30 most recent advisories, at
   tag `Ghidra_12.2_build`; the Homebrew formulas `ghidra` and `openjdk@25`; Adoptium's JDK 25 record, S14.
@@ -171,7 +176,7 @@ The pinned sources of the earlier study are S2 to S6 of the [DSP source register
 ## Execution order and limits
 
 1. **F00**, done: the method on a known-answer programme.
-2. **F01**, done from documentation: the first architecture. A binary study needs the proposal above to be approved.
+2. **F01**, done from documentation: the first architecture, and the question of its pipeline answered as far as documentation and original programmes go. A binary study needs the seven authorization points of the proposal above to be answered.
 3. **F02**: pitch shifting and multi-processor scheduling, from the service and processor documents.
 4. **F03**: microprogrammed delay architecture. **F04**: general-purpose fixed-point arithmetic. **F05** and **F06**: host-loaded programmes, as documented for the specific unit.
 

@@ -41,29 +41,30 @@ original vectors, its trace is evidence about the simulator, not about a program
 
 ## Processor support, read at pinned revisions
 
-A name in a supported-target list is a claim by the tool's authors. "Not checked" means this study did not look.
+A name in a supported-target list is a claim by the tool's authors. "Not checked" means this study did not look;
+"not found" means the directory was listed and no decoder file named for it.
 
-| Processor family | Ghidra 12.2 | Rizin 0.9.1 | radare2 6.2.6 | Capstone 5.0.9 | MAME unidasm at `296d447` |
-|---|---|---|---|---|---|
-| Motorola 68000 family | listed, with CPU32 | m68k | m68k | not checked | m68000 to m68040, fscpu32 |
-| 8051 family | listed | 8051 | 8051 | not checked | i8051, i8052, i80c52, sab80515 |
-| Z80 | listed, with z180 | no file at four probed paths | not checked | not checked | z80 |
-| Hitachi H8 | not listed | h8300 | h8300 | not checked | h8, h8h, h8s2000, h8s2600 |
-| TI TMS320 | not listed | tms320 | c55x, c55x plus, gnu | TMS320C64x only | tms320c1x |
-| DSP56xxx | not listed | not listed | not listed | not listed | dsp56000, dsp56156, dsp563xx |
-| Ensoniq ES5510 | not listed | not listed | not listed | not listed | es5510, es5510gpr |
-| Ensoniq ES5505, ES5506 | not listed | not checked | not checked | not checked | not listed |
-| Fujitsu F2MC-16 | not checked | not checked | not checked | not checked | f2mc16 |
-| Custom microcode of discrete logic | none | none | none | none | none |
+| Processor family | Ghidra 12.2 | binutils 2.47 | `libasm` at `ce9ae2c` | DSP56300 toolkit at `f1b9fcd` | Rizin 0.9.1 | radare2 6.2.6 | Capstone at `next` | MAME unidasm at `296d447` |
+|---|---|---|---|---|---|---|---|---|
+| Motorola 68000 family | listed, with CPU32 | m68k | mc68000, 68000 to 68040; CPU32 not named | no | m68k | m68k | M68K, M680X | m68000 to m68040, fscpu32 |
+| 8051 family | listed | not found | i8051, and the 8048 family | no | 8051 | 8051 | not found | i8051, i8052, i80c52, sab80515 |
+| Z80 | listed, with z180 | z80 | z80, z8000 | no | no file at four probed paths | z80 | not found | z80 |
+| Hitachi H8 | not listed | not checked | not checked | no | h8300 | h8300 | not checked | h8, h8h, h8s2000, h8s2600 |
+| TI TMS320 | not listed | tic30, tic4x, tic54x, tic6x | tms32010 and 32015, 32020, 320C25, 320C26, 320C20x, 320C30 to C32, 320C5x | no | tms320, which is C55x | c55x, c55x plus, gnu | TMS320C64x only | tms320c1x, c3x, c5x |
+| DSP56xxx | not listed | not found | not found | disasm | not listed | not listed | not found | dsp56000, dsp56156, dsp563xx |
+| Ensoniq ES5510 | not listed | not found | not found | no | not listed | not listed | not found | es5510, es5510gpr |
+| Ensoniq ES5505, ES5506 | not listed | not checked | not checked | no | not checked | not checked | not checked | not listed |
+| Fujitsu F2MC-16 | not checked | not checked | not checked | no | not checked | not checked | not checked | f2mc16 |
+| Custom microcode of discrete logic | none | none | none | none | none | none | none | none |
 
 A listed decoder is not a qualified one. Before relying on one for a study, check its revision against the processor
 manual and test endianness, word packing, accumulator forms, parallel moves and delay addressing on original vectors.
 
 ## Ghidra, as the first general-purpose tool
 
-Read at `Ghidra_12.2_build` on 2026-12-18; nothing installed or run. The full review, with sizes, dependencies,
-security notes, a storage proposal and a five-stage qualification plan, is in
-`evals/firmware-reverse-engineering/ghidra-review.md`.
+Read at `Ghidra_12.2_build` on 2026-12-18; nothing installed or run. Its installation is deferred by the owner.
+The full review, with sizes, dependencies, security notes, a storage proposal and a five-stage qualification plan, is
+in `evals/firmware-reverse-engineering/ghidra-review.md`; the candidates that were read instead are below.
 
 - **What support means there.** Ghidra knows a processor when a processor module exists for it: a SLEIGH
   specification of the instruction set, compiled, with a processor and a compiler specification. SLEIGH is "a
@@ -88,6 +89,23 @@ security notes, a storage proposal and a five-stage qualification plan, is in
   vectors per family, 8051 first, frozen before the first run, compared by a scorer that classifies each
   difference; then against the decoder written here, which must agree with it on the vectors and on any real
   image. A row above moves from assumed to verified only with the date and the vectors.
+
+## Lightweight candidates, read without installing
+
+The general-purpose tools have little of the register's set. Two source-only projects have most of it, and one
+emulator has all but the custom microcode. `evals/firmware-reverse-engineering/tool-qualification.md` has the
+sizes, licences, decoder files, fixtures and history, with nothing installed or run.
+
+| Need | Candidate | Why it comes first | Fixtures it ships |
+|---|---|---|---|
+| 8051, TMS32010, Z80, 68000: an assembler and a decoder for each | `libasm` at `ce9ae2c`, Apache-2.0, C++14, "Linux, macOS" and embedded hosts | four of the priority families in one source tree of under 43 MB on GitHub | a test file per decoder, `make test` |
+| DSP56300 | the Rust toolkit at `f1b9fcd`, MIT | its disassembler was round-tripped against Motorola's assembler over the whole encoding space; its emulator against a simulator and a processor | disassembler tests; emulator goldens |
+| ES5510, and the widest coverage at once | MAME's `unidasm` at `296d447` | the only public ES5510 decoder, new in November 2026 | none for decoder output; the Homebrew formula installs the emulator only |
+
+Three findings from the files: Capstone has no Z80 decoder; the TMS320 decoders of radare2 and Rizin are for the
+C55x, not the TMS32010; binutils has the TMS320C3x, C4x, C54x and C6x and no C1x. Building any of these is an
+installation: it waits for the owner's word, in a private directory, and the decoder is still qualified on vectors
+from the manual before a decode is trusted.
 
 ## Machine drivers in MAME at `296d447`
 

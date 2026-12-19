@@ -24,7 +24,7 @@ A first architectural case study. It documents a processing architecture from a 
 | Arithmetic | A 16-bit accumulator and a 16-bit register. `ADDHF` adds half of a memory word; `LDHF` clears the accumulator and loads half; `STPOS` stores the register; `STNEG` stores its complement |
 | Memory | Four 16K by 4-bit dynamic RAM parts: 16384 words of 16 bits |
 | Addressing | After each instruction its delta is added to the memory address, modulo 16384 |
-| Pipeline | As the driver's loop has it, each slot executes the opcode of instruction i−2 and applies the delta of instruction i−1. The restated model pairs an instruction's opcode with its own delta and applies the delta after it. Which the hardware does is not known |
+| Pipeline | As the driver's loop has it, each slot executes the opcode of instruction i−2 and applies the delta of instruction i−1. The restated model pairs an instruction's opcode with its own delta and applies the delta after it. The two are one machine under an exact re-encoding; [execution-models.md](execution-models.md) establishes what differs, and what the author has said |
 | Timing | 6 MHz clock, two cycles per instruction: 23,437.5 samples per second |
 | Conversion | A 12-bit converter of the digital-to-analogue and successive-approximation kind, in the driver's account. The driver gives the processor 13-bit odd input samples and clamps its output at ±4095, where it says the hardware has saturation logic |
 
@@ -107,7 +107,7 @@ General statements, each demonstrated here on the model and each to be checked b
 ## Limits and open questions
 
 - **One secondary source.** Whether the hardware halves as the driver does, whether its accumulator saturates, and what its real programmes do are unknown. The driver's asymmetry on even negative values may be a fault of the driver.
-- **The restated model is not the driver's machine in one respect.** The model pairs an instruction's opcode with its own delta; the driver's loop executes the opcode of instruction i−2 with the delta of instruction i−1. Every result here is for the model. On any real microcode the pairing decides what each instruction means, and it is the first test of the [proposal](proposal.md) for a binary study.
+- **The restated model is not the driver's machine.** The model pairs an instruction's opcode with its own delta; the driver's loop executes the opcode of instruction i−2 with the delta of instruction i−1. Every result here is for the model. [execution-models.md](execution-models.md) shows that the two are one machine under an exact re-encoding, so these results are also what the driver's machine gives the re-encoded programmes; what they do not say is which bytes of a real ROM pair an opcode with which delta. The author of the driver states that the hardware delays the instruction and its address as the loop has it. That is REPORTED: no microcode has been read.
 - **One construction per structure.** The instruction counts here are what these programmes use, not a minimum.
 - **No multi-branch structure was built.** Summing several combs is awkward on this machine because every store changes the accumulator; what it costs is an open question.
 - **No allpass, no measurement of hardware, no listening.**
@@ -120,5 +120,6 @@ A binary study of the microcode ROM is proposed, not begun: [proposal.md](propos
     python3 evals/firmware-reverse-engineering/f01/experiments.py
     python3 evals/firmware-reverse-engineering/f01/experiments.py --check
     python3 evals/firmware-reverse-engineering/f01/failures.py --check
+    python3 -B evals/firmware-reverse-engineering/f01/pipeline_experiment.py
 
-Each of `machine.py` and `microcode.py` has a `--self-test`. Python 3.11 or later is needed for the criteria file. Standard library only.
+The pipeline study's own commands are at the end of [execution-models.md](execution-models.md). Each of `machine.py` and `microcode.py` has a `--self-test`. Python 3.11 or later is needed for the criteria file. Standard library only.
