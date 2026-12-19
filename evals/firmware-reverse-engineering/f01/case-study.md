@@ -24,8 +24,9 @@ A first architectural case study. It documents a processing architecture from a 
 | Arithmetic | A 16-bit accumulator and a 16-bit register. `ADDHF` adds half of a memory word; `LDHF` clears the accumulator and loads half; `STPOS` stores the register; `STNEG` stores its complement |
 | Memory | Four 16K by 4-bit dynamic RAM parts: 16384 words of 16 bits |
 | Addressing | After each instruction its delta is added to the memory address, modulo 16384 |
+| Pipeline | As the driver's loop has it, each slot executes the opcode of instruction i−2 and applies the delta of instruction i−1. The restated model pairs an instruction's opcode with its own delta and applies the delta after it. Which the hardware does is not known |
 | Timing | 6 MHz clock, two cycles per instruction: 23,437.5 samples per second |
-| Conversion | A 12-bit converter of the digital-to-analogue and successive-approximation kind, in the driver's account |
+| Conversion | A 12-bit converter of the digital-to-analogue and successive-approximation kind, in the driver's account. The driver gives the processor 13-bit odd input samples and clamps its output at ±4095, where it says the hardware has saturation logic |
 
 ## Engineering consequences
 
@@ -35,7 +36,7 @@ Each follows from the documented model. None was read from the device.
 2. **The budget is 125 instructions beyond the three fixed slots, and a loop is cheap.** A comb with a half in its loop takes four more instructions: three half-adds and a store.
 3. **Nothing survives to the output slot.** Every instruction between the input slot and the output slots changes the accumulator and the register, and no instruction clears the accumulator without loading a half into it. A computation starts right after the input slot, ends in a store, and the output slots read memory.
 4. **Coefficients are sums of halves.** A half costs one instruction. Three quarters needs a second ring of memory for the stored half and seven instructions. Decay therefore comes on a grid: with a half in the loop an echo train falls 60 dB in 9.97 passes, with three quarters in 24.01.
-5. **The accumulator wraps.** In the driver's model a sum above 32767 does not saturate. A comb driven by a constant 30000 settles into a cycle between 16310 and −27381 instead of the 60000 an ideal loop would give.
+5. **The accumulator wraps.** In the driver's model a sum above 32767 does not saturate. A comb driven by a constant 30000 settles into a cycle between 16310 and −27381 instead of the 60000 an ideal loop would give. The output converter clamps, by the driver's account; the loop does not.
 6. **Negation is a one's-complement store.** `STNEG` writes the complement, one below the negation, and it can only complement what is in the register. An output comes back into the register only through two halves, which clear the last bit of an odd value. A comb that subtracts through this store is not y = x − ½ y[n − L].
 7. **The halving rule matters, and it is not known.** Three rules were tried. They agree on positive values and part ways on negative ones.
 
@@ -106,10 +107,13 @@ General statements, each demonstrated here on the model and each to be checked b
 ## Limits and open questions
 
 - **One secondary source.** Whether the hardware halves as the driver does, whether its accumulator saturates, and what its real programmes do are unknown. The driver's asymmetry on even negative values may be a fault of the driver.
+- **The restated model is not the driver's machine in one respect.** The model pairs an instruction's opcode with its own delta; the driver's loop executes the opcode of instruction i−2 with the delta of instruction i−1. Every result here is for the model. On any real microcode the pairing decides what each instruction means, and it is the first test of the [proposal](proposal.md) for a binary study.
 - **One construction per structure.** The instruction counts here are what these programmes use, not a minimum.
 - **No multi-branch structure was built.** Summing several combs is awkward on this machine because every store changes the accumulator; what it costs is an open question.
 - **No allpass, no measurement of hardware, no listening.**
 - The wrong limits are in the frozen file and stay there. [failure-analysis.md](failure-analysis.md) says what each should have been and why it was not.
+
+A binary study of the microcode ROM is proposed, not begun: [proposal.md](proposal.md) states the questions that remain, which of the device's two stores answers each, the image, the authorization it needs and its budget. Nothing has been acquired.
 
 ## How to run
 
