@@ -1,0 +1,194 @@
+# Predictions for the execution-model study, worked out by hand from the emulator's loop and from the definitions
+# below, and committed before pipeline.py existed. Every value is [right, left], the value on the bus at the two
+# converter slots, as a signed 16-bit word. No limit is changed after a result is seen.
+#
+# A word is (op, delta). At slot s of every sample a model puts one opcode in force and adds one delta at the end:
+#
+#   opcode in force ........ word (s - latency) mod 128
+#   delta added at the end . word (s - latency) mod 128       order "after":  own delta after own opcode
+#                         . word (s - latency + 1) mod 128   order "before": own delta before own opcode
+#
+#   A   latency 0, after    machine.py, the model of the F01 case study
+#   N   latency 1, after    the driver's comment read literally: "the opcode comes from the previous instruction"
+#   L2  latency 2, after    control: the driver's latency with F01's pairing
+#   B0  latency 0, before   control: F01's latency with the driver's pairing
+#   D   latency 2, before   the driver's loop, midiverb.cpp lines 173-177 and 252 at 296d447
+#
+# What a slot does is the same in all five and is machine.py's: the input slot stores the bus whatever the opcode;
+# STPOS and STNEG put R or its complement on the bus and write memory; otherwise the memory word at the address is
+# read; the two converter slots emit the bus and load nothing; every other slot does A = A + half(bus), R = A.
+# Inputs are written as memory words, not through the converter. Every value below halves evenly and stays positive,
+# so no halving rule is exercised here.
+
+[index_table]                 # slot: [word supplying the opcode, word supplying the delta]
+D_slot_0 = [126, 127]
+D_slot_1 = [127, 0]
+D_slot_2 = [0, 1]
+D_slot_3 = [1, 2]
+D_slot_126 = [124, 125]
+D_slot_127 = [125, 126]
+A_slot_0 = [0, 0]
+A_slot_127 = [127, 127]
+N_slot_0 = [127, 127]
+N_slot_1 = [0, 0]
+L2_slot_0 = [126, 126]
+L2_slot_1 = [127, 127]
+L2_slot_2 = [0, 0]
+B0_slot_0 = [0, 1]
+B0_slot_127 = [127, 0]
+
+# ---- E1: which word's opcode is in force at the input slot.
+# All words (ADDHF, 0) except word 126 = (STPOS, 0). Input 4096, first sample.
+# A, N, B0: ADDHF is in force at slot 0, the input is stored at cell 0 and both converters read it back.
+# L2, D: STPOS is in force at slot 0, R (zero) replaces the input on the bus; the input never reaches memory.
+[E1]
+A = [4096, 4096]
+N = [4096, 4096]
+L2 = [0, 0]
+B0 = [4096, 4096]
+D = [0, 0]
+
+# ---- E2: which word's opcode is in force at the right converter, and what a store at a converter slot emits.
+# All words (ADDHF, 0) except word 96 = (STPOS, 0). Input 512; 95 slots load half of it: 95 x 256 = 24320.
+# A, B0: STPOS is in force at slot 0x60: R (24320) is emitted and stored; the left converter reads the cell.
+# N: ADDHF at 0x60 emits the input (512); STPOS at slot 97 stores R = 24320.
+# L2, D: ADDHF at 0x60 emits 512; one more load (24320 + 256 = 24576) precedes STPOS at slot 98.
+[E2]
+A = [24320, 24320]
+N = [512, 24320]
+L2 = [512, 24576]
+B0 = [24320, 24320]
+D = [512, 24576]
+
+# ---- E3: does an opcode act before or after its own delta is added.
+# All words (ADDHF, 0) except word 10 = (STPOS, +8) and word 11 = (ADDHF, -8). Input 1024; half is 512.
+# A: STPOS at slot 10 at cell 0 stores R = 9 x 512 = 4608; the converters read cell 0.
+# B0: STPOS at slot 10 acts at cell 8 (after its delta) and stores 4608 there; cell 0 keeps the input.
+# N: STPOS at slot 11, ten loads before it: 5120 stored at cell 0.
+# L2: STPOS at slot 12, eleven loads before it: 5632 stored at cell 0 (its delta is added only after slot 12).
+# D: STPOS at slot 12 at cell 8 (its delta was added after slot 11): 5632 leaves cell 0 at 1024.
+[E3]
+A = [4608, 4608]
+N = [5120, 5120]
+L2 = [5632, 5632]
+B0 = [1024, 1024]
+D = [1024, 1024]
+
+# ---- E5: the first delta of a sample.
+# All words (ADDHF, 0) except word 127 = (ADDHF, +7) and word 0 = (ADDHF, -7). Input 1024, every sample.
+# A: word 0's delta is added at once; the input is stored at cell 0 and everything else reads cell 16377, empty.
+# B0: the input itself is stored at 16377 and read back.
+# N, D: word 127's delta is added after slot 0 and word 0's after slot 1; from slot 2 the address is 0 again.
+# L2: the same two deltas, one slot later.
+[E5]
+A = [0, 0]
+N = [1024, 1024]
+L2 = [1024, 1024]
+B0 = [1024, 1024]
+D = [1024, 1024]
+
+# ---- E6: the accumulator across the sample boundary, and the first sample.
+# All words (ADDHF, 0) except word 96 = (STPOS, 0) and word 120 = (LDHF, 0). Input 128, three samples.
+# The converter emits the memory word except where STPOS is in force; LDHF clears A at its own slot in each model.
+# Under A the clear comes after the converters, so the second sample sees 95 loads since the clear, plus what the
+# STPOS at slot 0x60 left in cell 0. Under D the clear is at slot 122 and STPOS at slot 98, one cell write later.
+[E6]                          # samples 1 and 2
+A = [[6080, 6080], [30400, 30400]]
+N = [[128, 6080], [128, 27360]]
+L2 = [[128, 6144], [128, 24576]]
+B0 = [[6080, 6080], [30400, 30400]]
+D = [[128, 6144], [128, 24576]]
+
+# ---- U: a uniform programme. All words (ADDHF, 0): with every opcode alike, latency and pairing cannot show.
+[U]
+inputs = [4096, 4096]
+all_models = [[4096, 4096], [4096, 4096]]
+
+# ---- T: the two machines are one machine under a re-encoding.
+# rho(W)[j] = (W[j+2].op, W[j+1].delta), indices mod 128; rho_inv(V)[k] = (V[k-2].op, V[k-1].delta).
+# At every slot, D running rho(W) has the opcode of W[s] in force, the address A reaches for word s, and adds
+# W[s].delta at the end: the same bus, the same write, the same output and the same load at every slot, for the
+# first sample as for any other. So the outputs of both channels, the final memory, A, R and the address are equal.
+[translation]
+stimuli = ["s1", "s2", "step"]            # defined in [stimuli]
+programmes = ["through", "delay7", "delay800", "comb7", "comb800", "three_quarters7", "three_quarters800",
+              "negated7", "negated800"]
+halving = "documented"
+D_of_rho_W_equals_A_of_W = "outputs, memory, A, R and address identical in every case"
+A_of_rho_inv_W_equals_D_of_W = "outputs, memory, A, R and address identical in every case"
+family_A_equals_machine_run = "the (0, after) member gives the outputs of machine.run in every case"
+
+[stimuli]
+s1 = [0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+s2 = [4096, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+step = [4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 4096]
+
+# ---- I: what an image says under a convention. Three original pages, each written for A and re-encoded for D,
+# run under both. silent: every output of s2 is zero. memory: an output of s1 differs from s2 from the second
+# impulse on. The vectors are the first eight outputs of s2.
+#
+# Written for A, read as A: the pages work as designed. Written for A, read as D: under D the address at every
+# read is one cell past the address A gives the previous word, so the converters read the cell after the input
+# cell, and nothing has put the input there: all three are silent.
+# Written for D, read as D: as designed (that is T). Written for D, read as A: `through` is unchanged; `delay7`
+# delays both channels, where the design delays only the left; `comb7` passes half the input with no echo, because
+# its STPOS now acts at slot 2 on the input cell before the read that closes the loop.
+[image_test.read_A.encoding_A.through]
+state = ["audible", "no memory"]
+right = [4096, 0, 0, 0, 0, 0, 0, 0]
+left = [4096, 0, 0, 0, 0, 0, 0, 0]
+
+[image_test.read_A.encoding_A.delay7]
+state = ["audible", "memory"]
+right = [4096, 0, 0, 0, 0, 0, 0, 0]
+left = [0, 0, 0, 0, 0, 0, 0, 4096]
+
+[image_test.read_A.encoding_A.comb7]
+state = ["audible", "memory"]
+right = [4096, 0, 0, 4096, 0, 0, 0, 2048]
+left = [4096, 0, 0, 4096, 0, 0, 0, 2048]
+
+[image_test.read_D.encoding_A.through]
+state = ["silent", "no memory"]
+right = [0, 0, 0, 0, 0, 0, 0, 0]
+left = [0, 0, 0, 0, 0, 0, 0, 0]
+
+[image_test.read_D.encoding_A.delay7]
+state = ["silent", "no memory"]
+right = [0, 0, 0, 0, 0, 0, 0, 0]
+left = [0, 0, 0, 0, 0, 0, 0, 0]
+
+[image_test.read_D.encoding_A.comb7]
+state = ["silent", "no memory"]
+right = [0, 0, 0, 0, 0, 0, 0, 0]
+left = [0, 0, 0, 0, 0, 0, 0, 0]
+
+[image_test.read_D.encoding_D.through]
+state = ["audible", "no memory"]
+right = [4096, 0, 0, 0, 0, 0, 0, 0]
+left = [4096, 0, 0, 0, 0, 0, 0, 0]
+
+[image_test.read_D.encoding_D.delay7]
+state = ["audible", "memory"]
+right = [4096, 0, 0, 0, 0, 0, 0, 0]
+left = [0, 0, 0, 0, 0, 0, 0, 4096]
+
+[image_test.read_D.encoding_D.comb7]
+state = ["audible", "memory"]
+right = [4096, 0, 0, 4096, 0, 0, 0, 2048]
+left = [4096, 0, 0, 4096, 0, 0, 0, 2048]
+
+[image_test.read_A.encoding_D.through]
+state = ["audible", "no memory"]
+right = [4096, 0, 0, 0, 0, 0, 0, 0]
+left = [4096, 0, 0, 0, 0, 0, 0, 0]
+
+[image_test.read_A.encoding_D.delay7]
+state = ["audible", "memory"]
+right = [0, 0, 0, 0, 0, 0, 0, 4096]
+left = [0, 0, 0, 0, 0, 0, 0, 4096]
+
+[image_test.read_A.encoding_D.comb7]
+state = ["audible", "no memory"]
+right = [2048, 0, 0, 2048, 0, 0, 0, 0]
+left = [2048, 0, 0, 2048, 0, 0, 0, 0]
