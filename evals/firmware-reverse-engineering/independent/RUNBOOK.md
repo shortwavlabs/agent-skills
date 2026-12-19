@@ -1,6 +1,6 @@
 # Runbook: an independent analyst session on GLM 5.4
 
-For the owner or an operator. Everything here was written before any evaluation session was run. No session has been launched: each one draws on the owner's plan, and the standing rule is no additional inference session without approval.
+For the owner or an operator. Everything here was written before any evaluation session was run. No session has run: each one draws on the owner's plan, and the standing rule is no additional inference session without approval. With the owner's approval of three sessions, one launch was attempted on 2026-12-19 and stopped before any inference; the route is blocked on an owner action, recorded in the [report](../report.md).
 
 ## The decision
 
@@ -21,6 +21,8 @@ Labels are the research's: VERIFIED is reproduced by a program in this repositor
 | The harness summarises a long session's context while it works: this research session was continued from a summary in the middle of a task | OBSERVED | this session, 2026-12-18 |
 | A session at temperature 1 gives a different run every time | NOT VERIFIED | inferred from the recommended sampling; the setting itself is not exposed |
 | What memory, skills and other sessions' transcripts a new session can see | NOT VERIFIED | depends on the harness configuration; see the isolation checklist |
+| The command-line interface bundled with the app (zcode 0.18.4) cannot select the coding plan's model for a run without the app: four attempts on 2026-12-19, each refused before any inference with "Select a model before sending a message"; a session launched with it stopped on the same refusal and wrote nothing | OBSERVED | this session, 2026-12-19 |
+| Concurrency is tied to the plan's tier: Lite is recommended for one project at a time, Pro for one or two, Max for two or more. Subscription benefits are exclusive to the subscriber. The plan may be used only within officially supported tools and products, and use in unsupported tools may restrict the benefits; violations may bring rate limiting or account freezing | REPORTED | Z.AI's usage policy, [sources.tsv](../sources.tsv) S17. Which tier the owner's plan is, and whether this app and its command-line interface are among the supported tools: not established |
 
 ## Before any session
 
@@ -64,7 +66,7 @@ The task is written for this model's documented character: it puts every binding
 ## Authorization
 
 - Each session uses the owner's GLM Coding Plan quota. Launching needs the owner's approval, as every inference session has in this initiative.
-- The operator checks the plan's current terms for anything that bears on sessions started by an agent, on parallel sessions and on quota. This session has not read those terms and asserts nothing about them.
+- The operator checks the plan's current terms for anything that bears on sessions started by an agent, on parallel sessions and on quota. They were read on 2026-12-19 (S17): concurrency by tier, benefits exclusive to the subscriber, use only within supported tools. What they allow for sessions started by an agent is the owner's reading; this session asserts nothing about it.
 - The analyst's models are executed by the scorer with the operator's privileges, each in a separate process with a 120-second limit. They are code written by a model: read them, or run the scorer where that is acceptable.
 
 ## What to record

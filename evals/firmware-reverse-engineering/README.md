@@ -169,6 +169,7 @@ The pinned sources of the earlier study are S2 to S6 of the [DSP source register
   register in that repository; its other repositories were not looked at.
 - The discussion of MAME pull request #13283 and three earlier revisions of the MIDIverb driver, for the pipeline of F01: the author's account of the circuit and the lines that choose the opcode and the delta, S15.
 - Homebrew formulae and their bottle sizes, and the decoder files, tests and licences of the lightweight tool candidates, S16.
+- The coding plan's usage policy, for the terms of the evaluation sessions and the concurrency of each tier, S17.
 - Ghidra 12.2 for the tool review: its release record, README, Getting Started, What's New, the SLEIGH overview,
   the language definitions of its 8051, Z80, 68000, DATA and Toy modules and the 30 most recent advisories, at
   tag `Ghidra_12.2_build`; the Homebrew formulas `ghidra` and `openjdk@25`; Adoptium's JDK 25 record, S14.
