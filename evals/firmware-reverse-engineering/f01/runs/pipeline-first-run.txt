@@ -1,0 +1,89 @@
+index table: 15 of 15 agree
+  index D slot 0                               predicted [126, 127]                         result the same
+  index D slot 1                               predicted [127, 0]                           result the same
+  index D slot 2                               predicted [0, 1]                             result the same
+  index D slot 3                               predicted [1, 2]                             result the same
+  index D slot 126                             predicted [124, 125]                         result the same
+  index D slot 127                             predicted [125, 126]                         result the same
+  index A slot 0                               predicted [0, 0]                             result the same
+  index A slot 127                             predicted [127, 127]                         result the same
+  index N slot 0                               predicted [127, 127]                         result the same
+  index N slot 1                               predicted [0, 0]                             result the same
+  index L2 slot 0                              predicted [126, 126]                         result the same
+  index L2 slot 1                              predicted [127, 127]                         result the same
+  index L2 slot 2                              predicted [0, 0]                             result the same
+  index B0 slot 0                              predicted [0, 1]                             result the same
+  index B0 slot 127                            predicted [127, 0]                           result the same
+programmes E1, E2, E3, E5, E6, U: 30 of 30 agree
+  E1 A                                         predicted [[4096, 4096]]                     result the same
+  E1 N                                         predicted [[4096, 4096]]                     result the same
+  E1 L2                                        predicted [[0, 0]]                           result the same
+  E1 B0                                        predicted [[4096, 4096]]                     result the same
+  E1 D                                         predicted [[0, 0]]                           result the same
+  E2 A                                         predicted [[24320, 24320]]                   result the same
+  E2 N                                         predicted [[512, 24320]]                     result the same
+  E2 L2                                        predicted [[512, 24576]]                     result the same
+  E2 B0                                        predicted [[24320, 24320]]                   result the same
+  E2 D                                         predicted [[512, 24576]]                     result the same
+  E3 A                                         predicted [[4608, 4608]]                     result the same
+  E3 N                                         predicted [[5120, 5120]]                     result the same
+  E3 L2                                        predicted [[5632, 5632]]                     result the same
+  E3 B0                                        predicted [[1024, 1024]]                     result the same
+  E3 D                                         predicted [[1024, 1024]]                     result the same
+  E5 A                                         predicted [[0, 0]]                           result the same
+  E5 N                                         predicted [[1024, 1024]]                     result the same
+  E5 L2                                        predicted [[1024, 1024]]                     result the same
+  E5 B0                                        predicted [[1024, 1024]]                     result the same
+  E5 D                                         predicted [[1024, 1024]]                     result the same
+  E6 A                                         predicted [[6080, 6080], [30400, 30400]]     result the same
+  E6 N                                         predicted [[128, 6080], [128, 27360]]        result the same
+  E6 L2                                        predicted [[128, 6144], [128, 24576]]        result the same
+  E6 B0                                        predicted [[6080, 6080], [30400, 30400]]     result the same
+  E6 D                                         predicted [[128, 6144], [128, 24576]]        result the same
+  U A                                          predicted [[4096, 4096], [4096, 4096]]       result the same
+  U N                                          predicted [[4096, 4096], [4096, 4096]]       result the same
+  U L2                                         predicted [[4096, 4096], [4096, 4096]]       result the same
+  U B0                                         predicted [[4096, 4096], [4096, 4096]]       result the same
+  U D                                          predicted [[4096, 4096], [4096, 4096]]       result the same
+translation (27 cases): 0 of 3 agree
+X D of rho(W) equals A of W                    predicted ['identical in 27 cases']          result ['identical']
+X A of rho_inv(W) equals D of W                predicted ['identical in 27 cases']          result ['identical']
+X (0, after) equals machine.run                predicted ['identical in 27 cases']          result ['identical']
+image test: 23 of 36 agree
+  read_A encoding_A through state              predicted ['audible', 'no memory']           result the same
+X read_A encoding_A through right              predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [4096, 0, 0, 4096, 0, 0, 0, 0]
+X read_A encoding_A through left               predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [4096, 0, 0, 4096, 0, 0, 0, 0]
+  read_A encoding_A delay7 state               predicted ['audible', 'memory']              result the same
+X read_A encoding_A delay7 right               predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [0, 0, 0, 0, 0, 0, 0, 4096]
+  read_A encoding_A delay7 left                predicted [0, 0, 0, 0, 0, 0, 0, 4096]        result the same
+  read_A encoding_A comb7 state                predicted ['audible', 'memory']              result the same
+  read_A encoding_A comb7 right                predicted [4096, 0, 0, 4096, 0, 0, 0, 2048]  result the same
+  read_A encoding_A comb7 left                 predicted [4096, 0, 0, 4096, 0, 0, 0, 2048]  result the same
+  read_A encoding_D through state              predicted ['audible', 'no memory']           result the same
+X read_A encoding_D through right              predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [4096, 0, 0, 4096, 0, 0, 0, 0]
+X read_A encoding_D through left               predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [4096, 0, 0, 4096, 0, 0, 0, 0]
+  read_A encoding_D delay7 state               predicted ['audible', 'memory']              result the same
+  read_A encoding_D delay7 right               predicted [0, 0, 0, 0, 0, 0, 0, 4096]        result the same
+  read_A encoding_D delay7 left                predicted [0, 0, 0, 0, 0, 0, 0, 4096]        result the same
+  read_A encoding_D comb7 state                predicted ['audible', 'no memory']           result the same
+X read_A encoding_D comb7 right                predicted [2048, 0, 0, 2048, 0, 0, 0, 0]     result [4096, 0, 0, 4096, 0, 0, 0, 0]
+X read_A encoding_D comb7 left                 predicted [2048, 0, 0, 2048, 0, 0, 0, 0]     result [4096, 0, 0, 4096, 0, 0, 0, 0]
+  read_D encoding_A through state              predicted ['silent', 'no memory']            result the same
+  read_D encoding_A through right              predicted [0, 0, 0, 0, 0, 0, 0, 0]           result the same
+  read_D encoding_A through left               predicted [0, 0, 0, 0, 0, 0, 0, 0]           result the same
+  read_D encoding_A delay7 state               predicted ['silent', 'no memory']            result the same
+  read_D encoding_A delay7 right               predicted [0, 0, 0, 0, 0, 0, 0, 0]           result the same
+  read_D encoding_A delay7 left                predicted [0, 0, 0, 0, 0, 0, 0, 0]           result the same
+X read_D encoding_A comb7 state                predicted ['silent', 'no memory']            result ['audible', 'memory']
+X read_D encoding_A comb7 right                predicted [0, 0, 0, 0, 0, 0, 0, 0]           result [0, 0, 0, 0, 0, 0, 2048, 0]
+X read_D encoding_A comb7 left                 predicted [0, 0, 0, 0, 0, 0, 0, 0]           result [0, 0, 0, 0, 0, 0, 2048, 0]
+  read_D encoding_D through state              predicted ['audible', 'no memory']           result the same
+X read_D encoding_D through right              predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [4096, 0, 0, 4096, 0, 0, 0, 0]
+X read_D encoding_D through left               predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [4096, 0, 0, 4096, 0, 0, 0, 0]
+  read_D encoding_D delay7 state               predicted ['audible', 'memory']              result the same
+X read_D encoding_D delay7 right               predicted [4096, 0, 0, 0, 0, 0, 0, 0]        result [0, 0, 0, 0, 0, 0, 0, 4096]
+  read_D encoding_D delay7 left                predicted [0, 0, 0, 0, 0, 0, 0, 4096]        result the same
+  read_D encoding_D comb7 state                predicted ['audible', 'memory']              result the same
+  read_D encoding_D comb7 right                predicted [4096, 0, 0, 4096, 0, 0, 0, 2048]  result the same
+  read_D encoding_D comb7 left                 predicted [4096, 0, 0, 4096, 0, 0, 0, 2048]  result the same
+pipeline experiment: at least one prediction does not hold
