@@ -63,9 +63,9 @@ Ten branches stand on `main` in one chain, and one fix stands apart.
 | 5 | #73 | `research/dsp-integer-loops` | `a9ecf6e` | #77 | 5 files, +204 | the `dsp` skill: integer loops |
 | 6 | #76 | `skills/vintage-dsp-modeling` | `606c004` | #73 | 10 files, +1,091 | the second skill and its evidence map |
 | 7 | #78 | `research/third-checkpoint-report` | `5c1ca37` | #76 | +171 | this report's third checkpoint |
-| 8 | new | `research/tool-qualification-libasm` | `db66433` | #78 | +699 | the tool qualification |
-| 9 | new | `research/skill-qualification-q2-q3` | `0311990` | the branch of 8 | 14 files, +4,198 | Q-2, Q-3, the achievements, the guidance, the limits |
-| 10 | new | `research/fourth-checkpoint-report` | this commit | the branch of 9 | this report and the runbook | the fourth checkpoint |
+| 8 | #79 | `research/tool-qualification-libasm` | `db66433` | #78 | +699 | the tool qualification |
+| 9 | #80 | `research/skill-qualification-q2-q3` | `0311990` | the branch of 8 | 14 files, +4,198 | Q-2, Q-3, the achievements, the guidance, the limits |
+| 10 | #81 | `research/fourth-checkpoint-report` | this commit | the branch of 9 | this report and the runbook | the fourth checkpoint |
 
 **Recommended integration order:** the table's order. #74 first and on its own: every research branch is validated by a validator that leaves bytecode until #74 is in `main`, and nothing in the chain touches the two files #74 changes. Then the chain from #72 down, each into the one before it; GitHub moves each base to `main` as the one before it is merged. Last the three new branches.
 
@@ -102,10 +102,10 @@ Ten branches stand on `main` in one chain, and one fix stands apart.
 | Harness and scorers' self-tests | `libasm_qualify.py`, `reference.py` and `check.py` pass on Python 3.15 and 3.9; `libasm_qualify.py` also under `-O` |
 | The independent package | `package.py` re-derives `package.json.txt` and `heldout.json.txt` from the committed bytes; its self-test passes; the three staged copies equal the committed package, file by file |
 | Private manifests | `firmware-research-sources` 106 of 106, `vintage-dsp-sources` 21 of 21, `firmware-research-session-notes` 59 of 59, `tool-builds` 25 of 25 |
-| Full repository validator on the final revisions | recorded below, after the run |
-| Secrets in the chain's changes against `main` | recorded below, after the scan |
+| Full repository validator | **First run, at `75231bf`: 3 problems, all of one rule**, the repository's refusal of a home directory in its documents: the three project paths in the runbook's table of sessions. They are written as paths beside the repository now, and the absolute paths are given to the owner outside it. Second run: below |
+| Secrets in the chain's changes against `main` | 115 files; no credential pattern in any added line. The hits were the words "secrets scan" and the three project paths, since rewritten |
 
-VALIDATION_PLACEHOLDER
+VALIDATOR_RESULT_PLACEHOLDER
 
 ### Negative results of this checkpoint
 

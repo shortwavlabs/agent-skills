@@ -75,13 +75,13 @@ In the application the settings are chosen in its interface. Record what it expo
 
 ### The three sessions
 
-Each starts with the same message, and nothing more, in a new session on GLM 5.4 with reasoning `max`, whose working directory is the project path.
+Each starts with the same message, and nothing more, in a new session on GLM 5.4 with reasoning `max`, whose working directory is the project path. The paths are given relative to this repository's directory: each is a directory beside it, `firmware-fx16-analyst-runs/`. The repository's validator refuses a home directory in its documents, so the absolute paths are not written here; the owner has them from the checkpoint that staged the packages, and the private records' inventory names the folder.
 
 | Session | Project path | First message |
 |---|---|---|
-| `glm-5.4-2026-12-19-a` | `/Users/shortwavlabs/Workspace/shortwavlabs/firmware-fx16-analyst-runs/glm-5.4-2026-12-19-a` | `Read TASK.md in this directory and carry it out.` |
-| `glm-5.4-2026-12-19-b` | `/Users/shortwavlabs/Workspace/shortwavlabs/firmware-fx16-analyst-runs/glm-5.4-2026-12-19-b` | `Read TASK.md in this directory and carry it out.` |
-| `glm-5.4-2026-12-19-c` | `/Users/shortwavlabs/Workspace/shortwavlabs/firmware-fx16-analyst-runs/glm-5.4-2026-12-19-c` | `Read TASK.md in this directory and carry it out.` |
+| `glm-5.4-2026-12-19-a` | `../firmware-fx16-analyst-runs/glm-5.4-2026-12-19-a` | `Read TASK.md in this directory and carry it out.` |
+| `glm-5.4-2026-12-19-b` | `../firmware-fx16-analyst-runs/glm-5.4-2026-12-19-b` | `Read TASK.md in this directory and carry it out.` |
+| `glm-5.4-2026-12-19-c` | `../firmware-fx16-analyst-runs/glm-5.4-2026-12-19-c` | `Read TASK.md in this directory and carry it out.` |
 
 The dates are those of staging. A session's actual start is what its record holds.
 
