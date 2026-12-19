@@ -1,8 +1,138 @@
 # Report: vintage digital audio research initiative
 
-2026-12-18 and 2026-12-19 (UTC). One research session on the mission brief of Shortwav Labs, in three checkpoints. Branch `research/firmware-reverse-engineering`, draft pull request #72; above it, in order: #75, #77, #73, #76, and the branch of the third checkpoint's report. The tooling fixes are on #74. **The third checkpoint answers the owner's ten-point brief and comes first. The second and the first are kept below as they were written.**
+2026-12-18 and 2026-12-19 (UTC). One research session on the mission brief of Shortwav Labs, in four checkpoints. Branch `research/firmware-reverse-engineering`, draft pull request #72; above it, in order: #75, #77, #73, #76, and the branch of the third checkpoint's report. The tooling fixes are on #74. **The fourth checkpoint answers the owner's seven-point brief and comes first. The third, the second and the first are kept below as they were written.** The fourth checkpoint's branches, above the stack: `research/tool-qualification-libasm`, `research/skill-qualification-q2-q3`, `research/fourth-checkpoint-report`. The third checkpoint answers the owner's ten-point brief. The second and the first are kept below as they were written.**
 
 **No firmware was downloaded, opened, decoded or executed. No third-party disassembler or emulator was installed or run. Nothing is merged or installed.** Every programme, microcode list and model in this repository is original. None of them is a device's implementation, and nothing here says what any product's firmware does.
+
+## Fourth checkpoint: the seven-point brief
+
+Written on 2026-12-19 (UTC) after the owner's seven-point brief on the third checkpoint. Each point is taken in the owner's order. The third checkpoint is kept below as it was written. The work was done on three branches above #78: `research/tool-qualification-libasm`, `research/skill-qualification-q2-q3` and the branch of this report.
+
+**In this checkpoint one third-party tool was built and run, for the first time in the initiative:** `libasm`, from its pinned commit, in a private directory outside Git, on the TMS32010 alone. No firmware was downloaded, opened, decoded or executed. No evaluation session was run. Nothing is merged or installed.
+
+### Where each point stands
+
+| # | Asked for | Where | State |
+|---|---|---|---|
+| 1 | Desktop evaluation workflow | [independent/RUNBOOK.md](independent/RUNBOOK.md) | Three packages staged outside Git and verified; the runbook has the route, what is not enforced, and three prompts with their project paths. **Waiting on the owner to start the sessions.** Nothing else waits |
+| 2 | Processor-specific tool qualification | [tool-qualification.md](tool-qualification.md), [tools/libasm_qualify.py](tools/libasm_qualify.py) | **Done for the TMS32010.** Built within budget; 70 of 71 vectors hold; four findings where the tool does not hold. No other architecture exercised |
+| 3 | Vintage DSP skill qualification | `skills/vintage-dsp-modeling/references/qualification.md`, `evals/vintage-dsp-modeling/q2`, `evals/vintage-dsp-modeling/q3`, the skill's `references/application.md` | **Q-2 built, Q-3 begun; neither run.** Five achievements separated. Guidance written for the Furman project and for EPROM; nothing implemented |
+| 4 | MIDIverb authorization | [f01/proposal.md](f01/proposal.md), the limits under section 9 | The owner's limits recorded as limits. **Not authorization;** nothing acquired |
+| 5 | PR consolidation and review | below | Integration order, duplicates, dependencies, open qualifications and fragmentation set out. Full validator and a secrets scan on the final revisions: below |
+| 6 | Storage and coordination | below; the private records' `INVENTORY.md` | Private records kept, 91 MB, with four manifests current. No external backup, by the owner's decision. Staged packages kept. Unrelated scratch untouched. Every branch switch and commit of this checkpoint went through the guard |
+| 7 | Autonomous execution | this report | Continued without the sessions. Paused for no decision. Nothing merged or installed |
+
+### Tool qualification: `libasm` on the TMS32010
+
+- **Verified before building.** The archive of commit `ce9ae2cd` was extracted into a new directory and all 2,051 files were equal to the git blob digests of the tree from the GitHub API. Apache-2.0, from `LICENSE.md` and each file's header. The build was read first: two binaries from `cli/`, `src/`, `driver/` and `tracer/`, with a C++14 compiler and make and nothing else. 118 MB extracted; the 103 MB of generated tests removed as not needed; **45.6 MB in all, against the 100 MB allowed.** Built in 16 s with no warning, on macOS arm64: verified by building and running.
+- **The known answers** are composed from all sixty rows of the instruction table of TI's datasheet SPRS009C, each read from the text layer with its cell positions. The harness was committed before each of five runs.
+- **What holds:** 70 of 71 vectors encode to the table's words; a word is two bytes, least significant first, at twice its word address; those 70 give their words again through disassembly and assembly; none of the 31,431 words outside the table is named as an instruction; an unknown mnemonic is refused with no output file.
+- **What does not hold:**
+  1. `SST` with a direct address is refused by the assembler, though the table gives it the same 7-bit address as every other memory instruction. The disassembler prints its 128 words with the address offset by 128, flags 112 of them as its own overflow, and they are lost on reassembly.
+  2. Of the 128 indirect codes of each of the 30 instructions with a mode bit, 119 are "Unknown instruction" and dropped: 11,707 words.
+  3. `SACH` with a shift other than 0, 1 or 4 (640 words) and `LDPK` above 1 (30 words) are not named.
+  4. A round trip of the whole space loses 43,797 of 65,536 words, written as comments, and moves every later instruction to a lower address.
+  5. The disassembler exits 0 whatever it reports.
+- **For a study:** its disassembly is not a listing. The dropped words are in its comment lines with their addresses. SST's direct forms and the indirect forms need a decoder from the TMS320C1x User's Guide, which is not in the record.
+- **Not done:** the tool's own `make test`; `make install`; the 68000, Z80 and 8051 decoders, for which no manufacturer's manual is in the record. The DSP56300 toolkit is deferred until a DSP56300 study begins. Ghidra is not installed.
+
+### Skill qualification
+
+- **Q-2 is built, on the TMS32010 arithmetic as its datasheet states it.** The datasheet leaves two choices open, what the 32-bit accumulator does with a result beyond its range and when a written parameter takes effect. Five programmes and three stimuli each give 45 outputs and a table of 30 entries, frozen before any session. The reference rests on eleven vectors worked out by hand. Ten of the thirty alternatives differ from the baseline; twenty do not. [The record](../vintage-dsp-modeling/q2/README.md).
+- **Q-3 is begun.** The H3000 service manual is a scan with no text layer; its pages 26 to 28 were rendered and read: three TMS32010 elements, each with a divided-by-four clock of 4.65 MHz, kept in step with each other and with the brain processor, against an input rate of 44.1 kHz. Seven predictions are frozen by hand. **There is no model, no package and no scorer.** The pages on the mailboxes and the shared bus were not located. [The record](../vintage-dsp-modeling/q3/README.md).
+- **Five achievements are kept apart** in the skill's qualification reference: tool qualification, numerical model qualification, agent qualification, hardware fidelity, perceptual validation. What exists of each is stated, and none implies another.
+- **Guidance for two projects** is in the skill's `references/application.md`. For the Furman PQ-3, an analog equaliser: nothing in this skill describes its circuit, and the recommendation to keep the project where it is stands; what transfers is the method of assessing an emulation, in five steps. For EPROM: what can be prepared before any hardware is connected, and that no figure for the Daisy Seed exists.
+
+### The desktop application route
+
+- The command-line route is closed by the owner. The files of the abandoned launch are marked obsolete and kept.
+- The three packages, `glm-5.4-2026-12-19-a`, `-b` and `-c`, each hold the forty-nine files of the committed package with equal digests and the manifest, and nothing else: no reference interpreter, no generator, no held-out expectation. They are outside Git, beside the repository.
+- **Disclosed in the runbook:** filesystem isolation is not enforced; tools are offered and, as far as is established, cannot be restricted for one session; the network is not blocked. A session's independence rests on the task's words, the record of what was offered, and a search of its transcript afterwards.
+- Three prompts, each `Read TASK.md in this directory and carry it out.` in a new session on GLM 5.4 with reasoning `max`, at the three project paths.
+
+### Review of the stack
+
+Ten branches stand on `main` in one chain, and one fix stands apart.
+
+| Order | Pull request | Branch | Head | Into | Size against `main` | Topic |
+|---|---|---|---|---|---|---|
+| 1 | #74 | `fix/validator-bytecode-and-guard-own` | `c22d2e2` | `main` | 5 files, +90 | the validator's self-test writes no bytecode; the guard takes one path per `--own` |
+| 2 | #72 | `research/firmware-reverse-engineering` | `e78de55` | `main` | 76 files, +188,527 | the skill, F00, the register |
+| 3 | #75 | `research/freeze-generator-writes-nothing` | `12d95d6` | #72 | +172 | the first freeze's generator writes nothing; the judge reads the freeze commit |
+| 4 | #77 | `research/f01-execution-models` | `e205284` | #75 | 9 files, +1,366 | five execution models; tool candidates read |
+| 5 | #73 | `research/dsp-integer-loops` | `a9ecf6e` | #77 | 5 files, +204 | the `dsp` skill: integer loops |
+| 6 | #76 | `skills/vintage-dsp-modeling` | `606c004` | #73 | 10 files, +1,091 | the second skill and its evidence map |
+| 7 | #78 | `research/third-checkpoint-report` | `5c1ca37` | #76 | +171 | this report's third checkpoint |
+| 8 | new | `research/tool-qualification-libasm` | `db66433` | #78 | +699 | the tool qualification |
+| 9 | new | `research/skill-qualification-q2-q3` | `0311990` | the branch of 8 | 14 files, +4,198 | Q-2, Q-3, the achievements, the guidance, the limits |
+| 10 | new | `research/fourth-checkpoint-report` | this commit | the branch of 9 | this report and the runbook | the fourth checkpoint |
+
+**Recommended integration order:** the table's order. #74 first and on its own: every research branch is validated by a validator that leaves bytecode until #74 is in `main`, and nothing in the chain touches the two files #74 changes. Then the chain from #72 down, each into the one before it; GitHub moves each base to `main` as the one before it is merged. Last the three new branches.
+
+**Dependency problems:**
+
+- #73 is a change to the `dsp` skill, and it stands on the research chain only because its evidence is there. It cannot land before the research does without a rewrite of its history, which is the owner's to approve.
+- #75 corrects defects in files that #72 itself introduces. As #72 is unmerged, the two can be read as one; splitting them was for the record, not for review.
+- #76 and #77 share the reading of tool candidates; #78, the branch of 8 and this report all amend the same file.
+
+**Duplicate material:**
+
+- The three findings on other tools, that Capstone has no Z80 decoder, that the TMS320 decoders of radare2 and Rizin are for the C55x and that binutils has no C1x, are in [tool-qualification.md](tool-qualification.md) and in the `firmware-reverse-engineering` skill's `references/tools.md`. The record is the whole of it; the skill's reference is what an operator needs, and could point to the record for the rest.
+- The owner's decision on GLM 5.4 is restated in eight files. The canonical statement is the two skills' qualification references; the others could cite them.
+- The MIDIverb's seven authorization points are in [f01/proposal.md](f01/proposal.md) section 9, which is canonical, in this report and in the register's README.
+- This report's checkpoints repeat the pull requests' bodies. The bodies should be short and point here.
+
+**Qualifications still open:** agent qualification, on any task: no session has run. The tool, for every architecture but the TMS32010. The TMS32010 itself, for its indirect field and `SST`: the User's Guide is needed. Q-3's model. Hardware fidelity and perceptual validation, which need a unit. The DSP56300 toolkit, deferred. Ghidra, deferred.
+
+**Fragmentation:** ten pull requests in one chain is long. The three that carry only this report, #78, the branch of 8's report amendment and this one, could be one. The rest each carry a topic of their own.
+
+### Failures of this checkpoint
+
+- **The tool qualification harness ran five times.** Four commits corrected faults of the harness: listing addresses read as decimal, the whole space in one image, one vector beyond the assembler's range; one file for all the vectors, which hid seventy behind one refusal; a crash on a listing line's words; and report lines that did not say what became of a word. The criteria did not change, and every log is kept.
+- **A refused vector was attributed to the wrong instruction.** The second run's failure was recorded as LARK's; the log shows it was `SST 100`. `LARK` with 170 assembles. Corrected before the record was committed.
+- **Two drafts were wrong before their self-tests:** the first Q-2 scorer, and the run-compression helper of the harness. Neither was committed.
+- **A compile check left bytecode in the repository.** Removed at once; nothing was committed with it.
+- **The H3000 manual's table of contents does not match its pages.** Three pages were rendered before the right one was found, and the pages on the mailboxes were not.
+- **The guard's command was misremembered.** The commit and switch checks are `coordination.py check`; the storage guard has no such command. Every switch and commit of this checkpoint was checked, after that.
+
+### Verification of this checkpoint
+
+| What | Result |
+|---|---|
+| Harness and scorers' self-tests | `libasm_qualify.py`, `reference.py` and `check.py` pass on Python 3.15 and 3.9; `libasm_qualify.py` also under `-O` |
+| The independent package | `package.py` re-derives `package.json.txt` and `heldout.json.txt` from the committed bytes; its self-test passes; the three staged copies equal the committed package, file by file |
+| Private manifests | `firmware-research-sources` 106 of 106, `vintage-dsp-sources` 21 of 21, `firmware-research-session-notes` 59 of 59, `tool-builds` 25 of 25 |
+| Full repository validator on the final revisions | recorded below, after the run |
+| Secrets in the chain's changes against `main` | recorded below, after the scan |
+
+VALIDATION_PLACEHOLDER
+
+### Negative results of this checkpoint
+
+- **A listed tool is not a qualified tool.** `libasm` lists the TMS32010 and loses 43,797 of its 65,536 words on a round trip.
+- **The datasheet does not settle the device.** It gives field widths, one range in prose, and nothing on the overflow mode or the indirect field.
+- **Q-3 found less than was hoped.** The manual's pages on the processing elements are about clocking; the model that can be derived from them is a time budget.
+- **Nothing was measured.** No unit, no hardware, no listener.
+
+### Deviations of this checkpoint
+
+- The assembler's syntax was explored by hand before the vectors were frozen, to write them in a form it takes. The vectors are the table's; their wording is the tool's.
+- Q-3's divisions were checked with a calculator after they were written down; one was wrong by one sample and is corrected, as its record says.
+- Three datasheet pages and six of the service manual were rendered with `pdftoppm`, a tool already on the machine, to be read as images. Nothing was installed.
+- A note was written into `_operator/`, outside the repository, to mark the abandoned launch obsolete. Nothing there was deleted.
+
+### Remaining blockers and decisions for the owner
+
+1. **The three sessions.** They start with the owner, in the desktop application, at the three project paths. Until they run, the skill is not qualified on any model.
+2. **The integration order** above, or another.
+3. **The TMS320C1x User's Guide**, a public document, to settle the indirect field and `SST`. It would also make Q-2's rounding a statement rather than a silence.
+4. **A backup destination** for the private records, when one is approved.
+5. **The MIDIverb study**: unchanged. The rights basis and the authorized source before anything is acquired.
+6. **Q-3**: whether to continue it from the pages read, or to wait for the manual's pages on the mailboxes.
+
+### Resources of this checkpoint
+
+Private records, outside Git: 91 MB, of which `tool-builds/libasm-ce9ae2cd` is 45 MB; four manifests current; `INVENTORY.md` updated. The build directory holds the archive, the extracted source with its two binaries, the API records and the five logs. In Git: the harness, the Q-2 package and its frozen table, and the records. The coordination claim was held for the whole checkpoint and is released at its end.
 
 ## Third checkpoint: the ten-point brief
 
