@@ -27,8 +27,9 @@ Checks:
      record in operational/examples/ and every scenario in evals/ is valid (scripts/operational_records.py); the
      --self-test of both, and of scripts/security_check.py, runs with the skills' scripts. evals/ Markdown gets checks 2 and 5;
  10. an Operational Skills family skill (one carrying references/operational-core.md) keeps SKILL.md under 500 lines.
- 11. no compiled bytecode is in the tree: every self-test the validator starts runs with PYTHONDONTWRITEBYTECODE, so it writes
-     none; a bytecode folder found before the run, or left by it, is reported; and checks 5 and 6 do not read a compiled
+  11. no compiled bytecode is in the tree: every self-test the validator starts runs with PYTHONDONTWRITEBYTECODE, so it writes
+     none, and the validator's own process writes none either, however it was started, although it loads the repository's
+     scripts; a bytecode folder found before the run, or left by it, is reported; and checks 5 and 6 do not read a compiled
      file as source.
 Standard library only. Exit status 1 on any failure.
 """
@@ -63,6 +64,10 @@ MAX_SUBCKT_LINES, MAX_MODEL_PARAMS = 25, 12
 # A self-test the validator starts inherits this: it writes no bytecode beside a skill (a .pyc embeds the absolute
 # path of its source, which check 5 would read as a leak on the next run).
 CHILD_ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+# The validator's own process loads the repository's scripts (check_operational) through importlib, which caches a module
+# beside its source unless this is set. The workflow starts it as `python3 scripts/validate_skills.py`, without -B: without
+# this line the run writes scripts/__pycache__ and check 11 reports what it wrote.
+sys.dont_write_bytecode = True
 
 
 def source_files(directory: Path) -> list[Path]:
@@ -302,6 +307,40 @@ def bytecode_fixtures() -> list[str]:
             ran = run_self_tests([], [script])
             if bytecode_folders() or len(ran) != 2:
                 out.append(f"a self-test the validator starts wrote bytecode beside a skill: {sorted(bytecode_folders())}; runs {ran}")
+    # The validator's own process: it loads the repository's scripts through importlib (check_operational), which caches
+    # a module beside its source unless sys.dont_write_bytecode is set; and the workflow starts it without -B. So the
+    # module sets the flag itself. A child started plainly, without -B and without the variable, that runs the validator
+    # and loads a script must write none; the same child without the validator says whether this interpreter caches
+    # beside the source at all.
+    with tree({"skills/a/scripts/lib.py": "x = 1\n"}) as root:
+        lib, source = root / "skills" / "a" / "scripts" / "lib.py", Path(__file__).resolve()
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        probe = ("import importlib.util, runpy, sys\nfrom pathlib import Path\n"
+                 "if sys.argv[3] == 'validator':\n"
+                 "    runpy.run_path(sys.argv[2], run_name='validate_skills')['load_script'](Path(sys.argv[1]))\n"
+                 "else:\n"
+                 "    spec = importlib.util.spec_from_file_location('lib', sys.argv[1])\n"
+                 "    module = importlib.util.module_from_spec(spec)\n"
+                 "    spec.loader.exec_module(module)\n")
+        for flags in ([], ["-O"]):
+            plain = subprocess.run([sys.executable, *flags, "-c", probe, str(lib), str(source), "plain"],
+                                   capture_output=True, text=True, timeout=60, env=env)
+            if plain.returncode != 0:
+                out.append(f"bytecode fixture: the loader alone did not run {flags}: {plain.stderr[-200:]}")
+                continue
+            if not bytecode_folders():
+                # an interpreter that keeps its cache elsewhere (Apple's sets sys.pycache_prefix) writes none beside a source
+                print("NOTE: bytecode fixture: this interpreter keeps its cache away from the source; the validator's own flag makes no difference here")
+                break
+            for path in bytecode_folders():
+                shutil.rmtree(path)
+            own = subprocess.run([sys.executable, *flags, "-c", probe, str(lib), str(source), "validator"],
+                                 capture_output=True, text=True, timeout=60, env=env)
+            wrote = sorted(bytecode_folders())
+            if own.returncode != 0 or wrote:
+                out.append(f"the validator's own process wrote bytecode beside a script it loaded {flags}: {wrote} {own.stderr[-200:]}")
+            for path in bytecode_folders():
+                shutil.rmtree(path)
     return out
 
 
