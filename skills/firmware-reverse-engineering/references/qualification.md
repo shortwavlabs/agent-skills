@@ -9,8 +9,12 @@ Qualify the tool and the method separately from a device hypothesis.
    in plain integer arithmetic; a reference interpreter on the listing's mnemonics; nothing is adjusted to agree.
 3. Add decode vectors worked out by hand from the manual, valid and invalid, and compare them with the assembler.
 4. Freeze comparisons between fixtures too: two programmes designed to give the same output at every amplitude.
-5. Never run the generator again. It takes no arguments and will overwrite the evidence. The judge checks the frozen
-   file's digest, and the digests of the generators and sources recorded in it, before it judges anything.
+5. Give the generator a safe interface before it can do harm, and never run one that lacks it. The F00 generator was
+   run by mistake twice: a generator that writes when it is run will overwrite or recreate its evidence. Its default
+   should build the document and compare it with the committed file, byte for byte over what the freeze named, and
+   write nothing in any mode; its `--self-test` should be a test of that comparison, not the generator. The judge
+   checks the frozen file's digest, and the digests of the generators and sources recorded in it, before it judges
+   anything; and its fallback to the freeze commit needs a self-test, or it is found broken the day a generator changes.
 6. A change to frozen evidence is an owner-approved amendment that keeps the previous file. Until then an earlier
    verdict stands.
 7. Keep frozen evidence under a name the repository's validators do not misread: every `.json` under `evals/` is

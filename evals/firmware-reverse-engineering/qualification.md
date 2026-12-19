@@ -172,7 +172,8 @@ How the run went, in order: the first version of the prediction code could not p
 ### Deviation report
 
 - `freeze.py` takes no arguments. It was run by mistake while its usage was being checked, and it regenerated `frozen.json`. The regenerated file is byte-identical to the committed one (same sha256), and every generator and source digest recorded inside it matches, so no evidence changed. The file is now read-only in this checkout, and the grader checks its identity and provenance on every run. Regenerating frozen evidence is not an approved operation; it is reported here because it happened.
-- **The freeze was committed before a full validator run had completed.** The repository validator takes about ten minutes; it later found that every `.json` under `evals/` is validated as an operational record and that the frozen file is not one. The file was renamed to `frozen.json.txt` with its bytes unchanged (same sha256; git records a rename). `freeze.py` still writes `frozen.json`; it is not to be run.
+- **The freeze was committed before a full validator run had completed.** The repository validator takes about ten minutes; it later found that every `.json` under `evals/` is validated as an operational record and that the frozen file is not one. The file was renamed to `frozen.json.txt` with its bytes unchanged (same sha256; git records a rename). `freeze.py` on this branch still writes `frozen.json`; it is not to be run.
+- **The generator was run by mistake a second time**, on 2026-12-18 with `--self-test`, which it ignored. The stray file was not byte-identical to the first freeze: its list of fixture sources named the five the second freeze had added to the same directory, and nothing else differed. The three committed frozen files were verified unchanged by digest and the stray file was removed. **Both are corrected on `research/freeze-generator-writes-nothing`, stacked on this branch:** the generator builds its document and compares it with the first freeze as committed, writes nothing in any mode, and takes `--self-test` as a test of that comparison. There too the judge's fallback to the freeze commit is corrected: it read the commit from `evals/` instead of the repository, so a generator changed on disk would have been refused. No generator had changed, so it had never been exercised.
 - Bytecode caches left under `f00/` by running the harness failed the validator; they are removed, and the judge now leaves none behind.
 - The analyst and the judge were repaired against the frozen file during the first complete run. That is the intended use of a frozen file: the expectations did not move, the analyst did. The frozen file was not edited.
 
@@ -182,7 +183,7 @@ How the run went, in order: the first version of the prediction code could not p
     python3 evals/firmware-reverse-engineering/f00/qualify.py --mutate
     python3 evals/firmware-reverse-engineering/f00/amend_d1.py --self-test
 
-Each `f00/*.py` has a `--self-test`; all pass under Python 3.15.2 and 3.9.6 on macOS arm64, also with `-O`. The exit status is 1 while a fixture differs or a prediction is outside its criterion; after amendment D1 that is one prediction (`firsat`, below). A full validator run takes about ten minutes on this machine.
+Each `f00/*.py` has a `--self-test`; all pass under Python 3.15.2 and 3.9.6 on macOS arm64, also with `-O`. **Since the second freeze the exit status is 0:** every fixture of both freezes agrees and every prediction is inside its criterion. It was 1 after amendment D1, on one prediction (`firsat`), until the analyst was corrected. A full validator run takes about ten minutes on this machine.
 
 ### Amendment D1, applied 2026-12-18
 

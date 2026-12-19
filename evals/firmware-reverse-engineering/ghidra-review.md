@@ -80,7 +80,7 @@ Partly, and the part it meets is the smaller one. The register's questions are a
 
 - The README opens with a warning that some Ghidra versions have known vulnerabilities. The 30 most recent advisories were read; more exist. Each of the 30 is recorded as patched in 12.2 or in an earlier release. Most are denial of service on a crafted file: Mach-O, ELF, DEX, tar and zip archives, PEF, minidump, COFF. Others are path traversal and symlink faults in startup cleanup and imports. One critical advisory concerns the debugger's metadata export.
 - What follows for this initiative, if Ghidra is installed: 12.2 or later only; raw images imported with a chosen language, never a container format that is not needed; the debugger and the server never started; run as an ordinary user.
-- Homebrew's note for `openjdk@25` suggests `sudo ln` so that system wrappers find the JDK. It is not needed: the Getting Started document accepts a JDK on the `PATH` or `JAVA_HOME`. This initiative does not use `sudo`.
+- Homebrew's note for `openjdk@25` suggests a symbolic link under `/Library/Java`, created with administrator rights, so that system wrappers find the JDK. It is not needed: the Getting Started document accepts a JDK on the `PATH` or `JAVA_HOME`. This initiative works without administrator rights.
 - 12.2 enforces TLS server authentication and keeps a server allow list. Neither bears on offline analysis.
 
 ## 7. Storage and downloads, as a proposal
