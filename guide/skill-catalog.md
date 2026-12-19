@@ -1,6 +1,6 @@
 # Skill catalog
 
-23 skills in two families. The name in the first column is the stable identifier: the folder, the `name` in the skill's metadata and the name to ask an agent for. One-line descriptions come from each skill's `agents/openai.yaml`; the full scope and triggers are in its `SKILL.md`.
+24 skills in two families. The name in the first column is the stable identifier: the folder, the `name` in the skill's metadata and the name to ask an agent for. One-line descriptions come from each skill's `agents/openai.yaml`; the full scope and triggers are in its `SKILL.md`.
 
 - [Operational skills](#operational-skills)
 - [Circuits and signal processing](#circuits-and-signal-processing)
@@ -35,6 +35,7 @@ From a schematic to a validated real-time model, and the methods underneath.
 | [`guitar-dsp`](../skills/guitar-dsp/SKILL.md) | Guitar amp, pedal, and plugin DSP |
 | [`dsp-engineer`](../skills/dsp-engineer/SKILL.md) | Think DSP concepts with C++ recipes |
 | [`dsp`](../skills/dsp/SKILL.md) | Real-time audio DSP algorithms |
+| [`vintage-dsp-modeling`](../skills/vintage-dsp-modeling/SKILL.md) | Model vintage digital audio machines with provenance |
 | [`firmware-reverse-engineering`](../skills/firmware-reverse-engineering/SKILL.md) | Investigate authorized embedded audio ROMs with verifiable evidence |
 
 ## Plug-ins, languages and patching
@@ -79,6 +80,18 @@ Each area has one owner; the others link to it.
 
 The end-to-end playbook, with owners, is in `circuit-to-dsp`.
 
+### A vintage digital machine, from an image or a manual to a model
+
+Three skills, in the order the work passes through them. Each takes the previous one's record as its input and names what it hands on.
+
+| Area | Owner |
+|---|---|
+| Identifying the processor, reading an authorized image, recovering a programme and its arithmetic, qualifying a decoder | [`firmware-reverse-engineering`](../skills/firmware-reverse-engineering/SKILL.md) |
+| Building, grading and naming a model of the machine; its rates, converters and control path; what an emulation costs on a target | [`vintage-dsp-modeling`](../skills/vintage-dsp-modeling/SKILL.md) |
+| The general rules behind the numbers: fixed-point arithmetic, integer loops, fractional delay, reverberator design, resource budgets | [`dsp`](../skills/dsp/SKILL.md) |
+
+The modeling skill is written and not yet qualified on its target model; its [qualification reference](../skills/vintage-dsp-modeling/references/qualification.md) says what has and has not been run.
+
 ### Interactive gear in a plug-in editor
 
 The accepted Blender master stays intact; a semantic GLB is derived from it, validated in a browser, then embedded. The [integration sequence](../skills/juce-plugin/references/threejs-webview-ui.md#implementation-sequence) connects the parts.
@@ -102,6 +115,7 @@ Public material that the domain skills draw on. Skills also name their sources w
 | Skill | Sources |
 |---|---|
 | `dsp` | [musicdsp.org archive](https://www.musicdsp.org/), community algorithms and code (2001 to 2012) |
+| `vintage-dsp-modeling` | The [MAME project](https://github.com/mamedev/mame), whose Alesis MIDIverb driver, a BSD-3-Clause file, is the secondary source of its one modelled machine; manufacturer manuals named in its references, cited and not redistributed |
 | `dsp-engineer` | *Think DSP* by Allen B. Downey, Green Tea Press (CC BY-NC-SA 4.0) |
 | `faust-dsp` | Faust [documentation](https://faustdoc.grame.fr/), [libraries](https://faustlibraries.grame.fr/), [examples](https://faustdoc.grame.fr/examples/), [source](https://github.com/grame-cncm/faust) and [wiki](https://github.com/grame-cncm/faust/wiki) |
 | `juce-plugin` | [JUCE](https://juce.com/) by Raw Material Software: [CMake API](https://github.com/juce-framework/JUCE/blob/master/docs/CMake%20API.md), [examples](https://github.com/juce-framework/JUCE/tree/master/examples), [tutorials](https://juce.com/learn/tutorials/), [forum](https://forum.juce.com/c/development/21); [Gumroad licence API](https://gumroad.com/api#licenses); [Pamplejuce](https://github.com/sudara/pamplejuce) |

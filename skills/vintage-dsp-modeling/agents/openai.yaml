@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vintage DSP Modeling"
+  short_description: "Model vintage digital audio machines with provenance"
+  default_prompt: "Use $vintage-dsp-modeling to build and grade a model of a vintage digital audio machine, naming each part of it EXACT, DERIVED or APPROXIMATED."
