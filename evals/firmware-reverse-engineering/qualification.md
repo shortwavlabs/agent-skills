@@ -221,7 +221,7 @@ An analyst cannot describe what its evidence does not contain. The remedy is a s
 
 Before anything was written the hand work was checked against the interpreter, and it was wrong eleven times: a quotient taken by hand, a multiplication, eight flag words, two fixtures that did not do what their headers said, and four status facts. Every one was re-derived from the manual; in each the interpreter was right. The corrections are named in the frozen file itself, so that it does not suggest the hand work was right the first time.
 
-`freeze_b.py` writes nothing unless asked, never over a file that exists, and by default re-derives the document and compares it with the committed bytes.
+`freeze_b.py` writes nothing unless asked, never over a file that exists, and by default re-derives the document and compares it with the committed file. A generator whose digest has changed since the freeze is named in its output and is not counted as a difference: the judge reads such a generator as it was at the freeze commit. On 2026-12-19 two are named, `freeze.py` and `freeze_b.py` itself, and every expectation, hand value, the manual and the fixture sources are built again as committed.
 
 ### Criteria, fixed before the analyst and the prediction code were changed
 
