@@ -28,7 +28,7 @@ Every change, also of one line of text, goes through the six steps of the [secur
 
 ## What the validator checks
 
-Self-tests of every script, normally and under `-O`; links and anchors in the README, `skills/`, `rfcs/`, `operational/`, `evals/` and `guide/`; frontmatter and `agents/openai.yaml`; home-directory paths and embedded vendor models, in the same folders; generated copies; example records and scenario files; and that no new relative link leads from one skill into another. Its [docstring](../scripts/validate_skills.py) is the exact list.
+Self-tests of every script, normally and under `-O`; links and anchors in the README, `skills/`, `rfcs/`, `operational/`, `evals/` and `guide/`; frontmatter and `agents/openai.yaml`; home-directory paths and embedded vendor models, in the same folders; generated copies; example records and scenario files; that no new relative link leads from one skill into another; and that no bytecode folder is in the tree, which its own runs no longer leave. Its [docstring](../scripts/validate_skills.py) is the exact list.
 
 Two things it does not do. The leak checks are **patterns** (a home directory, a project path, a licence marker or a large model in code): they find what is listed, and no private name, secret or unpublished result that nobody listed. And it does not check external links, or whether a statement is true.
 
