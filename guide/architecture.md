@@ -4,7 +4,7 @@
 
 | Folder | Holds | Installed with a skill? |
 |---|---|---|
-| [skills/](../skills/) | 22 skills, one folder each | Yes, each on its own |
+| [skills/](../skills/) | 23 skills, one folder each | Yes, each on its own |
 | [operational/](../operational/README.md) | The single sources that the operational skills share: core rules, formats, canonical instruction blocks, shared modules | No; skills carry generated copies |
 | [scripts/](../scripts/) | The repository validator and its parts | No |
 | [evals/](../evals/) | Scenario records, trigger sets, cross-skill scenarios, mutation campaigns | No |

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Firmware Reverse Engineering"
+  short_description: "Investigate embedded audio ROMs with verifiable evidence"
+  default_prompt: "Use $firmware-reverse-engineering to plan and validate an authorized vintage audio firmware investigation."

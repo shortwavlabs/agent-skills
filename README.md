@@ -2,9 +2,9 @@
 
 Skills for AI coding agents: how to build audio software, and how to work on any project without losing evidence, stepping on others or spending more than agreed.
 
-A skill is a folder of instructions, references and sometimes tools that an agent loads when the work calls for it. There are 22, in two families:
+A skill is a folder of instructions, references and sometimes tools that an agent loads when the work calls for it. There are 23, in two families:
 
-- **Domain skills** (15): circuit models from SPICE to real-time DSP, JUCE and VCV Rack plug-ins, plugdata, Faust and Vult, and guitar gear in Blender.
+- **Domain skills** (16): firmware analysis, circuit models from SPICE to real-time DSP, JUCE and VCV Rack plug-ins, plugdata, Faust and Vult, and guitar gear in Blender.
 - **Operational skills** (7): shared checkouts, handovers, instructions, research evidence, resources, releases, storage.
 
 ## Who it is for

@@ -1,6 +1,6 @@
 # Skill catalog
 
-22 skills in two families. The name in the first column is the stable identifier: the folder, the `name` in the skill's metadata and the name to ask an agent for. One-line descriptions come from each skill's `agents/openai.yaml`; the full scope and triggers are in its `SKILL.md`.
+23 skills in two families. The name in the first column is the stable identifier: the folder, the `name` in the skill's metadata and the name to ask an agent for. One-line descriptions come from each skill's `agents/openai.yaml`; the full scope and triggers are in its `SKILL.md`.
 
 - [Operational skills](#operational-skills)
 - [Circuits and signal processing](#circuits-and-signal-processing)
@@ -35,6 +35,7 @@ From a schematic to a validated real-time model, and the methods underneath.
 | [`guitar-dsp`](../skills/guitar-dsp/SKILL.md) | Guitar amp, pedal, and plugin DSP |
 | [`dsp-engineer`](../skills/dsp-engineer/SKILL.md) | Think DSP concepts with C++ recipes |
 | [`dsp`](../skills/dsp/SKILL.md) | Real-time audio DSP algorithms |
+| [`firmware-reverse-engineering`](../skills/firmware-reverse-engineering/SKILL.md) | Investigate authorized embedded audio ROMs with verifiable evidence |
 
 ## Plug-ins, languages and patching
 

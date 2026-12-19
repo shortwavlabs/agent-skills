@@ -1,0 +1,116 @@
+# Predictions for the F01 case study, worked out by hand from the design of the original microcode and from the
+# documented architecture, and committed before machine.py was ever run. Each entry is [least, most].
+# A value outside its limits is reported as a miss; no limit is changed after a result is seen.
+# Source of the numbers: microcode.py and machine.py docstrings; case-study.md derives them.
+
+[through]                      # six samples, both output channels
+mismatches = [0, 0]
+slots = [3, 3]
+state_cells = [0, 0]
+channels_differ = [0, 0]
+
+[delay]                        # length 5, an impulse of 8192
+first_nonzero = [5, 5]
+nonzero_samples = [1, 1]
+peak = [8192, 8192]
+slots = [3, 3]
+state_cells = [5, 5]
+
+[comb]                         # y = x + 1/2 y[n-7], an impulse of 8192, halves toward zero
+nonzero_echoes = [14, 14]      # 8192, 4096, ... 1: fourteen echoes, then exactly zero
+echo_1 = [4096, 4096]
+echo_2 = [2048, 2048]
+echo_3 = [1024, 1024]
+echo_13 = [1, 1]
+echo_14 = [0, 0]
+ideal_mismatches = [0, 0]      # the same comb written as one integer recurrence
+documented_rule_mismatches = [0, 0]   # a positive impulse: the documented rule halves like toward zero
+slots = [7, 7]
+state_cells = [8, 8]
+channels_differ = [0, 0]
+
+[comb_three_quarters]          # y = x + 3/4 y[n-7]
+nonzero_echoes = [28, 28]
+echo_1 = [6144, 6144]
+echo_2 = [4608, 4608]
+echo_3 = [3456, 3456]
+echo_7 = [1093, 1093]          # 1093.5 before rounding: quantization starts here
+echo_27 = [1, 1]
+echo_28 = [0, 0]
+oracle_mismatches = [0, 0]
+slots = [11, 11]
+state_cells = [15, 15]
+channels_differ = [0, 0]
+
+[negated_comb]                 # subtraction through a one's-complement store, an impulse of 8192
+nonzero_echoes = [14, 14]
+echo_1 = [-4096, -4096]
+echo_2 = [2047, 2047]
+echo_3 = [-1024, -1024]
+echo_8 = [31, 31]
+echo_12 = [1, 1]
+echo_13 = [-1, -1]
+echo_14 = [0, 0]
+ideal_max_error = [1, 1]       # against y = x - 1/2 y[n-7] with the same halving
+oracle_mismatches = [0, 0]
+slots = [11, 11]
+state_cells = [8, 8]
+
+[half_rules]                   # y = x + 1/2 y[n-7], an impulse of -8192
+toward_zero_nonzero = [14, 14]
+toward_zero_echo_1 = [-4096, -4096]
+toward_zero_sum = [-16383, -16383]
+toward_zero_echo_14 = [0, 0]
+documented_nonzero = [13, 13]  # even negative values are halved one further toward zero
+documented_echo_1 = [-4095, -4095]
+documented_sum = [-16370, -16370]
+documented_echo_13 = [0, 0]
+floor_nonzero = [15, 15]       # -1 halves to -1: the tail never returns to silence
+floor_echo_1 = [-4096, -4096]
+floor_sum = [-16385, -16385]
+floor_echo_14 = [-1, -1]
+positive_samples_differing = [0, 0]   # the three rules agree on a positive impulse
+
+[negated_rules]                # the one's-complement comb, an impulse of 8192, 730 samples
+toward_zero_nonzero = [14, 14]
+documented_nonzero = [13, 13]
+floor_nonzero = [59, 59]       # then 0 and -1 alternate at every other echo, forever
+floor_at_721 = [-1, -1]
+floor_at_728 = [0, 0]
+
+[overflow]                     # y = x + 1/2 y[n-7], a step of 30000: 60000 does not fit in 16 bits
+last14_max = [16310, 16310]
+last14_min = [-27381, -27381]
+ideal_gain = [2.0, 2.0]
+oracle_mismatches = [0, 0]
+
+[dc_gain]                      # the same comb, constant inputs
+out_2000 = [4000, 4000]
+out_2001 = [4000, 4000]        # an odd input loses one step in the double half-add
+ratio_2001 = [1.9989, 1.9991]
+
+[response]                     # the same comb, 2000 alternating in sign every 7 samples
+last14_max = [1334, 1334]
+last14_min = [-1333, -1333]
+peak_gain_ideal = [2.0, 2.0]
+notch_gain_ideal = [0.6666, 0.6668]
+
+[decay]                        # passes through the loop to fall by 60 dB, and what the tails reach
+passes_60db_half = [9.9657, 9.9659]
+passes_60db_three_quarters = [24.0111, 24.0114]
+ideal_echo_24 = [8.21, 8.23]
+machine_echo_24 = [6, 6]
+tail_beyond_60db_half = [4.034, 4.035]
+tail_beyond_60db_three_quarters = [3.988, 3.990]
+
+[density]                      # four ideal combs of 1116, 1188, 1277 and 1356 samples, no machine
+distinct_echoes_first_second = [76, 76]
+echo_rate_per_second = [76.36, 76.37]
+single_comb_echo_rate = [21.000, 21.001]
+
+[reach]                        # from the documented constants
+delays_in_one_hop = [16383, 16383]
+max_delay_ms = [699.07, 699.09]
+slots_at_16000 = [7, 7]
+instruction_ns = [333.33, 333.34]
+sample_us = [42.66, 42.67]
