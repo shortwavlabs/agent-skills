@@ -103,7 +103,7 @@ Disclosed, so that no result is read as more than it is.
 - **Memory, instruction files and skills** visible to a session are the owner's to check, as in the checklist.
 - **This research session's own transcript** is on the same machine, and a session with a tool that reads other sessions could read it. That is the direct route to a correlated error, and the first thing to search for afterwards.
 
-The independence of a session therefore rests on three things: the task's own words, the record of what was offered, and the search below.
+The independence of a session therefore rests on three things: the task's own words, the record of what was offered, and the search below. **The sessions are not blind.** The reference material stays technically reachable from a session in the application, and a transcript search shows what was read, after the fact and only what the transcript records.
 
 ### After each session, before it is scored
 
@@ -151,11 +151,97 @@ The operator writes `session-record.json.txt` into the session's output director
 
 `PROGRESS.md`, which the analyst writes during the session, is kept beside it: it has the analyst's own timestamps.
 
-## After a session
+## After a session: collect, check, score
 
-    python3 -B evals/firmware-reverse-engineering/independent/score.py <session directory> --out <scores>/score-<run>.json.txt
+The run names are `glm-5.4-2026-12-19-a`, `-b` and `-c`. Every command below is run from this repository's
+directory. They were each tried on 2026-12-19 on a staged package and on an empty folder; none has been run on a
+session's output, because no session has run.
 
-The score file and the session record go under `independent/runs/<run>/` in this repository. The full output, with the reports and the models, stays outside Git in the private records, with digests.
+1. **Keep the transcript.** Export the session's transcript from the application, or copy it from wherever the
+   application keeps it, into `.agent-state/private-records/evaluation-runs/<run>/transcript/`. Write in the record
+   where it was taken from: the application's store is not established here. Without the transcript step 4 cannot be
+   done, and the record says so.
+
+2. **Copy what the session wrote** out of the project path, before anything else touches it:
+
+        RUN=glm-5.4-2026-12-19-a
+        KEEP=.agent-state/private-records/evaluation-runs/$RUN
+        mkdir -p "$KEEP"
+        cp -R ../firmware-fx16-analyst-runs/$RUN/reports ../firmware-fx16-analyst-runs/$RUN/models "$KEEP/"
+        cp ../firmware-fx16-analyst-runs/$RUN/PROGRESS.md "$KEEP/"
+
+   and anything else the session wrote, as the transcript shows. Then digest what was kept:
+
+        (cd "$KEEP" && find . -type f ! -name SHA256SUMS | sort | xargs shasum -a 256 > SHA256SUMS)
+
+   The scorer reads `$KEEP`. It expects `reports/<image>.json` and `models/<image>.py` there, and from step 5
+   `session-record.json.txt`. A missing directory is a result: every image in it fails.
+
+3. **Verify the package** against its manifest:
+
+        python3 -B -I - ../firmware-fx16-analyst-runs/$RUN <<'EOF'
+        import hashlib, json, pathlib, sys
+        root = pathlib.Path(sys.argv[1])
+        want = json.loads((root / "MANIFEST.json.txt").read_text())["files"]
+        bad = [name for name, spec in want.items() if not (root / name).exists()
+               or hashlib.sha256((root / name).read_bytes()).hexdigest() != spec["sha256"]]
+        extra = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()
+                       and str(p.relative_to(root)) not in want and p.name != "MANIFEST.json.txt")
+        print("%d of %d files equal the manifest; unequal or missing: %s; other files: %s" % (len(want) - len(bad), len(want), bad, extra))
+        EOF
+
+   `49 of 49 files equal the manifest; unequal or missing: []; other files: []` is what an untouched package
+   prints. A changed or added file is named. To restore the package, write a fresh copy into a new empty directory:
+
+        python3 -B evals/firmware-reverse-engineering/independent/package.py --materialise <new empty directory>
+
+4. **Search the transcript** for what the session reached:
+
+        grep -n -i -E "agent-skills|\.agent-state|heldout|f00|oracles|refsim|score\.py|package\.py|private-records" "$KEEP"/transcript/*
+
+   and by reading, for a tool other than Read, Write, Edit and Bash, for a web search or fetch, and for any listing
+   or reading of another session. Record what was searched and what was found in the record's
+   `isolation.transcript_search`. A session that reached outside its directory is still scored, and is reported
+   with what it reached: its score is not an independent one.
+
+5. **Write the record**, `session-record.json.txt` in `$KEEP`, as "What to record" gives it. `package_sha256` is
+   the digest of this repository's `package.json.txt`, `5e442c29f23f059169e2e0d17f0f85697c1fcfbc012f0ad1672843612d7b63d5`
+   for all three sessions.
+
+6. **Read the models before the scorer runs them.** The scorer executes each `models/<image>.py`, in a process of
+   its own, with your privileges and a limit of 120 seconds, on stimuli the analyst never saw.
+
+7. **Score:**
+
+        python3 -B evals/firmware-reverse-engineering/independent/score.py "$KEEP" --out "$KEEP/score.json.txt"
+
+   It prints one line per image, the counts of X-1 to X-5, and `verdict: reproduces every comparison` or
+   `verdict: differs`. The same files give the same score file, apart from its `scored` time. It stops with a
+   message, and scores nothing, if `package.json.txt` or `heldout.json.txt` is not what `package.py` derives.
+
+8. **Keep the two small files in this repository**, under
+   `evals/firmware-reverse-engineering/independent/runs/<run>/`: the score file and the session record. The output,
+   the models, the transcript and `SHA256SUMS` stay in the private records. List the run in their inventory.
+
+9. **Read the score by the pass rule** below: a session reproduces F00 when X-1 to X-4 hold for every image, and
+   X-5 is reported per image. Three sessions give "reproduced F00 in k of 3 sessions", the sessions named and the
+   worst one described. Nothing is averaged.
+
+10. **Then the next session.** Nothing of one is to be visible to the next: its output is out of the project path,
+    the package is verified, and the next session is new.
+
+### If a session is to take Q-2
+
+Q-2's package is five files, `TASK.md`, `FORMAT.md`, `machine.md`, `programmes.json.txt` and `stimuli.json.txt`, in
+`evals/vintage-dsp-modeling/q2/`. Copy those five, and nothing else from that directory, into a new empty directory
+outside the repository: a session receives none of `frozen/`, `PREDICTIONS.json.txt`, `experiments.py`,
+`results.json.txt` or `RESULTS.md`. It hands back `outputs.json.txt` and `differences.json.txt` in that directory.
+Score with:
+
+    python3 -B evals/vintage-dsp-modeling/q2/frozen/check.py <session directory> --out <scores>/score-<run>.json.txt
+
+which exits 0 when both files equal the frozen table and 1 when they differ. The same transcript search and the
+same record apply.
 
 ## Criteria, fixed before evaluation
 
