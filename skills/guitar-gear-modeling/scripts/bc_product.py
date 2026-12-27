@@ -10,7 +10,8 @@
 It runs Blender Components (the authoritative implementation; see blender_components_pin.json beside this file) and
 adds nothing of its own: every step is one `pedal` command of that checkout, in the order below, and the first step
 that fails ends the run with that command's own problems. The checkout is found from --components or the
-BLENDER_COMPONENTS environment variable, and must be at the pinned commit or a descendant of it.
+BLENDER_COMPONENTS environment variable, and must be at the pinned commit or a descendant of it. A second run into
+the same DIR needs --replace: the build does not overwrite an output.
 
     validate   the specification is checked (pure Python)
     layout     DIR/layout.svg: where everything lies, before anything is built (pure Python)
@@ -75,7 +76,7 @@ def steps(spec, out, opt):
         a = ["export", built, "-o", os.path.join(out, "runtime")] + rep
         if opt.get("--master-materials"): a += ["--materials", "master"]
         if opt.get("--optimize"): a.append("--optimize")
-        if opt.get("--profile"): a += ["--profile", opt["--profile"]]
+        if opt.get("--profile"): a += ["--profile", os.path.abspath(opt["--profile"])]      # the command runs in the checkout: a relative path would be read there
         s.append(("export", a))
     if opt.get("--layers"): s.append(("layers", ["export", built, "--layers", os.path.join(out, "layers_" + opt["--layers"]), "--view", opt["--layers"]] + rep))
     return s
@@ -86,7 +87,8 @@ def run(spec, out, opt, root, call=None):
     call = call or (lambda argv, env: subprocess.run(argv, capture_output=True, text=True, env=env, cwd=root))
     env = dict(os.environ); record = dict(kind="product-run", specification=os.path.basename(spec), authority=dict(repository=PIN["repository"], pinned=PIN["commit"]), steps=[])
     if opt.get("--assets"): env["PEDAL_ASSETS"] = os.path.abspath(opt["--assets"])
-    os.makedirs(out, exist_ok=True); status = 0
+    status = 0
+    if not opt.get("--dry-run"): os.makedirs(out, exist_ok=True)
     for name, args in steps(spec, out, opt):
         argv = [sys.executable, "-B", os.path.join(root, "pedal")] + args; shown = "pedal " + " ".join(args)
         if opt.get("--dry-run"): print(shown); record["steps"].append(dict(step=name, command=shown, status=None)); continue
@@ -134,12 +136,13 @@ def self_test():
             return call
         st, rec = run("spec.json", out, {"--runtime": True, "--optimize": True, "--layers": "top", "--render": True, "--assets": t}, root, fake(None))
         check("the steps run in order: validate, layout, resolve, build, check, render, export, layers", st == 0 and [s["step"] for s in rec["steps"]] == ["validate", "layout", "resolve", "build", "check", "render", "export", "layers"] and log[0][1] == os.path.abspath(t))
+        check("a profile's path is made absolute", ("--profile " + os.path.abspath("p.json")) in " ".join(steps("s.json", "o", {"--runtime": True, "--profile": "p.json"})[-1][1]) + " " and "--profile " + os.path.abspath("p.json") in " ".join(steps("s.json", "o", {"--runtime": True, "--profile": "p.json"})[-1][1]))
         check("the export carries what was asked", "--optimize" in rec["steps"][6]["command"] and "--layers" in rec["steps"][7]["command"] and "--view top" in rec["steps"][7]["command"])
         check("the run is recorded", json.load(open(os.path.join(out, "product_run.json")))["status"] == 0)
         del log[:]; st, rec = run("spec.json", out, {"--runtime": True}, root, fake("build"))
         check("the first failed step ends the run with its status and problems", st == 4 and [s["step"] for s in rec["steps"]] == ["validate", "layout", "resolve", "build"] and rec["steps"][-1]["problems"] == [dict(code="x")] and [a for a, _ in log][-1] == "build")
         st, rec = run("spec.json", os.path.join(t, "dry"), {"--dry-run": True, "--runtime": True, "--master-materials": True}, root, fake(None))
-        check("a dry run starts nothing and writes no record", st == 0 and "--materials master" in rec["steps"][-1]["command"] and not os.path.exists(os.path.join(t, "dry", "product_run.json")))
+        check("a dry run starts nothing and writes no record", st == 0 and "--materials master" in rec["steps"][-1]["command"] and not os.path.exists(os.path.join(t, "dry")))
         try: parse(["--nope"]); bad = False
         except ValueError: bad = True
         check("an unknown option is refused", bad)

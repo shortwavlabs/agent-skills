@@ -14,10 +14,10 @@ Read [construction standards](references/construction-standards.md) for referenc
 For a pedal that can be described by a specification (catalog components on an enclosure, with a layout, finishes, engraving and ageing), do not model by hand: run Blender Components, the authoritative implementation, and judge its results with these skills. Read [the Blender Components workflow](references/blender-components.md) first: setup against a pinned revision, the catalog, specifications and examples, layout previews, the editable master, the runtime GLB and contract, 2D layers, validation, resources, troubleshooting and what is experimental or incomplete. One command covers it:
 
 ```bash
-python3 scripts/bc_product.py SPEC --out DIR --runtime --optimize
+python3 scripts/bc_product.py SPEC --out DIR --runtime --master-materials
 ```
 
-[`bc_product.py`](scripts/bc_product.py) only runs that checkout's own commands in order; it holds no modeling, baking or export logic. Hand modeling as described below remains the way for amplifiers, cabinets, rack gear, parts the catalog lacks, and one-off refinements of an accepted master.
+[`bc_product.py`](scripts/bc_product.py) only runs that checkout's own commands in order; it holds no modeling, baking or export logic. Without `--master-materials` the export bakes materials (minutes); that reference says what has and has not been run. Hand modeling as described below remains the way for amplifiers, cabinets, rack gear, parts the catalog lacks, and one-off refinements of an accepted master.
 
 ## Runtime GLB export
 

@@ -18,7 +18,7 @@ Read only the references needed for the task:
 
 When the product comes from a Blender Components specification (the `guitar-gear-modeling` skill, `references/blender-components.md`), its finishes, inks, engraving and ageing are declared in the specification and built by that library; ask it what it supports (`./pedal info finishes`, `surfaces`, `ageing`) and do not rebuild those materials by hand. Its export bakes base colour, ORM and normal maps by material family, and can bake relief onto flat geometry (experimental; see the boundaries in that reference).
 
-**Authority.** Blender Components holds the authoritative copy of the bake (`materials/pbr_bake.py`). [`scripts/pbr_bake.py`](scripts/pbr_bake.py) here is a byte-identical mirror for hand-built scenes: change it there first, then mirror it. [`scripts/authority_check.py`](scripts/authority_check.py) fails when the mirror differs from the digest pinned in `scripts/blender_components_pin.json`.
+**Authority.** Blender Components holds the authoritative copy of the bake (`materials/pbr_bake.py`). [`scripts/pbr_bake.py`](scripts/pbr_bake.py) here is a byte-identical mirror for hand-built scenes: change it there first, then mirror it. [`scripts/authority_check.py`](scripts/authority_check.py) fails when the mirror differs from the digest pinned in `scripts/blender_components_pin.json`. The mirror stays because hand-built scenes need the bake too and this skill is installed without that private repository; `wear_library.py` and `material_inspect.py` have no counterpart there and remain this skill's own.
 
 ## Runtime glTF materials
 

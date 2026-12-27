@@ -9,7 +9,7 @@ for what the boundaries below exclude.
 
 The repository is private (`shortwavlabs/blender-components`); access is the owner's to grant. The revision these
 pages were written against is pinned in [`blender_components_pin.json`](../scripts/blender_components_pin.json): a
-commit on unmerged draft pull requests. Check a checkout against it before trusting a command here.
+commit not yet on that repository's default branch. Check a checkout against it before trusting a command here.
 
 ## Set up, once
 
@@ -29,22 +29,26 @@ git -C "$BLENDER_COMPONENTS" checkout 7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769
 python3 scripts/bc_product.py --doctor
 ```
 
-Needs: Python 3.10 or later (standard library only), `git`, and Blender 5.2 for the steps marked Blender (its path
-in the `BLENDER` environment variable when it is not the default application). Nothing else is installed. Commands
-below are run from the checkout unless they name this skill's `scripts/` folder.
+Needs: Python 3 (standard library only; run on 3.15, older versions untested), `git`, and Blender 5.2 for the
+steps marked Blender (its path in the `BLENDER` environment variable when it is not the default application on
+macOS). Nothing else is installed. `scripts/...` below is this skill's folder; `./pedal` stands for
+`"$BLENDER_COMPONENTS"/pedal`, which can be run from anywhere; `docs/`, `examples/`, `products/` and `tools/` are
+folders of the checkout.
 
 ## One command
 
 ```bash
-python3 scripts/bc_product.py SPEC --out DIR --runtime --optimize
+python3 scripts/bc_product.py "$BLENDER_COMPONENTS/examples/layout/kiln/spec.json" --out out/kiln --runtime --master-materials
 ```
 
 [`bc_product.py`](../scripts/bc_product.py) runs the steps of the table below in order, stops at the first that
-fails with that step's own problems, and records the run in `DIR/product_run.json`. Add `--master-materials` for a
-GLB in seconds instead of minutes (constants where a material is procedural), `--render` for preview renders,
-`--layers VIEW` for 2D layers of one view, `--assets FOLDER` for a product's own fonts and artwork, `--dry-run` to
-print the commands only. Measured on a three-knob demonstration: specification to checked master and
-master-materials GLB in 11 seconds.
+fails with that step's own problems, and records the run in `DIR/product_run.json`. This form was run at the pinned
+commit: specification to checked master and GLB in 11 seconds, with the master's materials as the exporter
+translates them (constants where a material is procedural). Without `--master-materials` the materials are baked
+(6 to 7 minutes); add `--optimize` for the reductions. **The baked forms have not been run end to end at the pinned
+commit** (see the boundaries). Also: `--render` for preview renders, `--layers VIEW` for 2D layers of one view,
+`--assets FOLDER` for a product's own fonts and artwork, `--profile FILE` for an editor's texture densities,
+`--dry-run` to print the commands only, `--replace` for a second run into the same folder.
 
 ## The steps
 
@@ -85,14 +89,14 @@ changed, 69 a tool is unavailable, 70 internal). The master is never changed by 
   texture density (`--profile`). The contract in this skill's validator's shape is `RUNTIME/expected_contract.json`:
 
 ```bash
-python3 scripts/glb_validate.py RUNTIME/<id>.glb --contract RUNTIME/expected_contract.json
+python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/runtime/expected_contract.json
 ```
 
 - **2D compositing.** An opaque background, a frame a control position or state, lamp and state-mark layers, a
   manifest with drawing order, boxes, pivots in pixels and parameter bindings.
 - **Validation.** `validation.json` beside the GLB (rows G0 to G9), `pedal check` on the master, the recomposition
-  result in `layers.json`. A real-time look: `python3 tools/runtime_viewer/server.py FOLDER --port 8770`, then the
-  page it serves (three.js 0.170.0, vendored, offline).
+  result in `layers.json`. A real-time look: `python3 "$BLENDER_COMPONENTS"/tools/runtime_viewer/server.py FOLDER --port 8770`,
+  then the page it serves on 127.0.0.1 (three.js 0.170.0, vendored, offline).
 - **Resources.** Blender steps run through the checkout's storage guard when the resource-budgeting skill is set
   up. Budget a baked export at 7 minutes whatever the texture size, a master-materials export at seconds; an
   enclosure with millions of triangles of relief took 33 minutes to bake. Keep GLBs, textures and derivative scenes
@@ -103,8 +107,8 @@ python3 scripts/glb_validate.py RUNTIME/<id>.glb --contract RUNTIME/expected_con
 | Area | State |
 |---|---|
 | Specification, layout, build, check, render | working; six canonical products and three demonstrations build |
-| Runtime GLB, contract, validation | working |
-| Baked materials | working; a part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
+| Runtime GLB, contract, validation | working with the master's materials (run at the pinned commit) |
+| Baked materials | worked on four products at earlier commits; **not run end to end since the lamp and the optimization safeguards changed**; a part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
 | Baked relief | **experimental**: works on one product (1.66 million triangles to 0.24 million); **did not finish on a multi-region product of 3.3 million triangles**; a bake is not resumable: a failure after it loses it |
 | Optimization | conservative: a control's moving parts are never reduced; a part hidden only by a moving control is kept; expect modest gains |
 | Glass lamp | working on master materials; not yet looked at on a baked export |
@@ -126,5 +130,6 @@ python3 scripts/glb_validate.py RUNTIME/<id>.glb --contract RUNTIME/expected_con
 | Status 2, `stale_plan` | the plan was resolved against another catalog: resolve again |
 | `storage: refuse` in a log | the storage budget is reached: clean what is classified disposable; never bypass the guard |
 | A baked export runs for many minutes before any texture appears | stop it and report it: a step before the bake should take seconds |
+| Status 64 with `exists` on a second run | the output or runtime folder is there already: pass `--replace` |
 | An export fails after its bake | the bake is lost (no resume yet): rerun; keep `--replace` away from a folder whose bake you want to keep |
 | `bc_product.py` refuses the revision | check out the pinned commit, or pass `--allow-other-revision` and treat this page as possibly out of date |
