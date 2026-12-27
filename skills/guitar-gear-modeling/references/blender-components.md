@@ -26,7 +26,7 @@ export BLENDER_COMPONENTS="$PWD/blender-components"
 ```
 
 ```bash
-git -C "$BLENDER_COMPONENTS" checkout 7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769
+git -C "$BLENDER_COMPONENTS" checkout 739e958dd5538e51a095f949efffdf200a79f048
 ```
 
 ```bash
@@ -53,17 +53,17 @@ python3 scripts/bc_product.py "$BLENDER_COMPONENTS/examples/layout/kiln/spec.jso
 
 **Baked runtime export** (minutes or more): the master's materials baked to base colour, occlusion-roughness-
 metallic and normal maps by family, relief baked onto flat geometry and conservative reductions with `--optimize`.
-This is the form to look at and to put before the owner; it is the form to ship once it validates, which the one
-asset made this way does not yet (see the boundaries).
+This is the form to look at, to put before the owner and, once accepted by eye, to ship. The one asset made this
+way at the pinned commit passes both validators; its close-up defects are in the boundaries.
 
 ```bash
 python3 scripts/bc_product.py "$BLENDER_COMPONENTS/examples/layout/kiln/spec.json" --out out/kiln_baked --runtime --optimize
 ```
 
 [`bc_product.py`](../scripts/bc_product.py) runs the steps of the table below in order and stops at the first that
-fails with that step's own problems. Both forms were run on the KILN example: the fast form at the pinned commit in
-11 seconds; the baked, optimized form at a descendant of it (`0147364`, clean tree) in 224 seconds, 210 of them the
-bake, on an Apple-silicon Mac with a Metal GPU. That run exercised the bake, the glass lamp and the reductions; KILN
+fails with that step's own problems. Both forms were run on the KILN example: the fast form at an earlier commit in
+11 seconds; the baked, optimized form at the pinned commit (clean tree) in 219 seconds, 204 of them the bake, on an
+Apple-silicon Mac with a Metal GPU. That run exercised the bake, the glass lamp and the reductions; KILN
 has no relief and no ageing, so **baked relief and aged finishes have not been run through this command**. **A bake's time depends on the geometry, the texture sizes and the
 machine**: earlier baked exports of small products took 6 to 7 minutes, an enclosure with 3.3 million triangles of relief
 33 minutes. Measure a product once before planning around a figure.
@@ -121,12 +121,14 @@ changed, 69 a tool is unavailable, 70 internal). The master is never changed by 
 python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/runtime/expected_contract.json
 ```
 
-  This passes on master-materials exports and on baked or optimized exports made at earlier commits. It fails the
-  baked, optimized export with a glass lamp made at the current revision: see the boundaries.
+  It checks, beside the contract, that material names are unique and that every texture-coordinate set a material
+  reads is a vertex attribute of the primitives drawn with it. `pedal export` runs the checkout's own validator
+  (`validation.json`, rows G0 to G11); the two agree on the assets tested and on planted faults (the checkout's
+  `tests/test_p5_validators.py`). Before the pinned commit an export could pass its own validation and fail this one.
 
 - **2D compositing.** An opaque background, a frame a control position or state, lamp and state-mark layers, a
   manifest with drawing order, boxes, pivots in pixels and parameter bindings.
-- **Validation.** `validation.json` beside the GLB (rows G0 to G9), `pedal check` on the master, the recomposition
+- **Validation.** `validation.json` beside the GLB (rows G0 to G11), `pedal check` on the master, the recomposition
   result in `layers.json`. A real-time look: `python3 "$BLENDER_COMPONENTS"/tools/runtime_viewer/server.py FOLDER --port 8770`,
   then the page it serves on 127.0.0.1 (three.js 0.170.0, vendored, offline).
 - **Resources.** Blender steps run through the checkout's storage guard when the resource-budgeting skill is set
@@ -141,9 +143,9 @@ python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/ru
 |---|---|
 | Specification, layout, build, check, render | working; six canonical products and three demonstrations build |
 | Runtime GLB, contract, validation | working with the master's materials (run at the pinned commit) |
-| Baked materials | run end to end through the one command on one product (KILN, `--runtime --optimize`): the tool's own validation passes ten rows of ten, and the asset loads and reads as the product in the offline viewer. Other products were baked at earlier commits only. A part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
-| Baked export, known defects | **this skill's `glb_validate.py` fails the baked, optimized KILN**: the glass lamp's bezel gets a second material named `PBR_Hardware`, whose textures carry a texture-coordinate index of -1, which glTF does not allow; three.js 0.170 still draws the bezel, another loader may not. Eight earlier exports kept from earlier commits (baked, optimized, or with a lamp on master materials) pass and have no such index, so this is new with the baked glass lamp; whether `--optimize` takes part is not established. Seen close up: a knob's pointer is a jagged sliver at the default 8 texels a millimetre, and the reduced footswitch bushing's thread is visibly faceted. None is fixed |
-| State graphics | an earlier baked export of a product with state graphics fails `glb_validate.py`: its `IND_` state-graphic nodes are not in `expected_contract.json`. Not rechecked at the pinned revision |
+| Baked materials | run end to end through the one command on one product (KILN, `--runtime --optimize`) at the pinned commit: the tool's validation passes twelve rows of twelve, this skill's `glb_validate.py` passes, and the asset loads and reads as the product in the offline viewer. Other products were baked at earlier commits only. A part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
+| Baked export, known defects | corrected at the pinned commit: a baked glass lamp's bezel no longer gets a second material of the same name with a texture-coordinate index of -1 (an export from an earlier commit can still carry it; both validators now reject it). Open, cosmetic, seen close up on KILN: a knob's pointer is a jagged sliver at the default 8 texels a millimetre, and the reduced footswitch bushing's thread is visibly faceted |
+| State graphics | `expected_contract.json` names state-graphic nodes from the pinned commit on. Checked on files written from the SALTMARSH contract and on a SALTMARSH baked export kept from an earlier commit with its contract regenerated; **not on a SALTMARSH export made by the pinned commit** (one was stopped unfinished at a time ceiling). A contract written by an earlier commit lacks them and makes this validator call them strays: export again |
 | Baked relief | **experimental**: works on one product (1.66 million triangles to 0.24 million); **did not finish on a multi-region product of 3.3 million triangles**; a bake is not resumable: a failure after it loses it |
 | Optimization | conservative: a control's moving parts are never reduced; a part hidden only by a moving control is kept; expect modest gains (KILN: 385,922 to 366,530 triangles, a 16.8 MB GLB with 12 textures) |
 | Glass lamp | working on master materials and on the baked KILN: lit and unlit differ plainly in the viewer; the lit glow fills the lower half of the dome with a hard edge. Not accepted by eye by the owner |
@@ -171,12 +173,12 @@ python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/ru
 
 ## The pin and merging
 
-The pin (`7acca15`) sits in a stack of draft pull requests in the private repository. `bc_product.py` accepts the
+The pin (`739e958`) sits in a stack of draft pull requests in the private repository. `bc_product.py` accepts the
 pinned commit or any descendant, so the pin stays valid only while the default branch keeps that commit:
 
 1. Merge the stack there bottom-up **with merge commits** (each pull request into its base, the lowest into the
    default branch). A squash or rebase merge writes new commits and discards the pinned one.
-2. Confirm it: `git -C "$BLENDER_COMPONENTS" merge-base --is-ancestor 7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769 origin/main` ends with status 0.
+2. Confirm it: `git -C "$BLENDER_COMPONENTS" merge-base --is-ancestor 739e958dd5538e51a095f949efffdf200a79f048 origin/main` ends with status 0.
 3. Then merge the skills' side, or first repin it to the merged commit.
 
 If a squash or rebase was used anyway, repin: put the new commit in both `blender_components_pin.json` files

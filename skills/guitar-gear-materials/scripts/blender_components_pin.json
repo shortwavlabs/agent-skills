@@ -2,7 +2,7 @@
  "kind": "authority-pin",
  "about": "Files in this skill that mirror Blender Components, the authoritative implementation. A mirror is byte-identical to the file at the pinned commit; it is changed there first.",
  "repository": "git@github.com:shortwavlabs/blender-components.git",
- "commit": "7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769",
+ "commit": "739e958dd5538e51a095f949efffdf200a79f048",
  "status": "draft: this commit is not on the repository's default branch yet. bc_product.py accepts this commit or a descendant of it; if the work is merged by squash or rebase, the default branch will not descend from it: repin then",
  "mirrors": {
   "pbr_bake.py": {
