@@ -43,7 +43,7 @@ folders of the checkout.
 
 The two forms give different things. Choose by what the result is for.
 
-**Fast structural export** (seconds): nodes, pivots, contract and validation are final; materials are the master's
+**Fast structural export** (seconds on the demonstrations; five minutes on one product with engraved, aged finishes): nodes, pivots, contract and validation are final; materials are the master's
 as the exporter translates them, constants where a material is procedural. Use it to check a specification, wire an
 editor and test interaction. Do not judge the look from it.
 
@@ -91,7 +91,7 @@ own fonts and artwork, `--profile FILE` for an editor's texture densities, `--dr
 | Build | `./pedal build plan.json -o OUTPUT` | yes, seconds | `OUTPUT/product.blend`, the editable master, and a manifest of every file |
 | Check | `./pedal check OUTPUT` | yes, seconds | the built scene against its plan; status 5 on a failed check |
 | Render | `./pedal render OUTPUT --preview [--view NAME] [--state CONTROL=VALUE]` | yes, path traced | frames of the plan's views, in any control state |
-| Export | `./pedal export OUTPUT -o RUNTIME [--optimize] [--profile FILE]` | yes; seconds with `--materials master`, minutes or more baked | the GLB, `runtime_contract.json`, `runtime_manifest.json`, `validation.json`, camera presets |
+| Export | `./pedal export OUTPUT -o RUNTIME [--optimize] [--profile FILE]` | yes; seconds to minutes with `--materials master`, minutes or more baked | the GLB, `runtime_contract.json`, `runtime_manifest.json`, `validation.json`, camera presets |
 | Layers | `./pedal export OUTPUT --layers FOLDER --view NAME` | yes, seconds a frame at preview quality | 2D compositing layers, `layers.json`, a recomposition check |
 
 Every command prints one JSON object and ends with a status from `./pedal info exit-codes` (0 done, 2 invalid,
@@ -132,7 +132,8 @@ python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/ru
   result in `layers.json`. A real-time look: `python3 "$BLENDER_COMPONENTS"/tools/runtime_viewer/server.py FOLDER --port 8770`,
   then the page it serves on 127.0.0.1 (three.js 0.170.0, vendored, offline).
 - **Resources.** Blender steps run through the checkout's storage guard when the resource-budgeting skill is set
-  up. A master-materials export takes seconds. A baked export's time is not a constant: 3.5 to 7 minutes were
+  up. A master-materials export took seconds on the three demonstrations and 300 s on SALTMARSH, all of it the
+  glTF exporter writing that product's materials. A baked export's time is not a constant: 3.5 to 7 minutes were
   measured on small products on one machine, 33 minutes on an enclosure with millions of triangles of relief.
   Time one bake of a product before budgeting several. Keep GLBs, textures, derivative scenes and
   `product_run.json` out of Git; commit contracts, manifests, validations and a few frames.
@@ -145,7 +146,7 @@ python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/ru
 | Runtime GLB, contract, validation | working with the master's materials (run at the pinned commit) |
 | Baked materials | run end to end through the one command on one product (KILN, `--runtime --optimize`) at the pinned commit: the tool's validation passes twelve rows of twelve, this skill's `glb_validate.py` passes, and the asset loads and reads as the product in the offline viewer. Other products were baked at earlier commits only. A part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
 | Baked export, known defects | corrected at the pinned commit: a baked glass lamp's bezel no longer gets a second material of the same name with a texture-coordinate index of -1 (an export from an earlier commit can still carry it; both validators now reject it). Open, cosmetic, seen close up on KILN: a knob's pointer is a jagged sliver at the default 8 texels a millimetre, and the reduced footswitch bushing's thread is visibly faceted |
-| State graphics | `expected_contract.json` names state-graphic nodes from the pinned commit on. Checked on files written from the SALTMARSH contract and on a SALTMARSH baked export kept from an earlier commit with its contract regenerated; **not on a SALTMARSH export made by the pinned commit** (one was stopped unfinished at a time ceiling). A contract written by an earlier commit lacks them and makes this validator call them strays: export again |
+| State graphics | `expected_contract.json` names state-graphic nodes from the pinned commit on; checked on a fresh SALTMARSH export (master materials), which both validators accept. A contract written by an earlier commit lacks them and makes this validator call them strays: export again |
 | Baked relief | **experimental**: works on one product (1.66 million triangles to 0.24 million); **did not finish on a multi-region product of 3.3 million triangles**; a bake is not resumable: a failure after it loses it |
 | Optimization | conservative: a control's moving parts are never reduced; a part hidden only by a moving control is kept; expect modest gains (KILN: 385,922 to 366,530 triangles, a 16.8 MB GLB with 12 textures) |
 | Glass lamp | working on master materials and on the baked KILN: lit and unlit differ plainly in the viewer; the lit glow fills the lower half of the dome with a hard edge. Not accepted by eye by the owner |
