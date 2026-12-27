@@ -27,7 +27,9 @@ Write its expected values by hand: values read back from the export under test v
   cameras, lights   true to allow exported cameras / KHR_lights_punctual (default false: presets and lights live in the page;
                 allowing lights also needs KHR_lights_punctual in extensions.used)
 Always checked: exactly one scene root, named as the contract says; no orphan, cyclic or multiply-parented node; unique node
-and material names; finite node transforms and unit rotation quaternions; no Blender-suffixed copy of a contract name
+and material names; every texture a material reads is in the file, and the texture-coordinate set it reads (texCoord, or
+KHR_texture_transform's) is a non-negative integer that every primitive drawn with the material carries as TEXCOORD_n;
+finite node transforms and unit rotation quaternions; no Blender-suffixed copy of a contract name
 (NAME.001); every extras.hit_target resolves to a listed hit target; every node with an extras.ui_type is in the contract;
 state_angles and state_labels as long as state_count; embedded buffers only. Contract keys this script does not check (for
 example camera_presets_file and expected_camera_presets) are reported as `unchecked_contract_keys`, never silently passed.
@@ -288,6 +290,29 @@ def validate(g, binary, c):
     # materials, extensions, buffers, images, cameras, lights
     mats = [m.get("name", "") for m in g.get("materials", [])]
     fails += [f"duplicate material name {n!r}" for n, k in Counter(mats).items() if k > 1]
+
+    def texture_infos(d, path=""):
+        for key, v in d.items() if isinstance(d, dict) else []:
+            if isinstance(v, dict) and key.endswith("Texture") and "index" in v:
+                yield path + key, v
+            if isinstance(v, dict):
+                yield from texture_infos(v, path + key + ".")
+    reads = {}
+    for k, m in enumerate(g.get("materials", [])):
+        for where, info in texture_infos(m):
+            tc = ((info.get("extensions") or {}).get("KHR_texture_transform") or {}).get("texCoord", info.get("texCoord", 0))
+            if not type_ok(info["index"], "integer") or not 0 <= info["index"] < len(g.get("textures", [])):
+                fail(f"material {mats[k]!r}: {where} reads texture {info['index']!r}, which is not in the file")
+            if not type_ok(tc, "integer") or tc < 0:
+                fail(f"material {mats[k]!r}: {where} reads texture-coordinate set {tc!r}, which is not a non-negative integer")
+            else:
+                reads.setdefault(k, {}).setdefault(tc, where)
+    for mesh in g.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            for tc, where in sorted(reads.get(prim.get("material"), {}).items()):
+                if f"TEXCOORD_{tc}" not in prim.get("attributes", {}):
+                    fail(f"material {mats[prim['material']]!r}: {where} reads TEXCOORD_{tc}, which a primitive of mesh "
+                         f"{mesh.get('name')!r} does not carry")
     spec = c.get("materials", {})
     fails += [f"required material {n!r} is missing" for n in spec.get("required", []) if n not in mats]
     fails += [f"material {m!r} matches forbidden pattern {p!r}" for p in spec.get("forbidden", []) for m in mats if re.search(p, m)]
@@ -482,11 +507,12 @@ def fixture(width=4):
     nodes[2]["translation"] = [0.01, 0.02, 0.0]
     nodes[4]["rotation"] = [0.0, 0.0, -0.13917310096006544, 0.9902680687415704]
     g = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])], nodes=nodes,
-             meshes=[dict(name="TRI", primitives=[dict(attributes=dict(POSITION=0), indices=1, material=0)])],
+             meshes=[dict(name="TRI", primitives=[dict(attributes=dict(POSITION=0, TEXCOORD_0=2), indices=1, material=0)])],
              materials=[dict(name="PBR_Body", pbrMetallicRoughness=dict(baseColorTexture=dict(index=0))), dict(name="HIT_INVISIBLE")],
              textures=[dict(source=0)], images=[dict(name="body_basecolor", mimeType="image/png", bufferView=2)],
              accessors=[dict(bufferView=0, componentType=5126, count=3, type="VEC3", min=[0, 0, 0], max=[0.01, 0, 0.01]),
-                        dict(bufferView=1, componentType=5123, count=3, type="SCALAR")],
+                        dict(bufferView=1, componentType=5123, count=3, type="SCALAR"),
+                        dict(bufferView=0, componentType=5126, count=3, type="VEC2", min=[0, 0], max=[1, 1])],
              bufferViews=[dict(buffer=0, byteOffset=0, byteLength=36), dict(buffer=0, byteOffset=36, byteLength=6),
                           dict(buffer=0, byteOffset=44, byteLength=len(binary) - 44)],
              buffers=[dict(byteLength=len(binary))], extensionsUsed=["KHR_materials_emissive_strength"])
@@ -543,6 +569,14 @@ def self_test():
     mutate("two roots", lambda g: g["scenes"][0]["nodes"].append(1), "2 root nodes")
     mutate("orphan", lambda g: g["nodes"].append(dict(name="LOOSE")), "not under the scene root")
     mutate("material", lambda g: g["materials"].append(dict(name="Material.001")), "forbidden pattern")
+    mutate("material twice", lambda g: g["materials"].append(dict(name="PBR_Body")), "duplicate material name 'PBR_Body'")
+    mutate("negative texture coordinate", lambda g: g["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"].update(texCoord=-1),
+           "reads texture-coordinate set -1")
+    mutate("texture coordinate without its attribute", lambda g: g["materials"][0].update(normalTexture=dict(index=0, texCoord=1)),
+           "normalTexture reads TEXCOORD_1, which a primitive of mesh 'TRI' does not carry")
+    mutate("textured primitive without UVs", lambda g: g["meshes"][0]["primitives"][0]["attributes"].pop("TEXCOORD_0"),
+           "reads TEXCOORD_0, which a primitive")
+    mutate("texture not in the file", lambda g: g["materials"][0].update(occlusionTexture=dict(index=5)), "reads texture 5, which is not in the file")
     mutate("required material", lambda g: g["materials"].pop(), "'HIT_INVISIBLE' is missing")
     mutate("extension", lambda g: g.update(extensionsRequired=["KHR_draco_mesh_compression"]), "extensionsRequired contains")
     mutate("camera", lambda g: g.update(cameras=[dict(type="perspective")]), "cameras are exported")
@@ -551,7 +585,6 @@ def self_test():
 
     def display(label, change=None, glass=None, fail=None, note=None):
         g, b = fixture()
-        g["accessors"].append(dict(bufferView=0, componentType=5126, count=3, type="VEC2", min=[0, 0], max=[1, 1]))
         g["materials"].append(dict(name="Glass_Display"))
         g["meshes"] += [dict(name="SCREEN", primitives=[dict(attributes=dict(POSITION=0, TEXCOORD_0=2), indices=1, material=0)]),
                         dict(name="GLASS", primitives=[dict(attributes=dict(POSITION=0), indices=1, material=2)])]
@@ -596,7 +629,7 @@ def self_test():
 
     def knob(g, low, high, axis="Y"):
         g["accessors"].append(dict(bufferView=0, componentType=5126, count=3, type="VEC3", min=low, max=high))
-        g["meshes"].append(dict(name="KNOB", primitives=[dict(attributes=dict(POSITION=2), indices=1, material=0)]))
+        g["meshes"].append(dict(name="KNOB", primitives=[dict(attributes=dict(POSITION=len(g["accessors"]) - 1, TEXCOORD_0=2), indices=1, material=0)]))
         node(g, "CTRL_GAIN").update(mesh=1)
         node(g, "CTRL_GAIN")["extras"].update(rotation_axis=axis)
     if noted("baseline", lambda g: None, None)["control_axes"] != {"CTRL_GAIN": dict(checked=False, reason="no mesh on the node or on an untransformed child")}:
@@ -643,7 +676,7 @@ def self_test():
         c.write_bytes(pack(g2, binary[:12] + struct.pack("<f", 0.02) + binary[16:]))
         r = compare(a, c)
         if r["identical"] or r["json_items_differing"].get("nodes") != ["SWITCH_BOOST"] or \
-                [v["used_by"] for v in r["buffer_views_differing"]] != [["TRI POSITION"]]:
+                [v["used_by"] for v in r["buffer_views_differing"]] != [["TRI POSITION", "TRI TEXCOORD_0"]]:      # the fixture's UV accessor reads the same view
             problems.append(f"compare: {r['json_items_differing']} {r['buffer_views_differing']}")
         contract = Path(tmp) / "contract.json"
         contract.write_text(json.dumps(CONTRACT))

@@ -21,6 +21,10 @@ Lock accepted systems and name the allowed changes before editing. For ambiguous
 
 Use the [refinement contract](../guitar-gear-modeling/templates/accepted-constraints.md) for source/target versions, evidence and stop conditions. The shared [candidate and diagnosis procedure](../guitar-gear-qa/references/qa-checklist.md#controlled-refinement-decisions) owns detailed comparison rules. If using this skill alone, record facts, accepted values, uncertain estimates, allowed changes and protected properties in the existing project brief.
 
+## Renders and layers through Blender Components
+
+For a product built from a Blender Components specification (the `guitar-gear-modeling` skill, `references/blender-components.md`), the studio, the views and the control states are part of the plan: `./pedal render OUTPUT --preview [--view NAME] [--state CONTROL=VALUE]` renders them without touching the master, the export writes the plan's views as camera presets for a runtime editor, and `./pedal export OUTPUT --layers FOLDER --view NAME` writes 2D compositing layers with a recomposition check (experimental: a moved part's shadow is not in any layer). Use this skill's lighting and framing judgement on those frames; change the views in the specification, not in the built scene.
+
 ## When to use
 
 Use when the user asks for a hero render, catalog image, ecommerce/product shot, studio setup, camera matching, lighting improvement, or final render settings.
