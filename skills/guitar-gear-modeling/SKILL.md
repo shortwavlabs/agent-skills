@@ -11,13 +11,17 @@ Read [construction standards](references/construction-standards.md) for referenc
 
 ## Products from a specification (Blender Components)
 
-For a pedal that can be described by a specification (catalog components on an enclosure, with a layout, finishes, engraving and ageing), do not model by hand: run Blender Components, the authoritative implementation, and judge its results with these skills. Read [the Blender Components workflow](references/blender-components.md) first: setup against a pinned revision, the catalog, specifications and examples, layout previews, the editable master, the runtime GLB and contract, 2D layers, validation, resources, troubleshooting and what is experimental or incomplete. One command covers it:
+**Optional: it needs a checkout of Blender Components, a private repository. Without one, skip this section; hand modeling as described in the rest of this skill needs nothing from it.** With one, for a pedal that can be described by a specification (catalog components on an enclosure, with a layout, finishes, engraving and ageing), do not model by hand: run Blender Components, the authoritative implementation, and judge its results with these skills. Read [the Blender Components workflow](references/blender-components.md) first: setup against a pinned revision, the catalog, specifications and examples, layout previews, the editable master, the runtime GLB and contract, 2D layers, validation, resources, troubleshooting and what is experimental or incomplete. One command covers it, in two forms that are not interchangeable:
 
 ```bash
 python3 scripts/bc_product.py SPEC --out DIR --runtime --master-materials
 ```
 
-[`bc_product.py`](scripts/bc_product.py) only runs that checkout's own commands in order; it holds no modeling, baking or export logic. Without `--master-materials` the export bakes materials (minutes); that reference says what has and has not been run. Hand modeling as described below remains the way for amplifiers, cabinets, rack gear, parts the catalog lacks, and one-off refinements of an accepted master.
+```bash
+python3 scripts/bc_product.py SPEC --out DIR --runtime --optimize
+```
+
+The first is the **fast structural export** (seconds): the right nodes, pivots and contract, with constants where a master material is procedural. It is for checking a specification and wiring an editor, not for looking at. The second is the **baked runtime export**: the master's materials baked to textures, the form to judge by eye and, once it passes, to ship. **It is not there yet: the one baked, optimized asset made through this command fails this skill's `glb_validate.py`** (see the boundaries in that reference). Its time depends on the geometry, the texture sizes and the machine; that reference gives measurements. [`bc_product.py`](scripts/bc_product.py) only runs that checkout's own commands in order; it holds no modeling, baking or export logic. Hand modeling as described below remains the way for amplifiers, cabinets, rack gear, parts the catalog lacks, and one-off refinements of an accepted master.
 
 ## Runtime GLB export
 

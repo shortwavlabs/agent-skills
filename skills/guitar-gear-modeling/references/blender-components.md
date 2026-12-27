@@ -7,9 +7,13 @@ gear skills describe how to use it and how to judge its results; they do not rei
 older, hand-built procedure and this workflow both apply, prefer this workflow and fall back to the hand-built one
 for what the boundaries below exclude.
 
+**The integration is optional.** Nothing else in the gear skills needs it: without access to the repository, model,
+texture, audit and render by hand as the rest of these skills describe, and skip this page.
+
 The repository is private (`shortwavlabs/blender-components`); access is the owner's to grant. The revision these
 pages were written against is pinned in [`blender_components_pin.json`](../scripts/blender_components_pin.json): a
-commit not yet on that repository's default branch. Check a checkout against it before trusting a command here.
+commit not yet on that repository's default branch (see [the pin and merging](#the-pin-and-merging)). Check a
+checkout against it before trusting a command here.
 
 ## Set up, once
 
@@ -35,20 +39,45 @@ macOS). Nothing else is installed. `scripts/...` below is this skill's folder; `
 `"$BLENDER_COMPONENTS"/pedal`, which can be run from anywhere; `docs/`, `examples/`, `products/` and `tools/` are
 folders of the checkout.
 
-## One command
+## One command, two forms
+
+The two forms give different things. Choose by what the result is for.
+
+**Fast structural export** (seconds): nodes, pivots, contract and validation are final; materials are the master's
+as the exporter translates them, constants where a material is procedural. Use it to check a specification, wire an
+editor and test interaction. Do not judge the look from it.
 
 ```bash
 python3 scripts/bc_product.py "$BLENDER_COMPONENTS/examples/layout/kiln/spec.json" --out out/kiln --runtime --master-materials
 ```
 
-[`bc_product.py`](../scripts/bc_product.py) runs the steps of the table below in order, stops at the first that
-fails with that step's own problems, and records the run in `DIR/product_run.json`. This form was run at the pinned
-commit: specification to checked master and GLB in 11 seconds, with the master's materials as the exporter
-translates them (constants where a material is procedural). Without `--master-materials` the materials are baked
-(6 to 7 minutes); add `--optimize` for the reductions. **The baked forms have not been run end to end at the pinned
-commit** (see the boundaries). Also: `--render` for preview renders, `--layers VIEW` for 2D layers of one view,
-`--assets FOLDER` for a product's own fonts and artwork, `--profile FILE` for an editor's texture densities,
-`--dry-run` to print the commands only, `--replace` for a second run into the same folder.
+**Baked runtime export** (minutes or more): the master's materials baked to base colour, occlusion-roughness-
+metallic and normal maps by family, relief baked onto flat geometry and conservative reductions with `--optimize`.
+This is the form to look at and to put before the owner; it is the form to ship once it validates, which the one
+asset made this way does not yet (see the boundaries).
+
+```bash
+python3 scripts/bc_product.py "$BLENDER_COMPONENTS/examples/layout/kiln/spec.json" --out out/kiln_baked --runtime --optimize
+```
+
+[`bc_product.py`](../scripts/bc_product.py) runs the steps of the table below in order and stops at the first that
+fails with that step's own problems. Both forms were run on the KILN example: the fast form at the pinned commit in
+11 seconds; the baked, optimized form at a descendant of it (`0147364`, clean tree) in 224 seconds, 210 of them the
+bake, on an Apple-silicon Mac with a Metal GPU. That run exercised the bake, the glass lamp and the reductions; KILN
+has no relief and no ageing, so **baked relief and aged finishes have not been run through this command**. **A bake's time depends on the geometry, the texture sizes and the
+machine**: earlier baked exports of small products took 6 to 7 minutes, an enclosure with 3.3 million triangles of relief
+33 minutes. Measure a product once before planning around a figure.
+
+`DIR/product_run.json` records the checkout as it was found (its actual commit, whether it descends from the pin,
+whether its working tree was clean) and each step's command, status and seconds. It is a local record: its paths
+under `DIR`, the checkout and the home folder are shortened to `DIR`, `BLENDER_COMPONENTS` and `~` (a path
+elsewhere, such as an `--assets` folder on another volume, is kept as given), and the command adds it to
+`DIR/.gitignore`. A run from a
+modified tree is not evidence about any commit: say so when citing it.
+
+Also: `--render` for preview renders, `--layers VIEW` for 2D layers of one view, `--assets FOLDER` for a product's
+own fonts and artwork, `--profile FILE` for an editor's texture densities, `--dry-run` to print the commands only,
+`--replace` for a second run into the same folder.
 
 ## The steps
 
@@ -62,7 +91,7 @@ commit** (see the boundaries). Also: `--render` for preview renders, `--layers V
 | Build | `./pedal build plan.json -o OUTPUT` | yes, seconds | `OUTPUT/product.blend`, the editable master, and a manifest of every file |
 | Check | `./pedal check OUTPUT` | yes, seconds | the built scene against its plan; status 5 on a failed check |
 | Render | `./pedal render OUTPUT --preview [--view NAME] [--state CONTROL=VALUE]` | yes, path traced | frames of the plan's views, in any control state |
-| Export | `./pedal export OUTPUT -o RUNTIME [--optimize] [--profile FILE]` | yes, 6 to 7 minutes baked | the GLB, `runtime_contract.json`, `runtime_manifest.json`, `validation.json`, camera presets |
+| Export | `./pedal export OUTPUT -o RUNTIME [--optimize] [--profile FILE]` | yes; seconds with `--materials master`, minutes or more baked | the GLB, `runtime_contract.json`, `runtime_manifest.json`, `validation.json`, camera presets |
 | Layers | `./pedal export OUTPUT --layers FOLDER --view NAME` | yes, seconds a frame at preview quality | 2D compositing layers, `layers.json`, a recomposition check |
 
 Every command prints one JSON object and ends with a status from `./pedal info exit-codes` (0 done, 2 invalid,
@@ -92,15 +121,19 @@ changed, 69 a tool is unavailable, 70 internal). The master is never changed by 
 python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/runtime/expected_contract.json
 ```
 
+  This passes on master-materials exports and on baked or optimized exports made at earlier commits. It fails the
+  baked, optimized export with a glass lamp made at the current revision: see the boundaries.
+
 - **2D compositing.** An opaque background, a frame a control position or state, lamp and state-mark layers, a
   manifest with drawing order, boxes, pivots in pixels and parameter bindings.
 - **Validation.** `validation.json` beside the GLB (rows G0 to G9), `pedal check` on the master, the recomposition
   result in `layers.json`. A real-time look: `python3 "$BLENDER_COMPONENTS"/tools/runtime_viewer/server.py FOLDER --port 8770`,
   then the page it serves on 127.0.0.1 (three.js 0.170.0, vendored, offline).
 - **Resources.** Blender steps run through the checkout's storage guard when the resource-budgeting skill is set
-  up. Budget a baked export at 7 minutes whatever the texture size, a master-materials export at seconds; an
-  enclosure with millions of triangles of relief took 33 minutes to bake. Keep GLBs, textures and derivative scenes
-  out of Git; commit contracts, manifests, validations and a few frames.
+  up. A master-materials export takes seconds. A baked export's time is not a constant: 3.5 to 7 minutes were
+  measured on small products on one machine, 33 minutes on an enclosure with millions of triangles of relief.
+  Time one bake of a product before budgeting several. Keep GLBs, textures, derivative scenes and
+  `product_run.json` out of Git; commit contracts, manifests, validations and a few frames.
 
 ## Capability boundaries, as of the pinned revision
 
@@ -108,10 +141,12 @@ python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/ru
 |---|---|
 | Specification, layout, build, check, render | working; six canonical products and three demonstrations build |
 | Runtime GLB, contract, validation | working with the master's materials (run at the pinned commit) |
-| Baked materials | worked on four products at earlier commits; **not run end to end since the lamp and the optimization safeguards changed**; a part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
+| Baked materials | run end to end through the one command on one product (KILN, `--runtime --optimize`): the tool's own validation passes ten rows of ten, and the asset loads and reads as the product in the offline viewer. Other products were baked at earlier commits only. A part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
+| Baked export, known defects | **this skill's `glb_validate.py` fails the baked, optimized KILN**: the glass lamp's bezel gets a second material named `PBR_Hardware`, whose textures carry a texture-coordinate index of -1, which glTF does not allow; three.js 0.170 still draws the bezel, another loader may not. Eight earlier exports kept from earlier commits (baked, optimized, or with a lamp on master materials) pass and have no such index, so this is new with the baked glass lamp; whether `--optimize` takes part is not established. Seen close up: a knob's pointer is a jagged sliver at the default 8 texels a millimetre, and the reduced footswitch bushing's thread is visibly faceted. None is fixed |
+| State graphics | an earlier baked export of a product with state graphics fails `glb_validate.py`: its `IND_` state-graphic nodes are not in `expected_contract.json`. Not rechecked at the pinned revision |
 | Baked relief | **experimental**: works on one product (1.66 million triangles to 0.24 million); **did not finish on a multi-region product of 3.3 million triangles**; a bake is not resumable: a failure after it loses it |
-| Optimization | conservative: a control's moving parts are never reduced; a part hidden only by a moving control is kept; expect modest gains |
-| Glass lamp | working on master materials; not yet looked at on a baked export |
+| Optimization | conservative: a control's moving parts are never reduced; a part hidden only by a moving control is kept; expect modest gains (KILN: 385,922 to 366,530 triangles, a 16.8 MB GLB with 12 textures) |
+| Glass lamp | working on master materials and on the baked KILN: lit and unlit differ plainly in the viewer; the lit glow fills the lower half of the dome with a hard edge. Not accepted by eye by the owner |
 | Baked print | **experimental**: soft below about 20 texels a millimetre; flat print is the default |
 | 2D layers | **experimental**: one product, one view, preview quality. Not in any layer: a moved part's shadow and reflection (wrong for sliders, toggles and pressed switches), a lit lamp's spill, marks or lamps a state recolours, depth order between overlapping controls |
 | Compression | none: no Draco, meshopt or KTX2 |
@@ -133,3 +168,18 @@ python3 scripts/glb_validate.py out/kiln/runtime/kiln.glb --contract out/kiln/ru
 | Status 64 with `exists` on a second run | the output or runtime folder is there already: pass `--replace` |
 | An export fails after its bake | the bake is lost (no resume yet): rerun; keep `--replace` away from a folder whose bake you want to keep |
 | `bc_product.py` refuses the revision | check out the pinned commit, or pass `--allow-other-revision` and treat this page as possibly out of date |
+
+## The pin and merging
+
+The pin (`7acca15`) sits in a stack of draft pull requests in the private repository. `bc_product.py` accepts the
+pinned commit or any descendant, so the pin stays valid only while the default branch keeps that commit:
+
+1. Merge the stack there bottom-up **with merge commits** (each pull request into its base, the lowest into the
+   default branch). A squash or rebase merge writes new commits and discards the pinned one.
+2. Confirm it: `git -C "$BLENDER_COMPONENTS" merge-base --is-ancestor 7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769 origin/main` ends with status 0.
+3. Then merge the skills' side, or first repin it to the merged commit.
+
+If a squash or rebase was used anyway, repin: put the new commit in both `blender_components_pin.json` files
+(`guitar-gear-modeling/scripts`, `guitar-gear-materials/scripts`) and update the pin's `status` text, then run
+`bc_product.py --doctor`, `authority_check.py --components "$BLENDER_COMPONENTS"` and one fast export before
+relying on the page. Until then `bc_product.py` refuses the checkout, which is the intended signal.

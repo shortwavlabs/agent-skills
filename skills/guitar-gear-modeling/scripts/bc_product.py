@@ -19,12 +19,16 @@ the same DIR needs --replace: the build does not overwrite an output.
     build      DIR/output: the editable Blender master, product.blend (Blender)
     check      the built output against its plan (Blender)
     render     --render: preview renders of the plan's views (Blender, path traced)
-    export     --runtime: DIR/runtime, the GLB, its contract, manifest and validation (Blender; baked materials
-               cost minutes, --master-materials costs seconds and gives constants where a material is procedural)
+    export     --runtime: DIR/runtime, the GLB, its contract, manifest and validation (Blender). Baked materials
+               are the asset to look at and ship; their time depends on geometry, texture sizes and the machine.
+               --master-materials is a structural export in seconds, with constants where a material is procedural
     layers     --layers VIEW: DIR/layers_VIEW, 2D compositing layers of one view and their recomposition check
 
-DIR/product_run.json records each step: its command, status and seconds. Nothing is installed, and nothing outside
-DIR is written. Blender steps go through that checkout's own storage guard when it is set up.
+DIR/product_run.json records the checkout as it was found (its actual commit, whether that descends from the pin,
+and whether its working tree was clean) and each step: its command, status and seconds. The record is a local one:
+paths under DIR, the checkout and the home folder are shortened (DIR, BLENDER_COMPONENTS, ~; a path elsewhere is
+kept as given), and DIR/.gitignore is given a line that keeps the record out of Git. Nothing is installed, and nothing outside DIR is written. Blender steps go through that checkout's own storage
+guard when it is set up.
 """
 import json, os, subprocess, sys, tempfile, time
 
@@ -55,6 +59,29 @@ def revision(root):
     except (OSError, subprocess.CalledProcessError): return None, False
 
 
+def found(root):
+    """The checkout as it is: its commit, whether that is the pin or a descendant, and its working tree."""
+    head, ok = revision(root); state = dict(commit=head, descends_from_pin=ok, working_tree="unknown")
+    try: lines = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.splitlines()
+    except (OSError, subprocess.CalledProcessError): return state
+    changed = sum(1 for l in lines if not l.startswith("??")); untracked = len(lines) - changed
+    state.update(working_tree="modified" if changed else "clean", changed_files=changed, untracked_files=untracked); return state
+
+
+def portable(text, out, root):
+    """The text with DIR, the checkout and the home folder shortened, longest first. A path elsewhere is kept as given."""
+    for path, name in sorted(((out, "DIR"), (root, "BLENDER_COMPONENTS"), (os.path.expanduser("~"), "~")), key=lambda p: -len(p[0])):
+        if path and path != os.sep: text = text.replace(path, name)
+    return text
+
+
+def keep_out_of_git(out):
+    """DIR/.gitignore names the run record, whatever else it holds."""
+    path = os.path.join(out, ".gitignore"); have = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    if "product_run.json" not in have.split():
+        with open(path, "a", encoding="utf-8") as f: f.write(("" if not have or have.endswith("\n") else "\n") + "# a local run record of bc_product.py: not for Git\nproduct_run.json\n")
+
+
 def locate(opt, rev=revision):
     """(the checkout's root, None) or (None, why not)."""
     root = opt.get("--components") or os.environ.get("BLENDER_COMPONENTS")
@@ -82,10 +109,10 @@ def steps(spec, out, opt):
     return s
 
 
-def run(spec, out, opt, root, call=None):
+def run(spec, out, opt, root, call=None, state=found):
     """Run the steps; returns (exit status, the record)."""
     call = call or (lambda argv, env: subprocess.run(argv, capture_output=True, text=True, env=env, cwd=root))
-    env = dict(os.environ); record = dict(kind="product-run", specification=os.path.basename(spec), authority=dict(repository=PIN["repository"], pinned=PIN["commit"]), steps=[])
+    env = dict(os.environ); record = dict(kind="product-run", specification=os.path.basename(spec), authority=dict(repository=PIN["repository"], pinned=PIN["commit"]), checkout=state(root), steps=[])
     if opt.get("--assets"): env["PEDAL_ASSETS"] = os.path.abspath(opt["--assets"])
     status = 0
     if not opt.get("--dry-run"): os.makedirs(out, exist_ok=True)
@@ -104,7 +131,9 @@ def run(spec, out, opt, root, call=None):
             status = r.returncode; break
     record["status"] = status
     if not opt.get("--dry-run"):
+        record = json.loads(portable(json.dumps(record), out, root)); keep_out_of_git(out)
         with open(os.path.join(out, "product_run.json"), "w", encoding="utf-8") as f: json.dump(record, f, indent=1); f.write("\n")
+        c = record["checkout"]; print(f"checkout: {c['commit'] or 'unknown commit'}, working tree {c['working_tree']}" + ("" if c["descends_from_pin"] else ", NOT the pinned revision or a descendant"))
     return status, record
 
 
@@ -138,7 +167,13 @@ def self_test():
         check("the steps run in order: validate, layout, resolve, build, check, render, export, layers", st == 0 and [s["step"] for s in rec["steps"]] == ["validate", "layout", "resolve", "build", "check", "render", "export", "layers"] and log[0][1] == os.path.abspath(t))
         check("a profile's path is made absolute", ("--profile " + os.path.abspath("p.json")) in " ".join(steps("s.json", "o", {"--runtime": True, "--profile": "p.json"})[-1][1]) + " " and "--profile " + os.path.abspath("p.json") in " ".join(steps("s.json", "o", {"--runtime": True, "--profile": "p.json"})[-1][1]))
         check("the export carries what was asked", "--optimize" in rec["steps"][6]["command"] and "--layers" in rec["steps"][7]["command"] and "--view top" in rec["steps"][7]["command"])
-        check("the run is recorded", json.load(open(os.path.join(out, "product_run.json")))["status"] == 0)
+        saved = open(os.path.join(out, "product_run.json")).read()
+        check("the run is recorded", json.loads(saved)["status"] == 0)
+        check("the record names no folder of this machine", t not in saved and os.path.expanduser("~") not in saved and "DIR" in saved)
+        check("the record is kept out of Git, once", open(os.path.join(out, ".gitignore")).read().split().count("product_run.json") == 1 and (keep_out_of_git(out) or open(os.path.join(out, ".gitignore")).read().split().count("product_run.json") == 1))
+        check("a folder that is no checkout is recorded as unknown, not as clean", rec["checkout"] == dict(commit=None, descends_from_pin=False, working_tree="unknown"))
+        st, rec = run("spec.json", os.path.join(t, "o2"), {}, root, fake(None), state=lambda r: dict(commit="abc", descends_from_pin=True, working_tree="modified", changed_files=2, untracked_files=0))
+        check("the checkout's actual commit and tree state are recorded", json.load(open(os.path.join(t, "o2", "product_run.json")))["checkout"]["working_tree"] == "modified" and rec["checkout"]["commit"] == "abc")
         del log[:]; st, rec = run("spec.json", out, {"--runtime": True}, root, fake("build"))
         check("the first failed step ends the run with its status and problems", st == 4 and [s["step"] for s in rec["steps"]] == ["validate", "layout", "resolve", "build"] and rec["steps"][-1]["problems"] == [dict(code="x")] and [a for a, _ in log][-1] == "build")
         st, rec = run("spec.json", os.path.join(t, "dry"), {"--dry-run": True, "--runtime": True, "--master-materials": True}, root, fake(None))
