@@ -1,0 +1,14 @@
+{
+ "kind": "authority-pin",
+ "about": "Blender Components is the authoritative implementation of the product workflow these skills describe. The skills run it; they do not reimplement it. This file pins the revision the skills' text and bc_product.py were written and checked against.",
+ "repository": "git@github.com:shortwavlabs/blender-components.git",
+ "visibility": "private: access is the owner's to grant",
+ "commit": "7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769",
+ "branch": "p4/runtime-export",
+ "status": "draft: this revision sits on unmerged stacked pull requests (3, 4, 5); repin when they merge",
+ "engine": "1.3.0",
+ "specification": "1.2",
+ "blender": "5.2",
+ "python": "3.10 or later, standard library only outside Blender",
+ "pinned": "2026-12-27"
+}

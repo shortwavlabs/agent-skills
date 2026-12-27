@@ -1,0 +1,130 @@
+# Products from a specification: the Blender Components workflow
+
+Blender Components is Shortwav Labs' library and command (`pedal`) that builds a guitar pedal from a declarative
+specification: components from a catalog, an automatic layout, finishes, engraving and ageing, an editable Blender
+master, a runtime GLB with its contract, and 2D compositing layers. **It is the authoritative implementation.** The
+gear skills describe how to use it and how to judge its results; they do not reimplement any of it. Where a skill's
+older, hand-built procedure and this workflow both apply, prefer this workflow and fall back to the hand-built one
+for what the boundaries below exclude.
+
+The repository is private (`shortwavlabs/blender-components`); access is the owner's to grant. The revision these
+pages were written against is pinned in [`blender_components_pin.json`](../scripts/blender_components_pin.json): a
+commit on unmerged draft pull requests. Check a checkout against it before trusting a command here.
+
+## Set up, once
+
+```bash
+git clone git@github.com:shortwavlabs/blender-components.git
+```
+
+```bash
+export BLENDER_COMPONENTS="$PWD/blender-components"
+```
+
+```bash
+git -C "$BLENDER_COMPONENTS" checkout 7acca15ab70ea7fcd5ea0be2a6d4d3afe7e92769
+```
+
+```bash
+python3 scripts/bc_product.py --doctor
+```
+
+Needs: Python 3.10 or later (standard library only), `git`, and Blender 5.2 for the steps marked Blender (its path
+in the `BLENDER` environment variable when it is not the default application). Nothing else is installed. Commands
+below are run from the checkout unless they name this skill's `scripts/` folder.
+
+## One command
+
+```bash
+python3 scripts/bc_product.py SPEC --out DIR --runtime --optimize
+```
+
+[`bc_product.py`](../scripts/bc_product.py) runs the steps of the table below in order, stops at the first that
+fails with that step's own problems, and records the run in `DIR/product_run.json`. Add `--master-materials` for a
+GLB in seconds instead of minutes (constants where a material is procedural), `--render` for preview renders,
+`--layers VIEW` for 2D layers of one view, `--assets FOLDER` for a product's own fonts and artwork, `--dry-run` to
+print the commands only. Measured on a three-knob demonstration: specification to checked master and
+master-materials GLB in 11 seconds.
+
+## The steps
+
+| Step | Command | Blender | Gives |
+|---|---|---|---|
+| Discover | `./pedal info components` (also `enclosures`, `finishes`, `surfaces`, `ageing`, `views`, `schema`, `exit-codes`) | no | the catalog: what can be placed, with which variants and motion; which finish, relief and ageing a part accepts |
+| Specify | write `SPEC` (JSON; `docs/PEDAL-SPEC.md` names every field) | no | start from `examples/layout/kiln/spec.json` (knobs), `tideway` (mixed controls), `sixfold` (sliders), or a product under `products/` |
+| Validate | `./pedal validate SPEC` | no | every problem with its path in the file; nothing is guessed or silently skipped |
+| Lay out | `./pedal layout SPEC --svg layout.svg` | no | positions from `layout.arrange` (rows, columns, grids, gaps, anchors), legends and dials, drawn as SVG: look at it before building |
+| Resolve | `./pedal resolve SPEC -o plan.json` | no | the plan: every dimension, material and mark decided, with digests |
+| Build | `./pedal build plan.json -o OUTPUT` | yes, seconds | `OUTPUT/product.blend`, the editable master, and a manifest of every file |
+| Check | `./pedal check OUTPUT` | yes, seconds | the built scene against its plan; status 5 on a failed check |
+| Render | `./pedal render OUTPUT --preview [--view NAME] [--state CONTROL=VALUE]` | yes, path traced | frames of the plan's views, in any control state |
+| Export | `./pedal export OUTPUT -o RUNTIME [--optimize] [--profile FILE]` | yes, 6 to 7 minutes baked | the GLB, `runtime_contract.json`, `runtime_manifest.json`, `validation.json`, camera presets |
+| Layers | `./pedal export OUTPUT --layers FOLDER --view NAME` | yes, seconds a frame at preview quality | 2D compositing layers, `layers.json`, a recomposition check |
+
+Every command prints one JSON object and ends with a status from `./pedal info exit-codes` (0 done, 2 invalid,
+3 the layout conflicts, 4 build failed, 5 a check failed, 6 a render failed, 64 usage, 66 an input is missing or
+changed, 69 a tool is unavailable, 70 internal). The master is never changed by render, check or export.
+
+## What each area covers
+
+- **Components and catalog.** Controls (knobs, selectors, toggles, sliders, footswitches, buttons), lamps,
+  connectors and enclosures, each with its pivot, travel and mounting. Ask the catalog; do not model a part the
+  catalog holds, and do not invent a component id.
+- **Specifications and examples.** One JSON file a product; specification versions 1.0 to 1.2 are read, another
+  is refused. A finished product's canonical file is `products/<name>/product.json` with its portable assets.
+- **Layout.** Declarative: containers, gaps, alignment, anchors to the panel or to a sibling, reserved room for
+  legends, switch states ordered by angle. A conflict is a refusal with the two things that collide.
+- **Materials, engraving, ageing.** Powder coats (plain, striped, split into regions), inks, plated and worn
+  metals; procedural or supplied relief, engraved, with keep-outs around controls and legends; ageing by presets or
+  named mechanisms. `./pedal info ageing` and `surfaces` say which combination is supported: an unsupported one is
+  refused.
+- **Runtime export.** Stable node names (`CTRL_`, `SWITCH_`, `SLIDE_`, `LED_`, `VIS_`, `HIT_`, `IND_`), pivots
+  without scale, movement metadata, hit proxies, baked base colour, occlusion-roughness-metallic and normal maps by
+  material family, a glass or emissive lamp with both states in the manifest, flat print, optional baked relief
+  (`--relief baked`, the default with `--optimize`), an optional legacy name map (`--names`), an editor profile for
+  texture density (`--profile`). The contract in this skill's validator's shape is `RUNTIME/expected_contract.json`:
+
+```bash
+python3 scripts/glb_validate.py RUNTIME/<id>.glb --contract RUNTIME/expected_contract.json
+```
+
+- **2D compositing.** An opaque background, a frame a control position or state, lamp and state-mark layers, a
+  manifest with drawing order, boxes, pivots in pixels and parameter bindings.
+- **Validation.** `validation.json` beside the GLB (rows G0 to G9), `pedal check` on the master, the recomposition
+  result in `layers.json`. A real-time look: `python3 tools/runtime_viewer/server.py FOLDER --port 8770`, then the
+  page it serves (three.js 0.170.0, vendored, offline).
+- **Resources.** Blender steps run through the checkout's storage guard when the resource-budgeting skill is set
+  up. Budget a baked export at 7 minutes whatever the texture size, a master-materials export at seconds; an
+  enclosure with millions of triangles of relief took 33 minutes to bake. Keep GLBs, textures and derivative scenes
+  out of Git; commit contracts, manifests, validations and a few frames.
+
+## Capability boundaries, as of the pinned revision
+
+| Area | State |
+|---|---|
+| Specification, layout, build, check, render | working; six canonical products and three demonstrations build |
+| Runtime GLB, contract, validation | working |
+| Baked materials | working; a part's wear lies elsewhere than in the master's renders; whether an aged coat's wear reaches the bake is not established |
+| Baked relief | **experimental**: works on one product (1.66 million triangles to 0.24 million); **did not finish on a multi-region product of 3.3 million triangles**; a bake is not resumable: a failure after it loses it |
+| Optimization | conservative: a control's moving parts are never reduced; a part hidden only by a moving control is kept; expect modest gains |
+| Glass lamp | working on master materials; not yet looked at on a baked export |
+| Baked print | **experimental**: soft below about 20 texels a millimetre; flat print is the default |
+| 2D layers | **experimental**: one product, one view, preview quality. Not in any layer: a moved part's shadow and reflection (wrong for sliders, toggles and pressed switches), a lit lamp's spill, marks or lamps a state recolours, depth order between overlapping controls |
+| Compression | none: no Draco, meshopt or KTX2 |
+| Other gear | pedals only: amplifiers, cabinets and rack gear are modeled by hand with this skill's other references |
+| Editors | exact compatibility with editors that expect other node structures is not provided beyond a one-to-one name map; a display an editor draws on has no runtime node |
+| Acceptance | no asset from this workflow has been accepted by eye by its owner; the runtime pipeline's gates (full quality first, the owner's acceptance before optimization) still apply |
+
+## Troubleshooting
+
+| Symptom | Cause and remedy |
+|---|---|
+| Status 69, "a tool is unavailable" | Blender is not found: set `BLENDER` to its executable |
+| Status 66, `asset_missing` on a font or artwork | the product's assets are not on the path: `--assets FOLDER`, or `PEDAL_ASSETS=FOLDER` |
+| Status 66 on an output | the output no longer agrees with its manifest: build it again; do not edit a built output in place |
+| Status 3 | the layout conflicts: read `problems`, open the SVG, change the specification, not the plan |
+| Status 2, `stale_plan` | the plan was resolved against another catalog: resolve again |
+| `storage: refuse` in a log | the storage budget is reached: clean what is classified disposable; never bypass the guard |
+| A baked export runs for many minutes before any texture appears | stop it and report it: a step before the bake should take seconds |
+| An export fails after its bake | the bake is lost (no resume yet): rerun; keep `--replace` away from a folder whose bake you want to keep |
+| `bc_product.py` refuses the revision | check out the pinned commit, or pass `--allow-other-revision` and treat this page as possibly out of date |

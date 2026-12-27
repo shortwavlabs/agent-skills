@@ -9,6 +9,10 @@ Use this skill as the final audit for guitar pedal, amplifier, cabinet, and rela
 
 Read [the QA checklist](references/qa-checklist.md) for the inspection matrix, mounting tests, boundary diagnosis, preservation evidence and delivery gates. `scripts/scene_audit.py` is an optional direct-scene heuristic; it does not validate nested evaluated assemblies, physical clearances or visual quality.
 
+## Assets from Blender Components
+
+A product built from a Blender Components specification (the `guitar-gear-modeling` skill, `references/blender-components.md`) arrives with its own records: `pedal check` on the master, `validation.json` and `runtime_manifest.json` beside the GLB, the recomposition result in `layers.json` for 2D layers. Read them before auditing by hand, and treat them as that tool's report, not as acceptance: they check structure, names, pivots, metadata and materials' presence, never the look. The manifest also says what was dropped, reduced, kept as uncertain, and which lamp and print modes were used. The phases and gates below apply unchanged: full quality first, the owner's acceptance by eye before any optimization (`--optimize`), and a real WebView before any claim about an editor. That reference lists what is experimental or incomplete; do not report those as verified.
+
 ## Runtime GLB and WebView QA
 
 **Start with [the runtime pipeline](references/runtime-pipeline.md).** It is the one order of work for a real-time editor: A full-quality GLB and accepted look, B interaction and displays, C controlled optimization, D production integration. In short:

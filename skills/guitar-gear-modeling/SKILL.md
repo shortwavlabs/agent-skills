@@ -9,6 +9,16 @@ Use this skill for dimensionally grounded Blender modeling of guitar pedals, amp
 
 Read [construction standards](references/construction-standards.md) for reference hierarchy, corner diagnosis, mechanical gaps, panel constraints, slant geometry and support placement. Read [component construction](references/component-library.md) for knobs, jacks, toggles and repeated hardware. Read [Blender operations](references/blender-operations.md) when scripting, handling nested instances, saving standalone libraries or exporting. Use `templates/product-brief.md` when the request lacks a compact specification.
 
+## Products from a specification (Blender Components)
+
+For a pedal that can be described by a specification (catalog components on an enclosure, with a layout, finishes, engraving and ageing), do not model by hand: run Blender Components, the authoritative implementation, and judge its results with these skills. Read [the Blender Components workflow](references/blender-components.md) first: setup against a pinned revision, the catalog, specifications and examples, layout previews, the editable master, the runtime GLB and contract, 2D layers, validation, resources, troubleshooting and what is experimental or incomplete. One command covers it:
+
+```bash
+python3 scripts/bc_product.py SPEC --out DIR --runtime --optimize
+```
+
+[`bc_product.py`](scripts/bc_product.py) only runs that checkout's own commands in order; it holds no modeling, baking or export logic. Hand modeling as described below remains the way for amplifiers, cabinets, rack gear, parts the catalog lacks, and one-off refinements of an accepted master.
+
 ## Runtime GLB export
 
 Use for an interactive guitar-gear plugin asset. Preserve the accepted master and build a separate runtime derivative. Read [runtime export](references/runtime-export.md) for export collections, semantic nodes, rest pivots, extras, hit proxies and static consolidation. Read [reproducible derivatives and geometry fidelity](references/runtime-derivative-and-geometry-fidelity.md) before building a repeatable derivative or reducing any visible geometry: master hashing, repeat-build comparison, and why a position-accurate decimation can still break shading normals (case study). Bundled stdlib tools: [`normal_audit.py`](scripts/normal_audit.py) (`--mesh`: zero-area faces and stored normals off flat faces, before the first bake; two files: in-face shading-normal audit of a GLB against a reference) and [`glb_validate.py`](scripts/glb_validate.py) (contract and repeat-build checks). Source-level separate-part rules above remain appropriate for the master; runtime joining is scoped to the derivative.
