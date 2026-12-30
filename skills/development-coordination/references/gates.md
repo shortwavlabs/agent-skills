@@ -33,7 +33,8 @@ claim.
 | Found | `ref` | `destructive` |
 |---|---|---|
 | No registry, or no claims | pass | pass |
-| Your own claim (its holder is this process or an ancestor) | pass | pass |
+| Your own claim: the [ownership test](protocol.md#holder-identity) that `renew` and `release` apply (its holder is an ancestor, no other claim's holder in between, still one session's process, no `CODEX_THREAD_ID`) | pass | pass |
+| A claim whose holder is your ancestor but fails that test (a shared runtime process, a holder now hosting another terminal, a nested session's claim) | refuse, with the cause | refuse |
 | Another session's live claim on the checkout or on a branch the operation changes | refuse | refuse |
 | Another session's claim on other paths, a resource or another branch | pass | refuse |
 | A claim whose holder provably died | pass, with a note | refuse until `archive-stale --dead` |

@@ -14,6 +14,9 @@ assignment; the GitHub project coordination work (GPC2) is suspended meanwhile. 
 - [Compatibility and recovery](#compatibility-and-recovery)
 - [Regression register](#regression-register)
 - [Runtime qualification](#runtime-qualification)
+- [Qualification](#qualification)
+- [Phase 2: proposed, not implemented](#phase-2-proposed-not-implemented)
+- [Resource use](#resource-use)
 - [Known limitations](#known-limitations)
 
 ## The assignment
@@ -133,7 +136,9 @@ and activity lines keep theirs (`writing`, `working`, `unidentified`, git operat
 - **Behaviour that changes for existing sessions:** a Codex thread can no longer acquire a claim at all (it could
   sometimes, unsafely); a Codex thread's commit under a claim its own runtime holds is now refused by the hooks; a
   session's own commit is refused by the hooks while its holder hosts a terminal outside the command's chain, as
-  `renew` already was; renew and release through a relay process now succeed.
+  `renew` already was; renew and release through a relay process now succeed; an agent started inside a session
+  without a claim of its own now acts within that session for renew and release too, as the hooks and the activity
+  check always treated it (with a claim of its own, it is its own session on every path).
 
 ## Regression register
 
@@ -160,6 +165,7 @@ fixtures (`shared_host_self_test(<folder of the baseline scripts>)`).
 | 5h | Release through a relay | released | **refused** |
 | 6a-g | An agent started inside a session, holding its own claim: cannot release the outer claim, and its gate agrees | refused; refuse | refused; **pass** |
 | 7a-c | A Codex thread commits where nobody holds a claim; another session's claim stops it | committed; refused | as expected |
+| 8a-h | Added after registration, as coverage: a claim handed between two sessions (offer, request, address, accept, release through a relay); a Codex thread requests it | as named; the thread refused, `unsupported-runtime-topology` | **8d: the thread's request recorded** (the holder could have addressed the offer to the shared process); **8h refused** |
 
 The existing self-test keeps every earlier case: wrong-owner renew and release by claim ID, transfer requests,
 addressing and acceptance, dead-holder adoption, PID reuse and start-time changes, incomplete visibility, malformed
@@ -184,6 +190,67 @@ Expected, and what each result would show: with the installed revision, both Cod
 thread's command is open; this branch prints `unsupported-runtime-topology` in every Codex run, and two **different**
 digests for the two Claude Code sessions. Paste the two JSON outputs per run into the issue.
 
+## Qualification
+
+At `fix/83-coordination-session-identity`; exact revision, CI and resource figures in the pull request. What each
+row's evidence is: **S** synthetic topology with real processes (`shared_host_self_test`), **E** an existing self-test
+case kept unchanged, **O** observed on this machine, **P** needs the owner's [probe](#runtime-qualification).
+
+| Matrix row | Evidence | Result |
+|---|---|---|
+| Independent Claude Code sessions | S (per-session hosts, case 4), O (this session's holder is its own process), P | distinct identities |
+| Independent Codex sessions | S (cases 1-3, 7, 8d), P | refused, `unsupported-runtime-topology`; never one identity for two threads |
+| Siblings sharing a parent; a shared ancestor | S (1-3), E (synthetic tables, a real shared ancestor) | refused; never impersonated (marked runtimes) |
+| One session, several workers or pseudo-terminals | S (5) | stable across workers, its own pty and a relay; with a persistent terminal of its own open, refused on every path alike |
+| Terminal multiplexers, IDEs, idle sibling terminals | E, S (1a, 2a) | unchanged |
+| No existing claims; same agent label in different sessions | S (1, 7a; every fixture uses one label), E | as before |
+| Resumed sessions, interrupted workers | E (adopt, `archive-stale --dead`), S (2f, every worker ends) | as before |
+| Acquire, renew, verify, release, transfer and acceptance, adoption | S (5, 6, 8), E | as before; renew and release through a relay now succeed |
+| Expired-held, PID reuse, start-time changes, incomplete visibility, malformed registries | S (2e), E | as before |
+| Independent worktrees and branches, concurrent commits, pushes of different refs, stacked rebase | S (4) | proceed concurrently |
+| Overlapping claims, writers, detached workers | E, S (3) | conflicts; a sibling thread's writer is now seen |
+| Shared git metadata across worktrees | S (4b, 4d, 4e) | git's own protections only; branch claims not shared (limitation, phase 2) |
+| A session cannot renew or release another's claim; a claim ID is no ownership | S (2, 5f, 6c, 8g), E | refused |
+| Hooks and lifecycle agree | S (2c, 5g, 6d) | agree |
+| A failed identity check is never a grant | S (1, 2, 8d), E | refused, with its cause |
+| Destructive steps, uncommitted work of others | E | unchanged |
+| Linux | CI (Ubuntu) runs the same self-test | see the pull request |
+| Actual Codex and Claude Code runtimes | P | **not yet qualified** |
+
+## Phase 2: proposed, not implemented
+
+Both changes alter the claim format or the registry architecture, so the assignment reserves them to the owner.
+
+**P2a. A claim bound to the runtime's thread.** Under a marker, the holder becomes the runtime process **and** the
+thread: `holder.runtime = {"marker": "CODEX_THREAD_ID", "thread_sha256": SHA-256 of the marker, its value and the
+runtime process's identity}`. Admission no longer counts terminals beneath the runtime process (they belong to its
+threads, now told apart), and treats claims held by that process for another thread as another session's. Ownership
+adds equality of the digest; a claim held by the runtime process without one (an earlier revision's grant) stays
+nobody's. The activity check would exclude only the command's own chain and the runtime process itself, so the
+thread's own background workers count as others' (conservative), unless reading each process's environment is
+accepted as evidence. Claims become version 3, so that an earlier revision, which would ignore the digest and let
+every thread match, fails closed on them instead (one revision per project, as now). `operational/formats.json`,
+`agent-handoff` and their copies follow. Trust: the thread ID is runtime-provided and scoped to the thread's
+commands, never a secret, never printed or stored except as the digest, and grants nothing outside the verified
+runtime process; a session that exports another thread's ID deliberately is outside the trust boundary, like one
+that edits the registry. **Decision needed:** whether a runtime-provided thread identifier bound to the verified
+runtime process is acceptable evidence of a session.
+
+**P2b. Branch claims seen across worktrees.** Claims on a branch, and a new repository-wide scope for operations on
+git's common metadata (`gc`, `worktree prune`, remote configuration), would live in one registry shared by every
+worktree of a repository, under one lock: the main worktree's `.agent-state/`, found with `git rev-parse
+--git-common-dir`, so nothing is written into `.git`. Checkout, paths and resource claims stay per worktree, so
+unrelated work in separate worktrees is never serialized. The gate and `acquire` consult that registry for branch
+and repository scopes. **Decision needed:** a shared registry across worktrees.
+
+## Resource use
+
+Ceilings: 60 cumulative CPU minutes, 100 MB peak incremental project storage. Measured with `/usr/bin/time` under the
+storage guard: each full `coordination.py --self-test` about 70 CPU seconds (about 150 s elapsed); each run of the
+issue-83 cases alone about 13 s elapsed, of which the fixture processes, detached from the timer, are not measured
+(bounded above by elapsed time times two cores). Totals are in the pull request. Project storage grew by 0.000 GB in
+every guarded run (fixtures live in temporary directories, removed at the end).
+
 ## Known limitations
 
 - **A runtime that serves several sessions from one process without a marker** is still recognized only by A2,
@@ -191,8 +258,11 @@ digests for the two Claude Code sessions. Paste the two JSON outputs per run int
   here, and it has a marker.
 - **A session whose own runtime keeps several pseudo-terminals open beneath one process** looks exactly like a host
   of several sessions: it fails closed, consistently on every path, until a per-session identity exists.
-- **The marker is inherited.** Anything a Codex thread starts (a nested Claude Code session, a terminal) carries it
-  and is refused the same way.
+- **The marker is inherited, and only commands carry it.** Anything a Codex thread starts (a nested Claude Code
+  session, a terminal) carries it and is refused the same way. A process the runtime starts outside a thread's
+  commands (a hook of the runtime's own) may lack it: there a claim an earlier revision granted to the runtime
+  process can still pass as the caller's own while nothing else is open beneath it. New claims can no longer be
+  granted to that process.
 - **Worktrees have separate registries.** Branch claims are not seen across worktrees, so two worktrees' sessions can
   both claim, or push, the same branch; git still refuses to check out a branch in two worktrees and rejects a
   non-fast-forward push.

@@ -30,6 +30,11 @@ What this enforces, and what it does not:
   `.agent-state/claims.lock`, non-blocking with a bounded retry, held only for check-and-publish. The lock file is never
   deleted or replaced. Cooperating agents never both hold overlapping claims, and a transfer leaves no window.
 - Ownership is the verified process identity (host, boot, PID, process start time) of the session's long-lived process.
+  One test says whose a claim is, for renew, release, transfer, --claim, the activity check and the gate alike
+  (owner_problem): the recorded holder is in the command's ancestry, no other claim's holder lies between, and it is
+  still one session's process. A runtime that runs several sessions from one process (Codex marks every command with
+  CODEX_THREAD_ID) has no such process: under its marker no holder is recorded and no claim is anyone's own; the marker
+  only ever refuses, and its value is never read or recorded.
   A claim ID is public: it names a claim; renew, release, transfer and --claim need the holder's identity, adopt a
   provably dead holder, and accept an open offer the holder addressed to the caller's own process. A successor asks
   first: `accept` against an offer addressed to nobody records a request (a public request ID with the caller's
@@ -66,7 +71,8 @@ What this enforces, and what it does not:
   between the session and this tool would otherwise become the holder and end at once, leaving a claim nobody can
   renew. `--holder-pid` names a holder explicitly, at any age.
 - `gate` and the git hooks ask one fast question: does another session's claim cover this checkout or branch, or is
-  the registry unreadable? They need no claim of the caller's own and scan no processes. A hook refuses by exiting
+  the registry unreadable? They need no claim of the caller's own and scan no open files; whose a claim is, they judge
+  with the same ownership test as renew and release. A hook refuses by exiting
   non-zero, which git enforces for whoever runs it; `git -c core.hooksPath=`, an unhooked clone and commands that are
   not git are not covered. `reference-transaction` is not skipped by `--no-verify`. A hook protects refs, not files:
   git rewrites the working tree before it updates a ref, so a refused `reset --hard`, branch switch or stash has
@@ -122,6 +128,8 @@ MAX_CLAIM_BYTES = 65536                               # the most `publish` write
 MAX_CLAIM_READ_BYTES = 16 * 1024 * 1024               # larger claims of earlier revisions stay readable and releasable
 PREEXISTING_LIMIT = 400                               # recorded paths; beyond it they collapse to directories
 MIN_HOLDER_AGE = 10.0                                 # seconds a process found automatically must have been running
+SHARED_HOST_MARKERS = ("CODEX_THREAD_ID",)            # set by a runtime that runs several sessions' commands from
+                                                      # one process: it only ever refuses (shared_host_marker)
 HOOKS = ("pre-commit", "pre-merge-commit", "pre-rebase", "pre-push", "reference-transaction")
 HOOK_MARK = "# agent-skills coordination gate"
 # Refs a claim protects: a transaction that touches one is gated. Branches are judged by name against branch claims;
@@ -325,30 +333,61 @@ def process_age(pid: int) -> float | None:
     return float(((d * 24 + h) * 60 + mi) * 60 + sec)
 
 
-def resolve_holder(explicit: int | None, table: dict, claims=(), start: int | None = None) -> int | None:
-    """The long-lived process that stands for this session: the nearest ancestor that is not a `sh -c`-style wrapper,
-    provided it is a session boundary and has been running for MIN_HOLDER_AGE seconds; otherwise None (the
-    conservative fallback). A younger process is not established as long-lived: it may be a `timeout`, a `make` or a
-    script between the session and this tool, and a claim held by it would die with it. An explicit PID must be this
-    process or an ancestor, and must itself be a session boundary."""
+def shared_host_marker(env=None) -> str | None:
+    """The variable showing that this command was started by a runtime that runs several sessions' commands from one
+    process, or None. Codex sets CODEX_THREAD_ID in every command of each of its threads, and runs them all as
+    children of one process (its app-server, TUI or exec process; subagents included): no process then stands for one
+    session. The marker only ever refuses: its value is never read, compared or recorded, and it grants nothing."""
+    env = os.environ if env is None else env
+    return next((m for m in SHARED_HOST_MARKERS if m in env), None)
+
+
+def shared_host_problem(marker: str) -> tuple[str, str]:
+    return ("unsupported-runtime-topology",
+            f"{marker} is set: this command runs under a runtime that runs several sessions' commands from one process, "
+            "so no process stands for this session alone and process identity cannot tell it from the runtime's other "
+            "sessions. No claim is made for it or treated as its own; read-only check, status and gate still work "
+            "(RFC 0001, document 13)")
+
+
+def resolve_holder(explicit: int | None, table: dict, claims=(), start: int | None = None
+                   ) -> tuple[int | None, tuple[str, str] | None]:
+    """(pid, None) for the long-lived process that stands for this session: the nearest ancestor that is not a
+    `sh -c`-style wrapper, provided no shared-host marker is set, it is a session boundary and it has been running for
+    MIN_HOLDER_AGE seconds. Otherwise (None, (cause, why)): the conservative fallback. A younger process is not
+    established as long-lived: it may be a `timeout`, a `make` or a script between the session and this tool, and a
+    claim held by it would die with it. An explicit PID must be this process or an ancestor, and must itself be a
+    session boundary."""
     chain = ancestry(os.getpid() if start is None else start, table)
+    marker = shared_host_marker()
     if explicit is not None:
         if explicit not in chain:
             raise Usage(f"--holder-pid {explicit} is not this process or one of its ancestors")
+        if marker:
+            raise Usage(f"--holder-pid {explicit} cannot stand for this session: {shared_host_problem(marker)[1]}")
         why = broad_reason(explicit, table, claims, chain)
         if why:
             raise Usage(f"--holder-pid {explicit} is not a session boundary: {why}")
-        return explicit
+        return explicit, None
+    if marker:
+        return None, shared_host_problem(marker)
     for pid in chain[1:]:
         if not WRAPPER.match(table[pid][2]):
-            if broad_reason(pid, table, claims, chain):
-                return None
+            why = broad_reason(pid, table, claims, chain)
+            if why:
+                return None, ("ambiguous-session-identity", f"the nearest long-lived process ({pid}) cannot stand for "
+                                                            f"one session: {why}")
             if MIN_HOLDER_AGE:
                 age = process_age(pid)
-                if age is None or age < MIN_HOLDER_AGE:
-                    return None
-            return pid
-    return None
+                if age is None:
+                    return None, ("missing-process-evidence", f"the age of the nearest long-lived process ({pid}) "
+                                                              "cannot be read")
+                if age < MIN_HOLDER_AGE:
+                    return None, ("short-lived-process", f"the nearest long-lived process ({pid}) started less than "
+                                                         f"{MIN_HOLDER_AGE:g} s ago: a timeout, make or script between "
+                                                         "the session and this tool, or a session that has just begun")
+            return pid, None
+    return None, ("missing-process-evidence", "no ancestor of this command can stand for the session")
 
 
 def _sibling(name: str):
@@ -369,12 +408,17 @@ def identity_token(pid: int, start: str) -> str:
 
 
 def caller_identity(holder_pid: int | None, claims=(), table: dict | None = None) -> dict:
-    """This session's identity. pid and start are both None when the holder cannot be established."""
+    """This session's identity as a holder would be recorded. pid and start are both None when the holder cannot be
+    established, and cause and why then say why. chain and table are what owner_problem judges ownership with."""
     table = table if table is not None else process_table()
-    pid = resolve_holder(holder_pid, table, claims)
+    pid, problem = resolve_holder(holder_pid, table, claims)
     start = process_start(pid) if pid else None
+    if pid and not start:
+        problem = ("missing-process-evidence", f"the start time of process {pid} cannot be read")
     local = here()
-    return {"host": local["host"], "boot": local["boot"], "pid": pid if start else None, "start": start if pid else None}
+    return {"host": local["host"], "boot": local["boot"], "pid": pid if start else None, "start": start if pid else None,
+            "cause": problem[0] if problem else None, "why": problem[1] if problem else None,
+            "explicit": holder_pid is not None, "chain": ancestry(os.getpid(), table), "table": table}
 
 
 def same_holder(holder: dict, who: dict) -> bool:
@@ -382,6 +426,43 @@ def same_holder(holder: dict, who: dict) -> bool:
     return (holder["pid"] is not None and who["pid"] is not None and holder["pid"] == who["pid"]
             and holder["process_start"] == who["start"] and holder["host"] == who["host"]
             and (not holder.get("boot") or not who["boot"] or holder["boot"] == who["boot"]))
+
+
+def owner_problem(holder: dict, claims, me: dict) -> tuple[str, str] | None:
+    """None when this command belongs to the session of a claim's recorded holder; otherwise (cause, why). The one
+    test of whose a claim is, for renew, release, transfer, `check --claim`, the activity check's own claims, the gate
+    and the git hooks, so no path treats as the owner a session another path refuses.
+
+    The recorded holder (PID, start time, host, boot) must be in this command's ancestry, with no other claim's live
+    holder between them (an agent started inside the session that holds a claim of its own is its own session), and
+    must still be a session boundary judged with this command's chain. A relay process in between (a script, a make,
+    a timeout, git running a hook) changes nothing. Under a shared-host marker no claim is anyone's own. With
+    --holder-pid, the named process is the caller's session process and must be the holder itself."""
+    marker = shared_host_marker()
+    if marker:
+        cause, why = shared_host_problem(marker)
+        if holder["pid"] in me["chain"]:
+            why = ("the claim's holder is the shared runtime process that runs this session's commands and other "
+                   "sessions' (an earlier revision recorded it), so none of them can establish that it took the claim. "
+                   "It clears by the ordinary rules once that process ends (archive-stale, or adopt), or the owner "
+                   "moves it to claims/stale/ after expiry. " + why)
+        return cause, why
+    if me["explicit"]:
+        return None if same_holder(holder, me) else ("not-holder", f"--holder-pid names process {me['pid']}, not the "
+                                                                   f"recorded holder (process {holder['pid']})")
+    chain, pid = me["chain"], holder["pid"]
+    if pid is None or pid not in chain or not same_holder(holder, {**me, "pid": pid, "start": process_start(pid)}):
+        return "not-holder", f"this session is not the recorded holder (process {pid})"
+    local = {"host": me["host"], "boot": me["boot"]}
+    for p in chain[:chain.index(pid)]:
+        for c in claims:
+            if c["holder"]["pid"] == p and holder_state(c["holder"], local)[0] == "live":
+                return "not-holder", (f"this command belongs to the session of process {p}, which holds a claim of its "
+                                      f"own beneath the recorded holder (process {pid})")
+    why = broad_reason(pid, me["table"], claims, chain)
+    if why:
+        return "ambiguous-session-identity", f"the recorded holder (process {pid}) no longer stands for one session: {why}"
+    return None
 
 
 def holder_state(holder: dict, local: dict) -> tuple[str, str]:
@@ -904,13 +985,12 @@ def _uninspectable(problems: list[str]) -> dict:
     return {"status": "unknown", "reason": "the claim registry cannot be inspected: " + "; ".join(problems)}
 
 
-def _unidentified() -> dict:
-    return {"status": "unknown", "reason": "this session's holder process cannot be established as a long-lived "
-                                           f"session boundary: the nearest candidate hosts other sessions, or started "
-                                           f"less than {MIN_HOLDER_AGE:g} s ago (a timeout, make or script between the "
-                                           "session and this tool). A claim it made could not be verified, renewed or "
-                                           "released. Run this command directly from the session, or name the "
-                                           "session's process with --holder-pid"}
+def _unidentified(me: dict) -> dict:
+    advice = ("" if me["cause"] == "unsupported-runtime-topology" else
+              " Run this command directly from the session, or name the session's process with --holder-pid")
+    return {"status": "unknown", "cause": me["cause"] or "missing-process-evidence",
+            "reason": f"this session's holder process cannot be established as a long-lived session boundary: "
+                      f"{me['why'] or 'unknown'}. A claim it made could not be verified, renewed or released.{advice}"}
 
 
 def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minutes=120,
@@ -929,7 +1009,7 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                 return _uninspectable(problems)
             me = caller_identity(holder_pid, claims)  # judged against the claims as they stand under the lock
             if me["pid"] is None:
-                return _unidentified()
+                return _unidentified(me)
             now, conflicts, archived = utcnow(), [], []
             local = {"host": me["host"], "boot": me["boot"]}
             for claim in claims:
@@ -941,7 +1021,7 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                     continue
                 if conflicts_with(mode, claim["mode"]) and overlap(scope, claim["scope"], registry.root):
                     conflicts.append(describe(claim, blocks, reason))
-                    if same_holder(claim["holder"], me):
+                    if owner_problem(claim["holder"], claims, me) is None:
                         conflicts[-1]["note"] = "this session holds it already: renew it rather than acquire again"
             if conflicts:
                 return {"status": "conflict", "conflicts": conflicts, "archived": archived}
@@ -972,6 +1052,7 @@ def _change(repo, claim_id: str, holder_pid: int | None, lock_timeout: float, ch
             if problems:
                 return _uninspectable(problems)
             me = caller_identity(holder_pid, claims)
+            me["claims"] = claims
             claim = next((c for c in claims if c["id"] == claim_id), None)
             if claim is None:
                 return {"status": "missing", "reason": f"no active claim {claim_id}"}
@@ -981,14 +1062,18 @@ def _change(repo, claim_id: str, holder_pid: int | None, lock_timeout: float, ch
 
 
 def _holder_only(claim: dict, me: dict) -> dict | None:
-    """None when the caller is the claim's verified holder; otherwise why not. The claim ID never suffices."""
-    if me["pid"] is None:
-        return _unidentified()
-    if not same_holder(claim["holder"], me):
-        return {"status": "refused", "reason": f"this session is not the recorded holder (process "
-                                               f"{claim['holder']['pid']}): a claim ID is not ownership; take over "
-                                               "with accept after a transfer, or adopt once the holder has died"}
-    return None
+    """None when the caller belongs to the claim's recorded holder's session (owner_problem); otherwise why not. The
+    claim ID never suffices."""
+    problem = owner_problem(claim["holder"], me["claims"], me)
+    if problem is None:
+        return None
+    cause, why = problem
+    if cause == "not-holder":
+        why += ": a claim ID is not ownership; take over with accept after a transfer, or adopt once the holder has died"
+    elif cause == "ambiguous-session-identity":
+        why += ("; once that has ended, renew or release again. A claim is never handed to a session that cannot be "
+                "told apart from another")
+    return {"status": "refused", "cause": cause, "reason": why}
 
 
 def _pending(claim: dict) -> dict:
@@ -1074,7 +1159,7 @@ def offer_transfer(repo, claim_id: str, ttl_minutes=30, *, to: str | None = None
 
 def _take_over(registry, claim, me, now, event: str, agent: str) -> dict:
     if me["pid"] is None:
-        return _unidentified()
+        return _unidentified(me)
     noted = ""
     if event == "recovered":                          # what the dead session left is not the adopter's own work
         entries = status_paths(registry.root)
@@ -1112,7 +1197,7 @@ def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent
             return {"status": "refused", "reason": "no open transfer offer for this claim (none was made, it lapsed, "
                                                    "or it was accepted already)"}
         if me["pid"] is None:
-            return _unidentified()
+            return _unidentified(me)
         digest = registry.credential_digest(claim["id"])
         if digest is None:
             return {"status": "refused", "reason": "the open offer has no credential in this checkout's private state: "
@@ -1282,7 +1367,7 @@ def claims_gate(repo, kind: str = "ref", branches=None) -> dict:
 
     branches: the branches the operation changes. None is what HEAD stands for (current_branches); a list names them, and an empty list is an operation that changes no branch (a tag), which only a
     claim on the checkout stops; ANY_BRANCH is a target that could not be named, which every branch claim stops.
-    A claim is the caller's own when its holder is this process or one of its ancestors. A claim whose holder has
+    A claim is the caller's own when owner_problem says so, the test renew and release apply. A claim whose holder has
     provably died delays nothing but a destructive step (kind "destructive"): recover it with `archive-stale --dead`.
     A destructive step is stopped by every claim of another session in the checkout, whatever its scope."""
     try:
@@ -1299,14 +1384,16 @@ def claims_gate(repo, kind: str = "ref", branches=None) -> dict:
             branches = current_branches(root)
         scopes = ([{"type": "checkout", "value": "."}] if branches == ANY_BRANCH else
                   [{"type": "branch", "value": b} for b in branches])
-        table = process_table()
-        mine, local, now = set(ancestry(os.getpid(), table)), here(), utcnow()
+        table, local, now = process_table(), here(), utcnow()
+        me = {**local, "pid": None, "start": None, "explicit": False, "chain": ancestry(os.getpid(), table),
+              "table": table}                         # git sits between the session and its hooks: ownership, not admission
         status, reasons = "pass", []
         for claim in claims:
             holder = claim["holder"]
             state, reason = holder_state(holder, local)
             blocks = blocking_state(claim, state, now)
-            if blocks is None or (state == "live" and holder["pid"] in mine):
+            problem = owner_problem(holder, claims, me) if blocks is not None and state == "live" else ("", "")
+            if blocks is None or problem is None:
                 continue
             if claim["scope"]["type"] not in ("checkout", "branch") and kind != "destructive":
                 continue                              # a paths or resource claim is not a claim on the ref
@@ -1315,6 +1402,8 @@ def claims_gate(repo, kind: str = "ref", branches=None) -> dict:
                 continue
             line = (f"claim {claim['id']} ({claim['mode']} {claim['scope']['type']}, {blocks}: {reason}) of "
                     f"{holder['agent']}: {claim['intent']}")
+            if problem[0] not in ("", "not-holder"):
+                line += f" [not this session's ({problem[0]}): {problem[1]}]"
             if blocks == "holder-dead-unexpired" and kind != "destructive":
                 reasons.append(line + " (its holder died: no conflict; recover it with archive-stale --dead)")
             elif blocks in ("unknown", "expired-unknown"):
@@ -1512,7 +1601,9 @@ def activity_check(repo, scope: dict | None = None, *, claim: str | None = None,
             if c["id"] == claim:
                 busy(f"claim {claim} is stale (expired, its holder dead): it is no longer this session's")
             continue
-        if same_holder(c["holder"], me):
+        problem = owner_problem(c["holder"], claims, me) if table is not None else \
+            ("missing-process-evidence", "the process table cannot be read")
+        if problem is None:
             own_any = True
             # A commit of declared paths changes those paths and the current branch: a claim on either covers it.
             ordinary = commit and scope["type"] == "checkout" and (
@@ -1521,11 +1612,15 @@ def activity_check(repo, scope: dict | None = None, *, claim: str | None = None,
             if c["mode"] == "exclusive" and blocks == "live" and (covers(c["scope"], scope, root) or ordinary):
                 own_exclusive = own_exclusive if own_exclusive and own_exclusive["scope"]["type"] == "checkout" else c
             continue
-        if c["id"] == claim:
+        if c["id"] == claim and problem[0] == "not-holder":
             busy(f"claim {claim} is held by another session (process {c['holder']['pid']}, {state}: {reason}): a "
                  "claim ID is not ownership; accept a transfer or adopt it once its holder has died")
+        elif c["id"] == claim:
+            busy(f"claim {claim} cannot be established as this session's ({problem[0]}): {problem[1]}")
         elif overlap(scope, c["scope"], root):
             line = f"claim {c['id']} ({c['mode']} {c['scope']['type']}, {blocks}: {reason}): {c['intent']}"
+            if problem[0] != "not-holder":
+                line += f" [not this session's: {problem[0]}]"
             unknown(line) if blocks in ("unknown", "expired-unknown") else busy(line)
     if disruptive and not own_exclusive:
         busy("this session holds no live exclusive claim covering the scope (shared claims never authorize writes): "
@@ -1597,6 +1692,8 @@ def activity_check(repo, scope: dict | None = None, *, claim: str | None = None,
             if me["pid"] is not None:
                 mine |= {me["pid"]} | descendants(me["pid"], table)
                 info["holder"] = f"pid {me['pid']} ({table[me['pid']][2][:80]})"
+            elif me.get("cause"):
+                info["holder"] = f"not established ({me['cause']}: {me['why']}); only this command excluded"
             info["excluded"] = sorted(mine)
             pin = load_path_in_use()
             targets = [root] if scope["type"] in ("checkout", "branch") else (scope_paths(scope, root) or [root])
@@ -1960,6 +2057,8 @@ def self_test() -> list[str]:
         if shutil.which(tool) is None:
             return [f"{tool} is required by this self-test"]
     pycache_before = (HERE / "__pycache__").exists()
+    # Run from inside a Codex thread, the fixtures would carry its marker and be refused: they stand for other runtimes.
+    markers = {m: os.environ.pop(m) for m in SHARED_HOST_MARKERS if m in os.environ}
     base = Path(tempfile.mkdtemp(prefix="coordination-")).resolve()
     children: list[subprocess.Popen] = []
     orphans: dict[int, str | None] = {}               # pid -> start time: never signal a reused PID
@@ -2729,8 +2828,8 @@ def self_test() -> list[str]:
                                                          ("agent hosting a terminal", hosting, 104, (), None, 102),
                                                          ("agent running commands in their own pty", own_ptys, 504, (),
                                                           502, 500)]:
-            if resolve_holder(None, table, claims, start=start) != auto:
-                fail(f"{label}: automatic holder should be {auto}, got {resolve_holder(None, table, claims, start=start)}")
+            if resolve_holder(None, table, claims, start=start)[0] != auto:
+                fail(f"{label}: automatic holder should be {auto}, got {resolve_holder(None, table, claims, start=start)[0]}")
             refused_usage(f"{label}: broad override {broad}",
                           lambda: resolve_holder(broad, table, claims, start=start))
         # Work on synthetic tables (before, after the open-file scan), in macOS and Linux `ps` formats (12/9, 12/17).
@@ -2773,13 +2872,13 @@ def self_test() -> list[str]:
             fail(f"open_modes does not read lsof's access modes: {open_modes([7], str(fake_modes))}")
         if open_modes([7], "lsof-not-installed") != {}:
             fail("open_modes without lsof is not empty (every open file then counts as writing)")
-        if resolve_holder(101, ide, start=104) != 101:
+        if resolve_holder(101, ide, start=104)[0] != 101:
             fail("IDE: the agent's own terminal shell, hosting only this session, should be a valid override")
         refused_usage("override with a process that is not an ancestor", lambda: resolve_holder(111, ide, start=104))
         refused_usage("real override with a process that is not an ancestor",
                       lambda: acquire(root, checkout, intent="x", holder_pid=holder))
         table = process_table()
-        chosen = resolve_holder(None, table)
+        chosen = resolve_holder(None, table)[0]
         if chosen is not None and chosen not in ancestry(me, table):
             fail("the default holder is not an ancestor")
         for line, want in [("zsh -c source x", True), ("/bin/bash -lc make", True), ("sh -c true", True),
@@ -2797,7 +2896,7 @@ def self_test() -> list[str]:
         refused_usage("a real shared ancestor as an explicit holder of a check",
                       lambda: activity_check(sh, holder_pid=me))
         sh_claims = Registry(sh).read()[0]
-        if resolve_holder(None, process_table(), sh_claims, start=first[1]) is not None:
+        if resolve_holder(None, process_table(), sh_claims, start=first[1])[0] is not None:
             fail("shared ancestor: automatic resolution from a child agent chose the shared parent")
         end_agents()
 
@@ -3264,7 +3363,7 @@ def self_test() -> list[str]:
         finally:
             module.load_path_in_use = saved_pin
         saved_resolve = module.resolve_holder
-        module.resolve_holder = lambda *a, **k: None
+        module.resolve_holder = lambda *a, **k: (None, ("missing-process-evidence", "simulated"))
         try:
             expect("acquire without an established holder", acquire(idle, checkout, intent="x"), "unknown",
                    "cannot be established")
@@ -3616,15 +3715,15 @@ def self_test() -> list[str]:
         module.MIN_HOLDER_AGE = real_age
         try:
             module.process_age = lambda pid: {60: 0.4}.get(pid, 3600.0)
-            if resolve_holder(None, table, start=70) is not None:
+            if resolve_holder(None, table, start=70)[0] is not None:
                 fail("defect 4: a young `make` was resolved as the holder")
-            if resolve_holder(60, table, start=70) != 60:
+            if resolve_holder(60, table, start=70)[0] != 60:
                 fail("defect 4: an explicitly named holder should be accepted at any age")
             module.process_age = lambda pid: 3600.0
-            if resolve_holder(None, table, start=70) != 60:
+            if resolve_holder(None, table, start=70)[0] != 60:
                 fail("defect 4: an established process was refused as holder")
             module.process_age = lambda pid: None
-            if resolve_holder(None, table, start=70) is not None:
+            if resolve_holder(None, table, start=70)[0] is not None:
                 fail("defect 4: a holder whose age cannot be read was accepted")
         finally:
             module.process_age, module.MIN_HOLDER_AGE = saved_age_fn, 0
@@ -3682,6 +3781,8 @@ def self_test() -> list[str]:
         for pid in list(orphans):
             kill(pid)
         shutil.rmtree(base)
+    failures += shared_host_self_test()
+    os.environ.update(markers)
     if not pycache_before and (HERE / "__pycache__").exists():
         failures.append("running the tool wrote bytecode into the skill's scripts directory")
     return failures
@@ -4123,6 +4224,24 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
              ask(codex, do="commit", repo=str(r7), path="src/d.py", check=False, env=thread_a), "commit refused")
         if c7.get("status") == "granted":
             ask(hx, do="release", repo=str(r7), id=c7["claim"]["id"])
+
+        # 8. (Added after registration, as coverage.) A claim handed from one session to another, each resolving its
+        #    holder automatically; a Codex thread can neither request nor take the offer.
+        r8, giver, taker, codex3 = repo("r8"), host("giver"), host("taker"), host("codex-3")
+        g8 = ask(giver, do="acquire", repo=str(r8))
+        want("8a acquire", g8, "granted")
+        gid = g8.get("claim", {}).get("id", "20000101T000000Z-00000000")
+        want("8b offer", ask(giver, do="transfer", repo=str(r8), id=gid), "offered")
+        req = ask(taker, do="accept", repo=str(r8), id=gid)
+        want("8c the successor's request", req, "requested")
+        want("8d a Codex thread cannot request it", ask(codex3, do="accept", repo=str(r8), id=gid, env=thread_a),
+             "unknown", cause="unsupported-runtime-topology")
+        want("8e addressed to the request", ask(giver, do="transfer", repo=str(r8), id=gid, to=req.get("request")),
+             "offered")
+        want("8f accepted", ask(taker, do="accept", repo=str(r8), id=gid, wrap=True), "transferred")
+        want("8g the former holder can no longer renew", ask(giver, do="renew", repo=str(r8), id=gid), "refused")
+        want("8h the new holder releases through a relay", ask(taker, do="release", repo=str(r8), id=gid, relay=True),
+             "released")
     except (TimeoutError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:
         fail(f"83: unexpected {type(e).__name__}: {e}")
     finally:

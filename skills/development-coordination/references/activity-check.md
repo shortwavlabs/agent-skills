@@ -78,7 +78,8 @@ The check excludes only processes established, by ancestry, to belong to this se
 session boundary, as in [holder identity](protocol.md#holder-identity)), all of its descendants, and the tool's own
 process chain. The number excluded is printed. Nothing is excluded because of its name. If no holder can be
 established, only the tool's own chain is excluded, which may report the session's helper processes as busy:
-conservative, never optimistic.
+conservative, never optimistic. Under a runtime that runs several sessions from one process (Codex: `CODEX_THREAD_ID`
+is set) there is never a holder, so the runtime's other threads, and their writers, are seen like any other session's.
 
 ## What a matching process is
 

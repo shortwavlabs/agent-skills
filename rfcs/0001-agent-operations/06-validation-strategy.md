@@ -210,6 +210,7 @@ preflights.
 | I9 Criteria and frozen evidence needing protection | PROV-03, CLEAN-01 |
 | I10 Rising CI spend | BUDGET-03, BUDGET-04 |
 | I13 Owner interruptions for idle terminals and open agent sessions | COORD-11, COORD-13, COORD-14 |
+| I14 Claim identity shared by the threads of one runtime process | COORD-15 |
 
 ## Grading
 

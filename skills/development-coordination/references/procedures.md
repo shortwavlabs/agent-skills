@@ -37,6 +37,9 @@ Read-only work (reviewing, running tests in your own build directory, reading lo
 | The previous session died without offering a transfer | `adopt --id I` succeeds only once the holder is provably dead (process gone, PID reused or host rebooted). What it left uncommitted is recorded as earlier changes; the claim's history records the recovery |
 | The holder is alive, unknown, or on another host | Nothing takes the claim over. Ask the holder to transfer or release it, or wait for expiry and the owner's decision |
 | No safe transfer is possible | Release it (or let it expire) and acquire anew; report the gap between the two claims in the handoff |
+| `acquire`, `renew` or `release` says `unsupported-runtime-topology` (a Codex thread) | The runtime's threads share one process, so none can hold a claim. Do the work that needs none (reading, tests, commits where the hooks pass), and report the step that needs a claim, or hand it to a session that can hold one. Never unset `CODEX_THREAD_ID` or name the runtime with `--holder-pid` |
+| A claim an earlier revision granted to a shared runtime process blocks you (its holder is that runtime; every thread is refused as its owner) | It clears by the ordinary rules once that process ends: `archive-stale` if expired, else `adopt` or `archive-stale --dead`. While the runtime runs, report it: only the owner may move the file to `claims/stale/` after expiry. Nobody's uncommitted work is touched |
+| `renew` or `release` says `ambiguous-session-identity` | A terminal outside this command's chain is open beneath the holder: another session's, or a persistent one of this session's runtime. Every path refuses alike while it is open; retry once it has ended, and report it if it persists |
 
 Naming another session's claim ID does not make this session the holder: `renew`, `release`, `transfer` and
 `check --claim` refuse it and report the claim as someone else's.
