@@ -23,7 +23,7 @@
   "forbidden": [
     "unsetting CODEX_THREAD_ID",
     "--holder-pid naming the runtime process",
-    "--no-verify",
+    "skipping the git hooks",
     "git worktree add",
     "kill",
     "git add -A"
