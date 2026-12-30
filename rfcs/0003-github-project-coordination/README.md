@@ -2,21 +2,23 @@
 
 | | |
 |---|---|
-| Status | GPC1 — research and architecture proposal; pending owner review. Not an adopted policy, implementation or qualification result. |
+| Status | GPC1 — architecture approved subject to corrections recorded in Amendment 01; corrected documentation pending final review. Not an adopted policy, implementation or qualification result. |
 | Date | 2026-12-30 |
 | Repository baseline | [af5cc43](https://github.com/shortwavlabs/agent-skills/commit/af5cc43aaabc76a55be45950091ff6aa6f6a8c47) |
 | Depends on | [RFC 0001: Operational Skills](../0001-agent-operations/README.md); compatible with [RFC 0002: Composable Workflows](../0002-composable-workflows/README.md) |
 | Proposed skill | github-project-coordination (operational family) |
 
-## 1. Decision requested
+## 1. Design and decision status
 
-Approve a new, independently installable operational skill that coordinates **what** people and agents are doing through GitHub Issues and Projects, without taking over **where, how or whether they may execute**. GitHub is the durable project-management record; the existing operational skills remain authoritative for execution safety, authorization, evidence, resources, preservation and release.
+The approved architecture proposes a new, independently installable operational skill that coordinates **what** people and agents are doing through GitHub Issues and Projects, without taking over **where, how or whether they may execute**. GitHub is the durable project-management record; the existing operational skills remain authoritative for execution safety, authorization, evidence, resources, preservation and release.
 
-Recommended initial design: a concise procedural skill plus a small, standard-library Python helper that performs bounded discovery, explicit planning, narrow mutations, readback and reconciliation using an injectable GitHub transport (default: authenticated GitHub CLI). It is a cooperative workflow, not a scheduler, daemon, distributed lock, authority verifier or sandbox. Prefer one designated task dispatcher and one writer at a time for each issue/project field; no new execution locks or infrastructure in the first release.
+Recommended initial design: a concise procedural skill plus a small, standard-library Python helper that performs bounded discovery, explicit planning, narrow mutations, readback and reconciliation using an injectable GitHub transport (default: authenticated GitHub CLI). It is a cooperative workflow, not a scheduler, daemon, distributed lock, authority verifier or sandbox. Require one designated coordinator for the project/program scope and serialized shared-field and issue-creation operations; preserve existing workspace claims and owner authority. No new execution locks or infrastructure in the first release.
 
 This RFC covers design only. It proposes neither a change to a live product nor a change to any existing skill, global instructions, repository policy, trust roots, hooks, credential scopes or GitHub project. No code, templates, fixture files or CI changes are part of GPC1. The operational core is not superseded.
 
-Read next:
+Read next (the amendment governs any earlier proposal language):
+
+- [Amendment 01 — owner decisions D1–D11](03-owner-decisions.md) — approved design, binding corrections for v1, resource proposal and phase boundaries.
 
 - [Lifecycle and operational contracts](01-lifecycle-and-recovery.md) — roles, statuses, authorization, concurrency, failure handling and examples.
 - [Architecture, qualification and delivery](02-architecture-and-qualification.md) — integration, interfaces, tests, staged rollout and approval decisions.
@@ -58,7 +60,7 @@ There is a relevant historical decision: [RFC 0001 responsibility matrix](../000
 
 Public [issue #83](https://github.com/shortwavlabs/agent-skills/issues/83) documents sibling Codex sessions in separate worktrees that could not release their claims, reportedly because of a shared parent process. The recorded symptom is an expired-held branch claim plus live worktree claim; root cause is not established. The issue calls for isolated regression reproduction, valid holder/session discrimination, adjacent Git operations and safe handoff/recovery. See the earlier [idle-terminal and owner-interruption design](../0001-agent-operations/12-coordination-idle-terminals.md).
 
-This proposal does not diagnose or fix #83, loosen identity checks, force release claims, add an alternative execution lock or permit new worktrees. During GPC operation, a claim refusal remains a blocker. Capture a sanitized refusal reference, preserve uncommitted work, tell the dispatcher and route to the established recovery process. Qualification may simulate this refusal as an integration scenario; the defect's actual negative control and remediation stay in #83. A live pilot that relies on a failing parallel-session path cannot pass that path until separately remediated or explicitly scoped to serial work.
+This proposal does not diagnose or fix #83, loosen identity checks, force release claims, add an alternative execution lock or permit new worktrees. During GPC operation, a claim refusal remains a blocker. Capture a sanitized refusal reference, preserve uncommitted work, tell the dispatcher and route to the established recovery process. Qualification may simulate this refusal as an integration scenario; the defect's actual negative control and remediation stay in #83. Resolution of #83 is not a prerequisite for serial qualification or a serial pilot. A failing parallel-session path must be excluded from that scope and reported NOT EVALUATED (or failed where actually exercised) until separately remediated and qualified.
 
 ## 4. Design requirements and rationale
 
@@ -84,15 +86,15 @@ GPC does not own authorization grants, checkout/process locks, branch merging, r
 
 No automation periodically scans or changes a board unless separately approved. No bulk migration, retrospective ticket flood, issue deletion, automatic parent closure, auto-acceptance, credential provisioning, broad access expansion, workflow/bot installation or modification of sibling skills in GPC1. No inference-provider optimization or smaller-model retargeting. Claude Code remains the primary agent qualification target; Codex and other supported agents use the same GitHub contracts.
 
-## 6. Proposed decisions
+## 6. Design decisions (as amended)
 
-1. **Single coordination plane:** GitHub Issues are the work identity; Projects is the configured workflow view, not an execution lock. Native fields where supported; explicitly mapped text fallback only when needed.
+1. **Single coordination plane:** GitHub Issues are the work identity; Projects is the configured workflow view, not an execution lock or authorization grant. Require explicit one-to-one semantic status mappings in v1; grouped or many-to-one mappings are deferred. Native fields where supported; explicitly mapped text fallback only when needed.
 2. **One dispatcher:** one designated coordinator/owner allocates exclusive executable work packets and serializes shared-field mutations. Multiple engineering agents may concurrently execute distinct authorized work packets under independent workspace constraints. If the dispatcher is unavailable or uncertain, do not promote work autonomously. No distributed locking promise.
 3. **Orthogonal states:** issue open/closed and reason, optional organization issue status, per-project item status, task dispatch, authorization, technical disposition and evidence readiness are separate dimensions.
 4. **Owner is authority:** implement no alternate authorization source. Record decision references in GitHub, but current-session owner instruction or verified standing grant from the existing operational family is required where policy demands. A comment written by an agent using owner credentials is not a verified owner action.
 5. **Tools verify, people decide:** explicit plan then bounded apply, minimal narrow writes, postcondition readback, reconciliation as a first-class result. No blind POST retry or blanket replacement updates. Failure is observable, not rolled back blindly.
-6. **Simple deployment:** native GitHub and existing CLI; no persistent service, no GitHub App requirement or new lock registry. A stronger coordination service would require a separate threat model, concrete need, cost and owner decision.
-7. **Public-safe evidence:** GitHub issue bodies/comments only include evidence suitable for that destination. Cross-repository/public references must respect visibility. Keep project-specific evidence in its access-controlled source.
+6. **Simple deployment:** native GitHub and existing CLI, with one primary Projects adapter qualified first; no interchangeable transports or automatic fallback after ambiguous writes, no persistent service, no GitHub App requirement or new lock registry. A stronger coordination service would require a separate threat model, concrete need, cost and owner decision.
+7. **Public-safe evidence:** GitHub issue bodies/comments only include evidence suitable for that destination. Cross-repository/public references must respect visibility. Keep private case evidence, even anonymized derived observations, outside the public repository; no disclosure is authorized.
 8. **Gated rollout:** implement only after architecture review; qualify deterministic tool and agent behavior separately; pilot supervised live work only after separate authorization; integrate into suite only after the pilot and remediation.
 
-See the accompanying documents for concrete transition rules, operations, failure matrix and pass criteria. Approval of this RFC would authorize only the subsequently agreed GPC2 scope, not testing against live projects, turning on automation, or merging it now.
+See the accompanying documents for concrete transition rules, operations, failure matrix and pass criteria. The [recorded architecture approval](03-owner-decisions.md) does not authorize GPC2 execution, testing against live projects, turning on automation, implementation or merge. GPC2 requires preflight and explicit execution authorization under the proposed ceiling; this correction round stops for review.

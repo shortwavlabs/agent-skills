@@ -1,0 +1,40 @@
+# Amendment 01 — GPC1 owner decisions
+
+| | |
+|---|---|
+| Date | 2026-12-30 |
+| Disposition | Architecture approved subject to the corrections below; corrected documentation for final review |
+| Original proposal | [60a8761](https://github.com/shortwavlabs/agent-skills/commit/60a87619fc7c6231c27c4ebb3f82f1816f1259ee), draft [PR #84](https://github.com/shortwavlabs/agent-skills/pull/84) |
+| Scope of this round | RFC documentation only; stop for review |
+
+This amendment records the owner's GPC1 architecture decision and clarifications. It supersedes conflicting proposal language without discarding the original proposal or altering existing operational policies. The original revision and decision proposals in [section 2.5](02-architecture-and-qualification.md#25-owner-decisions-at-gpc1-exit-historical-proposal) remain historical evidence. This record is not a standing authorization, an execution grant, a skill implementation or a qualification result.
+
+## Decisions D1–D11
+
+| ID | Disposition | Approved architecture and limits |
+|---|---|---|
+| D1 | Approved | Adopt the proposed name github-project-coordination, eighth operational skill, with issue/debt/project tracking scope and existing operational family boundaries. No separate authoritative debt database, execution manager or expansion of scope. |
+| D2 | Approved with clarification | A single designated coordinator per program/project scope serializes dispatch, issue creation and shared-field mutations. Distinct engineering packets may execute concurrently under existing appropriate workspace claims and authorization; verified coordinator handoff preserves a single dispatcher. Assignments and statuses are display/tracking metadata, never execution locks, claim ownership or authorization grants. |
+| D3 | Approved with correction | V1 requires complete, explicit, unambiguous one-to-one mappings between semantic status roles and distinct discovered options for the selected project status field. Missing, duplicate, grouped, many-to-one or ambiguous mappings prevent board writes. Grouped/many-to-one mapping is deferred until separately designed and qualified. Deliberate issue-only mode remains available; do not silently downgrade a configured inaccessible or unsupported board, invent statuses or modify project schema. Discover sync and auto-close behavior and independently verify actual issue and project state. |
+| D4 | Approved with clarification | Existing authority and risk classification, workspace claims, resource protections, and owner approval gates remain unchanged. A decision summary in GitHub, assignment, board status, or coordinator allocation grants no execution authority by itself. Consequential work requires applicable existing owner instruction or independently verifiable standing authorization where permitted, and all required guards. No self-approval or alternate authority mechanism. |
+| D5 | Approved with correction | Implement and qualify one primary Projects adapter first. GraphQL v2 via gh api is the recommended candidate; REST Issues/relations remain a separate API surface. Perform capability discovery before freezing the selected primary adapter and its host/version/scope; if unavailable, report unsupported operations and obtain owner decision before changing the primary. Do not implement multiple interchangeable Projects transports in v1. No automatic fallback or replay through another transport, connector or UI after ambiguous mutation; reconcile by authoritative readback or report unknown/unsupported and stop. Alternative read-only research does not qualify or authorize another write adapter. |
+| D6 | Approved | Visible stable operation keys, safe append-only checkpoints, and bounded private receipts only where needed. Reuse established version/config/state conventions; no second authority database, lock or secret store. Minimal configuration details are a GPC2 design task within approved scope. |
+| D7 | Approved | Consequential outcomes remain owner-gated. Experiment/bug-resolution success, independent qualification, feature acceptance and release are distinct. Parent remains open/blocked until actual prerequisites accepted; no automatic closure or experimental PR-close promotion. |
+| D8 | Approved with qualification boundary | Candidate matrix and critical gates, Claude Code first then Codex, retain distinct deterministic and agent evaluations. GPC-04 now includes rejection of grouped/ambiguous mappings and GPC-27 requires the single-adapter capability boundary rather than equivalence across multiple adapters. Live disposable repository/project tests need separate authorization; no untested-runtime or smaller-model qualification claims. |
+| D9 | Approved proposed ceiling, not execution authorization | Propose GPC2 **60 cumulative CPU minutes and 100 MB peak incremental storage**, inclusive of preflight, fixtures, temporary output and Git delivery. Preflight with existing resource-budgeting/storage guard and obtain explicit execution authorization before starting. Reforecast and stop before exceeding the approved limit; preserve evidence and request separate approval for change. No paid actions, production mutation, credential expansion, GPC3/4 allocation or delivery authorization is implied. |
+| D10 | Approved with clarification | Public issue [#83](https://github.com/shortwavlabs/agent-skills/issues/83) remains independent. Preserve all existing coordination guards, refusals and recovery rules. Its resolution is not required for serial qualification or a serial pilot. Exclude affected unqualified parallel claim-release behavior and record actual limitations; any remediation or additional parallel qualification is separately scoped. |
+| D11 | Approved with privacy clarification | No disclosure of private case-study evidence, including private identifiers, links, figures or derived observations, is authorized in the public repository. Keep the private audit outside it. Suite integration and adoption planning follow GPC5 and separate approval, without current production project changes. |
+
+## Consequences for v1
+
+- Use explicit mapping discovery and validation. Reject missing or unsupported option mappings before mutation; do not implement grouped roles as an optional mode.
+- Build one primary Projects adapter and fake transport for deterministic tests, not a family of interchangeable write adapters. Unsupported or ambiguous results are first-class states; preserve identity and receipts for reconciliation.
+- The coordinator cannot grant privileges that the owner has not delegated. Existing development-coordination, agent-handoff, instruction-governance, resource-budgeting, research-provenance, workspace-housekeeping and release-governance mechanisms remain authoritative.
+- The proposed GPC2 ceiling is a planning maximum only; the owner must separately authorize the exact implementation task, budget and delivery after resource preflight. No GPC2 work is authorized by the architecture decision alone.
+- Serial scenarios may qualify without resolving the unrelated existing coordination defect; refusal coverage remains mandatory and no guard can be weakened.
+
+## Review and qualification state
+
+The original draft revision's repository validation and security workflows were inspected in GitHub Actions: [validate-skills run](https://github.com/shortwavlabs/agent-skills/actions/runs/52836644269) and [security run](https://github.com/shortwavlabs/agent-skills/actions/runs/52836644180) were queued, with no conclusion, at review. They are **NOT EVALUATED**, not passes. The amended revision must have its own exact-head CI reviewed; any unavailable or unfinished check is reported as such, not treated as a qualification result. The PR is left in draft for final review, no merge.
+
+This round authorizes only the documentation correction. Skill implementation, existing skill modifications, production project changes, GPC2 execution, live qualification, and merging the RFC are outside scope. Stop for owner review.
