@@ -3930,12 +3930,18 @@ try:
     elif do == "commit":                              # a routine commit of one path this session changed
         Path(repo, r["path"]).write_text(r.get("text", "x\n"))
         git("add", "--", r["path"])
-        chk = c.activity_check(repo, commit=True, own=[r["path"]]) if r.get("check", True) else {"verdict": "idle"}
+        tries = 0
+        while True:                                   # unknown (processes came and went during the scan): check again
+            tries += 1                                # shortly, as the procedure says; busy is never retried
+            chk = c.activity_check(repo, commit=True, own=[r["path"]]) if r.get("check", True) else {"verdict": "idle"}
+            if chk["verdict"] != "unknown" or tries == 5:
+                break
+            time.sleep(0.5)
         if chk["verdict"] != "idle":
             out = {"status": "check " + chk["verdict"], "evidence": chk.get("evidence", [])[:8]}
         else:
             code, text = git("commit", "-q", "-m", r["path"])
-            out = {"status": "committed" if code == 0 else "commit refused", "output": text}
+            out = {"status": "committed" if code == 0 else "commit refused", "output": text, "checks": tries}
     elif do == "write":                               # holds a file in the checkout open for writing
         fh = open(os.path.join(repo, r["path"]), "w")
         open(r["ready"], "w").close()

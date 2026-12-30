@@ -160,6 +160,8 @@ fixtures (`shared_host_self_test(<folder of the baseline scripts>)`).
 | 4a-c | Two worktrees sharing git metadata; git refuses a branch checked out elsewhere | as named | as expected |
 | 4d, 4e | LIMITATION, pinned: a branch claim in one worktree is not seen from another (gate pass, second grant) | pass, granted | as expected |
 | 4f-m | Concurrent routine commits, pushes of different refs, a stacked branch rebased onto its moving parent, another session's commit refused | as named | as expected |
+
+Case 4h on Linux (CI, first run): the second worktree's commit check answered unknown once, because two short-lived processes of the concurrent commit ended between the process listing and their inspection (partial visibility, the existing conservative rule of [document 12](12-coordination-idle-terminals.md)). The fixture now checks again on unknown, up to five times, as the procedure tells an agent to; busy is never retried. The expectation (both commits succeed) is unchanged.
 | 5a-e | One session, successive workers: plain, own pty, behind a relay; `check --claim`; gate | granted, renewed, renewed, idle, pass | **5c refused** (the relay taken as a different session) |
 | 5f, 5g | The same session with a persistent terminal of its own open beneath its process | renew refused `ambiguous-session-identity`, gate refuses: consistent | renew unknown, **gate pass** |
 | 5h | Release through a relay | released | **refused** |
