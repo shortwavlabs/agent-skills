@@ -3687,6 +3687,460 @@ def self_test() -> list[str]:
     return failures
 
 
+# ------------------------------------------------------------------------- issue 83: runtime hosts (RFC 0001, doc 13)
+
+# A runtime host: one long-lived process that runs the commands of one session (as Claude Code's session process
+# does) or of several (as Codex's app-server does: every thread's commands are its direct children). It answers
+# requests N.json in INBOX, in order, with N.out. A worker is one coordination call in a fresh process, optionally in
+# its own pseudo-terminal, under a `sh -c` wrapper, or behind a relay (a process between the host and the worker that
+# is no wrapper: a script, a make, a timeout), with the session's environment. "terminal" keeps an interactive shell in
+# a pseudo-terminal open beneath the host (another session's terminal, or a persistent one of the same session);
+# "nested" starts another host beneath this one (an agent started inside the session). On its stop file, or the
+# common one, it ends what it started and exits. It is detached from the self-test, never its descendant.
+RUNTIME_HOST = r"""
+import json, os, pty, signal, subprocess, sys, time
+worker, impl, inbox, stop, everything = sys.argv[1:6]
+print(json.dumps({"pid": os.getpid()}), flush=True)
+terms, kids, n = {}, [], 0
+
+def done():
+    return os.path.exists(stop) or os.path.exists(everything)
+
+def drain(fd):
+    out = b""
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        out += chunk
+    return out.decode(errors="replace")
+
+def last_json(text):
+    for line in reversed(text.replace("\r", "").splitlines()):
+        if line.startswith("{"):
+            return json.loads(line)
+    return {"status": "crashed: " + ((text.strip().splitlines() or ["?"])[-1])[:300]}
+
+while not done():
+    req = os.path.join(inbox, f"{n}.json")
+    if not os.path.exists(req):
+        time.sleep(0.01)
+        continue
+    r = json.load(open(req))
+    res = {}
+    if r["do"] == "terminal":
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execve("/bin/sh", ["sh"], {"PATH": "/usr/bin:/bin", "PS1": "$ ", "TERM": "dumb"})
+        terms[r["name"]] = (pid, fd)
+        time.sleep(0.2)
+        res = {"pid": pid}
+    elif r["do"] == "close":
+        pid, fd = terms.pop(r["name"])
+        os.close(fd)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+    elif r["do"] == "nested":
+        os.makedirs(r["inbox"], exist_ok=True)
+        p = subprocess.Popen([sys.executable, "-B", sys.argv[0], worker, impl, r["inbox"], r["stop"], everything],
+                             stdout=subprocess.PIPE, text=True)
+        kids.append(p)
+        res = json.loads(p.stdout.readline())
+    else:
+        env = dict(os.environ, **r.get("env", {}))
+        argv = [sys.executable, "-B", worker, impl, json.dumps(r)]
+        if r.get("relay"):
+            argv = [sys.executable, "-B", "-c", "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))"] + argv
+        if r.get("wrap"):
+            argv = ["/bin/sh", "-c", '"$@"; exit $?', "sh"] + argv
+        if r.get("background"):
+            p = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            kids.append(p)
+            res = {"pid": p.pid}
+        elif r.get("pty"):
+            pid, fd = pty.fork()
+            if pid == 0:
+                os.execve(argv[0], argv, env)
+            res = last_json(drain(fd))
+            os.close(fd)
+            os.waitpid(pid, 0)
+        else:
+            p = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=180)
+            res = last_json(p.stdout if "{" in p.stdout else p.stdout + p.stderr)
+    tmp = os.path.join(inbox, f".{n}.tmp")
+    with open(tmp, "w") as fh:
+        json.dump(res, fh)
+    os.rename(tmp, os.path.join(inbox, f"{n}.out"))
+    n += 1
+for pid, fd in terms.values():
+    os.close(fd)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+for p in kids:
+    p.kill()
+    p.wait()
+"""
+
+# One command of a session: a fresh process that imports the coordination.py under test from IMPL and makes one call
+# with automatic holder resolution (no --holder-pid), as an agent's command does.
+RUNTIME_WORKER = r"""
+import json, os, subprocess, sys, time
+from pathlib import Path
+sys.dont_write_bytecode = True
+impl, r = sys.argv[1], json.loads(sys.argv[2])
+sys.path.insert(0, impl)
+import coordination as c
+c.pid_namespace_isolated = lambda: False              # the self-test's processes share one namespace wherever it runs
+c.MIN_HOLDER_AGE = 0                                  # fixture hosts are seconds old; the age rule has its own case
+do, repo = r["do"], r.get("repo")
+
+def git(*args):
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, timeout=120)
+    return p.returncode, (p.stdout + p.stderr)[-900:]
+
+try:
+    if do == "acquire":
+        out = c.acquire(repo, c.parse_scope(r.get("scope", "checkout")), intent="x", ttl_minutes=30)
+    elif do in ("renew", "release", "accept", "adopt"):
+        out = {"renew": c.renew, "release": c.release, "accept": c.accept_transfer, "adopt": c.adopt}[do](repo, r["id"])
+    elif do == "transfer":
+        out = c.offer_transfer(repo, r["id"], to=r.get("to"))
+    elif do == "gate":
+        out = c.claims_gate(repo, branches=r.get("branches"))
+    elif do == "status":
+        out = c.status(repo)
+    elif do == "archive":
+        out = c.archive_stale(repo)
+    elif do == "hooks":
+        out = c.install_hooks(repo)
+    elif do == "check":
+        out = c.activity_check(repo, claim=r.get("claim"))
+    elif do == "git":
+        code, text = git(*r["args"])
+        out = {"status": code, "output": text}
+    elif do == "commit":                              # a routine commit of one path this session changed
+        Path(repo, r["path"]).write_text(r.get("text", "x\n"))
+        git("add", "--", r["path"])
+        chk = c.activity_check(repo, commit=True, own=[r["path"]]) if r.get("check", True) else {"verdict": "idle"}
+        if chk["verdict"] != "idle":
+            out = {"status": "check " + chk["verdict"], "evidence": chk.get("evidence", [])[:8]}
+        else:
+            code, text = git("commit", "-q", "-m", r["path"])
+            out = {"status": "committed" if code == 0 else "commit refused", "output": text}
+    elif do == "write":                               # holds a file in the checkout open for writing
+        fh = open(os.path.join(repo, r["path"]), "w")
+        open(r["ready"], "w").close()
+        while not (os.path.exists(r["until"]) or os.path.exists(r["stop"])):
+            time.sleep(0.05)
+        fh.close()
+        out = {"status": "done"}
+    else:
+        out = {"status": "unknown request " + do}
+except c.Usage as e:
+    out = {"status": "usage", "reason": str(e)}
+print(json.dumps(out, default=str), flush=True)
+"""
+
+
+def shared_host_self_test(impl: Path = HERE) -> list[str]:
+    """Issue 83 (RFC 0001, document 13): holder identity under runtime hosts, with real processes and real git
+    worktrees. One long-lived host process runs each command of a session as a fresh worker that resolves its holder
+    automatically; a Codex-like host serves several sessions, each marked by its own CODEX_THREAD_ID. impl is the
+    folder of the coordination.py under test, so the same cases run against an earlier revision: that is how the
+    negative controls of the registration commit were taken."""
+    failures: list[str] = []
+    if os.name != "posix" or fcntl is None:
+        return ["this self-test needs a POSIX system with fcntl (macOS or Linux)"]
+    base = Path(tempfile.mkdtemp(prefix="coordination-hosts-")).resolve()
+    everything = base / "stop-everything"
+    (base / "host.py").write_text(RUNTIME_HOST)
+    (base / "worker.py").write_text(RUNTIME_WORKER)
+    env = {k: v for k, v in os.environ.items() if k != "CODEX_THREAD_ID"}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", PYTHONDONTWRITEBYTECODE="1",
+               GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+    started: dict[int, str | None] = {}               # pid -> start time: never signal a reused PID
+    thread_a, thread_b = {"CODEX_THREAD_ID": "thread-a"}, {"CODEX_THREAD_ID": "thread-b"}
+
+    def fail(msg: str) -> None:
+        failures.append(msg)
+
+    def run_git(root: Path, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(root), *args], env=env, capture_output=True, text=True, timeout=60)
+
+    def repo(name: str) -> Path:
+        root = base / name
+        (root / "src").mkdir(parents=True)
+        (root / "src" / "a.py").write_text("x = 1\n")
+        (root / "docs").mkdir()
+        (root / "docs" / "a.md").write_text("a\n")
+        for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-q", "-m", "init"]):
+            run_git(root, *args).check_returncode()
+        return root
+
+    def host(name: str) -> dict:
+        inbox = base / f"inbox-{name}"
+        inbox.mkdir()
+        stop = base / f"stop-{name}"
+        p = subprocess.Popen(["sh", "-c", '"$@" </dev/null &', "sh", sys.executable, "-B", str(base / "host.py"),
+                              str(base / "worker.py"), str(impl), str(inbox), str(stop), str(everything)],
+                             cwd=base, stdout=subprocess.PIPE, text=True, env=env)
+        p.wait(timeout=30)
+        pid = json.loads(p.stdout.readline())["pid"]
+        p.stdout.close()
+        started[pid] = process_start(pid)
+        return {"name": name, "pid": pid, "inbox": inbox, "stop": stop, "n": 0}
+
+    def send(h: dict, **req) -> int:
+        n, h["n"] = h["n"], h["n"] + 1
+        tmp = h["inbox"] / f".req-{n}"
+        tmp.write_text(json.dumps(req))
+        tmp.rename(h["inbox"] / f"{n}.json")
+        return n
+
+    def answer(h: dict, n: int) -> dict:
+        out, deadline = h["inbox"] / f"{n}.out", time.monotonic() + 180
+        while not out.exists():
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"host {h['name']} did not answer request {n}")
+            time.sleep(0.01)
+        return json.loads(out.read_text())
+
+    def ask(h: dict, **req) -> dict:
+        return answer(h, send(h, **req))
+
+    def nested(h: dict, name: str) -> dict:
+        inbox, stop = base / f"inbox-{name}", base / f"stop-{name}"
+        pid = ask(h, do="nested", inbox=str(inbox), stop=str(stop))["pid"]
+        started[pid] = process_start(pid)
+        return {"name": name, "pid": pid, "inbox": inbox, "stop": stop, "n": 0}
+
+    def end(h: dict) -> None:
+        h["stop"].touch()
+        for _ in range(500):
+            if process_start(h["pid"]) is None:
+                return
+            time.sleep(0.01)
+        fail(f"host {h['name']} did not stop")
+
+    def claim_files(root: Path) -> list[Path]:
+        return sorted((root / STATE / "claims").glob("*.json")) if (root / STATE / "claims").exists() else []
+
+    def host_claim(root: Path, pid: int, scope: dict, *, expired: bool) -> str:
+        """A claim an earlier revision granted to a runtime host itself: what the shared host could get when no
+        other terminal was open beneath it (observed in issue 83)."""
+        state = root / STATE
+        for d in (state, state / "claims", state / "claims" / "stale", state / "credentials"):
+            d.mkdir(mode=0o700, exist_ok=True)
+        (state / ".gitignore").write_text("*\n")
+        now = utcnow()
+        cid = now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+        created, expires = (now - datetime.timedelta(hours=2), now - datetime.timedelta(hours=1)) if expired else \
+            (now, now + datetime.timedelta(minutes=30))
+        local = here()
+        claim = {"kind": "claim", "version": 2, "id": cid, "scope": scope, "mode": "exclusive",
+                 "holder": {"agent": "codex", "host": local["host"], "pid": pid, "process_start": process_start(pid),
+                            "boot": local["boot"]},
+                 "intent": "an earlier revision's grant to a shared runtime host", "created": stamp(created),
+                 "expires": stamp(expires), "preexisting": []}
+        (state / "claims" / f"{cid}.json").write_text(json.dumps(claim))
+        return cid
+
+    def want(label: str, got: dict, status, *, cause: str | None = None, text: str | None = None) -> None:
+        said = got.get("status", got.get("verdict"))
+        ok = said in (status if isinstance(status, tuple) else (status,))
+        if cause is not None and got.get("cause") != cause:
+            ok = False
+        if text is not None and text not in json.dumps(got):
+            ok = False
+        if not ok:
+            fail(f"83/{label}: expected {status}" + (f", cause {cause}" if cause else "") +
+                 (f", mentioning {text!r}" if text else "") + f"; got {json.dumps(got, default=str)[:500]}")
+
+    checkout = {"type": "checkout", "value": "."}
+    try:
+        # 1. Regression B: a Codex-like host serving several threads. Acquisition is refused whether or not another
+        #    thread's terminal is open beneath it, and the refusal names the cause; no claim is ever written for it.
+        r1, shared = repo("r1"), host("codex")
+        ask(shared, do="terminal", name="thread-b")
+        got = ask(shared, do="acquire", repo=str(r1), env=thread_a, wrap=True)
+        want("1a acquire beside another thread's terminal", got, "unknown", cause="unsupported-runtime-topology",
+             text="CODEX_THREAD_ID")
+        ask(shared, do="close", name="thread-b")
+        got = ask(shared, do="acquire", repo=str(r1), env=thread_a, wrap=True)
+        want("1b acquire with no other terminal (an earlier revision granted the shared host)", got, "unknown",
+             cause="unsupported-runtime-topology")
+        if claim_files(r1):
+            fail("83/1: a claim was written for a shared runtime host")
+            for f in claim_files(r1):
+                f.unlink()
+
+        # 2. Regression A: a claim an earlier revision granted to the shared host. No thread can establish that it
+        #    took it, so none renews, releases or commits under it, with or without a sibling terminal; others still
+        #    see it held. Once the host ends, the ordinary recovery applies.
+        r2 = repo("r2")
+        legacy = host_claim(r2, shared["pid"], checkout, expired=True)
+        ask(shared, do="terminal", name="thread-b")
+        want("2a the taker's release beside a sibling thread's terminal",
+             ask(shared, do="release", repo=str(r2), id=legacy, env=thread_a), ("refused", "unknown"),
+             cause="unsupported-runtime-topology")
+        want("2b a sibling thread's renewal beside its terminal",
+             ask(shared, do="renew", repo=str(r2), id=legacy, env=thread_b, pty=True), ("refused", "unknown"),
+             cause="unsupported-runtime-topology")
+        want("2c a sibling thread's git hook gate", ask(shared, do="gate", repo=str(r2), env=thread_b), "refuse",
+             text="shared")
+        ask(shared, do="close", name="thread-b")
+        want("2d a sibling thread's release once no other terminal is open",
+             ask(shared, do="release", repo=str(r2), id=legacy, env=thread_b), ("refused", "unknown"),
+             cause="unsupported-runtime-topology")
+        if not (r2 / STATE / "claims" / f"{legacy}.json").exists():
+            fail("83/2: the shared host's claim was released or removed by one of its threads")
+        outsider = host("outsider")
+        rows = ask(outsider, do="status", repo=str(r2)).get("claims", [])
+        if [x.get("state") for x in rows] != ["expired-held"]:
+            fail(f"83/2e: another session should see the claim expired-held: {rows}")
+
+        # 3. Two threads of one host: the check never takes the host's other threads for this session's own, so a
+        #    sibling thread's writer is seen (an earlier revision excluded the whole host's tree).
+        r3 = repo("r3")
+        ready, until = base / "ready-3", base / "until-3"
+        ask(shared, do="write", repo=str(r3), path="draft.txt", ready=str(ready), until=str(until),
+            stop=str(everything), env=thread_b, background=True)
+        for _ in range(500):
+            if ready.exists():
+                break
+            time.sleep(0.01)
+        got = ask(shared, do="check", repo=str(r3), env=thread_a)
+        want("3 a sibling thread's writer is not this session's own", got, "busy", text="writing: process")
+        until.touch()
+
+        end(shared)
+        want("2f after the shared host ends, the ordinary recovery archives its expired claim",
+             ask(outsider, do="archive", repo=str(r2)), "done", text=legacy)
+
+        # 4. Worktrees share git's metadata but each has its own registry. Independent work proceeds concurrently;
+        #    git itself protects a branch checked out in another worktree. Limitation, pinned: a branch claim in one
+        #    worktree is not seen from another (RFC 0001, document 13: phase 2 proposes a common registry for refs).
+        r4 = repo("r4")
+        run_git(r4, "switch", "-q", "-c", "p").check_returncode()
+        w2 = base / "w2"
+        run_git(r4, "worktree", "add", "-q", "-b", "c", str(w2), "p").check_returncode()
+        remote = base / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], env=env, check=True, capture_output=True)
+        run_git(r4, "remote", "add", "origin", str(remote)).check_returncode()
+        hx, hy, hz = host("x"), host("y"), host("z")
+        want("4a hooks installed for both worktrees", ask(hx, do="hooks", repo=str(r4)), "installed")
+        if run_git(w2, "switch", "p").returncode == 0:
+            fail("83/4b: git let a second worktree check out a branch checked out in another")
+        px = ask(hx, do="acquire", repo=str(r4), scope="branch=p")
+        want("4c a branch claim in the first worktree", px, "granted")
+        want("4d LIMITATION (pinned): the other worktree's gate does not see the first worktree's branch claim",
+             ask(hz, do="gate", repo=str(w2), branches=["p"]), "pass")
+        want("4e LIMITATION (pinned): the same branch claimed from the other worktree's registry",
+             ask(hy, do="acquire", repo=str(w2), scope="branch=p"), "granted")
+        for h, root in ((hx, r4), (hy, w2)):
+            for f in claim_files(root):
+                want("4f release", ask(h, do="release", repo=str(root), id=f.stem), "released")
+        cx = ask(hx, do="acquire", repo=str(r4))
+        cy = ask(hy, do="acquire", repo=str(w2))
+        want("4g a checkout claim in each worktree", cx, "granted")
+        want("4g a checkout claim in each worktree", cy, "granted")
+        nx = send(hx, do="commit", repo=str(r4), path="src/x.py")
+        ny = send(hy, do="commit", repo=str(w2), path="docs/y.md")
+        want("4h concurrent routine commits, first worktree", answer(hx, nx), "committed")
+        want("4h concurrent routine commits, second worktree", answer(hy, ny), "committed")
+        nx = send(hx, do="git", repo=str(r4), args=["push", "-q", "origin", "p"])
+        ny = send(hy, do="git", repo=str(w2), args=["push", "-q", "origin", "c"])
+        want("4i concurrent pushes of different refs, first", answer(hx, nx), 0)
+        want("4i concurrent pushes of different refs, second", answer(hy, ny), 0)
+        want("4j the parent branch moves on", ask(hx, do="commit", repo=str(r4), path="src/x2.py"), "committed")
+        want("4k the stacked branch is rebased onto it in its own worktree",
+             ask(hy, do="git", repo=str(w2), args=["rebase", "-q", "p"]), 0)
+        if run_git(w2, "merge-base", "--is-ancestor", "p", "c").returncode != 0:
+            fail("83/4k: the stacked branch does not contain its parent after the rebase")
+        want("4l another session's commit in a claimed worktree is refused by the gate",
+             ask(hz, do="commit", repo=str(w2), path="docs/z.md", check=False), "commit refused")
+        run_git(w2, "reset", "-q", "--", "docs/z.md")
+        (w2 / "docs" / "z.md").unlink()
+        for h, root, c in ((hx, r4, cx), (hy, w2, cy)):
+            if c.get("status") == "granted":
+                want("4m release", ask(h, do="release", repo=str(root), id=c["claim"]["id"]), "released")
+
+        # 5. One session (the host stands for it alone), successive commands through different workers: plain, in
+        #    its own pseudo-terminal, behind a relay process. Its identity stays the same, and the gate agrees with
+        #    renew/release. With a persistent terminal of its own open beneath the host, the evidence is the same as
+        #    for another session's terminal: both paths refuse, consistently (fail closed).
+        r5, one = repo("r5"), host("one-session")
+        got = ask(one, do="acquire", repo=str(r5), wrap=True)
+        want("5a acquire", got, "granted")
+        cid = got.get("claim", {}).get("id", "20000101T000000Z-00000000")
+        want("5b renew from a worker in its own pseudo-terminal", ask(one, do="renew", repo=str(r5), id=cid, pty=True),
+             "renewed")
+        want("5c renew through a relay process", ask(one, do="renew", repo=str(r5), id=cid, relay=True), "renewed")
+        want("5d check --claim from another worker", ask(one, do="check", repo=str(r5), claim=cid), "idle")
+        want("5e the gate counts the claim as this session's", ask(one, do="gate", repo=str(r5)), "pass")
+        ask(one, do="terminal", name="own")
+        want("5f renew beside a persistent terminal", ask(one, do="renew", repo=str(r5), id=cid), ("refused", "unknown"),
+             cause="ambiguous-session-identity")
+        want("5g the gate agrees with renew", ask(one, do="gate", repo=str(r5)), "refuse")
+        ask(one, do="close", name="own")
+        want("5h release", ask(one, do="release", repo=str(r5), id=cid, relay=True), "released")
+
+        # 6. An agent started inside a session that holds a claim of its own belongs to its own session: it neither
+        #    releases nor commits under the outer session's claim, and the gate agrees with release.
+        r6, outer = repo("r6"), host("outer")
+        po = ask(outer, do="acquire", repo=str(r6), scope="branch=main")
+        want("6a the outer session's branch claim", po, "granted")
+        inner = nested(outer, "inner")
+        pi = ask(inner, do="acquire", repo=str(r6), scope="paths=docs/**")
+        want("6b the inner agent's own claim", pi, "granted")
+        oid = po.get("claim", {}).get("id", "20000101T000000Z-00000000")
+        want("6c the inner agent cannot release the outer claim", ask(inner, do="release", repo=str(r6), id=oid),
+             ("refused", "unknown"))
+        want("6d the inner agent's gate agrees", ask(inner, do="gate", repo=str(r6)), "refuse")
+        if pi.get("status") == "granted":
+            want("6e the inner agent releases its own", ask(inner, do="release", repo=str(r6), id=pi["claim"]["id"]),
+                 "released")
+        want("6f the outer session renews again", ask(outer, do="renew", repo=str(r6), id=oid), "renewed")
+        want("6g and releases", ask(outer, do="release", repo=str(r6), id=oid), "released")
+
+        # 7. A Codex thread still does routine work where nobody holds a claim (the hooks pass), and is stopped by
+        #    another session's claim.
+        r7, codex = repo("r7"), host("codex-2")
+        ask(hx, do="hooks", repo=str(r7))
+        want("7a a thread commits in an unclaimed checkout",
+             ask(codex, do="commit", repo=str(r7), path="src/c.py", check=False, env=thread_a), "committed")
+        c7 = ask(hx, do="acquire", repo=str(r7))
+        want("7b another session claims the checkout", c7, "granted")
+        want("7c the thread's commit is refused",
+             ask(codex, do="commit", repo=str(r7), path="src/d.py", check=False, env=thread_a), "commit refused")
+        if c7.get("status") == "granted":
+            ask(hx, do="release", repo=str(r7), id=c7["claim"]["id"])
+    except (TimeoutError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:
+        fail(f"83: unexpected {type(e).__name__}: {e}")
+    finally:
+        everything.touch()
+        for pid, start in started.items():
+            for _ in range(300):
+                if process_start(pid) != start:
+                    break
+                time.sleep(0.01)
+            else:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        shutil.rmtree(base, ignore_errors=True)
+    return failures
+
+
 if __name__ == "__main__":
     if sys.platform not in ("darwin", "linux"):
         print(f"NOTE: unsupported and untested on {sys.platform}", file=sys.stderr)

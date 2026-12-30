@@ -26,6 +26,7 @@
 | 10 | Proposed change to the canonical instructions (not applied) | [10-proposed-consultation-triggers.md](10-proposed-consultation-triggers.md) |
 | 11 | Phase 4 exit: acceptance matrix and platforms | [11-phase-4-exit.md](11-phase-4-exit.md) |
 | 12 | Coordination: idle terminals and owner interruptions (accepted) | [12-coordination-idle-terminals.md](12-coordination-idle-terminals.md) |
+| 13 | Coordination: session identity under shared runtime hosts (issue 83, in review) | [13-coordination-session-identity.md](13-coordination-session-identity.md) |
 
 For readers rather than reviewers: the [guide](../../guide/README.md).
 
