@@ -43,8 +43,10 @@ Kept apart by how it was obtained. No process identifiers, arguments or thread i
 | Kind | Evidence |
 |---|---|
 | Reported (issue 83) | Regressions A and B above; the grant once no sibling terminal was open; short-lived workers beneath one runtime parent |
-| Observed, this machine (macOS, 2026-12-30) | The installed `development-coordination` is identical, file for file, to the baseline `ebdece4`. The Codex desktop runtime runs as `codex app-server` (started by launchd) with a second `codex app-server --listen ...` beneath it and its MCP servers as children: **no process per thread**. Codex CLI 0.179.0 is installed. Claude Code (desktop) runs **one `claude` process per session**, each command a `zsh -c` child with no terminal |
-| Observed, Codex source (`openai/codex`) | `codex-rs/core/src/exec_env.rs` injects `CODEX_THREAD_ID` into the environment of every command a thread runs; `unified_exec/process_manager.rs` and the exec server strip an inherited value before setting their own. Every Codex runtime (app-server, TUI, `exec`) can run several threads, subagents included, in one process |
+| Observed, this machine (macOS, 2026-12-30) | The installed `development-coordination` is identical, file for file, to the baseline `ebdece4`. The Codex desktop runtime ran as `codex app-server` (started by launchd) with a second `codex app-server --listen ...` beneath it and its MCP servers as children, and no other process beneath them while idle. Codex CLI 0.179.0 is installed. This Claude Code session (desktop) has its own `claude` process, each command a `zsh -c` child with no terminal |
+| Read, Codex source at `rust-v0.179.0` | `codex-rs/core/src/exec_env.rs` injects `CODEX_THREAD_ID` into a command's environment "when a thread id is provided" (and a `CODEX_SESSION_ID` naming the shared root session) |
+| Found by code search, default branch (not read at the tag) | `unified_exec/process_manager.rs` and the exec server strip an inherited `CODEX_THREAD_ID` before setting their own |
+| Inferred, not verified | That every command of a thread carries the marker; that each Codex runtime (app-server, TUI, `exec`) runs several threads, subagents included, from one process; that each Claude Code session has its own process (one session seen); that this topology is the one behind the reported failures. The owner's probe decides these |
 | Not observed | The ancestry of a Codex command worker during a live run with two threads. The owner is asked to run the read-only probe in [Runtime qualification](#runtime-qualification) |
 | Synthetic, real processes | The fixtures of `shared_host_self_test` ([register](#regression-register)): a real long-lived host process runs each command of one or several sessions as a fresh worker that resolves its holder automatically, with real pseudo-terminals, real git worktrees and hooks. A Codex-like host marks each session's workers with its own `CODEX_THREAD_ID`. This is not a Codex or Claude Code run |
 
@@ -61,7 +63,7 @@ From [protocol: holder identity](../../skills/development-coordination/reference
 
 ## Root cause
 
-**A1 is false for Codex.** A Codex runtime is one process that runs every thread's commands as its direct children,
+**A1 is false for Codex** (reproduced synthetically; the topology is reported and inferred until the owner's probe). A Codex runtime is one process that runs every thread's commands as its direct children,
 so the nearest long-lived ancestor of a thread's command is a process all its threads share. A2 then decides, from
 whatever happens to be open at that instant, whether that shared process may stand for "the session":
 
@@ -136,9 +138,15 @@ and activity lines keep theirs (`writing`, `working`, `unidentified`, git operat
 - **Behaviour that changes for existing sessions:** a Codex thread can no longer acquire a claim at all (it could
   sometimes, unsafely); a Codex thread's commit under a claim its own runtime holds is now refused by the hooks; a
   session's own commit is refused by the hooks while its holder hosts a terminal outside the command's chain, as
-  `renew` already was; renew and release through a relay process now succeed; an agent started inside a session
-  without a claim of its own now acts within that session for renew and release too, as the hooks and the activity
-  check always treated it (with a claim of its own, it is its own session on every path).
+  `renew` already was; renew and release through a relay process now succeed. **A relaxation for the owner to
+  decide:** any process beneath the holder with no claim of its own (an agent started inside the session, for
+  example) now passes `renew`, `release`, `transfer`, `check --claim` and a disruptive check under the holder's claim.
+  Before, only the hooks treated it so (the activity check excluded its processes but did not count the claim as its
+  own). It is the price of one test on every path: the hooks cannot use the nearest-process rule, since git sits
+  between the session and them. Case 6h pins it. With a claim of its own, such an agent is its own session on every
+  path; and while it holds one, the outer session's `renew` and, newly, its hooks refuse the outer claim, because
+  the outer process then contains another session's holder (case 6b2). That is a new commit block for the outer
+  session until the inner claim ends.
 
 ## Regression register
 
@@ -166,6 +174,7 @@ On Linux (CI), cases 4h and 5d first answered unknown: two processes of the runn
 | 5f, 5g | The same session with a persistent terminal of its own open beneath its process | renew refused `ambiguous-session-identity`, gate refuses: consistent | renew unknown, **gate pass** |
 | 5h | Release through a relay | released | **refused** |
 | 6a-g | An agent started inside a session, holding its own claim: cannot release the outer claim, and its gate agrees | refused; refuse | refused; **pass** |
+| 6b2, 6h | Added after review: while the inner agent holds a claim, the outer session's renew and gate refuse its own claim (6b2); once it holds none, the inner agent renews the outer claim (6h, the relaxation above) | refused, refuse; renewed | refused, **pass**; **refused** |
 | 7a-c | A Codex thread commits where nobody holds a claim; another session's claim stops it | committed; refused | as expected |
 | 8a-h | Added after registration, as coverage: a claim handed between two sessions (offer, request, address, accept, release through a relay); a Codex thread requests it | as named; the thread refused, `unsupported-runtime-topology` | **8d: the thread's request recorded** (the holder could have addressed the offer to the shared process); **8h refused** |
 
@@ -247,11 +256,7 @@ and repository scopes. **Decision needed:** a shared registry across worktrees.
 
 ## Resource use
 
-Ceilings: 60 cumulative CPU minutes, 100 MB peak incremental project storage. Measured with `/usr/bin/time` under the
-storage guard: each full `coordination.py --self-test` about 70 CPU seconds (about 150 s elapsed); each run of the
-issue-83 cases alone about 13 s elapsed, of which the fixture processes, detached from the timer, are not measured
-(bounded above by elapsed time times two cores). Totals are in the pull request. Project storage grew by 0.000 GB in
-every guarded run (fixtures live in temporary directories, removed at the end).
+Ceilings: 60 cumulative CPU minutes, 100 MB peak incremental project storage. Locally, measured with `/usr/bin/time` under the storage guard: about 9.5 CPU minutes, mostly full self-tests (about 70 CPU seconds each) and one full validation (346 CPU seconds); fixture processes the timer does not capture add at most a few minutes. Separately, five CI runs of `validate-skills` and `security` on GitHub's Ubuntu runners (unmetered locally; existing workflows, unchanged). Project storage grew by 0.000 GB in every guarded run.
 
 ## Known limitations
 
@@ -260,6 +265,8 @@ every guarded run (fixtures live in temporary directories, removed at the end).
   here, and it has a marker.
 - **A session whose own runtime keeps several pseudo-terminals open beneath one process** looks exactly like a host
   of several sessions: it fails closed, consistently on every path, until a per-session identity exists.
+- **A command started without a thread ID carries no marker** (the source injects it "when a thread id is
+  provided"): such a command falls back to the instantaneous test.
 - **The marker is inherited, and only commands carry it.** Anything a Codex thread starts (a nested Claude Code
   session, a terminal) carries it and is refused the same way. A process the runtime starts outside a thread's
   commands (a hook of the runtime's own) may lack it: there a claim an earlier revision granted to the runtime

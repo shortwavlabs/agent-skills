@@ -4222,12 +4222,17 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         pi = ask(inner, do="acquire", repo=str(r6), scope="paths=docs/**")
         want("6b the inner agent's own claim", pi, "granted")
         oid = po.get("claim", {}).get("id", "20000101T000000Z-00000000")
+        want("6b2 while it does, the outer session's renew refuses (its process contains another session's holder)",
+             ask(outer, do="renew", repo=str(r6), id=oid), ("refused", "unknown"), cause="ambiguous-session-identity")
+        want("6b2 and so does its gate, consistently", ask(outer, do="gate", repo=str(r6)), "refuse")
         want("6c the inner agent cannot release the outer claim", ask(inner, do="release", repo=str(r6), id=oid),
              ("refused", "unknown"))
         want("6d the inner agent's gate agrees", ask(inner, do="gate", repo=str(r6)), "refuse")
         if pi.get("status") == "granted":
             want("6e the inner agent releases its own", ask(inner, do="release", repo=str(r6), id=pi["claim"]["id"]),
                  "released")
+        want("6h an agent beneath the holder with no claim of its own acts within that session (owner decision)",
+             ask(inner, do="renew", repo=str(r6), id=oid), "renewed")
         want("6f the outer session renews again", ask(outer, do="renew", repo=str(r6), id=oid), "renewed")
         want("6g and releases", ask(outer, do="release", repo=str(r6), id=oid), "released")
 
