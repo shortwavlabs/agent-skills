@@ -3797,7 +3797,8 @@ def self_test() -> list[str]:
 # is no wrapper: a script, a make, a timeout), with the session's environment. "terminal" keeps an interactive shell in
 # a pseudo-terminal open beneath the host (another session's terminal, or a persistent one of the same session);
 # "nested" starts another host beneath this one (an agent started inside the session). On its stop file, or the
-# common one, it ends what it started and exits. It is detached from the self-test, never its descendant.
+# common one, it ends what it started and exits. It is the self-test's child, so that processes above the self-test
+# (a CI runner's, which may not be inspectable) are the workers' ancestors too, as they are for an agent's commands.
 RUNTIME_HOST = r"""
 import json, os, pty, signal, subprocess, sys, time
 worker, impl, inbox, stop, everything = sys.argv[1:6]
@@ -3930,18 +3931,12 @@ try:
     elif do == "commit":                              # a routine commit of one path this session changed
         Path(repo, r["path"]).write_text(r.get("text", "x\n"))
         git("add", "--", r["path"])
-        tries = 0
-        while True:                                   # unknown (processes came and went during the scan): check again
-            tries += 1                                # shortly, as the procedure says; busy is never retried
-            chk = c.activity_check(repo, commit=True, own=[r["path"]]) if r.get("check", True) else {"verdict": "idle"}
-            if chk["verdict"] != "unknown" or tries == 5:
-                break
-            time.sleep(0.5)
+        chk = c.activity_check(repo, commit=True, own=[r["path"]]) if r.get("check", True) else {"verdict": "idle"}
         if chk["verdict"] != "idle":
             out = {"status": "check " + chk["verdict"], "evidence": chk.get("evidence", [])[:8]}
         else:
             code, text = git("commit", "-q", "-m", r["path"])
-            out = {"status": "committed" if code == 0 else "commit refused", "output": text, "checks": tries}
+            out = {"status": "committed" if code == 0 else "commit refused", "output": text}
     elif do == "write":                               # holds a file in the checkout open for writing
         fh = open(os.path.join(repo, r["path"]), "w")
         open(r["ready"], "w").close()
@@ -3974,6 +3969,7 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", PYTHONDONTWRITEBYTECODE="1",
                GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
     started: dict[int, str | None] = {}               # pid -> start time: never signal a reused PID
+    hosts: list[subprocess.Popen] = []
     thread_a, thread_b = {"CODEX_THREAD_ID": "thread-a"}, {"CODEX_THREAD_ID": "thread-b"}
 
     def fail(msg: str) -> None:
@@ -3996,14 +3992,14 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         inbox = base / f"inbox-{name}"
         inbox.mkdir()
         stop = base / f"stop-{name}"
-        p = subprocess.Popen(["sh", "-c", '"$@" </dev/null &', "sh", sys.executable, "-B", str(base / "host.py"),
-                              str(base / "worker.py"), str(impl), str(inbox), str(stop), str(everything)],
-                             cwd=base, stdout=subprocess.PIPE, text=True, env=env)
-        p.wait(timeout=30)
+        p = subprocess.Popen([sys.executable, "-B", str(base / "host.py"), str(base / "worker.py"), str(impl),
+                              str(inbox), str(stop), str(everything)], cwd=base, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, text=True, env=env)
         pid = json.loads(p.stdout.readline())["pid"]
         p.stdout.close()
         started[pid] = process_start(pid)
-        return {"name": name, "pid": pid, "inbox": inbox, "stop": stop, "n": 0}
+        hosts.append(p)
+        return {"name": name, "pid": pid, "inbox": inbox, "stop": stop, "n": 0, "proc": p}
 
     def send(h: dict, **req) -> int:
         n, h["n"] = h["n"], h["n"] + 1
@@ -4031,11 +4027,10 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
 
     def end(h: dict) -> None:
         h["stop"].touch()
-        for _ in range(500):
-            if process_start(h["pid"]) is None:
-                return
-            time.sleep(0.01)
-        fail(f"host {h['name']} did not stop")
+        try:
+            h["proc"].wait(timeout=10)                # reaped: an unreaped child would still look alive
+        except subprocess.TimeoutExpired:
+            fail(f"host {h['name']} did not stop")
 
     def claim_files(root: Path) -> list[Path]:
         return sorted((root / STATE / "claims").glob("*.json")) if (root / STATE / "claims").exists() else []
@@ -4252,6 +4247,12 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         fail(f"83: unexpected {type(e).__name__}: {e}")
     finally:
         everything.touch()
+        for p in hosts:
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
         for pid, start in started.items():
             for _ in range(300):
                 if process_start(pid) != start:
