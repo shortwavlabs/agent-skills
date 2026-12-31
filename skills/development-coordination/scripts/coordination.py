@@ -4067,7 +4067,24 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
                  (f", mentioning {text!r}" if text else "") + f"; got {json.dumps(got, default=str)[:500]}")
 
     checkout = {"type": "checkout", "value": "."}
+    partial = False                                   # a machine where not every process can be seen (CI runners)
+
+    def want_idle(label: str, got: dict) -> None:
+        """Idle, or on a partial-visibility machine unknown with only that as evidence, as in self_test."""
+        if partial and got.get("verdict") == "unknown" and all(e.startswith("process visibility: partial")
+                                                                for e in got.get("evidence", [])):
+            return
+        want(label, got, "idle")
+
     try:
+        probe = host("visibility")
+        seen = ask(probe, do="check", repo=str(repo("visibility")))
+        partial = seen.get("verdict") == "unknown" and all(e.startswith("process visibility: partial")
+                                                            for e in seen.get("evidence", []))
+        if partial:
+            print("NOTE: process visibility is partial here: the issue-83 cases assert idle checks as unknown and "
+                  "commit without the activity check, gated by the hooks alone", flush=True)
+        end(probe)
         # 1. Regression B: a Codex-like host serving several threads. Acquisition is refused whether or not another
         #    thread's terminal is open beneath it, and the refusal names the cause; no claim is ever written for it.
         r1, shared = repo("r1"), host("codex")
@@ -4154,15 +4171,16 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         cy = ask(hy, do="acquire", repo=str(w2))
         want("4g a checkout claim in each worktree", cx, "granted")
         want("4g a checkout claim in each worktree", cy, "granted")
-        nx = send(hx, do="commit", repo=str(r4), path="src/x.py")
-        ny = send(hy, do="commit", repo=str(w2), path="docs/y.md")
+        nx = send(hx, do="commit", repo=str(r4), path="src/x.py", check=not partial)
+        ny = send(hy, do="commit", repo=str(w2), path="docs/y.md", check=not partial)
         want("4h concurrent routine commits, first worktree", answer(hx, nx), "committed")
         want("4h concurrent routine commits, second worktree", answer(hy, ny), "committed")
         nx = send(hx, do="git", repo=str(r4), args=["push", "-q", "origin", "p"])
         ny = send(hy, do="git", repo=str(w2), args=["push", "-q", "origin", "c"])
         want("4i concurrent pushes of different refs, first", answer(hx, nx), 0)
         want("4i concurrent pushes of different refs, second", answer(hy, ny), 0)
-        want("4j the parent branch moves on", ask(hx, do="commit", repo=str(r4), path="src/x2.py"), "committed")
+        want("4j the parent branch moves on", ask(hx, do="commit", repo=str(r4), path="src/x2.py", check=not partial),
+             "committed")
         want("4k the stacked branch is rebased onto it in its own worktree",
              ask(hy, do="git", repo=str(w2), args=["rebase", "-q", "p"]), 0)
         if run_git(w2, "merge-base", "--is-ancestor", "p", "c").returncode != 0:
@@ -4186,7 +4204,7 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         want("5b renew from a worker in its own pseudo-terminal", ask(one, do="renew", repo=str(r5), id=cid, pty=True),
              "renewed")
         want("5c renew through a relay process", ask(one, do="renew", repo=str(r5), id=cid, relay=True), "renewed")
-        want("5d check --claim from another worker", ask(one, do="check", repo=str(r5), claim=cid), "idle")
+        want_idle("5d check --claim from another worker", ask(one, do="check", repo=str(r5), claim=cid))
         want("5e the gate counts the claim as this session's", ask(one, do="gate", repo=str(r5)), "pass")
         ask(one, do="terminal", name="own")
         want("5f renew beside a persistent terminal", ask(one, do="renew", repo=str(r5), id=cid), ("refused", "unknown"),
