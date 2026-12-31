@@ -4092,18 +4092,17 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         # 1. Regression B: a Codex-like host serving several threads. Acquisition is refused whether or not another
         #    thread's terminal is open beneath it, and the refusal names the cause; no claim is ever written for it.
         r1, shared = repo("r1"), host("codex")
+        # SUPERSEDED by owner decision 2 (2026-12-31): the thread is granted a claim bound to it (version 3), never one
+        # held by the shared host alone; whether another thread's terminal is open makes no difference.
         ask(shared, do="terminal", name="thread-b")
-        got = ask(shared, do="acquire", repo=str(r1), env=thread_a, wrap=True)
-        want("1a acquire beside another thread's terminal", got, "unknown", cause="unsupported-runtime-topology",
-             text="CODEX_THREAD_ID")
-        ask(shared, do="close", name="thread-b")
-        got = ask(shared, do="acquire", repo=str(r1), env=thread_a, wrap=True)
-        want("1b acquire with no other terminal (an earlier revision granted the shared host)", got, "unknown",
-             cause="unsupported-runtime-topology")
-        if claim_files(r1):
-            fail("83/1: a claim was written for a shared runtime host")
-            for f in claim_files(r1):
-                f.unlink()
+        for label in ("1a acquire beside another thread's terminal", "1b acquire with no other terminal"):
+            got = ask(shared, do="acquire", repo=str(r1), env=thread_a, wrap=True)
+            want(label + " (SUPERSEDED: a thread-bound claim)", got, "granted")
+            if [json.loads(f.read_text())["version"] for f in claim_files(r1)] != ([3] if got.get("claim") else []):
+                fail("83/1: a claim beneath a shared runtime was written without its thread (not version 3)")
+            if got.get("claim"):
+                ask(shared, do="release", repo=str(r1), id=got["claim"]["id"], env=thread_a)
+            ask(shared, do="close", name="thread-b") if label.startswith("1a") else None
 
         # 2. Regression A: a claim an earlier revision granted to the shared host. No thread can establish that it
         #    took it, so none renews, releases or commits under it, with or without a sibling terminal; others still
@@ -4113,16 +4112,16 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         ask(shared, do="terminal", name="thread-b")
         want("2a the taker's release beside a sibling thread's terminal",
              ask(shared, do="release", repo=str(r2), id=legacy, env=thread_a), ("refused", "unknown"),
-             cause="unsupported-runtime-topology")
+             cause="not-holder")
         want("2b a sibling thread's renewal beside its terminal",
              ask(shared, do="renew", repo=str(r2), id=legacy, env=thread_b, pty=True), ("refused", "unknown"),
-             cause="unsupported-runtime-topology")
+             cause="not-holder")
         want("2c a sibling thread's git hook gate", ask(shared, do="gate", repo=str(r2), env=thread_b), "refuse",
              text="shared")
         ask(shared, do="close", name="thread-b")
         want("2d a sibling thread's release once no other terminal is open",
              ask(shared, do="release", repo=str(r2), id=legacy, env=thread_b), ("refused", "unknown"),
-             cause="unsupported-runtime-topology")
+             cause="not-holder")
         if not (r2 / STATE / "claims" / f"{legacy}.json").exists():
             fail("83/2: the shared host's claim was released or removed by one of its threads")
         outsider = host("outsider")
@@ -4266,8 +4265,8 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         want("8b offer", ask(giver, do="transfer", repo=str(r8), id=gid), "offered")
         req = ask(taker, do="accept", repo=str(r8), id=gid)
         want("8c the successor's request", req, "requested")
-        want("8d a Codex thread cannot request it", ask(codex3, do="accept", repo=str(r8), id=gid, env=thread_a),
-             "unknown", cause="unsupported-runtime-topology")
+        want("8d SUPERSEDED (owner decision 2): a Codex thread's request is recorded under its thread-bound identity",
+             ask(codex3, do="accept", repo=str(r8), id=gid, env=thread_a), "requested")
         want("8e addressed to the request", ask(giver, do="transfer", repo=str(r8), id=gid, to=req.get("request")),
              "offered")
         want("8f accepted", ask(taker, do="accept", repo=str(r8), id=gid, wrap=True), "transferred")

@@ -188,7 +188,7 @@ Owner decisions of 2026-12-31: the descendant relaxation is rejected; runtime-bo
 P2b is approved in principle, design only. Cases 5c, 5h, 6h and 8h are **revised by owner decision 1**, not by a
 result: renew and release through a relay process, or by an agent started beneath the holder, are refused, because
 nothing in the process tree tells a relay from an independent agent. 5i and 8i (release by the session itself) are
-added. Case 9, with a Codex-like runtime host serving threads a, b and c:
+added. Owner decision 2 **supersedes** cases 1a and 1b (a thread is now granted a claim bound to it, version 3) and 8d (its transfer request is recorded); 2a, 2b and 2d stay refused, with cause `not-holder` (a legacy claim of the runtime process belongs to no thread). Case 9, with a Codex-like runtime host serving threads a, b and c:
 
 | Case | Expected | Pre-P2a candidate (`6d17145`) |
 |---|---|---|
