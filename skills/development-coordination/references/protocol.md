@@ -72,19 +72,35 @@ public fields: ID, scope, mode, intent, times, the record of earlier changes, th
 an offer, when it was made and lapses, the request it is addressed to and the open requests (ID, time, label, host,
 PID). None of these is a credential.
 
+**Version 3** is written exactly when the claim records a thread's identity (the holder's, or a transfer request's):
+`holder.runtime = {"marker": "CODEX_THREAD_ID", "digest": "<64 hex>"}`, where the digest is SHA-256 over a
+domain-separated JSON prefix (`agent-skills.development-coordination.runtime-session.v3`, the marker, host, boot,
+runtime PID and start time), a NUL, then the thread ID. It binds the thread to that one runtime process: the same
+thread under a restarted runtime is another identity, and two threads of one runtime are two. It is no secret and
+authenticates nothing; the thread ID itself is never stored or printed, and output shows only `thread_bound`.
+Process-based claims stay version 2. A thread identity in a version 1 or 2 claim, or a version 3 claim without one,
+makes the registry uninspectable: an earlier revision, which reads versions 1 and 2 and would ignore the identity
+(letting every thread of the runtime match), refuses a version 3 registry instead; a rolled-back tool never reads a
+thread's claim as an older, less restrictive one. A runtime process that ends ends its threads' claims' holders
+(dead, then the ordinary recovery); a thread that ends while its runtime runs cannot be seen, so its claim stays held
+until it expires and the owner decides, or the runtime ends. Nothing is released automatically.
+
 ## Holder identity
 
 - **The holder is the session's long-lived process**, not the command that ran the tool. The tool walks up its own
   ancestry and takes the nearest ancestor that is not a `sh -c`, `bash -lc`, `zsh -c` or `env` wrapper. Under Claude
   Code that is the session's own `claude` process.
-- **A runtime that runs several sessions from one process has no holder.** Codex runs every thread's commands
-  (subagents included) as children of one process, its app-server, TUI or `exec` process, so no process stands for
-  one thread. It marks each command with `CODEX_THREAD_ID`; with that variable set, the tool records no holder and
-  treats no claim as the caller's own, whatever terminals are open (cause `unsupported-runtime-topology`). The marker
-  only refuses: its value is never read, compared or recorded. `check`, `status`, `gate` and the hooks still work, so
-  routine git work proceeds where no other session's claim applies; a claim, and so a disruptive step, does not.
-  Binding a claim to the runtime's thread is a proposed change awaiting the owner
-  (RFC 0001, document 13, in `rfcs/0001-agent-operations/` of the agent-skills repository).
+- **A thread of a runtime that runs several sessions from one process is held as that thread.** Codex runs its
+  threads' commands (subagents included) as children of one process and names each command's thread with
+  `CODEX_THREAD_ID`. With that variable set, the holder is the nearest non-wrapper ancestor **provided it supplied the
+  marker**: its own environment, read exactly (`/proc/PID/environ`, or `sysctl KERN_PROCARGS2` on macOS, never
+  `ps`), must not carry the same thread ID (if it does, the marker was inherited: an agent or a relay started inside
+  the thread, or a runtime holding a stale ID: `inherited-runtime-marker`), and unreadable is unknown. Terminals
+  beneath that runtime belong to its threads and do not count against it. The claim records the runtime process and a
+  digest of the thread ([claim record](#claim-record)), never the thread ID. A command carrying the runtime's other
+  markers (`CODEX_SESSION_ID`, `CODEX_TOOL_CALL_ID`) without a thread ID, an empty or malformed one, or a command with
+  no marker beneath a process that positively runs thread-marked commands, fails closed (`missing-runtime-identity`).
+  A claim an earlier revision recorded for the runtime process itself belongs to no thread (below).
 - **It must be a session boundary.** A candidate is rejected if a process beneath it has a controlling terminal other
   than its own and those of this session's own process chain (a terminal multiplexer, IDE or terminal application
   hosts several; an agent that runs each command in a fresh pty does not count against itself), or if a process
@@ -109,22 +125,29 @@ PID). None of these is a credential.
   `ambiguous-session-identity` (the candidate hosts another terminal or another session's claim holder),
   `short-lived-process`, or `missing-process-evidence` (an age or start time that cannot be read). A claim with
   `pid` and `process_start` null (written by another tool) is treated as unknown, never dead.
-- **The identity is the authority, judged by one ownership test.** A claim ID is public: it names a claim in output,
-  handoff records and PR text. Renewing, releasing, offering, `check --claim`, the activity check's own claims, `gate`
-  and the git hooks all ask the same question: does this command belong to the recorded holder's session? It does
-  when no shared-host marker is set, the recorded holder (PID, start time, host, boot) is in the command's ancestry,
-  no other claim's live holder lies between them (an agent started inside the session that holds a claim of its own
-  is its own session), and the recorded holder still passes the boundary test above, judged with the command's own
-  chain. A relay process in between (a script, `make`, `timeout`, git running a hook) changes nothing; a terminal
-  beneath the holder outside the command's chain makes every path refuse alike (`ambiguous-session-identity`), never
-  one path grant what another refuses. With `--holder-pid` the named process must be the holder itself. Naming the
-  ID adds only what the [ownership lifecycle](#ownership-lifecycle) allows anyone in the checkout: requesting an open
-  offer, which takes nothing, and recovering a claim whose holder provably died. Accepting needs an offer addressed
-  to the caller's own process. See the [trust boundary](#trust-boundary).
+- **One identity, two authorities.** A claim ID is public: it names a claim in output, handoff records and PR text.
+  Every check resolves the caller's identity the same way; what it may do depends on the operation:
+  - **Holder authority** (`renew`, `release`, `transfer`, accepting an addressed offer, `check --claim` and the
+    activity check's own claims, so every disruptive or commit check): the caller's own identity, resolved as above,
+    must be exactly the recorded holder: process (PID, start time, host, boot) and, for a thread, its digest. A relay
+    process (a script, `make`, `timeout`) or an agent started beneath the holder is not the holder: the process tree
+    cannot tell one from the other, so neither is given the holder's authority.
+  - **Delegated authority** (`gate`, the git hooks, the agent gate, where git sits between the session and the
+    check): a claim counts as the caller's own when the recorded holder is an ancestor, no other claim's live holder
+    lies between, and either the caller's thread ID gives the recorded digest with that runtime process, or the
+    process-based holder still passes the boundary test, judged with the caller's chain. It lets a session's own git
+    commands through; it never renews, releases or transfers. Its limit: an agent started inside the session without
+    a claim of its own (under a runtime, inheriting the thread's marker) passes it too.
+
+  With `--holder-pid` the named process must be the holder itself; it cannot name a thread's runtime. Naming the ID
+  adds only what the [ownership lifecycle](#ownership-lifecycle) allows anyone in the checkout: requesting an open
+  offer, which takes nothing, and recovering a claim whose holder provably died. See the [trust boundary](#trust-boundary).
 
 Limitations remain: a shell that started two agents is recognised as shared only once the other agent holds a
-claim; a runtime that runs several sessions from one process without a marker is recognised only while another
-terminal is open beneath it; a session whose runtime keeps several terminals of its own open beneath one process
+claim; a runtime that serves several sessions from one process is recognised without its markers only while one of
+its thread-marked commands runs beneath it (otherwise its unmarked commands, such as those of an API or an MCP server,
+look like one session's); the thread binding shows only that the nearest long-lived process did not carry the thread
+ID itself, so a command that sets one deliberately is outside the [trust boundary](#trust-boundary); a session whose runtime keeps several terminals of its own open beneath one process
 looks like such a host and fails closed. Leave `--holder-pid` unset unless the automatic choice is wrong, and never
 point it at a shell other sessions run in.
 
@@ -160,8 +183,7 @@ runs, only the owner may move the file to `claims/stale/` after expiry.
 8. Otherwise write the new claim to a temporary file, flush it, rename it into place, flush the directory, and leave
    the critical section. The lock is held for milliseconds, never for the work.
 
-The activity check treats a claim as this session's own when the ownership test above says this command belongs
-to its recorded holder's session; `--claim ID` additionally insists that this one claim is active and held by this session, and the check is
+The activity check treats a claim as this session's own only with holder authority (above); `--claim ID` additionally insists that this one claim is active and held by this session, and the check is
 busy otherwise. For a disruptive check, the session's claim must also be exclusive, live and **cover** the checked
 scope (see [activity check](activity-check.md#disruptive-and-destructive-checks)). `acquire` counts the session's own
 overlapping claims as conflicts: renew a claim rather than acquire it again, or your own edits are recorded as
@@ -169,8 +191,8 @@ earlier changes.
 
 ## Ownership lifecycle
 
-Every operation below runs inside the critical section. Ownership is the [ownership test](#holder-identity): the
-recorded identity (host, boot, PID, start time) is the caller's session process. A claim ID only selects the claim.
+Every operation below runs inside the critical section. Ownership is holder authority ([holder
+identity](#holder-identity)): the recorded identity (host, boot, PID, start time, and a thread's digest) is the caller's. A claim ID only selects the claim.
 
 | Operation | Command | Who may | Effect |
 |---|---|---|---|

@@ -616,7 +616,14 @@ def self_test() -> list[str]:
          "granted_by": "github:example-owner", "approved_in": "https://github.com/example/repo/pull/1",
          "expires": "2027-06-30T00:00:00Z"}]}
     expect_ok("phase 1a claim (version 1, a session token; no transfer, history or boot)", problems_of(legacy_claim))
-    expect_bad("claim version 3", problems_of(mutate(VALID["claim"], "version", 3)), "incompatible claim version")
+    expect_bad("claim version 4", problems_of(mutate(VALID["claim"], "version", 4)), "incompatible claim version")
+    thread_bound = mutate(mutate(VALID["claim"], "version", 3), "holder.runtime",
+                          {"marker": "CODEX_THREAD_ID", "digest": "a" * 64})
+    expect_ok("claim version 3 (a thread-bound holder: marker and digest, never the thread ID)",
+              problems_of(thread_bound))
+    expect_bad("a thread identity naming an unknown marker",
+               problems_of(mutate(thread_bound, "holder.runtime", {"marker": "OTHER_THREAD", "digest": "a" * 64})),
+               "")
     request = {"id": "r-0a1b2c3d", "at": "2026-12-10T09:00:00Z", "agent": "codex", "host": "workstation",
                "pid": 4242, "process_start": "Thu Dec 10 08:59:00 2026", "boot": None}
     offer = {"token_sha256": "0" * 64, "offered": "2026-12-10T09:00:00Z", "expires": "2026-12-10T09:30:00Z",

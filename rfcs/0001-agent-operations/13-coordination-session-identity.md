@@ -1,6 +1,6 @@
 # 13. Coordination: session identity under shared runtime hosts (issue 83)
 
-Part of [RFC 0001: Operational Skills](README.md). Status: **in review** (revision 34). Remediation of
+Part of [RFC 0001: Operational Skills](README.md). Status: **in review** (revisions 34 and 35: phase 2a). Remediation of
 [issue 83](https://github.com/shortwavlabs/agent-skills/issues/83), authorized by the owner on 2026-12-30 as a separate
 assignment; the GitHub project coordination work (GPC2) is suspended meanwhile. Nothing here is installed.
 
@@ -15,7 +15,9 @@ assignment; the GitHub project coordination work (GPC2) is suspended meanwhile. 
 - [Regression register](#regression-register)
 - [Runtime qualification](#runtime-qualification)
 - [Qualification](#qualification)
-- [Phase 2: proposed, not implemented](#phase-2-proposed-not-implemented)
+- [Phase 2a: runtime-bound session identity](#phase-2a-runtime-bound-session-identity)
+- [Phase 2b: a repository registry shared across worktrees (contract, not implemented)](#phase-2b-a-repository-registry-shared-across-worktrees-contract-not-implemented)
+- [Owner-operated qualification procedure](#owner-operated-qualification-procedure)
 - [Resource use](#resource-use)
 - [Known limitations](#known-limitations)
 
@@ -209,22 +211,14 @@ added. Owner decision 2 **supersedes** cases 1a and 1b (a thread is now granted 
 
 ## Runtime qualification
 
-The fixtures are synthetic process topologies built from real processes; they are not a Codex or Claude Code run,
-and they say nothing about Linux until they run there (CI runs them on Ubuntu). Actual runtime evidence needs the
-owner, because this session may not start another agent runtime. The probe is read-only and prints no process
-identifier, argument or thread identifier:
-
-1. In one Codex runtime, open two threads on this repository (any checkout; nothing is written).
-2. In each thread, run both, as ordinary commands:
-   `python3 evals/development-coordination/runtime_probe.py ~/.agents/skills/development-coordination/scripts/coordination.py`
-   (the installed revision) and `python3 evals/development-coordination/runtime_probe.py` (this branch).
-3. Once with a long-running command left open in the other thread (a pseudo-terminal of its own), once without.
-4. Do the same from two Claude Code sessions, as the control.
-
-Expected, and what each result would show: with the installed revision, both Codex threads print the **same**
-`holder_digest` when nothing else is open (one identity for two sessions), and none with a refusal when the other
-thread's command is open; this branch prints `unsupported-runtime-topology` in every Codex run, and two **different**
-digests for the two Claude Code sessions. Paste the two JSON outputs per run into the issue.
+The fixtures are synthetic process topologies built from real processes: not a Codex or Claude Code run. Actual
+runtime qualification is the owner's, by the [procedure](#owner-operated-qualification-procedure) below, with
+`evals/development-coordination/runtime_probe.py` (probe version 2). The probe prints booleans, depths, cause codes
+from a fixed list, and tags: HMAC-SHA256 under a random salt kept only on the machine
+(`~/.local/state/agent-skills-probe/salt`, mode 0600), 12 hex digits. `anchor_tag` names the nearest long-lived
+process, `thread_tag` the thread ID, `holder_tag` the identity the tool would record. Equal tags mean the same on that
+machine; nothing can be recovered from them without the salt. It prints no tool path, process ID, argument,
+environment value or free-text reason (the first probe did print a path and reasons, and was never run by the owner).
 
 ## Qualification
 
@@ -235,9 +229,9 @@ case kept unchanged, **O** observed on this machine, **P** needs the owner's [pr
 | Matrix row | Evidence | Result |
 |---|---|---|
 | Independent Claude Code sessions | S (per-session hosts, case 4), O (this session's holder is its own process), P | distinct identities |
-| Independent Codex sessions | S (cases 1-3, 7, 8d), P | refused, `unsupported-runtime-topology`; never one identity for two threads |
+| Independent Codex sessions | S (cases 1, 9a-e, 9g), P | phase 2a: distinct thread-bound holders beneath one runtime; wrong-thread renew, release, transfer and hooks refused |
 | Siblings sharing a parent; a shared ancestor | S (1-3), E (synthetic tables, a real shared ancestor) | refused; never impersonated (marked runtimes) |
-| One session, several workers or pseudo-terminals | S (5) | stable across workers, its own pty and a relay; with a persistent terminal of its own open, refused on every path alike |
+| One session, several workers or pseudo-terminals | S (5, 9d) | stable across workers and its own pty; a relay is refused (owner decision 1); a thread stays stable beside other terminals; a process-based session with a persistent terminal of its own open fails closed |
 | Terminal multiplexers, IDEs, idle sibling terminals | E, S (1a, 2a) | unchanged |
 | No existing claims; same agent label in different sessions | S (1, 7a; every fixture uses one label), E | as before |
 | Resumed sessions, interrupted workers | E (adopt, `archive-stale --dead`), S (2f, every worker ends) | as before |
@@ -251,33 +245,158 @@ case kept unchanged, **O** observed on this machine, **P** needs the owner's [pr
 | A failed identity check is never a grant | S (1, 2, 8d), E | refused, with its cause |
 | Destructive steps, uncommitted work of others | E | unchanged |
 | Linux | CI (Ubuntu) runs the same self-test | see the pull request |
+| Stripped, malformed, inherited and stale markers; restart; PID reuse; legacy and format compatibility; nested agents; sibling writers; idle Ghostty-like terminal | S (9f, 9h-r) | fail closed, or as named |
 | Actual Codex and Claude Code runtimes | P | **not yet qualified** |
 
-## Phase 2: proposed, not implemented
+## Phase 2a: runtime-bound session identity
 
-Both changes alter the claim format or the registry architecture, so the assignment reserves them to the owner.
+Owner decisions of 2026-12-31: (1) the descendant relaxation of the phase 1 candidate is **rejected**; (2) runtime-bound
+logical session identity is **approved** as the direction, subject to the verification below; (3) a repository-level
+registry (P2b) is approved in principle, **design only**; (4) actual Codex and Claude Code qualification remains
+mandatory; (5) GPC2 stays suspended and issue 83 open. The phase 1 sections above describe `6d17145`; where they say
+that a Codex thread cannot hold a claim, or that one ownership test serves every path, this section supersedes them.
 
-**P2a. A claim bound to the runtime's thread.** Under a marker, the holder becomes the runtime process **and** the
-thread: `holder.runtime = {"marker": "CODEX_THREAD_ID", "thread_sha256": SHA-256 of the marker, its value and the
-runtime process's identity}`. Admission no longer counts terminals beneath the runtime process (they belong to its
-threads, now told apart), and treats claims held by that process for another thread as another session's. Ownership
-adds equality of the digest; a claim held by the runtime process without one (an earlier revision's grant) stays
-nobody's. The activity check would exclude only the command's own chain and the runtime process itself, so the
-thread's own background workers count as others' (conservative), unless reading each process's environment is
-accepted as evidence. Claims become version 3, so that an earlier revision, which would ignore the digest and let
-every thread match, fails closed on them instead (one revision per project, as now). `operational/formats.json`,
-`agent-handoff` and their copies follow. Trust: the thread ID is runtime-provided and scoped to the thread's
-commands, never a secret, never printed or stored except as the digest, and grants nothing outside the verified
-runtime process; a session that exports another thread's ID deliberately is outside the trust boundary, like one
-that edits the registry. **Decision needed:** whether a runtime-provided thread identifier bound to the verified
-runtime process is acceptable evidence of a session.
+### The runtime contract, and how far it is verified
 
-**P2b. Branch claims seen across worktrees.** Claims on a branch, and a new repository-wide scope for operations on
-git's common metadata (`gc`, `worktree prune`, remote configuration), would live in one registry shared by every
-worktree of a repository, under one lock: the main worktree's `.agent-state/`, found with `git rev-parse
---git-common-dir`, so nothing is written into `.git`. Checkout, paths and resource claims stay per worktree, so
-unrelated work in separate worktrees is never serialized. The gate and `acquire` consult that registry for branch
-and repository scopes. **Decision needed:** a shared registry across worktrees.
+Codex `rust-v0.179.0` (tag `d870139`), read through the GitHub API, file by file:
+
+| Question | Evidence | Status |
+|---|---|---|
+| Model commands (unified exec) carry the thread | `core/src/unified_exec/process_manager.rs`: the environment is the runtime's own (`create_env(policy, None)`), then `CODEX_THREAD_ID` is **overwritten** with the session's thread, and `CODEX_SESSION_ID` (the root session) and `CODEX_TOOL_CALL_ID` are added | read |
+| Exec-server launches | `exec-server/src/local_process.rs`: with request metadata, the thread is set, or removed when the metadata has none; without metadata the environment passes as given | read |
+| User shell commands | `core/src/tasks/user_shell.rs`: `create_env(policy, Some(thread_id))` | read |
+| Commands with no thread | `app-server/.../command_exec_processor.rs` (the app-server's command API) and the default policy path build the environment with no thread: an inherited `CODEX_THREAD_ID` survives there; MCP servers start from a cleared environment | read |
+| Codex's own hooks | `hooks/src/engine/command_runner.rs`: cleared environment, then a replayed session snapshot (whether it holds a thread ID was not established) | read, partly |
+| Subagents | `core/src/thread_spawn.rs`: a spawned agent has its own thread ID and the same root session | read |
+| Distinct between threads; stable across a thread's commands | Thread IDs are per thread (UUIDs) and inserted on every unified-exec command | read; **runtime unverified** |
+| Propagation into ordinary subprocesses and git hooks | Ordinary process inheritance; the fixtures verify it for git hooks | synthetic |
+| Resumption | A resumed thread keeps its ID (thread state is keyed by it) | inferred |
+| Runtime restart | A new runtime process, so a new PID and start time | inferred, and so the digest changes by design |
+| Which process is the nearest long-lived ancestor of a command (app-server, a separate exec server, a persistent shell) | Not established | **needs the owner's probe** |
+
+### Identity contract
+
+- **Process-based** (Claude Code, a terminal): unchanged. The holder is the nearest long-lived non-wrapper ancestor
+  that passes the boundary test; the claim stays version 2.
+- **Thread-bound** (a command carrying `CODEX_THREAD_ID`): the holder is the nearest long-lived non-wrapper ancestor
+  **that did not carry the same thread ID itself**, its environment read exactly (`/proc/PID/environ`;
+  `sysctl KERN_PROCARGS2` on macOS, which separates arguments from environment; `ps -E` does not, and was shown to
+  match a command's own text). The claim records that runtime process (host, boot, PID, start time) and
+  `runtime = {"marker", "digest"}`, version 3. Terminals beneath the runtime do not count against it.
+- **Fails closed**: a malformed or empty thread ID, the runtime's session or tool-call marker without a thread ID, or
+  an unmarked command beneath a process that positively runs thread-marked commands (`missing-runtime-identity`); the
+  nearest process carrying the same ID (`inherited-runtime-marker`: a nested agent, a relay, a stale ID the runtime
+  inherited); an unreadable environment, age or start time (`missing-process-evidence`).
+- **The digest** is SHA-256 over `json.dumps([domain, marker, host, boot, pid, start])`, a NUL, then the thread ID;
+  the JSON prefix is self-delimiting and the domain `agent-skills.development-coordination.runtime-session.v3` separates
+  it from any other use. **It establishes** that the claim was taken by a command that presented this thread ID while
+  running directly under this runtime process instance, so that two threads of one runtime, and one thread under a
+  restarted runtime, are different holders. **It does not establish** that the thread ID was not copied: it is no
+  secret (Codex keeps it in its session files), and a same-user process that sets it, or runs under the runtime with a
+  copied ID, passes. Thread IDs are random UUIDs, so the stored digest does not reveal them; it is never printed.
+
+### Authority
+
+One resolution, two authorities ([protocol](../../skills/development-coordination/references/protocol.md#holder-identity)).
+**Holder authority** (renew, release, transfer, accept, `check --claim`, own claims in disruptive and commit checks)
+needs the exact holder identity; relays and agents started beneath the holder are refused (cases 5c, 5h, 6h, 8h, 9f,
+9h). **Delegated authority** (gate, hooks, agent gate) lets the holder's own git commands through. Its limit, which the
+process tree cannot remove: an agent started inside a session without a claim of its own, or inside a thread
+inheriting its marker (9h, pinned), passes the gate on that session's behalf, though it cannot renew, release or
+transfer. **Proposed, not implemented (needs the owner):** a bounded delegation, `transfer`-like: the holder issues
+`delegate --id I --to R --ttl M` for a request R a nested agent made, recording the delegate's identity in the claim
+with a lapse time and commit-only scope; the gate would then refuse undelegated nested agents, at the cost of a
+nearest-process test in the hooks that git's own process complicates. It belongs to the operational governance
+review before any implementation.
+
+### Activity attribution
+
+The runtime's tree is never excluded as a whole. For a thread-bound caller, only processes whose exact environment
+carries its thread ID are its own (9k): its own writer does not block it, another thread's writer conflicts (3, 9k),
+an unreadable process is judged like any other, and an idle terminal outside the runtime (a Ghostty tab) is present,
+no conflict (9n). Positive evidence only includes a process; it never excludes one on absence.
+
+### Claim format, compatibility and migration
+
+| Reader | Version 2 claim | Version 3 claim |
+|---|---|---|
+| Earlier revisions (`ebdece4`, `6d17145`) | as before | registry uninspectable: every operation unknown (fails closed); an earlier revision **would** ignore a runtime identity in a version 2 claim, which is why one is invalid (9r) |
+| This revision | as before; a runtime identity in it makes the registry uninspectable | read; holder authority needs the digest |
+
+Process-based claims keep their meaning and version. Nothing migrates a claim into version 3: a legacy claim the
+runtime process holds records no thread, so it belongs to none (9m) and clears when that process ends or by the
+owner. `migrate` still upgrades only version 1. Rollback to an earlier revision leaves version 3 claims unreadable to
+it (fail closed), never less restrictive; to roll back cleanly, release thread claims first. Mixed revisions in one
+checkout fail closed the same way. **Runtime death** ends every thread claim's holder (dead: the ordinary recovery,
+9q); a **thread's end** while the runtime runs cannot be observed, so its claim stays held until released, expired
+and decided by the owner, or the runtime ends; expiry alone never releases it. No automatic force-release exists.
+
+Format consumers reviewed: `coordination.py` (validation, publication, output allowlist), `operational/formats.json`
+and its four generated copies (claim version 3, `runtime-identity`, optional on holders and requests),
+`scripts/operational_records.py` and its four copies (self-test: version 3 valid, version 4 refused),
+`agent-handoff/scripts/handoff.py` (its claim note says when a holder is thread-bound; it reads no digest).
+
+### Security assessment
+
+- No raw thread ID is stored or printed; output shows `thread_bound` only (allowlist test). The probe prints tags under
+  a private local salt, no PIDs, paths or free text.
+- Exact environment reads are used only to positively include (own processes) or to refuse (an inherited marker, a
+  runtime running marked commands); unreadable never grants.
+- A thread-bound identity cannot be smuggled into a version 2 claim (refused), and a version 3 registry is refused by
+  earlier readers.
+- Within the cooperative trust boundary only: a same-user process can set `CODEX_THREAD_ID` itself (even in a
+  process-based session, which then gets a thread-bound identity under its own process), copy another thread's ID, or
+  edit the registry. None of that is defended against, as before.
+- **Residual, for the owner to decide:** a command without any Codex marker started directly by the runtime (its
+  command API, an MCP server's child) while none of its thread commands runs is indistinguishable from one session's
+  process without consulting executable names, which the protocol forbids. Options: accept it as documented; allow a
+  narrowly scoped check of the runtime's executable; or require such clients to set the session marker.
+
+## Phase 2b: a repository registry shared across worktrees (contract, not implemented)
+
+- **Identity.** The repository is `git rev-parse --path-format=absolute --git-common-dir`, resolved (symlinks and
+  aliases followed, case-folded on case-insensitive filesystems). Every worktree of it, linked or main, bare or not,
+  agrees on that path.
+- **Location.** `<common-dir>/agent-state/` would be the first write into `.git`; the alternative, the main worktree's
+  `.agent-state/`, fails when the main worktree is absent, relocated or bare. Proposed: `<common-dir>/agent-state/`,
+  created with the same checks (real directories, private credentials), ignored by construction since git never
+  tracks its own directory. The owner decides whether writing there is acceptable.
+- **Scopes.** Branch claims and a new `repository` scope (gc, `worktree prune`, remote and config changes, packed refs)
+  live there; checkout, paths and resource claims stay per worktree, so independent worktrees never serialize.
+- **Overlap across registries.** A checkout claim in a worktree overlaps a branch claim only for the branch that
+  worktree has checked out, read from git, not from the claim; a repository claim overlaps every branch claim and every
+  worktree's checkout claim that would run a ref-changing operation.
+- **Locking.** One fixed order: the repository lock, then the worktree lock, never the reverse; operations that need
+  one registry take only it. Both are flock'd, bounded, released with their descriptors.
+- **Older clients.** Moving branch claims out of `.agent-state/` would let an older client acquire a branch claim
+  locally while a newer one holds it in the repository registry. So every worktree registry that a newer revision
+  touches gets a **sentinel claim** (version 4, refused by every earlier reader), keeping older clients fail-closed in
+  that checkout; newer clients read both registries during migration and refuse duplicates.
+- **Migration.** Under both locks, each local branch claim moves to the repository registry with its holder and
+  history unchanged, or stays and blocks if a conflicting one exists there; nothing is reassigned. Rollback: release
+  repository claims first; the sentinel remains until removed by the owner, so an older client never silently ignores
+  them.
+
+## Owner-operated qualification procedure
+
+Nothing here starts an agent runtime; the owner does. The probe is read-only and prints no identifier
+([runtime qualification](#runtime-qualification) explains the tags). In this repository, on this branch:
+
+1. **Codex, one runtime.** Open thread A and thread B. In each, run twice, as ordinary commands:
+   `python3 evals/development-coordination/runtime_probe.py`. Then in A, start a long-running command (`sleep 600`) and
+   run the probe from B again.
+2. **Persistent worker.** In A, run the probe once more after A has run several other commands.
+3. **Subagent.** Ask A to spawn a subagent that runs the probe.
+4. **Restart.** Quit and reopen the Codex app; resume A; run the probe.
+5. **Claude Code.** Two sessions, one probe each; one session runs it twice.
+6. **Ghostty.** Run the probe in a Ghostty tab, with Codex open.
+7. Paste the outputs (they hold no identifiers) into issue 83, and delete `~/.local/state/agent-skills-probe/salt`.
+
+Expected: A's two runs share `anchor_tag`, `thread_tag` and `holder_tag`, with `thread_bound: true`; A and B share
+`anchor_tag` but differ in `thread_tag` and `holder_tag`; the subagent differs from A in `thread_tag`; after the restart
+A keeps `thread_tag` and changes `anchor_tag` and `holder_tag`; the Claude Code sessions differ in `holder_tag` and are
+not thread-bound; Ghostty resolves to its own shell. Any `anchor_depth` that changes within one thread, or a `cause`, is
+a finding that stops qualification.
 
 ## Resource use
 

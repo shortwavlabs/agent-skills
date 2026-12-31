@@ -30,11 +30,11 @@ What this enforces, and what it does not:
   `.agent-state/claims.lock`, non-blocking with a bounded retry, held only for check-and-publish. The lock file is never
   deleted or replaced. Cooperating agents never both hold overlapping claims, and a transfer leaves no window.
 - Ownership is the verified process identity (host, boot, PID, process start time) of the session's long-lived process.
-  One test says whose a claim is, for renew, release, transfer, --claim, the activity check and the gate alike
-  (owner_problem): the recorded holder is in the command's ancestry, no other claim's holder lies between, and it is
-  still one session's process. A runtime that runs several sessions from one process (Codex marks every command with
-  CODEX_THREAD_ID) has no such process: under its marker no holder is recorded and no claim is anyone's own; the marker
-  only ever refuses, and its value is never read or recorded.
+  One identity, two authorities: renew, release, transfer, --claim and the activity check need the holder's exact
+  identity (holder_problem: no relay or nested agent); the gate and the hooks let the holder's own git commands through
+  (gate_problem: the holder is an ancestor, nothing nearer holds a claim). A runtime that runs several sessions from one
+  process (Codex: CODEX_THREAD_ID) is held as runtime process plus a digest of the thread, version 3 claims, provided
+  the runtime itself does not carry the thread ID (read exactly, never from ps); the ID is never stored or printed.
   A claim ID is public: it names a claim; renew, release, transfer and --claim need the holder's identity, adopt a
   provably dead holder, and accept an open offer the holder addressed to the caller's own process. A successor asks
   first: `accept` against an offer addressed to nobody records a request (a public request ID with the caller's
@@ -72,7 +72,7 @@ What this enforces, and what it does not:
   renew. `--holder-pid` names a holder explicitly, at any age.
 - `gate` and the git hooks ask one fast question: does another session's claim cover this checkout or branch, or is
   the registry unreadable? They need no claim of the caller's own and scan no open files; whose a claim is, they judge
-  with the same ownership test as renew and release. A hook refuses by exiting
+  by delegated authority (gate_problem), which never renews or releases. A hook refuses by exiting
   non-zero, which git enforces for whoever runs it; `git -c core.hooksPath=`, an unhooked clone and commands that are
   not git are not covered. `reference-transaction` is not skipped by `--no-verify`. A hook protects refs, not files:
   git rewrites the working tree before it updates a ref, so a refused `reset --hard`, branch switch or stash has
@@ -128,8 +128,11 @@ MAX_CLAIM_BYTES = 65536                               # the most `publish` write
 MAX_CLAIM_READ_BYTES = 16 * 1024 * 1024               # larger claims of earlier revisions stay readable and releasable
 PREEXISTING_LIMIT = 400                               # recorded paths; beyond it they collapse to directories
 MIN_HOLDER_AGE = 10.0                                 # seconds a process found automatically must have been running
-SHARED_HOST_MARKERS = ("CODEX_THREAD_ID",)            # set by a runtime that runs several sessions' commands from
-                                                      # one process: it only ever refuses (shared_host_marker)
+THREAD_MARKERS = {"CODEX_THREAD_ID": ("CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID")}   # a runtime that serves several
+# sessions from one process names each command's thread with the key; its companions name that runtime without a thread
+RUNTIME_VARIABLES = tuple(THREAD_MARKERS) + tuple(c for cs in THREAD_MARKERS.values() for c in cs)
+DIGEST_DOMAIN = "agent-skills.development-coordination.runtime-session.v3"
+MAX_MARKER_VALUE = 256
 HOOKS = ("pre-commit", "pre-merge-commit", "pre-rebase", "pre-push", "reference-transaction")
 HOOK_MARK = "# agent-skills coordination gate"
 # Refs a claim protects: a transaction that touches one is gated. Branches are judged by name against branch claims;
@@ -301,7 +304,7 @@ def descendants(pid: int, table: dict) -> set[int]:
     return out
 
 
-def broad_reason(pid: int, table: dict, claims=(), chain=()) -> str | None:
+def broad_reason(pid: int, table: dict, claims=(), chain=(), terminals: bool = True) -> str | None:
     """Why pid cannot stand for one session (and so must not own its descendants), or None.
 
     Name-free tests: a session boundary hosts no controlling terminal other than its own and those of this session's
@@ -311,7 +314,7 @@ def broad_reason(pid: int, table: dict, claims=(), chain=()) -> str | None:
     below = descendants(pid, table)
     for d in sorted(below):
         tty = table[d][1]
-        if tty not in NO_TTY and tty not in allowed:
+        if terminals and tty not in NO_TTY and tty not in allowed:
             return f"it hosts another terminal ({tty}, process {d})"
     for claim in claims:
         other = claim["holder"]["pid"]
@@ -333,44 +336,154 @@ def process_age(pid: int) -> float | None:
     return float(((d * 24 + h) * 60 + mi) * 60 + sec)
 
 
-def shared_host_marker(env=None) -> str | None:
-    """The variable showing that this command was started by a runtime that runs several sessions' commands from one
-    process, or None. Codex sets CODEX_THREAD_ID in every command of each of its threads, and runs them all as
-    children of one process (its app-server, TUI or exec process; subagents included): no process then stands for one
-    session. The marker only ever refuses: its value is never read, compared or recorded, and it grants nothing."""
+def process_environment(pid: int) -> dict[str, bytes] | None:
+    """Exactly the environment pid started with, or None when it cannot be read (another user's process, a protected
+    one, a process gone). Linux: /proc/PID/environ. macOS: sysctl KERN_PROCARGS2, which keeps arguments and environment
+    apart; `ps -E` runs them together, so a process's arguments could pass for its environment. Never printed."""
+    if sys.platform.startswith("linux"):
+        try:
+            data = Path(f"/proc/{pid}/environ").read_bytes()
+        except OSError:
+            return None
+        return {k.decode(errors="replace"): v for k, s, v in (e.partition(b"=") for e in data.split(b"\0")) if s}
+    if sys.platform != "darwin":
+        return None
+    try:
+        import ctypes
+        import ctypes.util
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        mib = (ctypes.c_int * 3)(1, 49, pid)          # CTL_KERN, KERN_PROCARGS2: argc, executable, arguments, environment
+        size = ctypes.c_size_t(0)
+        if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or size.value < 4:
+            return None
+        buf = ctypes.create_string_buffer(size.value)
+        if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
+            return None
+    except (OSError, AttributeError, ValueError, TypeError):
+        return None
+    raw = buf.raw[:size.value]
+    argc, parts = int.from_bytes(raw[:4], sys.byteorder), raw[4:].split(b"\0")
+    i = 1                                             # after the executable's path and its padding
+    while i < len(parts) and parts[i] == b"":
+        i += 1
+    i += argc
+    if argc < 1 or i > len(parts):
+        return None
+    env = {}
+    for entry in parts[i:]:
+        if not entry:
+            break
+        k, s, v = entry.partition(b"=")
+        if s:
+            env[k.decode(errors="replace")] = v
+    return env
+
+
+def runtime_marker(env=None) -> tuple[str | None, bytes | None, tuple[str, str] | None]:
+    """(marker, value, None) when this command names its thread in a runtime that serves several sessions from one
+    process (Codex: CODEX_THREAD_ID); (None, None, None) when it names no such runtime; (None, None, (cause, why)) when
+    it names the runtime without a usable thread (its session or tool-call marker alone, or an empty or malformed
+    thread ID): that fails closed. The value is kept in memory only, never printed or recorded."""
     env = os.environ if env is None else env
-    return next((m for m in SHARED_HOST_MARKERS if m in env), None)
+    for marker, companions in THREAD_MARKERS.items():
+        if marker in env:
+            value = os.fsencode(env[marker])
+            if not value or len(value) > MAX_MARKER_VALUE or b"\0" in value or value.strip() != value:
+                return None, None, ("missing-runtime-identity", f"{marker} is set but empty or malformed: no thread "
+                                                                "can be established for this command")
+            return marker, value, None
+        if any(c in env for c in companions):
+            return None, None, ("missing-runtime-identity",
+                                f"this command carries the markers of a runtime that serves several sessions from "
+                                f"one process ({', '.join(c for c in companions if c in env)}) but no {marker}: "
+                                "it cannot be bound to a thread, and the runtime process stands for none")
+    return None, None, None
 
 
-def shared_host_problem(marker: str) -> tuple[str, str]:
-    return ("unsupported-runtime-topology",
-            f"{marker} is set: this command runs under a runtime that runs several sessions' commands from one process, "
-            "so no process stands for this session alone and process identity cannot tell it from the runtime's other "
-            "sessions. No claim is made for it or treated as its own; read-only check, status and gate still work "
-            "(RFC 0001, document 13)")
+def runtime_digest(marker: str, host: str, boot, pid: int, start: str, value: bytes) -> str:
+    """The recorded identity of a thread: SHA-256 over a domain-separated, self-delimiting JSON prefix naming the
+    marker and the runtime process (host, boot, PID, start time), a NUL, then the thread ID. It binds the thread to
+    that one runtime process: the same thread under a restarted runtime is another identity. It is not a secret and
+    proves nothing against a process of the same user that copies the thread ID deliberately."""
+    prefix = json.dumps([DIGEST_DOMAIN, marker, host, boot, pid, start], separators=(",", ":")).encode()
+    return hashlib.sha256(prefix + b"\0" + value).hexdigest()
+
+
+def session_process(chain: list[int], table: dict) -> int | None:
+    """The nearest ancestor of this command that is not a `sh -c`-style wrapper: the process that stands for it."""
+    return next((p for p in chain[1:] if not WRAPPER.match(table[p][2])), None)
+
+
+def runtime_holder(marker: str, value: bytes, chain: list[int], table: dict, claims=()
+                   ) -> tuple[int | None, tuple[str, str] | None]:
+    """The runtime process a thread-marked command runs under: its nearest non-wrapper ancestor, which must be the
+    process that supplied the marker. Its own environment, read exactly, must not carry the same thread ID (if it
+    does, the marker was inherited: an agent or relay started inside a thread, or a runtime holding a stale ID), and
+    unreadable is unknown. Terminals beneath it belong to its threads and do not count; another session's process-based
+    claim holder beneath it still does. It must have run for MIN_HOLDER_AGE seconds."""
+    pid = session_process(chain, table)
+    if pid is None:
+        return None, ("missing-process-evidence", "no ancestor of this command can stand for its runtime")
+    env = process_environment(pid)
+    if env is None:
+        return None, ("missing-process-evidence", f"the environment of process {pid}, the nearest long-lived process, "
+                                                  f"cannot be read: whether it supplied this command's {marker} is "
+                                                  "unknown")
+    if env.get(marker) == value:
+        return None, ("inherited-runtime-marker", f"process {pid}, the nearest long-lived process, carries this "
+                                                  f"command's {marker} itself, so it did not supply it: an agent or "
+                                                  "relay started inside a thread, or a runtime that inherited a stale "
+                                                  "thread ID, cannot stand for that thread")
+    why = broad_reason(pid, table, [c for c in claims if not c["holder"].get("runtime")], chain, terminals=False)
+    if why:
+        return None, ("ambiguous-session-identity", f"the runtime process ({pid}) cannot stand for this thread: {why}")
+    if MIN_HOLDER_AGE:
+        age = process_age(pid)
+        if age is None:
+            return None, ("missing-process-evidence", f"the age of the runtime process ({pid}) cannot be read")
+        if age < MIN_HOLDER_AGE:
+            return None, ("short-lived-process", f"the runtime process ({pid}) started less than {MIN_HOLDER_AGE:g} s "
+                                                 "ago: a relay between the runtime and this tool, or a runtime that has "
+                                                 "just begun")
+    return pid, None
+
+
+def runtime_host_problem(pid: int, chain: list[int], table: dict) -> tuple[str, str] | None:
+    """For a command that names no runtime thread: (cause, why) when its session process positively runs commands of a
+    runtime's threads (another descendant's exact environment names a thread), so it serves several sessions; else
+    None. Without such a live command beneath it nothing distinguishes it from one session's process."""
+    for d in sorted(descendants(pid, table) - set(chain)):
+        env = process_environment(d)
+        if env and any(m in env for m in THREAD_MARKERS):
+            return ("missing-runtime-identity", f"process {pid} runs commands that name a runtime thread (such as "
+                                                f"process {d}), so it serves several sessions; this command names none")
+    return None
+
+
+def thread_own(pid: int, me: dict) -> bool:
+    """True when pid's exact environment carries this command's own thread ID: positive evidence only."""
+    if not me.get("thread"):
+        return False
+    env = process_environment(pid)
+    return bool(env) and env.get(me["thread"][0]) == me["thread"][1]
 
 
 def resolve_holder(explicit: int | None, table: dict, claims=(), start: int | None = None
                    ) -> tuple[int | None, tuple[str, str] | None]:
     """(pid, None) for the long-lived process that stands for this session: the nearest ancestor that is not a
-    `sh -c`-style wrapper, provided no shared-host marker is set, it is a session boundary and it has been running for
+    `sh -c`-style wrapper, provided it is a session boundary and it has been running for
     MIN_HOLDER_AGE seconds. Otherwise (None, (cause, why)): the conservative fallback. A younger process is not
     established as long-lived: it may be a `timeout`, a `make` or a script between the session and this tool, and a
     claim held by it would die with it. An explicit PID must be this process or an ancestor, and must itself be a
     session boundary."""
     chain = ancestry(os.getpid() if start is None else start, table)
-    marker = shared_host_marker()
     if explicit is not None:
         if explicit not in chain:
             raise Usage(f"--holder-pid {explicit} is not this process or one of its ancestors")
-        if marker:
-            raise Usage(f"--holder-pid {explicit} cannot stand for this session: {shared_host_problem(marker)[1]}")
         why = broad_reason(explicit, table, claims, chain)
         if why:
             raise Usage(f"--holder-pid {explicit} is not a session boundary: {why}")
         return explicit, None
-    if marker:
-        return None, shared_host_problem(marker)
     for pid in chain[1:]:
         if not WRAPPER.match(table[pid][2]):
             why = broad_reason(pid, table, claims, chain)
@@ -408,58 +521,96 @@ def identity_token(pid: int, start: str) -> str:
 
 
 def caller_identity(holder_pid: int | None, claims=(), table: dict | None = None) -> dict:
-    """This session's identity as a holder would be recorded. pid and start are both None when the holder cannot be
-    established, and cause and why then say why. chain and table are what owner_problem judges ownership with."""
+    """This session's identity, as a holder is recorded and as every authority check compares it: the process that
+    stands for this command (resolve_holder), or, for a command that names its thread in a runtime serving several
+    sessions, that runtime process and a digest of the thread (runtime_holder). pid and start are None when nothing
+    can be established, and cause and why then say why. chain and table serve the gate and the activity check."""
     table = table if table is not None else process_table()
-    pid, problem = resolve_holder(holder_pid, table, claims)
-    start = process_start(pid) if pid else None
-    if pid and not start:
+    local, chain = here(), ancestry(os.getpid(), table)
+    me = {"host": local["host"], "boot": local["boot"], "pid": None, "start": None, "runtime": None, "thread": None,
+          "cause": None, "why": None, "explicit": holder_pid is not None, "chain": chain, "table": table}
+    marker, value, problem = runtime_marker()
+    if marker and holder_pid is not None:
+        raise Usage(f"--holder-pid cannot name a thread's runtime: {marker} binds this command to a thread, which only "
+                    "the runtime that supplied it stands for")
+    pid = None
+    if not problem and marker:
+        pid, problem = runtime_holder(marker, value, chain, table, claims)
+    elif not problem:
+        pid, problem = resolve_holder(holder_pid, table, claims)
+        if pid and not problem:
+            problem = runtime_host_problem(pid, chain, table)
+    start = process_start(pid) if pid and not problem else None
+    if pid and not problem and not start:
         problem = ("missing-process-evidence", f"the start time of process {pid} cannot be read")
-    local = here()
-    return {"host": local["host"], "boot": local["boot"], "pid": pid if start else None, "start": start if pid else None,
-            "cause": problem[0] if problem else None, "why": problem[1] if problem else None,
-            "explicit": holder_pid is not None, "chain": ancestry(os.getpid(), table), "table": table}
+    if problem:
+        me["cause"], me["why"] = problem
+        return me
+    me["pid"], me["start"] = pid, start
+    if marker:
+        me["runtime"] = {"marker": marker, "digest": runtime_digest(marker, me["host"], me["boot"], pid, start, value)}
+        me["thread"] = (marker, value)
+    return me
 
 
 def same_holder(holder: dict, who: dict) -> bool:
-    """A recorded holder matches a caller only when every established identity element matches."""
+    """A recorded holder matches a caller only when every established identity element matches: the process (host,
+    boot, PID, start time) and, for a thread-bound holder, the thread's digest. A process-based holder never matches a
+    thread-bound caller, nor the reverse."""
     return (holder["pid"] is not None and who["pid"] is not None and holder["pid"] == who["pid"]
             and holder["process_start"] == who["start"] and holder["host"] == who["host"]
-            and (not holder.get("boot") or not who["boot"] or holder["boot"] == who["boot"]))
+            and (not holder.get("boot") or not who["boot"] or holder["boot"] == who["boot"])
+            and (holder.get("runtime") or None) == (who.get("runtime") or None))
 
 
-def owner_problem(holder: dict, claims, me: dict) -> tuple[str, str] | None:
-    """None when this command belongs to the session of a claim's recorded holder; otherwise (cause, why). The one
-    test of whose a claim is, for renew, release, transfer, `check --claim`, the activity check's own claims, the gate
-    and the git hooks, so no path treats as the owner a session another path refuses.
+LEGACY_SHARED = ("the claim's holder is the shared runtime process itself, recorded by an earlier revision without a "
+                 "thread, so none of its threads can establish that it took the claim. It clears by the ordinary rules "
+                 "once that process ends (archive-stale, or adopt), or the owner moves it to claims/stale/ after expiry")
 
-    The recorded holder (PID, start time, host, boot) must be in this command's ancestry, with no other claim's live
-    holder between them (an agent started inside the session that holds a claim of its own is its own session), and
-    must still be a session boundary judged with this command's chain. A relay process in between (a script, a make,
-    a timeout, git running a hook) changes nothing. Under a shared-host marker no claim is anyone's own. With
-    --holder-pid, the named process is the caller's session process and must be the holder itself."""
-    marker = shared_host_marker()
-    if marker:
-        cause, why = shared_host_problem(marker)
-        if holder["pid"] in me["chain"]:
-            why = ("the claim's holder is the shared runtime process that runs this session's commands and other "
-                   "sessions' (an earlier revision recorded it), so none of them can establish that it took the claim. "
-                   "It clears by the ordinary rules once that process ends (archive-stale, or adopt), or the owner "
-                   "moves it to claims/stale/ after expiry. " + why)
-        return cause, why
-    if me["explicit"]:
-        return None if same_holder(holder, me) else ("not-holder", f"--holder-pid names process {me['pid']}, not the "
-                                                                   f"recorded holder (process {holder['pid']})")
-    chain, pid = me["chain"], holder["pid"]
-    if pid is None or pid not in chain or not same_holder(holder, {**me, "pid": pid, "start": process_start(pid)}):
-        return "not-holder", f"this session is not the recorded holder (process {pid})"
-    local = {"host": me["host"], "boot": me["boot"]}
+
+def holder_problem(holder: dict, me: dict) -> tuple[str, str] | None:
+    """None when this session is the claim's recorded holder; otherwise (cause, why). Holder authority: renew, release,
+    transfer, accepting an addressed offer, `check --claim`, the activity check's own claims (and so disruptive and
+    commit checks). Exact identity only: a relay process or an agent started beneath the holder is not the holder,
+    since the process tree cannot tell one from the other (owner decision of 2026-12-31). The claim ID never counts."""
+    if me["pid"] is None:
+        return me["cause"] or "missing-process-evidence", me["why"] or "this session's identity cannot be established"
+    if same_holder(holder, me):
+        return None
+    if me["runtime"] and not holder.get("runtime") and holder["pid"] == me["pid"]:
+        return "not-holder", LEGACY_SHARED
+    kind = "a thread of process" if holder.get("runtime") else "process"
+    return "not-holder", f"this session is not the recorded holder ({kind} {holder['pid']})"
+
+
+def gate_problem(holder: dict, claims, ctx: dict) -> tuple[str, str] | None:
+    """None when a git operation of this command acts on behalf of the claim's holder; otherwise (cause, why).
+    Delegated authority, for `gate`, the git hooks and the agent gate, where git (or a hook runner) sits between the
+    session and the check: the recorded holder (PID, start time, host, boot) is an ancestor, no other claim's live
+    holder lies between, and, for a thread-bound claim, this command's thread ID gives the recorded digest with that
+    runtime process, while a process-based holder must still be one session's process. It never grants renew, release
+    or transfer. Limitation: an agent started inside the session without a claim of its own (and, under a runtime,
+    inheriting the thread's marker) is not told apart from an ordinary subprocess here."""
+    chain, pid = ctx["chain"], holder["pid"]
+    if pid is None or pid not in chain or not (holder["host"] == ctx["host"] and process_start(pid) ==
+                                               holder["process_start"]):
+        return "not-holder", f"this command does not run under the recorded holder (process {pid})"
+    local = {"host": ctx["host"], "boot": ctx["boot"]}
     for p in chain[:chain.index(pid)]:
         for c in claims:
             if c["holder"]["pid"] == p and holder_state(c["holder"], local)[0] == "live":
                 return "not-holder", (f"this command belongs to the session of process {p}, which holds a claim of its "
                                       f"own beneath the recorded holder (process {pid})")
-    why = broad_reason(pid, me["table"], claims, chain)
+    marker, value, problem = ctx["marker"]
+    rt = holder.get("runtime")
+    if rt:
+        if problem or marker != rt["marker"] or runtime_digest(marker, holder["host"], holder.get("boot"), pid,
+                                                               holder["process_start"], value) != rt["digest"]:
+            return "not-holder", f"this command does not belong to the thread that holds the claim (process {pid})"
+        return None
+    if marker or problem:
+        return "not-holder", LEGACY_SHARED
+    why = broad_reason(pid, ctx["table"], claims, chain)
     if why:
         return "ambiguous-session-identity", f"the recorded holder (process {pid}) no longer stands for one session: {why}"
     return None
@@ -655,9 +806,16 @@ def compact_paths(paths, limit: int | None = None) -> list[str]:
     return sorted(p for p in out if not within(p, out - {p}))
 
 
+def valid_runtime(rt) -> bool:
+    """A recorded thread identity: the marker that named it and the digest of runtime_digest, nothing else."""
+    return (isinstance(rt, dict) and set(rt) == {"marker", "digest"} and rt["marker"] in THREAD_MARKERS
+            and isinstance(rt["digest"], str) and bool(re.fullmatch(r"[0-9a-f]{64}", rt["digest"])))
+
+
 def valid_request(r) -> bool:
-    """A successor's request (or the recipient an offer names): a request ID and one process identity."""
-    return (isinstance(r, dict) and isinstance(r.get("id"), str) and bool(REQUEST_ID.match(r["id"]))
+    """A successor's request (or the recipient an offer names): a request ID and one process identity, with the
+    thread's identity when the request came from a thread."""
+    return (isinstance(r, dict) and ("runtime" not in r or valid_runtime(r["runtime"])) and isinstance(r.get("id"), str) and bool(REQUEST_ID.match(r["id"]))
             and bool(parse_stamp(r.get("at"))) and isinstance(r.get("agent"), str)
             and 0 < len(r["agent"]) <= MAX_AGENT_LABEL and type(r.get("pid")) is int and r["pid"] > 0
             and isinstance(r.get("process_start"), str) and 0 < len(r["process_start"]) <= 128
@@ -669,8 +827,8 @@ def validate_claim(data, stem: str) -> list[str]:
     where = f"claim {stem}"
     if not isinstance(data, dict):
         return [f"{where}: not an object"]
-    if data.get("kind") != "claim" or type(data.get("version")) is not int or data.get("version") not in (1, 2):
-        return [f"{where}: not a version 1 or 2 claim"]
+    if data.get("kind") != "claim" or type(data.get("version")) is not int or data.get("version") not in (1, 2, 3):
+        return [f"{where}: not a version 1, 2 or 3 claim"]
     p = []
     if data.get("id") != stem:
         p.append(f"{where}: id does not match the file name")
@@ -680,8 +838,18 @@ def validate_claim(data, stem: str) -> list[str]:
     for key in ("agent", "host") + (("session",) if data["version"] == 1 else ()):
         if not isinstance(h.get(key), str) or not h[key]:
             p.append(f"{where}: holder.{key} missing")
-    if data["version"] == 2 and "session" in h:
-        p.append(f"{where}: a version 2 claim holds no session token")
+    if data["version"] >= 2 and "session" in h:
+        p.append(f"{where}: a version {data['version']} claim holds no session token")
+    # A thread's identity only in version 3, which earlier revisions refuse; version 3 always has one for its holder.
+    t = data.get("transfer") if isinstance(data.get("transfer"), dict) else {}
+    others = [x for x in [t.get("recipient"), *(t.get("requests") or [])] if isinstance(x, dict)]
+    if "runtime" in h and not valid_runtime(h["runtime"]):
+        p.append(f"{where}: invalid holder thread identity")
+    if data["version"] == 3 and not any(valid_runtime(x.get("runtime")) for x in [h, *others]):
+        p.append(f"{where}: a version 3 claim records a thread identity (its holder's, or a request's)")
+    if data["version"] < 3 and any("runtime" in x for x in [h, *others]):
+        p.append(f"{where}: a thread identity in a version {data['version']} claim, which an earlier revision would "
+                 "ignore")
     pid, start = h.get("pid"), h.get("process_start")
     if (pid is None) != (start is None) or (pid is not None and (type(pid) is not int or pid < 1
                                                                  or not isinstance(start, str) or not start)):
@@ -845,7 +1013,11 @@ class Registry:
     def publish(self, claim: dict) -> None:
         if "preexisting" in claim:                    # bounded on every write, so an older large claim shrinks too
             claim["preexisting"] = compact_paths(claim["preexisting"])
-        claim["version"] = CLAIM_VERSION              # every write is version 2: an earlier revision's token is dropped
+        # Version 3 exactly when a thread's identity is recorded anywhere in the claim, so that an earlier revision,
+        # which would ignore it and let every thread of the runtime match, refuses the registry instead. Otherwise 2.
+        t = claim.get("transfer") or {}
+        threads = [claim["holder"], *([t["recipient"]] if t.get("recipient") else []), *t.get("requests", [])]
+        claim["version"] = 3 if any(x.get("runtime") for x in threads) else CLAIM_VERSION
         claim["holder"].pop("session", None)
         text = json.dumps(claim, indent=2) + "\n"
         if len(text.encode("utf-8")) > MAX_CLAIM_BYTES:
@@ -938,12 +1110,22 @@ def describe(claim: dict, state: str, reason: str) -> dict:
             "version": claim["version"]}
 
 
+def holder_record(agent: str, me: dict) -> dict:
+    """How a holder (or a request, or a history entry) is recorded: the process, and for a thread its digest."""
+    record = {"agent": agent, "host": me["host"], "pid": me["pid"], "process_start": me["start"], "boot": me["boot"]}
+    if me.get("runtime"):
+        record["runtime"] = dict(me["runtime"])
+    return record
+
+
 def public_identity(holder: dict) -> dict:
-    return {k: holder.get(k) for k in ("agent", "host", "boot", "pid", "process_start")}
+    """What output shows of a holder: never the thread's digest, only whether the holder is bound to a thread."""
+    return {**{k: holder.get(k) for k in ("agent", "host", "boot", "pid", "process_start")},
+            "thread_bound": bool(holder.get("runtime"))}
 
 
 def public_request(r: dict) -> dict:
-    return {k: r.get(k) for k in ("id", "at", "agent", "host", "pid")}
+    return {**{k: r.get(k) for k in ("id", "at", "agent", "host", "pid")}, "thread_bound": bool(r.get("runtime"))}
 
 
 def public_claim(claim: dict) -> dict:
@@ -986,7 +1168,7 @@ def _uninspectable(problems: list[str]) -> dict:
 
 
 def _unidentified(me: dict) -> dict:
-    advice = ("" if me["cause"] == "unsupported-runtime-topology" else
+    advice = ("" if me["cause"] in ("missing-runtime-identity", "inherited-runtime-marker") else
               " Run this command directly from the session, or name the session's process with --holder-pid")
     return {"status": "unknown", "cause": me["cause"] or "missing-process-evidence",
             "reason": f"this session's holder process cannot be established as a long-lived session boundary: "
@@ -1021,7 +1203,7 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                     continue
                 if conflicts_with(mode, claim["mode"]) and overlap(scope, claim["scope"], registry.root):
                     conflicts.append(describe(claim, blocks, reason))
-                    if owner_problem(claim["holder"], claims, me) is None:
+                    if holder_problem(claim["holder"], me) is None:
                         conflicts[-1]["note"] = "this session holds it already: renew it rather than acquire again"
             if conflicts:
                 return {"status": "conflict", "conflicts": conflicts, "archived": archived}
@@ -1031,8 +1213,7 @@ def acquire(repo, scope: dict, *, mode: str = "exclusive", intent: str, ttl_minu
                                                        "cannot be recorded"}
             claim = {"kind": "claim", "version": CLAIM_VERSION,
                      "id": now.strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4),
-                     "holder": {"agent": agent, "host": me["host"], "pid": me["pid"], "process_start": me["start"],
-                                "boot": me["boot"]},
+                     "holder": holder_record(agent, me),
                      "scope": scope, "mode": mode, "intent": intent, "created": stamp(now), "expires": stamp(now + ttl),
                      "preexisting": sorted({path for e in entries for path in e})}
             registry.publish(claim)
@@ -1062,9 +1243,11 @@ def _change(repo, claim_id: str, holder_pid: int | None, lock_timeout: float, ch
 
 
 def _holder_only(claim: dict, me: dict) -> dict | None:
-    """None when the caller belongs to the claim's recorded holder's session (owner_problem); otherwise why not. The
+    """None when the caller is the claim's recorded holder (holder_problem: exact identity); otherwise why not. The
     claim ID never suffices."""
-    problem = owner_problem(claim["holder"], me["claims"], me)
+    if me["pid"] is None:
+        return _unidentified(me)
+    problem = holder_problem(claim["holder"], me)
     if problem is None:
         return None
     cause, why = problem
@@ -1172,10 +1355,8 @@ def _take_over(registry, claim, me, now, event: str, agent: str) -> dict:
                  "session's only with --own-preexisting, and only if the assignment covers them.") if left else ""
     history = claim.get("history", [])
     history.append({"event": event, "at": stamp(now), "from": public_identity(claim["holder"]),
-                    "to": {"agent": agent, "host": me["host"], "boot": me["boot"], "pid": me["pid"],
-                           "process_start": me["start"]}})
-    claim["holder"] = {"agent": agent, "host": me["host"], "pid": me["pid"], "process_start": me["start"],
-                       "boot": me["boot"]}
+                    "to": public_identity(holder_record(agent, me))})
+    claim["holder"] = holder_record(agent, me)
     claim["history"] = history
     claim.pop("transfer", None)
     registry.publish(claim)                           # one atomic replacement under the lock: no window for a third agent
@@ -1228,8 +1409,7 @@ def accept_transfer(repo, claim_id: str, *, holder_pid: int | None = None, agent
             if len(others) >= MAX_REQUESTS:
                 return {"status": "refused", "reason": f"the offer already has {len(others)} open requests: the "
                                                        "holder addresses one, or offers again"}
-            mine = {"id": "r-" + secrets.token_hex(4), "agent": (agent or "agent")[:MAX_AGENT_LABEL],
-                    "host": me["host"], "boot": me["boot"], "pid": me["pid"], "process_start": me["start"]}
+            mine = {"id": "r-" + secrets.token_hex(4), **holder_record((agent or "agent")[:MAX_AGENT_LABEL], me)}
         mine["at"] = stamp(now)
         offer["requests"] = others + [mine]
         registry.publish(claim)                       # the offer's times and the claim's expiry are left as they were
@@ -1367,7 +1547,7 @@ def claims_gate(repo, kind: str = "ref", branches=None) -> dict:
 
     branches: the branches the operation changes. None is what HEAD stands for (current_branches); a list names them, and an empty list is an operation that changes no branch (a tag), which only a
     claim on the checkout stops; ANY_BRANCH is a target that could not be named, which every branch claim stops.
-    A claim is the caller's own when owner_problem says so, the test renew and release apply. A claim whose holder has
+    A claim is the caller's own when gate_problem says so: delegated authority, which never renews or releases. A claim whose holder has
     provably died delays nothing but a destructive step (kind "destructive"): recover it with `archive-stale --dead`.
     A destructive step is stopped by every claim of another session in the checkout, whatever its scope."""
     try:
@@ -1385,14 +1565,13 @@ def claims_gate(repo, kind: str = "ref", branches=None) -> dict:
         scopes = ([{"type": "checkout", "value": "."}] if branches == ANY_BRANCH else
                   [{"type": "branch", "value": b} for b in branches])
         table, local, now = process_table(), here(), utcnow()
-        me = {**local, "pid": None, "start": None, "explicit": False, "chain": ancestry(os.getpid(), table),
-              "table": table}                         # git sits between the session and its hooks: ownership, not admission
+        ctx = {**local, "chain": ancestry(os.getpid(), table), "table": table, "marker": runtime_marker()}
         status, reasons = "pass", []
         for claim in claims:
             holder = claim["holder"]
             state, reason = holder_state(holder, local)
             blocks = blocking_state(claim, state, now)
-            problem = owner_problem(holder, claims, me) if blocks is not None and state == "live" else ("", "")
+            problem = gate_problem(holder, claims, ctx) if blocks is not None and state == "live" else ("", "")
             if blocks is None or problem is None:
                 continue
             if claim["scope"]["type"] not in ("checkout", "branch") and kind != "destructive":
@@ -1601,7 +1780,7 @@ def activity_check(repo, scope: dict | None = None, *, claim: str | None = None,
             if c["id"] == claim:
                 busy(f"claim {claim} is stale (expired, its holder dead): it is no longer this session's")
             continue
-        problem = owner_problem(c["holder"], claims, me) if table is not None else \
+        problem = holder_problem(c["holder"], me) if table is not None else \
             ("missing-process-evidence", "the process table cannot be read")
         if problem is None:
             own_any = True
@@ -1689,7 +1868,12 @@ def activity_check(repo, scope: dict | None = None, *, claim: str | None = None,
     if table is not None:
         try:
             mine = set(ancestry(os.getpid(), table))
-            if me["pid"] is not None:
+            if me["pid"] is not None and me.get("thread"):
+                # A runtime's tree holds every thread's processes: only those whose exact environment carries this
+                # thread's ID are its own. Unreadable, or another thread's, is judged like any other process.
+                mine |= {d for d in descendants(me["pid"], table) if thread_own(d, me)}
+                info["holder"] = f"pid {me['pid']} ({table[me['pid']][2][:80]}), one of its threads"
+            elif me["pid"] is not None:
                 mine |= {me["pid"]} | descendants(me["pid"], table)
                 info["holder"] = f"pid {me['pid']} ({table[me['pid']][2][:80]})"
             elif me.get("cause"):
@@ -2058,7 +2242,7 @@ def self_test() -> list[str]:
             return [f"{tool} is required by this self-test"]
     pycache_before = (HERE / "__pycache__").exists()
     # Run from inside a Codex thread, the fixtures would carry its marker and be refused: they stand for other runtimes.
-    markers = {m: os.environ.pop(m) for m in SHARED_HOST_MARKERS if m in os.environ}
+    markers = {m: os.environ.pop(m) for m in RUNTIME_VARIABLES if m in os.environ}
     base = Path(tempfile.mkdtemp(prefix="coordination-")).resolve()
     children: list[subprocess.Popen] = []
     orphans: dict[int, str | None] = {}               # pid -> start time: never signal a reused PID
@@ -3734,7 +3918,8 @@ def self_test() -> list[str]:
         r = adopt(young, adoptable, holder_pid=me)
         expect("defect 4: adoption says that this session holds the claim now", r, "recovered", "now the holder")
         if set(r) != {"status", "claim", "note"} or set(r["claim"]["holder"]) - {"agent", "host", "boot", "pid",
-                                                                                "process_start"}:
+                                                                                "process_start", "thread_bound"} \
+                or "runtime" in json.dumps(r) or "digest" in json.dumps(r):
             fail(f"defect 4: adoption returned more than the public claim: {sorted(r)}")
         expect("defect 4: the new holder renews it by its ID", renew(young, adoptable, holder_pid=me), "renewed")
         holder.kill()

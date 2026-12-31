@@ -211,7 +211,8 @@
         "process_start": "str"
       },
       "optional": {
-        "boot": "str?"
+        "boot": "str?",
+        "runtime": "obj:runtime-identity"
       }
     },
     "holder-identity": {
@@ -222,7 +223,9 @@
         "process_start": "str?"
       },
       "optional": {
-        "boot": "str?"
+        "boot": "str?",
+        "runtime": "obj:runtime-identity",
+        "thread_bound": "bool"
       },
       "null_together": [
         [
@@ -1073,6 +1076,12 @@
         "overlaps": "list:str",
         "charge_added": "count"
       }
+    },
+    "runtime-identity": {
+      "required": {
+        "marker": "enum:CODEX_THREAD_ID",
+        "digest": "sha256"
+      }
     }
   },
   "json": {
@@ -1105,10 +1114,11 @@
       }
     },
     "claim": {
-      "about": "Version 2 (current) holds no credential: the holder is identified by its process alone, and a pending transfer names the one requesting process it is addressed to (recipient; unaddressed offers only collect requests), and its secret lives in the checkout's private state (.agent-state/credentials/), never in the claim. Version 1 records also carried holder.session, a bearer token; they stay readable until `coordination.py migrate` or the next write upgrades them, and the tool refuses a version 2 record that still has one.",
+      "about": "Version 2 (current) holds no credential: the holder is identified by its process alone, and a pending transfer names the one requesting process it is addressed to (recipient; unaddressed offers only collect requests), and its secret lives in the checkout's private state (.agent-state/credentials/), never in the claim. Version 1 records also carried holder.session, a bearer token; they stay readable until `coordination.py migrate` or the next write upgrades them, and the tool refuses a version 2 record that still has one. Version 3 records a thread's identity (holder.runtime, or a request's): the marker that named the thread and a SHA-256 digest binding its ID to the runtime process; never the ID itself. It is written exactly when such an identity is present, so that an earlier revision, which reads versions 1 and 2 and would ignore it, refuses the registry instead; process-based claims stay version 2. A runtime identity in a version 1 or 2 claim is invalid.",
       "versions": [
         1,
-        2
+        2,
+        3
       ],
       "required": {
         "kind": "str",

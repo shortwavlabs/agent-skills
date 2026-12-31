@@ -637,7 +637,8 @@ def check(path: Path, root: Path, fresh: bool = False) -> tuple[str, list[str]]:
             try:
                 data = rec.strict_json(file.read_text(encoding="utf-8"))
                 holder = data["holder"]
-                out.append(f"note: claim {claim} is held by {holder['agent']} (process {holder['pid']}).")
+                bound = ", one of its threads" if holder.get("runtime") else ""   # a version 3 claim: never the thread ID
+                out.append(f"note: claim {claim} is held by {holder['agent']} (process {holder['pid']}{bound}).")
                 if data.get("transfer") and (root / STATE / "credentials" / f"{claim}.transfer").is_file():
                     out.append(f"note: a transfer of claim {claim} is offered until {data['transfer'].get('expires')}: "
                                f"only if this is the handoff you were given, run `coordination.py accept --id {claim}`. "

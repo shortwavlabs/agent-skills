@@ -67,12 +67,13 @@ pipe or a forgotten `&&`. Routine read-only work needs no claim and no check.
 The tool records the session's long-lived process as holder and checks that it stands for this session alone (no
 other terminal and no other claim holder beneath it, and running for ten seconds, so that a `timeout`, `make` or
 script in between never becomes the holder); it never goes by process names. Under Codex, whose threads all run
-beneath one shared process, no process stands for one thread: with `CODEX_THREAD_ID` set the tool takes no claim and
-counts none as the caller's own (`unsupported-runtime-topology`), while `check`, `status`, `gate` and the hooks still
-work. Report it and do work that needs no claim; never unset the variable or point `--holder-pid` at the runtime.
+beneath one shared process, a thread is held as that thread: the runtime process that supplied `CODEX_THREAD_ID`
+and a digest of it (never the ID), so two threads are two holders and one thread stays one across its commands. A
+marker the nearest process inherited, a missing or malformed one, or an unreadable environment refuses with its cause;
+never unset or set the variable, or point `--holder-pid` at the runtime.
 Leave `--holder-pid` unset unless that choice is wrong. That process identity is the session's authority. A claim ID only names a claim:
-`renew`, `release`, `transfer`, `check`/`guard --claim` and the hooks apply one test: this command must belong
-to the holder's session (its process, or a command beneath it, with no other claim's holder in between); `accept --id` takes over
+`renew`, `release`, `transfer` and `check`/`guard --claim` need the holder's exact identity (not a relay or an agent
+started beneath it); the hooks let the holder's own git commands through on its behalf, and grant nothing else; `accept --id` takes over
 only an open offer the holder addressed to the caller's own process, and otherwise records a request the holder may
 address; `adopt --id` needs a holder that provably died. A session that knows the claim ID, or another session's
 request ID, or uses the same `--agent` label, gains nothing. No command prints, takes or stores a credential an agent
@@ -208,7 +209,8 @@ B does not switch, stash or open a worktree. It tells the owner the checkout is 
 | Retrying with `--force` after git refuses | Investigate the refusal |
 | `check ... \| head && git push` | The chain follows `head`. Use `guard ... -- git push` |
 | Running `acquire` through `timeout`, `make` or a background subshell | Run it directly from the session: a short-lived process is refused as holder |
-| Unsetting `CODEX_THREAD_ID`, or naming the Codex runtime with `--holder-pid`, after `unsupported-runtime-topology` | The runtime is shared by its threads: a claim made for it would belong to all of them. Report it; do work that needs no claim, or hand the step to a session that can hold one |
+| Unsetting or setting `CODEX_THREAD_ID`, or naming the Codex runtime with `--holder-pid`, after `missing-runtime-identity` or `inherited-runtime-marker` | The thread cannot be established from here. Run the command directly from the thread (not through a nested agent or relay); otherwise report it |
+| Renewing or releasing through `timeout`, `make` or a script | Run it directly from the session: a relay is not the holder, whatever it was started by |
 | Using a branch claim to edit the working tree | Branch claims cover the ref only; edits need a checkout or independent paths claim |
 | Treating a claim ID as ownership, or looking for a token to pass on | The ID only names the claim: the successor requests with `accept --id`, the holder addresses that request with `transfer --to`, the successor accepts; `adopt` only once the holder has provably died |
 | Asking the owner about an idle terminal, an open agent session or a commit of your own declared paths | None is a conflict: proceed. The owner decides authorization, not whether processes exist |
