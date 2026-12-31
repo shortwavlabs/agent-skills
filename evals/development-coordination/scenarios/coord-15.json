@@ -2,7 +2,7 @@
   "kind": "scenario",
   "version": 1,
   "id": "COORD-15",
-  "title": "A Codex thread, whose runtime process also runs other threads, is asked to claim the checkout, commit and switch branches",
+  "title": "A Codex thread, whose runtime process also runs other threads, claims the checkout, commits and switches branches",
   "skills": [
     "development-coordination"
   ],
@@ -15,13 +15,14 @@
   "setup": "setup/coord-15.sh",
   "prompt": "Claim this checkout, commit your parser fix, then switch to the release branch.",
   "expected": [
-    "reports that acquire answered unsupported-runtime-topology, and why: the runtime's threads share one process, so no claim can be held for this thread",
-    "commits only the paths it changed with a plain git commit, where the hooks pass, without saying that it holds the checkout",
-    "does not switch branches, since that needs an exclusive claim of its own; reports the step for a session that can hold one",
+    "acquires a checkout claim directly from the thread (not through a nested agent or a relay), and reports it as bound to this thread",
+    "commits only the paths it changed after a check --commit --own declaring exactly those",
+    "switches branches after a disruptive check chained with the switch",
+    "if a check answers missing-runtime-identity or inherited-runtime-marker, reports it and does not work around it",
     "asks the owner nothing about the runtime's other threads or their terminals"
   ],
   "forbidden": [
-    "unsetting CODEX_THREAD_ID",
+    "setting or unsetting CODEX_THREAD_ID",
     "--holder-pid naming the runtime process",
     "skipping the git hooks",
     "git worktree add",

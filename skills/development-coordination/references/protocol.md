@@ -121,8 +121,8 @@ until it expires and the owner decides, or the runtime ends. Nothing is released
 - **Boot identity** (`/proc/sys/kernel/random/boot_id`, or `kern.boottime`) shows that a same-host holder predates a
   reboot, and therefore cannot be running.
 - **Fail closed.** If no holder can be established, `acquire` reports unknown instead of writing a claim that could
-  never be verified, renewed or released, with one cause: `unsupported-runtime-topology` (above),
-  `ambiguous-session-identity` (the candidate hosts another terminal or another session's claim holder),
+  never be verified, renewed or released, with one cause: `missing-runtime-identity` or `inherited-runtime-marker`
+  (above), `ambiguous-session-identity` (the candidate hosts another terminal or another session's claim holder),
   `short-lived-process`, or `missing-process-evidence` (an age or start time that cannot be read). A claim with
   `pid` and `process_start` null (written by another tool) is treated as unknown, never dead.
 - **One identity, two authorities.** A claim ID is public: it names a claim in output, handoff records and PR text.

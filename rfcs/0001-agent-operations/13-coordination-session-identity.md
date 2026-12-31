@@ -190,7 +190,11 @@ Owner decisions of 2026-12-31: the descendant relaxation is rejected; runtime-bo
 P2b is approved in principle, design only. Cases 5c, 5h, 6h and 8h are **revised by owner decision 1**, not by a
 result: renew and release through a relay process, or by an agent started beneath the holder, are refused, because
 nothing in the process tree tells a relay from an independent agent. 5i and 8i (release by the session itself) are
-added. Owner decision 2 **supersedes** cases 1a and 1b (a thread is now granted a claim bound to it, version 3) and 8d (its transfer request is recorded); 2a, 2b and 2d stay refused, with cause `not-holder` (a legacy claim of the runtime process belongs to no thread). Case 9, with a Codex-like runtime host serving threads a, b and c:
+added. Two existing tests changed with the format contract, recorded here: the output allowlist of the adoption
+test admits the new boolean `thread_bound` (and now also asserts that no `runtime` or `digest` is printed), and
+`operational_records.py` treats version 3 as valid (with a thread identity) and version 4 as the unknown version.
+Cases 9s-9u were added after review, before their implementation (9s failed until the runtime-host test was
+narrowed). Owner decision 2 **supersedes** cases 1a and 1b (a thread is now granted a claim bound to it, version 3) and 8d (its transfer request is recorded); 2a, 2b and 2d stay refused, with cause `not-holder` (a legacy claim of the runtime process belongs to no thread). Case 9, with a Codex-like runtime host serving threads a, b and c:
 
 | Case | Expected | Pre-P2a candidate (`6d17145`) |
 |---|---|---|
@@ -265,7 +269,9 @@ Codex `rust-v0.179.0` (tag `d870139`), read through the GitHub API, file by file
 | Model commands (unified exec) carry the thread | `core/src/unified_exec/process_manager.rs`: the environment is the runtime's own (`create_env(policy, None)`), then `CODEX_THREAD_ID` is **overwritten** with the session's thread, and `CODEX_SESSION_ID` (the root session) and `CODEX_TOOL_CALL_ID` are added | read |
 | Exec-server launches | `exec-server/src/local_process.rs`: with request metadata, the thread is set, or removed when the metadata has none; without metadata the environment passes as given | read |
 | User shell commands | `core/src/tasks/user_shell.rs`: `create_env(policy, Some(thread_id))` | read |
-| Commands with no thread | `app-server/.../command_exec_processor.rs` (the app-server's command API) and the default policy path build the environment with no thread: an inherited `CODEX_THREAD_ID` survives there; MCP servers start from a cleared environment | read |
+| Commands with no thread | `app-server/.../command_exec_processor.rs` (the app-server's command API) builds the environment with no thread: an inherited `CODEX_THREAD_ID` survives there | read |
+| MCP servers | `rmcp-client` clears the environment, then applies `create_env_for_mcp_server`, whose contents were not read | partly read |
+| `core/src/tools/runtimes/mod.rs` (other tool runtimes) | Not read | **unread** |
 | Codex's own hooks | `hooks/src/engine/command_runner.rs`: cleared environment, then a replayed session snapshot (whether it holds a thread ID was not established) | read, partly |
 | Subagents | `core/src/thread_spawn.rs`: a spawned agent has its own thread ID and the same root session | read |
 | Distinct between threads; stable across a thread's commands | Thread IDs are per thread (UUIDs) and inserted on every unified-exec command | read; **runtime unverified** |
@@ -293,7 +299,7 @@ Codex `rust-v0.179.0` (tag `d870139`), read through the GitHub API, file by file
   running directly under this runtime process instance, so that two threads of one runtime, and one thread under a
   restarted runtime, are different holders. **It does not establish** that the thread ID was not copied: it is no
   secret (Codex keeps it in its session files), and a same-user process that sets it, or runs under the runtime with a
-  copied ID, passes. Thread IDs are random UUIDs, so the stored digest does not reveal them; it is never printed.
+  copied ID, passes. Thread IDs look like UUIDs (in upstream test fixtures; how they are generated was not read), so the stored digest is not expected to reveal them; it is never printed.
 
 ### Authority
 
@@ -390,7 +396,10 @@ Nothing here starts an agent runtime; the owner does. The probe is read-only and
 4. **Restart.** Quit and reopen the Codex app; resume A; run the probe.
 5. **Claude Code.** Two sessions, one probe each; one session runs it twice.
 6. **Ghostty.** Run the probe in a Ghostty tab, with Codex open.
-7. Paste the outputs (they hold no identifiers) into issue 83, and delete `~/.local/state/agent-skills-probe/salt`.
+7. **Through git.** In thread A: `git -c alias.probe='!python3 evals/development-coordination/runtime_probe.py' probe`:
+   `markers.CODEX_THREAD_ID` must be true and `thread_tag` equal to A's (propagation into git's children, as hooks are).
+8. Paste the outputs (they hold no identifiers) into issue 83. The probe writes one file, a random salt in your home
+   folder (`~/.local/state/agent-skills-probe/salt`); delete it afterwards.
 
 Expected: A's two runs share `anchor_tag`, `thread_tag` and `holder_tag`, with `thread_bound: true`; A and B share
 `anchor_tag` but differ in `thread_tag` and `holder_tag`; the subagent differs from A in `thread_tag`; after the restart
@@ -400,23 +409,31 @@ a finding that stops qualification.
 
 ## Resource use
 
-Ceilings: 60 cumulative CPU minutes, 100 MB peak incremental project storage. Locally, measured with `/usr/bin/time` under the storage guard: about 9.5 CPU minutes, mostly full self-tests (about 70 CPU seconds each) and one full validation (346 CPU seconds); fixture processes the timer does not capture add at most a few minutes. Separately, five CI runs of `validate-skills` and `security` on GitHub's Ubuntu runners (unmetered locally; existing workflows, unchanged). Project storage grew by 0.000 GB in every guarded run.
+Phase 1 (ceiling 60 CPU minutes, 100 MB): about 12 CPU minutes measured locally with `/usr/bin/time` under the storage guard, plus fixture processes the timer does not capture (a few minutes at most), and seven CI runs. Phase 2a (a separate 60 CPU minutes, 100 MB): figures in the pull request. Project storage grew by 0.000 GB in every guarded run; fixtures live in temporary directories removed at the end.
 
 ## Known limitations
 
-- **A runtime that serves several sessions from one process without a marker** is still recognized only by A2,
-  instantaneously, and may be admitted when nothing else is open beneath it. Codex is the only such runtime known
-  here, and it has a marker.
-- **A session whose own runtime keeps several pseudo-terminals open beneath one process** looks exactly like a host
-  of several sessions: it fails closed, consistently on every path, until a per-session identity exists.
-- **A command started without a thread ID carries no marker** (the source injects it "when a thread id is
-  provided"): such a command falls back to the instantaneous test.
-- **The marker is inherited, and only commands carry it.** Anything a Codex thread starts (a nested Claude Code
-  session, a terminal) carries it and is refused the same way. A process the runtime starts outside a thread's
-  commands (a hook of the runtime's own) may lack it: there a claim an earlier revision granted to the runtime
-  process can still pass as the caller's own while nothing else is open beneath it. New claims can no longer be
-  granted to that process.
-- **Worktrees have separate registries.** Branch claims are not seen across worktrees, so two worktrees' sessions can
-  both claim, or push, the same branch; git still refuses to check out a branch in two worktrees and rejects a
+Of the phase 2a candidate (the phase 1 list it replaces is in the pull request's history):
+
+- **Not run on a real runtime.** Thread-bound granting rests on the pinned source and synthetic fixtures. If a Codex
+  command's nearest long-lived ancestor carries the marker itself, or its environment cannot be read (as this
+  machine's `claude` process could not), every Codex command is refused: fail closed, but no claims. The owner's probe
+  decides it; **do not install before its results.**
+- **Unmarked commands of a runtime** (its command API, an MCP server's child) are refused while the runtime holds a
+  thread's claim or runs thread commands; otherwise they get a process-based claim for the runtime process (9t,
+  pinned). This does not fully meet the owner's requirement that a known shared-host runtime fail closed without its
+  marker; closing it needs the executable's name, which the protocol forbids ([options](#security-assessment)).
+- **Nested agents and the gate.** An agent started inside a session without a claim of its own, or inside a thread
+  inheriting its marker, passes the hooks on that session's behalf (9h, pinned), though it cannot renew, release or
+  transfer. A bounded delegation is proposed, not implemented.
+- **The runtime process is excluded from activity checks** as an ancestor of every thread's command, so a write it
+  makes in-process for another thread is not seen; writes by its child processes are.
+- **A thread that ends while its runtime runs** keeps its claim held, expired-held after expiry, until the owner decides
+  or the runtime ends.
+- **The shared format validator** (`operational_records.py`) cannot express that a runtime identity is invalid in a
+  version 1 or 2 claim; `coordination.py`, which reads the registry, refuses it.
+- **A process-based session with several terminals of its own open** beneath its process fails closed (5f).
+- **Worktrees have separate registries** until P2b; git still refuses a branch checked out twice and a
   non-fast-forward push.
-- The trust boundary is unchanged: a process that removes the marker or forges the registry is outside it.
+- The trust boundary is unchanged: a same-user process that sets or copies a thread ID, or edits the registry, is
+  outside it.

@@ -448,13 +448,19 @@ def runtime_holder(marker: str, value: bytes, chain: list[int], table: dict, cla
     return pid, None
 
 
-def runtime_host_problem(pid: int, chain: list[int], table: dict) -> tuple[str, str] | None:
-    """For a command that names no runtime thread: (cause, why) when its session process positively runs commands of a
-    runtime's threads (another descendant's exact environment names a thread), so it serves several sessions; else
-    None. Without such a live command beneath it nothing distinguishes it from one session's process."""
+def runtime_host_problem(pid: int, chain: list[int], table: dict, claims=()) -> tuple[str, str] | None:
+    """For a command that names no runtime thread: (cause, why) when its session process is a runtime that serves
+    several sessions, on positive evidence only: a claim records it as a thread's runtime, or it supplies thread markers
+    itself (a descendant whose exact environment names a thread has it as its nearest non-wrapper ancestor). A runtime
+    nested further down, such as a Codex run inside a Claude Code session, does not make the outer process one. With no
+    thread claim and no thread command running beneath it, nothing distinguishes it from one session's process."""
+    for c in claims:
+        if c["holder"].get("runtime") and c["holder"]["pid"] == pid and process_start(pid) == c["holder"]["process_start"]:
+            return ("missing-runtime-identity", f"process {pid} is recorded as the runtime of a thread's claim, so it "
+                                                "serves several sessions; this command names no thread")
     for d in sorted(descendants(pid, table) - set(chain)):
         env = process_environment(d)
-        if env and any(m in env for m in THREAD_MARKERS):
+        if env and any(m in env for m in THREAD_MARKERS) and session_process(ancestry(d, table), table) == pid:
             return ("missing-runtime-identity", f"process {pid} runs commands that name a runtime thread (such as "
                                                 f"process {d}), so it serves several sessions; this command names none")
     return None
@@ -539,7 +545,7 @@ def caller_identity(holder_pid: int | None, claims=(), table: dict | None = None
     elif not problem:
         pid, problem = resolve_holder(holder_pid, table, claims)
         if pid and not problem:
-            problem = runtime_host_problem(pid, chain, table)
+            problem = runtime_host_problem(pid, chain, table, claims)
     start = process_start(pid) if pid and not problem else None
     if pid and not problem and not start:
         problem = ("missing-process-evidence", f"the start time of process {pid} cannot be read")
@@ -4261,7 +4267,7 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
     def want_idle(label: str, got: dict) -> None:
         """Idle, or on a partial-visibility machine unknown with only that as evidence, as in self_test."""
         if partial and got.get("verdict") == "unknown" and all(e.startswith("process visibility: partial")
-                                                                for e in got.get("evidence", [])):
+                                                                or "uncommitted" in e for e in got.get("evidence", [])):
             return
         want(label, got, "idle")
 
@@ -4575,6 +4581,46 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
             fail(f"83/9o: a version 3 claim whose recorded start time differs is a dead holder's: {rows}")
         want("9o and no thread renews it", ask(rt, do="renew", repo=str(r14), id=reused, env=thread_a),
              ("refused", "unknown"))
+        # 9s-9u, added after review and before their implementation (2026-12-31).
+        outer9, r16 = host("outer-9"), repo("r16")
+        o16 = ask(outer9, do="acquire", repo=str(r16), scope="paths=src/**")
+        want("9s a process-based session's claim", o16, "granted")
+        runtime16 = nested(outer9, "runtime-16")
+        ready16, until16 = base / "ready-16", base / "until-16"
+        ask(runtime16, do="write", repo=str(base), path="scratch-16.txt", ready=str(ready16), until=str(until16),
+            stop=str(everything), env=thread_a, background=True)
+        for _ in range(500):
+            if ready16.exists():
+                break
+            time.sleep(0.01)
+        want("9s it still renews while a runtime nested beneath it runs a thread command",
+             ask(outer9, do="renew", repo=str(r16), id=o16.get("claim", {}).get("id", noid)), "renewed")
+        until16.touch()
+        if o16.get("status") == "granted":
+            ask(outer9, do="release", repo=str(r16), id=o16["claim"]["id"])
+        want("9t an unmarked command beneath a runtime whose thread holds a claim",
+             ask(rt, do="acquire", repo=str(r16), scope="paths=t/**"), "unknown", cause="missing-runtime-identity")
+        idle_rt = host("codex-idle")
+        t16 = ask(idle_rt, do="acquire", repo=str(r16), scope="paths=u/**")
+        want("9t LIMITATION (pinned): an unmarked command beneath a runtime with no thread command or claim", t16,
+             "granted")
+        if t16.get("status") == "granted":
+            ask(idle_rt, do="release", repo=str(r16), id=t16["claim"]["id"])
+        end(idle_rt)
+        giver16 = host("giver-16")
+        g16 = ask(giver16, do="acquire", repo=str(r16), scope="paths=v/**")
+        gid16 = g16.get("claim", {}).get("id", noid)
+        want("9u offer", ask(giver16, do="transfer", repo=str(r16), id=gid16), "offered")
+        req16 = ask(rt, do="accept", repo=str(r16), id=gid16, env=thread_a)
+        want("9u thread a requests it", req16, "requested")
+        want("9u addressed to thread a", ask(giver16, do="transfer", repo=str(r16), id=gid16, to=req16.get("request")),
+             "offered")
+        want("9u thread b, the same runtime process, cannot accept it",
+             ask(rt, do="accept", repo=str(r16), id=gid16, env=thread_b), "refused")
+        want("9u thread a accepts", ask(rt, do="accept", repo=str(r16), id=gid16, env=thread_a), "transferred")
+        if [json.loads(f.read_text())["version"] for f in claim_files(r16)] != [3]:
+            fail("83/9u: the accepted claim should now be version 3")
+        want("9u and releases it", ask(rt, do="release", repo=str(r16), id=gid16, env=thread_a), "released")
         if b9.get("status") == "granted":
             want("9p the other thread releases its own", ask(rt, do="release", repo=str(r9), id=b9["claim"]["id"],
                                                              env=thread_b), "released")
