@@ -182,6 +182,31 @@ The existing self-test keeps every earlier case: wrong-owner renew and release b
 addressing and acceptance, dead-holder adoption, PID reuse and start-time changes, incomplete visibility, malformed
 registries, destructive steps, preserved uncommitted work.
 
+### P2a register (frozen 2026-12-31, before the implementation)
+
+Owner decisions of 2026-12-31: the descendant relaxation is rejected; runtime-bound identity is the direction for P2a;
+P2b is approved in principle, design only. Cases 5c, 5h, 6h and 8h are **revised by owner decision 1**, not by a
+result: renew and release through a relay process, or by an agent started beneath the holder, are refused, because
+nothing in the process tree tells a relay from an independent agent. 5i and 8i (release by the session itself) are
+added. Case 9, with a Codex-like runtime host serving threads a, b and c:
+
+| Case | Expected | Pre-P2a candidate (`6d17145`) |
+|---|---|---|
+| 9a-c | A thread's claim is granted as version 3 with no raw thread ID stored or printed; another thread's independent claim is granted; a conflicting one is refused | refused (`unsupported-runtime-topology`) |
+| 9d | Renew from a plain worker, from its own pty, and beside another thread's terminal | refused |
+| 9e | The other thread's renew, release and transfer: refused, `not-holder` | refused, other cause |
+| 9f | A relay process inside the thread carries the inherited marker: refused, `inherited-runtime-marker` | other cause |
+| 9g | Thread-bound branch claim: own gate passes and commits; the other thread's gate and commit refused | not granted |
+| 9h | An agent started inside the thread inherits its marker: cannot claim or renew (`inherited-runtime-marker`); LIMITATION, pinned: its git operations pass the gate on the thread's behalf | other cause |
+| 9i, 9j | The runtime's session marker without a thread ID, and an unmarked command beneath a runtime whose thread commands run: `missing-runtime-identity` | other cause; 9j **granted to the runtime** |
+| 9k | This thread's own writer is its own (its environment carries the same marker); the other thread sees it writing | **writer counted as a conflict for its own thread** |
+| 9l | A marker the runtime process itself carries is stale: `inherited-runtime-marker`; a fresh thread ID it supplies: granted | refused |
+| 9m | A legacy claim of the runtime process belongs to no thread: release and gate refuse | as expected |
+| 9n | An idle terminal sits in the checkout, outside the runtime: a thread claims and commits | refused |
+| 9o | A version 3 claim whose recorded start time differs: holder dead, no thread renews it | registry uninspectable |
+| 9q | After a runtime restart the same thread is not the holder; the ordinary recovery (`adopt`) then release | refused |
+| 9r | A version 2 claim carrying a runtime identity, a version 3 claim without one, and a version 4 claim make the registry uninspectable; the gate fails closed | **version 2 with a runtime identity accepted** (an earlier reader ignores it); versions 3 and 4 refused |
+
 ## Runtime qualification
 
 The fixtures are synthetic process topologies built from real processes; they are not a Codex or Claude Code run,

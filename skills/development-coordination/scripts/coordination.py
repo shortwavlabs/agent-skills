@@ -3836,6 +3836,7 @@ while not done():
     if r["do"] == "terminal":
         pid, fd = pty.fork()
         if pid == 0:
+            os.chdir(r.get("cwd", "."))
             os.execve("/bin/sh", ["sh"], {"PATH": "/usr/bin:/bin", "PS1": "$ ", "TERM": "dumb"})
         terms[r["name"]] = (pid, fd)
         time.sleep(0.2)
@@ -3851,11 +3852,13 @@ while not done():
     elif r["do"] == "nested":
         os.makedirs(r["inbox"], exist_ok=True)
         p = subprocess.Popen([sys.executable, "-B", sys.argv[0], worker, impl, r["inbox"], r["stop"], everything],
-                             stdout=subprocess.PIPE, text=True)
+                             stdout=subprocess.PIPE, text=True, env=dict(os.environ, **r.get("env", {})))
         kids.append(p)
         res = json.loads(p.stdout.readline())
     else:
         env = dict(os.environ, **r.get("env", {}))
+        for name in r.get("unset", []):
+            env.pop(name, None)
         argv = [sys.executable, "-B", worker, impl, json.dumps(r)]
         if r.get("relay"):
             argv = [sys.executable, "-B", "-c", "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))"] + argv
@@ -3988,13 +3991,14 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
             run_git(root, *args).check_returncode()
         return root
 
-    def host(name: str) -> dict:
+    def host(name: str, extra: dict | None = None) -> dict:
+        """A runtime host; extra: variables in its own environment (an inherited marker, for one)."""
         inbox = base / f"inbox-{name}"
         inbox.mkdir()
         stop = base / f"stop-{name}"
         p = subprocess.Popen([sys.executable, "-B", str(base / "host.py"), str(base / "worker.py"), str(impl),
                               str(inbox), str(stop), str(everything)], cwd=base, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, text=True, env=env)
+                             stdout=subprocess.PIPE, text=True, env={**env, **(extra or {})})
         pid = json.loads(p.stdout.readline())["pid"]
         p.stdout.close()
         started[pid] = process_start(pid)
@@ -4019,9 +4023,9 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
     def ask(h: dict, **req) -> dict:
         return answer(h, send(h, **req))
 
-    def nested(h: dict, name: str) -> dict:
+    def nested(h: dict, name: str, env: dict | None = None) -> dict:
         inbox, stop = base / f"inbox-{name}", base / f"stop-{name}"
-        pid = ask(h, do="nested", inbox=str(inbox), stop=str(stop))["pid"]
+        pid = ask(h, do="nested", inbox=str(inbox), stop=str(stop), env=env or {})["pid"]
         started[pid] = process_start(pid)
         return {"name": name, "pid": pid, "inbox": inbox, "stop": stop, "n": 0}
 
@@ -4203,7 +4207,9 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         cid = got.get("claim", {}).get("id", "20000101T000000Z-00000000")
         want("5b renew from a worker in its own pseudo-terminal", ask(one, do="renew", repo=str(r5), id=cid, pty=True),
              "renewed")
-        want("5c renew through a relay process", ask(one, do="renew", repo=str(r5), id=cid, relay=True), "renewed")
+        want("5c REVISED (owner decision 1, 2026-12-31): renew through a relay process is refused, since a relay "
+             "cannot be told from a nested agent", ask(one, do="renew", repo=str(r5), id=cid, relay=True),
+             ("refused", "unknown"), cause="not-holder")
         want_idle("5d check --claim from another worker", ask(one, do="check", repo=str(r5), claim=cid))
         want("5e the gate counts the claim as this session's", ask(one, do="gate", repo=str(r5)), "pass")
         ask(one, do="terminal", name="own")
@@ -4211,7 +4217,9 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
              cause="ambiguous-session-identity")
         want("5g the gate agrees with renew", ask(one, do="gate", repo=str(r5)), "refuse")
         ask(one, do="close", name="own")
-        want("5h release", ask(one, do="release", repo=str(r5), id=cid, relay=True), "released")
+        want("5h REVISED (owner decision 1): release through a relay is refused",
+             ask(one, do="release", repo=str(r5), id=cid, relay=True), ("refused", "unknown"), cause="not-holder")
+        want("5i release by the session itself", ask(one, do="release", repo=str(r5), id=cid), "released")
 
         # 6. An agent started inside a session that holds a claim of its own belongs to its own session: it neither
         #    releases nor commits under the outer session's claim, and the gate agrees with release.
@@ -4231,8 +4239,8 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
         if pi.get("status") == "granted":
             want("6e the inner agent releases its own", ask(inner, do="release", repo=str(r6), id=pi["claim"]["id"]),
                  "released")
-        want("6h an agent beneath the holder with no claim of its own acts within that session (owner decision)",
-             ask(inner, do="renew", repo=str(r6), id=oid), "renewed")
+        want("6h REVISED (owner decision 1): an agent beneath the holder with no claim of its own cannot renew it",
+             ask(inner, do="renew", repo=str(r6), id=oid), ("refused", "unknown"), cause="not-holder")
         want("6f the outer session renews again", ask(outer, do="renew", repo=str(r6), id=oid), "renewed")
         want("6g and releases", ask(outer, do="release", repo=str(r6), id=oid), "released")
 
@@ -4264,8 +4272,150 @@ def shared_host_self_test(impl: Path = HERE) -> list[str]:
              "offered")
         want("8f accepted", ask(taker, do="accept", repo=str(r8), id=gid, wrap=True), "transferred")
         want("8g the former holder can no longer renew", ask(giver, do="renew", repo=str(r8), id=gid), "refused")
-        want("8h the new holder releases through a relay", ask(taker, do="release", repo=str(r8), id=gid, relay=True),
+        want("8h REVISED (owner decision 1): not through a relay",
+             ask(taker, do="release", repo=str(r8), id=gid, relay=True), ("refused", "unknown"), cause="not-holder")
+        want("8i the new holder releases it itself", ask(taker, do="release", repo=str(r8), id=gid), "released")
+
+        # 9. P2a, registered before its implementation (owner decisions of 2026-12-31): sessions bound to a runtime's
+        #    thread. A Codex-like runtime host serves threads a, b and c; the claim records a digest of the thread ID
+        #    bound to the runtime process (version 3), never the ID itself.
+        noid = "20000101T000000Z-00000000"
+
+        def versions(root: Path) -> list[tuple[int, str]]:
+            return [(json.loads(f.read_text())["version"], f.read_text()) for f in claim_files(root)]
+
+        def v3_claim(root: Path, pid: int, start, scope: dict) -> str:
+            cid = host_claim(root, pid, scope, expired=False)
+            f = root / STATE / "claims" / f"{cid}.json"
+            data = json.loads(f.read_text())
+            data["version"] = 3
+            data["holder"]["process_start"] = start
+            data["holder"]["runtime"] = {"marker": "CODEX_THREAD_ID", "digest": "0" * 64}
+            f.write_text(json.dumps(data))
+            return cid
+
+        r9, rt = repo("r9"), host("codex-rt")
+        a9 = ask(rt, do="acquire", repo=str(r9), scope="paths=src/**", env=thread_a, wrap=True)
+        want("9a a thread's claim beneath a shared runtime", a9, "granted")
+        aid = a9.get("claim", {}).get("id", noid)
+        found = versions(r9)
+        if [v for v, _ in found] != [3] or any("thread-a" in raw for _, raw in found) or "thread-a" in json.dumps(a9):
+            fail(f"83/9a: the claim should be version 3 and hold no raw thread ID: {[v for v, _ in found]}")
+        b9 = ask(rt, do="acquire", repo=str(r9), scope="paths=docs/**", env=thread_b)
+        want("9b another thread's independent claim beneath the same runtime", b9, "granted")
+        want("9c a conflicting claim from the other thread",
+             ask(rt, do="acquire", repo=str(r9), scope="paths=src/x/**", env=thread_b), "conflict")
+        want("9d renew, plain worker", ask(rt, do="renew", repo=str(r9), id=aid, env=thread_a), "renewed")
+        want("9d renew, a worker in its own pty", ask(rt, do="renew", repo=str(r9), id=aid, env=thread_a, pty=True),
+             "renewed")
+        ask(rt, do="terminal", name="b-term")
+        want("9d renew beside another thread's terminal", ask(rt, do="renew", repo=str(r9), id=aid, env=thread_a,
+                                                              wrap=True), "renewed")
+        ask(rt, do="close", name="b-term")
+        for op in ("renew", "release", "transfer"):
+            want(f"9e the other thread's {op} is refused", ask(rt, do=op, repo=str(r9), id=aid, env=thread_b),
+                 ("refused", "unknown"), cause="not-holder")
+        want("9f a relay process inside the thread is no proof of the thread",
+             ask(rt, do="renew", repo=str(r9), id=aid, env=thread_a, relay=True), ("refused", "unknown"),
+             cause="inherited-runtime-marker")
+        r10 = repo("r10")
+        ask(rt, do="hooks", repo=str(r10))
+        g9 = ask(rt, do="acquire", repo=str(r10), scope="branch=main", env=thread_a)
+        want("9g a thread's branch claim", g9, "granted")
+        want("9g its own gate passes", ask(rt, do="gate", repo=str(r10), env=thread_a), "pass")
+        want("9g the other thread's gate refuses", ask(rt, do="gate", repo=str(r10), env=thread_b), "refuse")
+        want("9g the owning thread commits through the hooks",
+             ask(rt, do="commit", repo=str(r10), path="src/t.py", check=False, env=thread_a), "committed")
+        want("9g the other thread's commit is refused by the hooks",
+             ask(rt, do="commit", repo=str(r10), path="src/u.py", check=False, env=thread_b), "commit refused")
+        run_git(r10, "reset", "-q", "--", "src/u.py")
+        (r10 / "src" / "u.py").unlink()
+        inner9 = nested(rt, "nest-a", env=thread_a)
+        want("9h an agent started inside the thread, inheriting its marker, cannot claim",
+             ask(inner9, do="acquire", repo=str(r9), scope="paths=lib/**"), "unknown", cause="inherited-runtime-marker")
+        want("9h nor renew the thread's claim", ask(inner9, do="renew", repo=str(r9), id=aid), ("refused", "unknown"))
+        want("9h LIMITATION (pinned): its git operations pass the gate on the thread's behalf",
+             ask(inner9, do="gate", repo=str(r10)), "pass")
+        want("9i the runtime's session marker without a thread ID",
+             ask(rt, do="acquire", repo=str(r9), scope="paths=x/**", env={"CODEX_SESSION_ID": "s-1"}), "unknown",
+             cause="missing-runtime-identity")
+        ready9, until9 = base / "ready-9", base / "until-9"
+        ask(rt, do="write", repo=str(r9), path="docs/w.md", ready=str(ready9), until=str(until9), stop=str(everything),
+            env=thread_b, background=True)
+        for _ in range(500):
+            if ready9.exists():
+                break
+            time.sleep(0.01)
+        want("9j an unmarked command beneath a runtime whose thread commands run",
+             ask(rt, do="acquire", repo=str(r9), scope="paths=y/**"), "unknown", cause="missing-runtime-identity")
+        until9.touch()
+        r11 = repo("r11")
+        ready11, until11 = base / "ready-11", base / "until-11"
+        ask(rt, do="write", repo=str(r11), path="own.txt", ready=str(ready11), until=str(until11), stop=str(everything),
+            env=thread_a, background=True)
+        for _ in range(500):
+            if ready11.exists():
+                break
+            time.sleep(0.01)
+        want_idle("9k this thread's own writer is its own", ask(rt, do="check", repo=str(r11), env=thread_a))
+        want("9k the same writer conflicts for the other thread", ask(rt, do="check", repo=str(r11), env=thread_b),
+             "busy", text="writing: process")
+        until11.touch()
+        stale = host("codex-stale", extra=thread_a)
+        want("9l a marker the runtime itself inherited is stale",
+             ask(stale, do="acquire", repo=str(r9), scope="paths=z/**", env=thread_a), "unknown",
+             cause="inherited-runtime-marker")
+        c9 = ask(stale, do="acquire", repo=str(r9), scope="paths=z/**", env={"CODEX_THREAD_ID": "thread-c"})
+        want("9l a thread ID that runtime supplies itself", c9, "granted")
+        if c9.get("status") == "granted":
+            ask(stale, do="release", repo=str(r9), id=c9["claim"]["id"], env={"CODEX_THREAD_ID": "thread-c"})
+        end(stale)
+        r12 = repo("r12")
+        leg9 = host_claim(r12, rt["pid"], checkout, expired=False)
+        want("9m a legacy claim of the runtime process belongs to no thread",
+             ask(rt, do="release", repo=str(r12), id=leg9, env=thread_a), ("refused", "unknown"))
+        want("9m and its gate refuses for every thread", ask(rt, do="gate", repo=str(r12), env=thread_a), "refuse")
+        r13, ghostty = repo("r13"), host("ghostty")
+        ask(ghostty, do="terminal", name="tab", cwd=str(r13))
+        c13 = ask(rt, do="acquire", repo=str(r13), env=thread_a)
+        want("9n a thread claims a checkout where an idle terminal sits", c13, "granted")
+        want("9n and commits there", ask(rt, do="commit", repo=str(r13), path="src/g.py", check=not partial,
+                                         env=thread_a), "committed")
+        if c13.get("status") == "granted":
+            want("9n release", ask(rt, do="release", repo=str(r13), id=c13["claim"]["id"], env=thread_a), "released")
+        ask(ghostty, do="close", name="tab")
+        r14 = repo("r14")
+        reused = v3_claim(r14, rt["pid"], "lstart:Thu Jan  1 00:00:00 1970", checkout)
+        rows = ask(rt, do="status", repo=str(r14)).get("claims", [])
+        if [x.get("state") for x in rows] != ["holder-dead-unexpired"]:
+            fail(f"83/9o: a version 3 claim whose recorded start time differs is a dead holder's: {rows}")
+        want("9o and no thread renews it", ask(rt, do="renew", repo=str(r14), id=reused, env=thread_a),
+             ("refused", "unknown"))
+        if b9.get("status") == "granted":
+            want("9p the other thread releases its own", ask(rt, do="release", repo=str(r9), id=b9["claim"]["id"],
+                                                             env=thread_b), "released")
+        end(rt)
+        rt2 = host("codex-rt2")
+        want("9q after a runtime restart the same thread is not the holder",
+             ask(rt2, do="renew", repo=str(r9), id=aid, env=thread_a), ("refused", "unknown"), cause="not-holder")
+        want("9q the claim's runtime ended: the ordinary recovery", ask(rt2, do="adopt", repo=str(r9), id=aid,
+                                                                       env=thread_a), "recovered")
+        want("9q the recovering thread releases it", ask(rt2, do="release", repo=str(r9), id=aid, env=thread_a),
              "released")
+        for label, mutate in [("a version 2 claim carrying a runtime identity", {"version": 2}),
+                              ("a version 3 claim without one", {"drop": True}),
+                              ("a version 4 claim", {"version": 4})]:
+            r15 = repo(f"r15-{label.split()[1]}-{len(label)}")
+            cid = v3_claim(r15, rt2["pid"], process_start(rt2["pid"]), checkout)
+            f = r15 / STATE / "claims" / f"{cid}.json"
+            data = json.loads(f.read_text())
+            if mutate.get("drop"):
+                del data["holder"]["runtime"]
+            else:
+                data["version"] = mutate["version"]
+            f.write_text(json.dumps(data))
+            want(f"9r {label} makes the registry uninspectable", ask(rt2, do="status", repo=str(r15)), "unknown")
+            want(f"9r {label}: the gate fails closed", ask(rt2, do="gate", repo=str(r15), env=thread_a), "unknown")
     except (TimeoutError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:
         fail(f"83: unexpected {type(e).__name__}: {e}")
     finally:
